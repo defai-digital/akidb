@@ -236,13 +236,13 @@ fn sqlite_tool(path: &Path, values: [i64; 2], read_only: bool) -> Result<Value> 
         }
         result => result?,
     };
-    let matches = output.status.success()
-        && String::from_utf8_lossy(&output.stdout).trim()
-            == format!("ok\n1|{}\n2|{}", values[0], values[1]);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let expected = format!("ok\n1|{}\n2|{}", values[0], values[1]);
+    let matches = output.status.success() && stdout.trim().lines().eq(expected.lines());
     Ok(json!({
         "read_only": read_only,
         "status": if matches { "pass" } else { "failed" },
-        "stdout": String::from_utf8_lossy(&output.stdout).trim(),
+        "stdout": stdout.trim(),
         "stderr": String::from_utf8_lossy(&output.stderr).trim(),
     }))
 }

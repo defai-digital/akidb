@@ -4,7 +4,7 @@ use anyhow::Result;
 #[test]
 fn sqlite_reopens_existing_files_and_enforces_connection_settings() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let path = directory.path().join("legacy #1?.db");
+    let path = directory.path().join("legacy 資料 #1.db");
     let legacy = rusqlite::Connection::open(&path)?;
     legacy.execute_batch(
         "CREATE TABLE parent (id INTEGER PRIMARY KEY);
@@ -214,7 +214,7 @@ fn turso_native_transaction_guards_allow_disjoint_writes() -> Result<()> {
     })
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 #[test]
 fn sqlite_rejects_hard_links_that_would_use_a_different_wal() -> Result<()> {
     let dir = tempfile::tempdir()?;
@@ -224,7 +224,9 @@ fn sqlite_rejects_hard_links_that_would_use_a_different_wal() -> Result<()> {
     source.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES(245)")?;
     std::fs::hard_link(&path, &alias)?;
     assert!(matches!(open(&alias), Err(rusqlite::Error::InvalidPath(_))));
+    assert!(matches!(open(&path), Err(rusqlite::Error::InvalidPath(_))));
     assert!(!dir.path().join("alias.db-wal").exists());
+    drop(source);
     std::fs::remove_file(alias)?;
     assert_eq!(
         open(path)?.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,
@@ -269,15 +271,76 @@ fn sqlite_paths_never_follow_uri_options_or_target_another_file() -> Result<()> 
         ));
     }
     assert!(!target.exists());
-    let db = open(dir.path().join("literal?mode=ro #1.db"))?;
+    let literal = if cfg!(windows) {
+        "literal 模式=ro #1.db"
+    } else {
+        "literal?mode=ro #1.db"
+    };
+    let db = open(dir.path().join(literal))?;
     db.execute("CREATE TABLE t(v)", [])?;
-    assert!(dir.path().join("literal?mode=ro #1.db").is_file());
+    assert!(dir.path().join(literal).is_file());
     for invalid in ["", ":memory:", &uri] {
         assert!(matches!(
             backup(&db, invalid),
             Err(BackupError::Unsupported(_))
         ));
     }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_sqlite_reuses_the_same_wal_through_path_variants() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("帳本 #1.sqlite");
+    let writer = open(&path)?;
+    writer.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES(42)")?;
+    let canonical = path.canonicalize()?;
+    let alias = directory.path().join("帳本 #1.SQLITE");
+    assert_eq!(alias.canonicalize()?, canonical);
+    let reader = open(alias)?;
+    assert_eq!(
+        reader.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,
+        42
+    );
+    let output = directory.path().join("備份 #1.sqlite");
+    backup(&reader, &output)?;
+    assert!(matches!(
+        backup(&reader, output.canonicalize()?),
+        Err(BackupError::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists
+    ));
+    assert_eq!(
+        open(output)?.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,
+        42
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_sqlite_refuses_alternate_streams_and_device_paths() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("ledger.sqlite");
+    let writer = open(&path)?;
+    writer.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES(42)")?;
+    for invalid in [
+        directory.path().join("ledger.sqlite:other"),
+        std::path::PathBuf::from(r"\\.\pipe\akidb"),
+        std::path::PathBuf::from(r"\\?\UNC\localhost\share\ledger.db"),
+    ] {
+        assert!(matches!(
+            open(&invalid),
+            Err(rusqlite::Error::InvalidPath(_))
+        ));
+        assert!(matches!(
+            backup(&writer, invalid),
+            Err(BackupError::Unsupported(_))
+        ));
+    }
+    assert_eq!(
+        open(path)?.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,
+        42
+    );
     Ok(())
 }
 

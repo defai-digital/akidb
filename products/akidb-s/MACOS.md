@@ -1,6 +1,6 @@
 # AkiDB-S macOS qualification
 
-**Result on 2026-12-13.** The single-process Rust preview passed functional
+**v2.1.0 release evidence recorded on 2026-12-13.** The single-process Rust preview passed functional
 qualification on macOS 27.2.1 (Apple M5 Max) and macOS 26.7.3 (virtual
 Apple M1 on GitHub Actions). All runs used the same source manifest and
 passed the same test inventory. Each build has its own executable hashes.

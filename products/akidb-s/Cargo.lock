@@ -70,6 +70,7 @@ dependencies = [
  "thiserror",
  "turso",
  "turso_parser",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

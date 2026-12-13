@@ -33,7 +33,16 @@ pub enum Error {
 /// statements and transactions on this connection first. Other sessions may
 /// stay connected. Restore by opening the result with `crate::open`.
 pub fn backup(source: &rusqlite::Connection, destination: impl AsRef<Path>) -> Result<(), Error> {
-    let snapshot = Snapshot::new(destination.as_ref())?;
+    let destination = destination.as_ref();
+    #[cfg(windows)]
+    let resolved = if crate::local_path(destination) {
+        crate::windows::resolve_path(destination)?
+    } else {
+        return Err(Error::Unsupported("expected a local destination path"));
+    };
+    #[cfg(windows)]
+    let destination = resolved.as_path();
+    let snapshot = Snapshot::new(destination)?;
     snapshot.copy_sqlite(source)?;
     snapshot.publish()
 }
@@ -116,10 +125,16 @@ pub(crate) fn seal_sqlite(connection: rusqlite::Connection) -> Result<(), Error>
 }
 
 pub(crate) fn private_dir(parent: &Path) -> io::Result<TempDir> {
-    let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
-    builder.permissions(fs::Permissions::from_mode(0o700));
-    builder.tempdir_in(parent)
+    {
+        tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(parent)
+    }
+    #[cfg(not(unix))]
+    {
+        tempfile::tempdir_in(parent)
+    }
 }
 
 pub(crate) fn check_standalone(path: &Path) -> Result<(), Error> {

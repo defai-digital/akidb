@@ -4,7 +4,7 @@
 one application process. Open multiple connections to a local file.
 No database service or cloud account is required.
 
-The preview passed [functional qualification on Apple Silicon](MACOS.md)
+The v2.1.0 source passed [functional qualification on Apple Silicon](MACOS.md)
 on macOS 26.7.3 (virtual M1) and 27.2.1 (M5 Max). The two local APFS
 case-mode runs covered all eight feature combinations and 1,440 forced
 exits. All 92,880 acknowledged commits survived across those two runs.
@@ -39,6 +39,34 @@ use the extracted directory as the path, such as `../akidb-s-0.1.0`.
 The separate [macOS qualification kit](MACOS.md#ci-and-distribution-builds)
 contains an arm64 test utility and the four result files. Use it to
 inspect or repeat recovery checks on disposable data.
+
+### Platform coverage
+
+| Platform | Build covered by CI |
+| --- | --- |
+| macOS 26 Apple Silicon | SQLite WAL and Turso MVCC. The macOS suite also exercises system SQLite and the optional `macos-fullfsync` feature. |
+| Ubuntu 24.04 AMD64 | SQLite WAL and Turso MVCC. |
+| Windows x64 | The Windows workflow exercises bundled SQLite WAL with the MSVC toolchain. See the workflow result for the source revision you are using. |
+
+The Windows workflow applies to source revisions that include it. The
+released v2.1.0 archives and historical macOS receipts cover the earlier
+release. Windows Turso MVCC has no qualification in this workflow.
+
+On Windows, install the Rust MSVC toolchain and the Visual Studio C++
+build tools with a Windows SDK. Use the bundled SQLite profile from the
+package directory.
+
+```powershell
+cargo test --locked --release --target x86_64-pc-windows-msvc --no-default-features --features bundled
+cargo build --locked --release --target x86_64-pc-windows-msvc --no-default-features --features bundled --example qualification
+python scripts/qualify-windows.py --binary target/x86_64-pc-windows-msvc/release/examples/qualification.exe --sqlite3 (Get-Command sqlite3.exe).Source --output windows-qualification.json
+```
+
+The last command requires Python 3.9 or later and stock `sqlite3.exe` on
+`PATH`. It checks both the live WAL database and the standalone backup,
+uses disposable local databases, and writes a new JSON receipt. Use private
+directories on a local disk with appropriate Windows ACLs for application
+data and backups.
 
 ### Concurrent writes with Turso
 
@@ -131,8 +159,12 @@ logical log name by replacing the extension with `db-log`. Keep all live
 files together, including `-log`, `-wal` and `-shm` where present.
 
 Use ordinary filesystem paths. Both backends reject `file:` URIs and
-hard-linked main files on Unix. Use an absolute path or a `./` prefix
-for a literal filename starting with `file:`. MVCC also rejects symlinks to
+hard-linked main files on Unix and Windows. On Unix, use an absolute path
+or a `./` prefix for a literal filename starting with `file:`. Windows
+SQLite resolves local paths before opening, so different spellings of the
+same file use its WAL and shared-memory files. Use ordinary Windows
+filenames without alternate streams or trailing spaces or dots. The
+Windows SQLite path checks reject UNC and device paths. MVCC also rejects symlinks to
 the main file. If the main file is missing or empty, an existing journal
 blocks initialization so the application can recover it first. Nonempty
 files shorter than the minimum 512-byte page are rejected. Leave journals

@@ -23,6 +23,9 @@ thiserror = "2"
 turso = { version = "=0.8.4", optional = true, default-features = false }
 turso_parser = { version = "=0.8.4", optional = true, default-features = false }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
+
 [dev-dependencies]
 anyhow = "1"
 percent-encoding = "2"

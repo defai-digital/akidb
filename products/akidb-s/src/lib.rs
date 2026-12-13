@@ -15,6 +15,9 @@ const MIN_PAGE_SIZE: u64 = 512;
 mod snapshot;
 pub use snapshot::{backup, Error, Error as BackupError};
 
+#[cfg(windows)]
+mod windows;
+
 #[cfg(feature = "turso-preview")]
 mod exchange;
 #[cfg(feature = "turso-preview")]
@@ -31,6 +34,11 @@ pub fn open(path: impl AsRef<Path>) -> rusqlite::Result<rusqlite::Connection> {
     if !local_path(path) {
         return Err(rusqlite::Error::InvalidPath(path.to_owned()));
     }
+    #[cfg(windows)]
+    let resolved =
+        windows::resolve_path(path).map_err(|_| rusqlite::Error::InvalidPath(path.to_owned()))?;
+    #[cfg(windows)]
+    let path = resolved.as_path();
     let _initialization = check_sqlite_path(path)?;
     let connection = rusqlite::Connection::open_with_flags(
         path,
@@ -75,7 +83,7 @@ fn check_sqlite_path(path: &Path) -> rusqlite::Result<Option<MutexGuard<'static,
         metadata = path.metadata();
     }
     let safe = match metadata {
-        Ok(meta) if !regular_database(&meta) => false,
+        Ok(meta) if !regular_database(path, &meta) => false,
         // SQLite treats a one-byte file as empty. Preserve partial pages.
         Ok(meta) if meta.len() > 0 => meta.len() >= MIN_PAGE_SIZE,
         // Resolve an empty symlink target just as SQLite does for its WAL.
@@ -97,6 +105,10 @@ fn check_sqlite_path(path: &Path) -> rusqlite::Result<Option<MutexGuard<'static,
 // SQLite may enable URI interpretation at compile time even when the
 // caller omits SQLITE_OPEN_URI. Keep metadata checks and opens on one path.
 fn local_path(path: &Path) -> bool {
+    #[cfg(windows)]
+    if !windows::local_path(path) {
+        return false;
+    }
     !path.as_os_str().is_empty()
         && path != Path::new(":memory:")
         && !path.as_os_str().as_encoded_bytes().starts_with(b"file:")
@@ -104,9 +116,13 @@ fn local_path(path: &Path) -> bool {
 
 // An alternate hard link shares the main inode but gets its own journals.
 // After a crash this can silently expose an older database.
-fn regular_database(metadata: &std::fs::Metadata) -> bool {
+fn regular_database(_path: &Path, metadata: &std::fs::Metadata) -> bool {
     #[cfg(unix)]
     if std::os::unix::fs::MetadataExt::nlink(metadata) != 1 {
+        return false;
+    }
+    #[cfg(windows)]
+    if metadata.is_file() && !windows::has_one_link(_path) {
         return false;
     }
     metadata.is_file()

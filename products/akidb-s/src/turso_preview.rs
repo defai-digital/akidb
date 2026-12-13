@@ -268,7 +268,7 @@ pub(crate) fn database_path(path: &Path) -> Result<&str, Error> {
 
 pub(crate) fn check_mvcc_header(path: &Path) -> Result<(), Error> {
     let metadata = fs::symlink_metadata(path)?;
-    if !crate::regular_database(&metadata) || metadata.len() < crate::MIN_PAGE_SIZE {
+    if !crate::regular_database(path, &metadata) || metadata.len() < crate::MIN_PAGE_SIZE {
         return Err(Error::Unsupported(
             "expected a regular MVCC file with one link and at least one page",
         ));

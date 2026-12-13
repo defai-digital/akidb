@@ -44,10 +44,16 @@ pub fn run(name: &str, engine: Engine, phase: &str) -> Result<Value> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("crash.db");
     let watched = watched_file(engine, &path, phase)?;
-    let mut child = Command::new(env::current_exe()?)
+    let mut command = Command::new(env::current_exe()?);
+    command
         // The killed child cannot drop Turso's temporary database. Place
         // it under the parent's fixture so normal cleanup removes it too.
-        .env("TMPDIR", directory.path())
+        .env("TMPDIR", directory.path());
+    #[cfg(windows)]
+    command
+        .env("TMP", directory.path())
+        .env("TEMP", directory.path());
+    let mut child = command
         .args([name, "crash-child"])
         .arg(&path)
         .arg(phase)

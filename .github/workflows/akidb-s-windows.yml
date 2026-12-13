@@ -1,0 +1,77 @@
+name: AkiDB-S Windows
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'products/akidb-s/**'
+      - '.github/workflows/akidb-s-windows.yml'
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'products/akidb-s/**'
+      - '.github/workflows/akidb-s-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sqlite-windows:
+    name: SQLite WAL (Windows x64)
+    runs-on: windows-2025
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: products/akidb-s
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Download the pinned stock SQLite CLI
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'sqlite-tools-win-x64-3550000.zip'
+          $directory = Join-Path $env:RUNNER_TEMP 'akidb-s-sqlite'
+          Invoke-WebRequest -Uri 'https://sqlite.org/2026/sqlite-tools-win-x64-3550000.zip' -OutFile $archive
+          # SHA3-256 from https://sqlite.org/download.html for this release.
+          $actual = python -c 'import hashlib, sys; print(hashlib.sha3_256(open(sys.argv[1], "rb").read()).hexdigest())' $archive
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '44f171f4e6a60b71f07863c30047862cf0a0d0dc980e9db2c11bb14ed447d890') {
+            throw 'SQLite tool archive checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $directory
+          $sqlite = Join-Path $directory 'sqlite3.exe'
+          if (-not (Test-Path -LiteralPath $sqlite -PathType Leaf)) { throw 'Missing sqlite3.exe' }
+          "AKIDB_S_SQLITE3=$sqlite" >> $env:GITHUB_ENV
+
+      - name: Lint and test bundled SQLite
+        shell: pwsh
+        run: |
+          cargo clippy --locked --target x86_64-pc-windows-msvc --all-targets --no-default-features --features bundled -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --release --target x86_64-pc-windows-msvc --no-default-features --features bundled
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run the Windows x64 qualification suite
+        shell: pwsh
+        run: |
+          cargo build --locked --release --target x86_64-pc-windows-msvc --no-default-features --features bundled --example qualification
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+          $binary = Join-Path $target 'x86_64-pc-windows-msvc/release/examples/qualification.exe'
+          $receipt = Join-Path $env:RUNNER_TEMP 'akidb-s-windows.json'
+          python scripts/qualify-windows.py --binary $binary --sqlite3 $env:AKIDB_S_SQLITE3 --output $receipt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akidb-s-windows-${{ github.sha }}
+          path: ${{ runner.temp }}/akidb-s-windows.json
+          if-no-files-found: error
