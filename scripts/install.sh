@@ -75,8 +75,9 @@ curl -fsSL "${ARCHIVE_URL}.sha256" -o "$WORK/expected.sha256" ||
 
 EXPECTED="$(cut -d' ' -f1 <"$WORK/expected.sha256" | head -n 1)"
 ACTUAL="$(sha256_of "$WORK/$ARCHIVE_NAME")"
-[ -n "$EXPECTED" ] && [ "$EXPECTED" = "$ACTUAL" ] ||
+if [ -z "$EXPECTED" ] || [ "$EXPECTED" != "$ACTUAL" ]; then
   fail "SHA-256 mismatch for ${ARCHIVE_NAME} (expected '${EXPECTED}', got '${ACTUAL}'); nothing was installed"
+fi
 echo "SHA-256 verified."
 
 # Refuse archives that could write outside the target directory.

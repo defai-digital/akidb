@@ -273,7 +273,7 @@ jobs:
   # Documentation
   docs:
     name: Documentation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -413,7 +413,7 @@ jobs:
   # Test ingestion orchestrator crate
   test-ingestion:
     name: Test Ingestion Orchestrator
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
