@@ -1,13 +1,13 @@
 # AkiDB-S
 
-**0.2.0 Rust preview · AkiDB v2.2.0.** AkiDB-S embeds transactional SQL in
+**0.2.1 Rust preview · AkiDB v2.2.1.** AkiDB-S embeds transactional SQL in
 one application process. Open multiple connections to a local file.
 No database service or cloud account is required.
 
-This release adds Windows x64 builds for both backends. It fixes WAL
-selection through NTFS short names and supports snapshot directories
-containing apostrophes or long generated paths. See the
-[platform coverage and downloads](#platform-coverage).
+This release adds Windows x64 builds for both backends, fixes WAL selection
+through NTFS short names and handles long snapshot paths and apostrophes.
+It also fixes reopening a database after an [interrupted checkpoint](#interrupted-checkpoints).
+See [platform coverage and downloads](#platform-coverage).
 
 Physical power loss, shared network storage, and writers in
 separate processes remain outside the tested scope. Keep a verified
@@ -27,24 +27,24 @@ isolation, recovery, and throughput.
 
 ## Install and run
 
-Download the [0.2.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz)
-or use `products/akidb-s/` from [AkiDB v2.2.0](https://github.com/defai-digital/akidb/releases/tag/v2.2.0).
-Verify the [source checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz.sha256) before extracting the archive.
+Download the [0.2.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz)
+or use `products/akidb-s/` from [AkiDB v2.2.1](https://github.com/defai-digital/akidb/releases/tag/v2.2.1).
+Verify the [source checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz.sha256) before extracting the archive.
 Building the default profile requires Rust, a C compiler, and libclang.
 Run `cargo test --locked` in the directory containing the package's
 `Cargo.toml`.
 
 The examples use a Cargo path dependency and assume your app and the
 `akidb` checkout are sibling directories. For the standalone archive,
-use the extracted directory as the path, such as `../akidb-s-0.2.0`.
+use the extracted directory as the path, such as `../akidb-s-0.2.1`.
 
 ### Platform coverage
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
-| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-macos-arm64.zip.sha256) |
-| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-linux-amd64.zip.sha256) |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
 checksums and `qualification.json` for that binary. Put stock `sqlite3`
@@ -261,6 +261,27 @@ before adoption. The Rust drivers expose distinct APIs. SQLite extensions,
 C ABI compatibility and multiple application processes are outside this
 profile.
 
+### Interrupted checkpoints
+
+If an application stops during a Turso checkpoint, keep the main file,
+`-log` and `-wal` together. Do not delete a journal, even if it is empty.
+With the application stopped, preserve a copy of the entire directory.
+Reopen the original path with `Database::open` in 0.2.1 or later.
+
+Turso 0.8.4 can report a missing logical log header if the process stops
+after it empties the logical log but before it clears the WAL. For this
+specific error, AkiDB-S checks that the logical log exists and is empty,
+the WAL contains one complete checkpoint, and every page image already
+matches the main file. Only then does Turso complete recovery. An absent
+log, a torn header or a page mismatch cannot trigger this fallback. If
+opening still fails, preserve the files and restore a verified backup to
+a new path.
+
+The library serializes native database opens in the process to isolate
+the temporary recovery handle. Connections and transactions on an open
+database keep their normal concurrency. The [macOS report](MACOS.md#interrupted-checkpoint-regression)
+describes the original failure and the regression tests.
+
 ## Qualification
 
 The [macOS](MACOS.md) and [Windows](WINDOWS.md) records cover SQL behavior,
@@ -271,7 +292,7 @@ Turso MVCC and SQLite WAL. SQLite BEGIN CONCURRENT and HC-tree are
 comparison builds only.
 
 This package has its own Cargo workspace and lockfile. Start in
-`products/akidb-s/` or the extracted `akidb-s-0.2.0/` directory with
+`products/akidb-s/` or the extracted `akidb-s-0.2.1/` directory with
 `sqlite3` on the search path. Each probe records the stock tool's
 result in JSON. For Turso, the expected
 `stock_sqlite_tool.status` is `failed` on a native file, and

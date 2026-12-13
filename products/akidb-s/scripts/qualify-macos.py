@@ -87,6 +87,10 @@ def profile(features, cycles):
                 "sqlite_backup_is_a_single_main_database_even_with_attached_and_temp_tables"}
     if "turso-preview" in features:
         required.update({"differential::mixed_batches_match_sqlite_after_every_commit_and_rollback",
+                         "reopen_after_log_truncate_before_wal_truncate",
+                         "recover_checkpoint_across_imported_page_sizes",
+                         "reject_ambiguous_checkpoint_files_without_rewriting_them",
+                         "concurrent_openers_only_receive_normal_checkpoint_handles",
                          "scoped_transactions_finish_before_prepared_statements_can_be_reused",
                          "indexed_wal_records_and_deleted_ids_survive_the_complete_exchange"})
     require(required.issubset(names), f"missing tests {required.difference(names)}")

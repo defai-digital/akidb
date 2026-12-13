@@ -1,7 +1,7 @@
 #!/bin/sh
 # Print a Homebrew formula for a published AkiDB release.
 #
-#   scripts/render-homebrew-formula.sh v2.2.0 > Formula/akidb.rb
+#   scripts/render-homebrew-formula.sh v2.2.1 > Formula/akidb.rb
 #
 # Run it after the release workflow has published the archives, then commit the
 # output to the tap repository. It reads the archive URLs from the release and
@@ -22,10 +22,10 @@ fail() {
   exit 1
 }
 
-[ -n "$TAG" ] || fail "usage: $0 <release-tag>, for example v2.2.0"
+[ -n "$TAG" ] || fail "usage: $0 <release-tag>, for example v2.2.1"
 case "$TAG" in
   v[0-9]*) ;;
-  *) fail "release tag must look like v2.2.0" ;;
+  *) fail "release tag must look like v2.2.1" ;;
 esac
 command -v curl >/dev/null 2>&1 || fail "curl is required"
 

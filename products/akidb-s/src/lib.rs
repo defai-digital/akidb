@@ -19,6 +19,8 @@ pub use snapshot::{backup, Error, Error as BackupError};
 mod windows;
 
 #[cfg(feature = "turso-preview")]
+mod checkpoint;
+#[cfg(feature = "turso-preview")]
 mod exchange;
 #[cfg(feature = "turso-preview")]
 pub mod turso_preview;

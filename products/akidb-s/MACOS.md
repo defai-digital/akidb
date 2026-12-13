@@ -1,6 +1,6 @@
 # AkiDB-S macOS qualification
 
-**AkiDB-S 0.2.0 Rust preview · AkiDB v2.2.0.** The Apple Silicon checks
+**AkiDB-S 0.2.1 Rust preview · AkiDB v2.2.1.** The Apple Silicon checks
 cover transactional SQL, concurrent writes, backup, migration and recovery
 in one application process. For the earlier release's measurements and
 four archived reports, see the [v2.1.0 record](https://github.com/defai-digital/akidb/blob/v2.1.0/products/akidb-s/MACOS.md).
@@ -12,33 +12,33 @@ test inventory and configuration matched across the two filesystems.
 
 | APFS volume | Feature sets | Test executions | SIGKILL runs | Acknowledged commits recovered | Incomplete journal copies verified |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Case-insensitive | 8 | 304 | 960 | 61,920 | 720 |
-| Case-sensitive | 8 | 304 | 480 | 30,960 | 360 |
-| Combined | 8 on each | 608 | 1,440 | 92,880 | 1,080 |
+| Case-insensitive | 8 | 320 | 960 | 61,920 | 720 |
+| Case-sensitive | 8 | 320 | 480 | 30,961 | 360 |
+| Combined | 8 on each | 640 | 1,440 | 92,881 | 1,080 |
 
 All acknowledged commits survived. No open transaction leaked into a
-recovered database. Of the 360 kills after journal growth without a commit
-acknowledgement, 120 recovered the final transaction in full and 240
+recovered database. Of the 359 kills after journal growth without a commit
+acknowledgement, 119 recovered the final transaction in full and 240
 recovered none of it. No partial transaction was observed. All 1,080
 deliberately incomplete appends were rejected on the copies.
 
 Each volume ran all combinations of bundled or system SQLite, Turso enabled
 or disabled, and `macos-fullfsync` enabled or disabled. The four dual-engine
-profiles ran 53 tests each and the four SQLite-only profiles ran 23 each.
+profiles ran 57 tests each and the four SQLite-only profiles ran 23 each.
 No tests were ignored. Across both volumes, the workload checks also
 confirmed 14,400 committed writes and 1,200 reads.
 
 | Verification input or receipt | SHA-256 |
 | --- | --- |
-| Source manifest | `6635dbd6ea716a1b30cfd6089a37f1bbf0433b6a2ad801aa9c458134d159cd6d` |
-| Local default executable | `86d0832284fee16f4fd099209f5338ca459fbea4a3e3ad4cf9ee36129829ea90` |
-| Case-insensitive receipt | `54fcdfc92e29756e4ffbccfc0c43371b3fad69b7bf5e15dac08579b3d10cef33` |
-| Case-sensitive receipt | `d37e854aca0bc84d44fca46336654d24e1069f1b603ed4ec7f61ebad27b68f51` |
+| Source manifest | `b2c10936d615156c1bcb91dce2f4f9ef4e0f9aaa4808bd1f05ed4919d61715a1` |
+| Local default executable | `295e92944b06a5f4d26aca74f3b28f580668b8a648668bd00179262f0e785cd3` |
+| Case-insensitive receipt | `1fbf5e545da276bb5777c8e0929091a29b5dd346171bf958c7f5eab9ce2e8d40` |
+| Case-sensitive receipt | `b92755c81cb23b85bdd8dfe08fcb1729dd418494618df9f01ecba3c69db06434` |
 
 ## CI and distribution builds
 
 The macOS 26 CI job runs the full eight-profile suite with at least three
-cycles per engine and recovery phase. The [Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-macos-arm64.zip)
+cycles per engine and recovery phase. The [Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-macos-arm64.zip)
 ships a separate build of the default dual-engine utility. Its
 `qualification.json` ties the executable hash and Git revision to the
 probe results, four recovery phases and concurrent workloads. It uses
@@ -51,7 +51,7 @@ stock SQLite CLI. To embed the library, use the [Rust source](README.md#install-
 
 ## Scope
 
-The subject is the AkiDB-S 0.2.0 Rust preview for a single process with
+The subject is the AkiDB-S 0.2.1 Rust preview for a single process with
 multiple connections on a local Mac. The two backends are SQLite WAL and
 the embedded Turso 0.8.4 MVCC engine. The checks exercise database files
 owned by the application. They make no network or cloud database calls.
@@ -73,7 +73,7 @@ Apple notarization remain outside this qualification.
 
 On an Apple Silicon Mac with Rust, Xcode command line tools, libclang, and
 Python 3.9 or newer, start in the AkiDB-S package directory. This is
-`products/akidb-s/` in the repository or the extracted `akidb-s-0.2.0/`.
+`products/akidb-s/` in the repository or the extracted `akidb-s-0.2.1/`.
 
 ```sh
 python3 scripts/qualify-macos.py --cycles 20
@@ -177,9 +177,41 @@ MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
   correctness checks. The harness uses a zero busy timeout to observe
   conflicts. Library sessions default to five seconds.
 
+## Interrupted checkpoint regression
+
+The [v2.2.0 packaging job](https://github.com/defai-digital/akidb/actions/runs/49176857919/job/151280348060)
+failed on macOS when the Turso child stopped after syncing the main file
+and emptying the logical log, just before clearing the WAL. The driver
+reported `WAL has committed frames but logical log header is missing`.
+The tag did not produce a GitHub Release.
+
+The 0.2.1 opener handles this state only after checking that the WAL
+pages match the main file. A temporary Turso handle completes recovery.
+Subsequent sessions use the normal checkpoint protocol. See the
+[file handling instructions](README.md#interrupted-checkpoints).
+
+On the M5 Max, a separate stress run watched for the logical log to
+reach zero and stopped the child before WAL truncation. Of 201 attempts,
+200 captured the target state, 100 with each build. The fixed opener
+recovered those 200 images and the three original local reproductions.
+Each image contained 65 acknowledged transactions. All 203 passed
+checks of the 128 ledger rows, the full 2 MiB payload, integrity, a new
+write and a second reopen. These counts are separate from the APFS totals.
+
+Four deterministic tests recreate the file state using a passive
+checkpoint on a separate database. They cover multiple transactions,
+all eight supported page sizes, four concurrent openers, a subsequent
+write, and refusal of missing, damaged, hard-linked or mismatched files.
+All four passed 100 consecutive local runs. Reproduce them from the SQL
+package directory with the following command.
+
+```sh
+cargo test --locked --release --test checkpoint
+```
+
 ## Extended observations
 
-In separate 0.2.0 release builds on the same Mac, both bundled and
+In separate 0.2.1 release builds on the same Mac, both bundled and
 system SQLite matched MVCC on 20,000 transaction batches each. Each
 pair committed 14,635 and rejected 5,365 at matching statement positions.
 The indexed migration preserved 50,000 articles, 50,000 linked rows and
@@ -196,8 +228,8 @@ volume, using the bundled SQLite build.
 
 | Backend | Default median | With `macos-fullfsync` |
 | --- | ---: | ---: |
-| SQLite WAL | 0.039 ms | 3.889 ms |
-| Turso MVCC | 0.153 ms | 8.018 ms |
+| SQLite WAL | 0.045 ms | 4.050 ms |
+| Turso MVCC | 0.089 ms | 8.002 ms |
 
 These timings come from one host with other checks running. Measure the
 application workload before selecting the extra synchronization option.

@@ -8,7 +8,7 @@
 # verified before anything is extracted or run.
 #
 # Environment:
-#   AKIDB_VERSION      release tag to install (default: latest), e.g. v2.2.0
+#   AKIDB_VERSION      release tag to install (default: latest), e.g. v2.2.1
 #   AKIDB_INSTALL_DIR  install prefix (default: $HOME/.akidb)
 #   AKIDB_REPO         GitHub owner/name (default: defai-digital/akidb)
 #   AKIDB_API_URL      release API base, for mirrors and tests

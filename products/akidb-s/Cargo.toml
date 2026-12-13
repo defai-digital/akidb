@@ -1,6 +1,6 @@
 [package]
 name = "akidb-s"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "AkiDB embedded SQL preview and engine qualification"
@@ -13,10 +13,11 @@ publish = false
 default = ["bundled", "turso-preview"]
 bundled = ["rusqlite/bundled"]
 macos-fullfsync = []
-turso-preview = ["dep:futures-timer", "dep:turso", "dep:turso_parser"]
+turso-preview = ["dep:futures-timer", "dep:futures-util", "dep:turso", "dep:turso_parser"]
 
 [dependencies]
 futures-timer = { version = "3", optional = true }
+futures-util = { version = "0.3.34", optional = true, default-features = false, features = ["std"] }
 rusqlite = { version = "0.44", default-features = false, features = ["backup", "cache"] }
 tempfile = "3.27"
 thiserror = "2"

@@ -1,6 +1,6 @@
 # AkiDB-S engine evaluation
 
-The [0.2.0 Rust preview](README.md) embeds SQLite WAL and Turso MVCC.
+The [0.2.1 Rust preview](README.md) embeds SQLite WAL and Turso MVCC.
 The [macOS](MACOS.md) and [Windows](WINDOWS.md) records describe the
 platform tests. This page retains the original engine comparison from
 2026-12-13. Its timings apply to those specific builds and workloads.
@@ -13,6 +13,12 @@ overlapping same-row update, recovered acknowledged writes and produced a
 restorable native backup. The SQLite WAL backend provides direct access
 to the working file with stock SQLite tools. SQLite BEGIN CONCURRENT
 and HC-tree were evaluated only for comparison.
+
+A [later packaging run](https://github.com/defai-digital/akidb/actions/runs/49176857919)
+exposed a narrow recovery failure during checkpoint on macOS. AkiDB-S
+0.2.1 adds a guarded reopen for this case. See the
+[reproduction and results](MACOS.md#interrupted-checkpoint-regression).
+The comparative timings below predate this change.
 
 ## Behavior
 
@@ -119,7 +125,7 @@ latency and scheduling. They do not set a release throughput threshold.
 ## Reproduce
 
 Run from the AkiDB-S package directory, either `products/akidb-s/` in the
-repository or the extracted `akidb-s-0.2.0/`. Each invocation creates temporary files and
+repository or the extracted `akidb-s-0.2.1/`. Each invocation creates temporary files and
 writes JSON to standard output. `AKIDB_S_SQLITE3` can select a specific
 stock CLI. A missing tool appears as `tool_not_installed` in the report.
 The CI checks require successful read-only checks of the SQLite backup

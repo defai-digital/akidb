@@ -1,10 +1,10 @@
 # AkiDB-S on Windows x64
 
-AkiDB-S 0.2.0 runs in one application process with multiple connections
-on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz)
-for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip)
+AkiDB-S 0.2.1 runs in one application process with multiple connections
+on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz)
+for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip)
 to check a machine without building Rust. The ZIP contains an unsigned
-MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip.sha256) before extraction.
+MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip.sha256) before extraction.
 
 For the ZIP, put stock `sqlite3.exe` on `PATH` and run the following
 commands from the extracted directory in PowerShell.
@@ -28,7 +28,7 @@ SQLite-only build omits this dependency.
 
 For the functional checks, put Python 3.9 or later and stock x64
 `sqlite3.exe` on `PATH`. From `products/akidb-s/` or the extracted
-`akidb-s-0.2.0/` directory, run the following in PowerShell.
+`akidb-s-0.2.1/` directory, run the following in PowerShell.
 Choose `default` for both engines or `bundled` for SQLite alone.
 
 ```powershell
@@ -69,12 +69,25 @@ cargo test --locked --release --no-fail-fast --target x86_64-pc-windows-msvc `
 if ($LASTEXITCODE -ne 0) { throw 'Extended tests failed' }
 ```
 
-## Native results
+## Checkpoint recovery in 0.2.1
 
-These extended tests used the [pre-release revision](https://github.com/defai-digital/akidb/commit/038640946ea876642eb082e74a9ecc404d23a21e)
-before the package version bump. Its Rust sources, examples and tests
-match 0.2.0. The manifest hashes below include the earlier Cargo version.
-The release ZIP records the results of a separate Windows Server 2025 build.
+The default build includes four regression tests for the
+[interrupted checkpoint fix](README.md#interrupted-checkpoints).
+To run these tests separately, use the following PowerShell command.
+
+```powershell
+cargo test --locked --release --target x86_64-pc-windows-msvc --test checkpoint
+```
+
+The Windows Server 2025 build runs the default test suite before packaging.
+The ZIP's `qualification.json` contains the recovery and workload results
+for the packaged executable.
+
+## Earlier Windows 11 results
+
+These extended tests used [revision 0386409](https://github.com/defai-digital/akidb/commit/038640946ea876642eb082e74a9ecc404d23a21e).
+They cover the Windows path fixes and predate the 0.2.1 checkpoint fix.
+The manifest hashes below refer to that earlier build.
 
 The 2026-12-13 UTC run used Windows 11 Pro build 26300.10251 on an AMD
 Ryzen 7 5825U, local NTFS, Rust 1.99.0 MSVC, libclang 19.1.5, Python

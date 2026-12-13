@@ -58,11 +58,12 @@ dependencies = [
 
 [[package]]
 name = "akidb-s"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "futures-executor",
  "futures-timer",
+ "futures-util",
  "percent-encoding",
  "rusqlite",
  "serde_json",

@@ -2,11 +2,12 @@
 
 **Cited context for AI agents, DuckDB analytics for AX BI, and embedded SQL for Rust applications.**
 
-[AkiDB v2.2.0](https://github.com/defai-digital/akidb/releases/tag/v2.2.0)
-adds Windows x64 support to the AkiDB-S Rust preview and ships SQL
-diagnostics for Windows, macOS and Linux. It also includes the AkiDB-R
-command line tools and the AkiDB-A rollup package. All three share an
-Apache-2.0 license.
+[AkiDB v2.2.1](https://github.com/defai-digital/akidb/releases/tag/v2.2.1)
+adds Windows x64 support to AkiDB-S and fixes recovery after an
+[interrupted Turso checkpoint](products/akidb-s/README.md#interrupted-checkpoints).
+It ships SQL diagnostics for Windows, macOS and Linux, the AkiDB-R command
+line tools and the AkiDB-A rollup package. All three share an Apache-2.0
+license.
 
 [Choose a product](#choose-a-product) · [Try AkiDB-R](#try-akidb-r) · [Try AkiDB-S](#try-akidb-s) · [Releases](https://github.com/defai-digital/akidb/releases) · [Documentation](docs/README.md)
 
@@ -16,7 +17,7 @@ Apache-2.0 license.
 | --- | --- | --- |
 | [AkiDB-R](products/akidb-r/README.md) | Combines vector, keyword, and bounded graph retrieval for small-to-mid-sized RAG workloads. | [Docker on Linux AMD64](docs/platform/SUPPORT.md#delivery-and-deployment-matrix). Native archives for Apple Silicon and Ubuntu AMD64. |
 | [AkiDB-A](products/akidb-a/README.md) | Generates DuckDB SQL for detail counts, subtotals, and totals in one query. | Single-node Node.js package. The AX BI owner compatibility test passed. Production routing is planned. |
-| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | Rust 0.2.0 preview for [Windows x64, Apple Silicon and Ubuntu AMD64](products/akidb-s/README.md#platform-coverage). |
+| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | Rust 0.2.1 preview for [Windows x64, Apple Silicon and Ubuntu AMD64](products/akidb-s/README.md#platform-coverage). |
 
 ## Try AkiDB-R
 
@@ -38,8 +39,8 @@ the MCP `pack` tool.
 
 ## Try AkiDB-S
 
-**Embed SQL in a Rust app.** Download the [0.2.0 source package](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz)
-and use `akidb-s-0.2.0/` as a Cargo path dependency. The
+**Embed SQL in a Rust app.** Download the [0.2.1 source package](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz)
+and use `akidb-s-0.2.1/` as a Cargo path dependency. The
 [Rust guide](products/akidb-s/README.md#install-and-run) includes examples
 for both engines and [Windows build instructions](products/akidb-s/WINDOWS.md).
 

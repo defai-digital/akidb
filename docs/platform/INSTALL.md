@@ -2,29 +2,34 @@
 
 The release workflow builds, tests, and attests the AkiDB-R archives for
 macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See [platform support](SUPPORT.md)
-for deployment options. The v2.2.0 archives also contain the
+for deployment options. The v2.2.1 archives also contain the
 [AkiDB-A package](../../products/akidb-a/README.md) and
-[AkiDB-S 0.2.0 Rust preview](../../products/akidb-s/README.md) under `products/`.
+[AkiDB-S 0.2.1 Rust preview](../../products/akidb-s/README.md) under `products/`.
 Use the package guides to add these libraries to an application.
 
 ## AkiDB-S for Rust
 
-For embedded SQL alone, use the [standalone source package](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz).
+Use v2.2.1 or later. The v2.2.0 tag failed a macOS checkpoint recovery
+test before publication. If you built that tag from source, keep the
+database and its journals together and follow the
+[recovery guidance](../../products/akidb-s/README.md#interrupted-checkpoints).
+
+For embedded SQL alone, use the [standalone source package](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz).
 Extract it and follow the [Cargo examples](../../products/akidb-s/README.md#install-and-run)
-from `akidb-s-0.2.0/`. The [Windows build guide](../../products/akidb-s/WINDOWS.md)
+from `akidb-s-0.2.1/`. The [Windows build guide](../../products/akidb-s/WINDOWS.md)
 covers MSVC prerequisites and both feature sets.
 
 To test without a Rust toolchain, choose a [diagnostic ZIP](../../products/akidb-s/README.md#platform-coverage).
 Each ZIP includes the native utility, a JSON report, checksums and `RUN.md`.
 The install script below installs the AkiDB-R CLI on macOS or Linux.
 
-Download the matching `.sha256` file from [v2.2.0](https://github.com/defai-digital/akidb/releases/tag/v2.2.0).
+Download the matching `.sha256` file from [v2.2.1](https://github.com/defai-digital/akidb/releases/tag/v2.2.1).
 In a fresh download directory, run `shasum -a 256 -c *.sha256` on macOS
 or `sha256sum -c *.sha256` on Linux. In Windows PowerShell, check the ZIP
 before extraction.
 
 ```powershell
-$file = 'akidb-s-0.2.0-windows-x64.zip'
+$file = 'akidb-s-0.2.1-windows-x64.zip'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
     throw 'AkiDB-S checksum mismatch'
@@ -48,7 +53,7 @@ re-pointing the link.
 
 | Variable | Meaning |
 | --- | --- |
-| `AKIDB_VERSION` | Release tag, for example `v2.2.0` (default: latest) |
+| `AKIDB_VERSION` | Release tag, for example `v2.2.1` (default: latest) |
 | `AKIDB_INSTALL_DIR` | Install prefix (default: `~/.akidb`) |
 | `AKIDB_REPO` | GitHub `owner/name` (default: `defai-digital/akidb`) |
 | `AKIDB_API_URL` | Release API base, for mirrors and tests |
@@ -64,7 +69,7 @@ server, MCP server, and CLI are subcommands of it.
 with both archive URLs and their published SHA-256 values:
 
 ```bash
-scripts/render-homebrew-formula.sh v2.2.0 > Formula/akidb.rb
+scripts/render-homebrew-formula.sh v2.2.1 > Formula/akidb.rb
 ```
 
 Run it after the release workflow finishes, then commit the result to the

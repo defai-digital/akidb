@@ -44,7 +44,7 @@ impl Database {
         let canonical = Path::new(filename).canonicalize()?;
         #[cfg(windows)]
         let filename = database_path(&canonical)?;
-        let database = Self(turso::Builder::new_local(filename).build().await?);
+        let database = Self(crate::checkpoint::open(filename).await?);
         let connection = database.connect().await?;
         let mode = connection
             .prepare("PRAGMA journal_mode")
