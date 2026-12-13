@@ -88,18 +88,40 @@ jobs:
       - run: cargo clippy --locked --all-targets --no-default-features --features bundled -- -D warnings
       - run: cargo test --locked --all-features
       - run: cargo test --locked --no-default-features --features bundled
+      - name: Qualify Apple Silicon release builds and recovery
+        if: runner.os == 'macOS'
+        run: |
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          python3 scripts/qualify-macos.py --cycles 3 --output "$RUNNER_TEMP/akidb-s-macos.json"
+      - name: Keep the macOS qualification receipt
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: akidb-s-macos-${{ github.sha }}
+          path: ${{ runner.temp }}/akidb-s-macos.json
+          if-no-files-found: error
       - name: Check isolation, backup, SQLite interoperability and recovery
+        if: runner.os == 'Linux'
         shell: bash
         run: |
           cargo build --locked --example qualification
           runner="${CARGO_TARGET_DIR:-target}/debug/examples/qualification"
           for engine in sqlite turso; do
             "$runner" "$engine" probe | tee "$RUNNER_TEMP/$engine-probe.json"
-            "$runner" "$engine" recover | tee "$RUNNER_TEMP/$engine-recovery.json"
+            for phase in pending commit committed checkpoint; do
+              result="$RUNNER_TEMP/$engine-recovery-$phase.json"
+              "$runner" "$engine" recover "$phase" | tee "$result"
+              jq -e --arg phase "$phase" '
+                (if $phase == "checkpoint" or .operation_completion_witness then 1 else 0 end) as $extra
+                | .phase == $phase and .integrity == "ok"
+                  and .acknowledged_commits_recovered == (64 + $extra)
+                  and .acknowledged_rows_recovered == (128 * (1 + $extra))
+                  and .uncommitted_changes_visible == false and .post_recovery_write == "pass"
+                  and ($phase != "committed" or
+                    (.operation_completion_witness and (.verified_journal_prefix_bytes | length) == 3))
+              ' "$result"
+            done
             "$runner" "$engine" benchmark 4 20 | tee "$RUNNER_TEMP/$engine-workloads.json"
-            jq -e '.integrity == "ok" and .acknowledged_commits_recovered == 64
-              and .acknowledged_rows_recovered == 128 and .uncommitted_changes_visible == false
-              and .post_recovery_write == "pass"' "$RUNNER_TEMP/$engine-recovery.json"
             jq -e 'length == 3 and all(.[]; .writes.committed == 80)
               and .[2].workload == "Mixed" and .[2].reads.committed == 20' "$RUNNER_TEMP/$engine-workloads.json"
           done

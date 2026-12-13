@@ -12,6 +12,7 @@ publish = false
 [features]
 default = ["bundled", "turso-preview"]
 bundled = ["rusqlite/bundled"]
+macos-fullfsync = []
 turso-preview = ["dep:futures-timer", "dep:turso", "dep:turso_parser"]
 
 [dependencies]

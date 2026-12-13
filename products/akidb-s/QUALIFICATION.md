@@ -1,5 +1,10 @@
 # AkiDB-S engine evaluation
 
+See [macOS functional qualification](MACOS.md) for the subsequent
+Apple Silicon tests, including the new recovery phases and optional
+`macos-fullfsync` profile. The measurements below describe the original
+engine comparison.
+
 ## Decision
 
 Use the pinned Turso 0.8.4 Rust driver for the concurrent preview. It

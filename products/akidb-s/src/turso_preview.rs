@@ -2,16 +2,19 @@
 
 use crate::{exchange::initialize, Error};
 use std::{
+    collections::{HashMap, HashSet},
     fs,
     io::{ErrorKind, Read},
     path::Path,
     time::Duration,
 };
 pub use turso;
-use turso::{transaction::TransactionBehavior, BatchStatement, IntoParams};
+use turso::{params::Params, transaction::TransactionBehavior, BatchStatement, IntoParams, Value};
 use turso_parser::{
     ast::{Cmd, Stmt},
+    lexer::Lexer,
     parser::Parser,
+    token::TokenType,
 };
 
 /// Share this handle between workers and open a connection per session.
@@ -49,15 +52,18 @@ impl Database {
 
     /// Open a session for the current schema. Transaction guards use
     /// `BEGIN IMMEDIATE` if any table has foreign keys, and `BEGIN CONCURRENT`
-    /// otherwise. Reconnect workers after schema migrations.
+    /// otherwise. Reconnect workers after schema migrations. Explicitly finish
+    /// native guards before reusing statements. The pinned driver's deferred
+    /// rollback is bypassed by prepared statements after a guard is dropped.
+    /// Prefer [`Self::with_transaction`] for read/modify/write operations.
     pub async fn connect(&self) -> turso::Result<turso::Connection> {
         Ok(self.session().await?.0)
     }
 
     async fn session(&self) -> turso::Result<(turso::Connection, TransactionBehavior)> {
         let mut connection = self.0.connect()?;
-        connection.busy_timeout(Duration::from_secs(5))?;
-        connection.execute("PRAGMA synchronous = FULL", ()).await?;
+        connection.busy_timeout(crate::BUSY_TIMEOUT)?;
+        configure_sync(&connection).await?;
         connection.execute("PRAGMA foreign_keys = ON", ()).await?;
         // Snapshot isolation alone allows a parent delete and child insert
         // to pass their checks against different snapshots and both commit.
@@ -80,8 +86,30 @@ impl Database {
         Ok((connection, behavior))
     }
 
+    /// Run a read/modify/write decision once on a fresh session. Commit on
+    /// success and roll back on error. The callback must not issue transaction
+    /// control SQL or share the session or statements outside its scope.
+    pub async fn with_transaction<T>(
+        &self,
+        run: impl AsyncFnOnce(&turso::Connection) -> turso::Result<T>,
+    ) -> turso::Result<T> {
+        let mut connection = self.connect().await?;
+        let transaction = connection.transaction().await?;
+        // Keep the guard through COMMIT so even a deferred-constraint failure
+        // is rolled back explicitly. Drop alone schedules a rollback which
+        // prepared statements on the same native session can bypass.
+        let result = match run(&transaction).await {
+            Ok(value) => transaction.execute("COMMIT", ()).await.map(|_| value),
+            Err(error) => Err(error),
+        };
+        // finish() rolls back only if the transaction is still active.
+        transaction.finish().await?;
+        result
+    }
+
     /// Commit one transaction of `(sql, params)` pairs. Use one
     /// INSERT, UPDATE or DELETE per pair and `()` for no parameters.
+    /// Supply every binding exactly once. Use explicit NULL for absent data.
     /// Retry only contention, replaying the entire batch with a fresh snapshot.
     /// A retry limit of zero gives the caller the first conflict.
     pub async fn write_batch<S: Into<String>, P: IntoParams>(
@@ -138,6 +166,13 @@ impl Database {
     }
 }
 
+pub(crate) async fn configure_sync(connection: &turso::Connection) -> turso::Result<()> {
+    connection.execute("PRAGMA synchronous = FULL", ()).await?;
+    #[cfg(all(target_os = "macos", feature = "macos-fullfsync"))]
+    connection.execute("PRAGMA fullfsync = ON", ()).await?;
+    Ok(())
+}
+
 // The native batch driver prepares only the first statement in each string.
 // Parse with the matching dialect so trailing SQL cannot silently disappear.
 fn checked_statement(sql: String, params: impl IntoParams) -> turso::Result<BatchStatement> {
@@ -156,7 +191,64 @@ fn checked_statement(sql: String, params: impl IntoParams) -> turso::Result<Batc
             "expected a single INSERT, UPDATE or DELETE".into(),
         ));
     }
+    let params = params.into_params()?;
+    validate_bindings(&sql, &params)?;
     BatchStatement::new(sql, params)
+}
+
+// The native driver silently substitutes NULL for unbound slots and NaN.
+// Its Rust Statement API does not expose parameter metadata. Use the same
+// lexer and slot numbering as the pinned parser, including repeated names.
+fn validate_bindings(sql: &str, params: &Params) -> turso::Result<()> {
+    let numbered = |key: &[u8]| {
+        let digits = key.strip_prefix(b"?")?;
+        std::str::from_utf8(digits)
+            .ok()?
+            .parse::<usize>()
+            .ok()
+            .filter(|index| (1..=250_000).contains(index))
+    };
+    let mut highest = 0;
+    let mut names = HashMap::new();
+    let mut required = HashSet::new();
+    let named = matches!(params, Params::Named(_));
+    for token in Lexer::new(sql.as_bytes()) {
+        let token = token.map_err(|err| turso::Error::Misuse(err.to_string()))?;
+        if token.token_type != TokenType::TK_VARIABLE {
+            continue;
+        }
+        let key = token.value;
+        let index = match key {
+            b"?" => highest + 1,
+            [b'?', ..] => numbered(key)
+                .ok_or_else(|| turso::Error::Misuse("invalid parameter index".into()))?,
+            _ => *names.entry(key).or_insert(highest + 1),
+        };
+        highest = highest.max(index);
+        if named {
+            required.insert(index);
+        }
+    }
+    let finite = |v: &Value| !matches!(v, Value::Real(x) if !x.is_finite());
+    let valid = match params {
+        Params::None => highest == 0,
+        Params::Positional(values) => values.len() == highest && values.iter().all(finite),
+        Params::Named(values) => {
+            values.len() == required.len()
+                && values.iter().all(|(name, v)| {
+                    // The driver also accepts "?N" for the Nth anonymous slot.
+                    let key = name.as_bytes();
+                    let slot = numbered(key).or_else(|| names.get(key).copied());
+                    finite(v) && slot.is_some_and(|i| required.remove(&i))
+                })
+        }
+    };
+    if !valid {
+        return Err(turso::Error::Misuse(
+            "expected one finite value or explicit NULL per SQL parameter".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn database_path(path: &Path) -> Result<&str, Error> {
@@ -175,8 +267,11 @@ pub(crate) fn database_path(path: &Path) -> Result<&str, Error> {
 }
 
 pub(crate) fn check_mvcc_header(path: &Path) -> Result<(), Error> {
-    if !fs::symlink_metadata(path)?.is_file() {
-        return Err(Error::Unsupported("expected a regular MVCC file"));
+    let metadata = fs::symlink_metadata(path)?;
+    if !crate::regular_database(&metadata) || metadata.len() < crate::MIN_PAGE_SIZE {
+        return Err(Error::Unsupported(
+            "expected a regular MVCC file with one link and at least one page",
+        ));
     }
     // Opening an ordinary rollback-journal file with the Turso builder
     // already changes it to WAL. Check the read/write versions before open.

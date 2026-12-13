@@ -18,6 +18,11 @@ fn sqlite_reopens_existing_files_and_enforces_connection_settings() -> Result<()
     let timeout: i64 = connection.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
     assert_eq!(mode, "wal");
     assert_eq!(synchronous, 2);
+    #[cfg(all(target_os = "macos", feature = "macos-fullfsync"))]
+    assert_eq!(
+        connection.query_row("PRAGMA fullfsync", [], |row| row.get::<_, i64>(0))?,
+        1
+    );
     assert_eq!(timeout, 5000);
     connection.execute("INSERT INTO child VALUES (1)", [])?;
     let error = connection
@@ -207,4 +212,213 @@ fn turso_native_transaction_guards_allow_disjoint_writes() -> Result<()> {
         assert_eq!(row.get::<i64>(0)?, 30);
         Ok(())
     })
+}
+
+#[cfg(unix)]
+#[test]
+fn sqlite_rejects_hard_links_that_would_use_a_different_wal() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("live.db");
+    let alias = dir.path().join("alias.db");
+    let source = open(&path)?;
+    source.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES(245)")?;
+    std::fs::hard_link(&path, &alias)?;
+    assert!(matches!(open(&alias), Err(rusqlite::Error::InvalidPath(_))));
+    assert!(!dir.path().join("alias.db-wal").exists());
+    std::fs::remove_file(alias)?;
+    assert_eq!(
+        open(path)?.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,
+        245
+    );
+    Ok(())
+}
+
+#[cfg(feature = "turso-preview")]
+#[test]
+fn stock_open_refuses_mvcc_without_changing_it() -> Result<()> {
+    futures_executor::block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("live.db");
+        let live = akidb_s::Database::open(&path).await?;
+        let connection = live.connect().await?;
+        connection
+            .execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES(245)")
+            .await?;
+        let before = std::fs::read(&path)?;
+        assert!(open(&path).is_err());
+        assert_eq!(std::fs::read(&path)?, before);
+        let row = connection
+            .prepare("SELECT v FROM t")
+            .await?
+            .query_row(())
+            .await?;
+        assert_eq!(row.get::<i64>(0)?, 245);
+        Ok(())
+    })
+}
+
+#[test]
+fn sqlite_paths_never_follow_uri_options_or_target_another_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let target = dir.path().join("unintended.sqlite");
+    let uri = format!("file:{}?mode=rwc", target.display());
+    for invalid in ["", ":memory:", &uri] {
+        assert!(matches!(
+            open(invalid),
+            Err(rusqlite::Error::InvalidPath(_))
+        ));
+    }
+    assert!(!target.exists());
+    let db = open(dir.path().join("literal?mode=ro #1.db"))?;
+    db.execute("CREATE TABLE t(v)", [])?;
+    assert!(dir.path().join("literal?mode=ro #1.db").is_file());
+    for invalid in ["", ":memory:", &uri] {
+        assert!(matches!(
+            backup(&db, invalid),
+            Err(BackupError::Unsupported(_))
+        ));
+    }
+    Ok(())
+}
+
+#[test]
+fn opening_a_missing_database_preserves_orphaned_journals() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("missing.db");
+    for suffix in ["-wal", "-journal", "-log", "-shm"] {
+        let sidecar = dir.path().join(format!("missing.db{suffix}"));
+        std::fs::write(&sidecar, b"recover me")?;
+        assert!(open(&path).is_err(), "opened despite {suffix}");
+        #[cfg(feature = "turso-preview")]
+        assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(&sidecar)?, b"recover me");
+        std::fs::remove_file(sidecar)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn empty_database_cannot_discard_recoverable_journals() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("empty.db");
+    std::fs::write(&path, [])?;
+    #[cfg(unix)]
+    let alias = dir.path().join("alias.db");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&path, &alias)?;
+    #[cfg(feature = "turso-preview")]
+    {
+        // The native API requires a fresh name and cannot replace even
+        // a zero-byte placeholder owned by the application.
+        assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
+        assert_eq!(std::fs::metadata(&path)?.len(), 0);
+    }
+    for suffix in ["-wal", "-journal", "-log", "-shm"] {
+        let journal = dir.path().join(format!("empty.db{suffix}"));
+        std::fs::write(&journal, b"recover me")?;
+        assert!(open(&path).is_err(), "opened despite {suffix}");
+        #[cfg(unix)]
+        assert!(open(&alias).is_err(), "opened via symlink despite {suffix}");
+        #[cfg(feature = "turso-preview")]
+        assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
+        assert_eq!(std::fs::metadata(&path)?.len(), 0);
+        assert_eq!(std::fs::read(&journal)?, b"recover me");
+        std::fs::remove_file(journal)?;
+    }
+    open(&path)?.execute("CREATE TABLE t(v)", [])?;
+    Ok(())
+}
+
+#[test]
+fn opening_a_truncated_main_file_never_reinitializes_it() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("truncated.db");
+    for bytes in [&b"S"[..], b"SQLite format 3\0", &[0xff; 511]] {
+        std::fs::write(&path, bytes)?;
+        assert!(open(&path).is_err());
+        #[cfg(feature = "turso-preview")]
+        assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
+        assert_eq!(std::fs::read(&path)?, bytes);
+        assert_eq!(dir.path().read_dir()?.count(), 1);
+    }
+    Ok(())
+}
+
+#[test]
+fn simultaneous_first_sqlite_writers_share_one_database() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    for precreated in [false, true] {
+        let path = dir.path().join(format!("race-{precreated}.db"));
+        if precreated {
+            std::fs::write(&path, [])?;
+        }
+        let start = std::sync::Barrier::new(8);
+        std::thread::scope(|scope| -> Result<()> {
+            let jobs: Vec<_> = (0..8)
+                .map(|id| {
+                    let (path, start) = (&path, &start);
+                    scope.spawn(move || -> rusqlite::Result<()> {
+                        start.wait();
+                        let connection = open(path)?;
+                        connection
+                            .execute("CREATE TABLE IF NOT EXISTS t(id INTEGER PRIMARY KEY)", [])?;
+                        connection.execute("INSERT INTO t VALUES(?1)", [id])?;
+                        Ok(())
+                    })
+                })
+                .collect();
+            for job in jobs {
+                job.join().expect("SQLite writer panicked")?;
+            }
+            Ok(())
+        })?;
+        assert_eq!(
+            open(path)?.query_row("SELECT count(*) FROM t", [], |row| row.get::<_, i64>(0))?,
+            8
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sqlite_wal_transition_waits_for_a_legacy_writer() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("transition.db");
+    let legacy = rusqlite::Connection::open(&path)?;
+    legacy.execute_batch("CREATE TABLE t(v); BEGIN IMMEDIATE; INSERT INTO t VALUES(42)")?;
+    let opened = std::thread::scope(|scope| {
+        let waiter = scope.spawn(|| open(&path));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        legacy.execute_batch("COMMIT")?;
+        waiter.join().expect("SQLite opener panicked")
+    })?;
+    assert_eq!(
+        opened.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,
+        42
+    );
+    assert_eq!(
+        opened.query_row("PRAGMA busy_timeout", [], |r| r.get::<_, i64>(0))?,
+        5000
+    );
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_sqlite_symlink_uses_the_real_wal() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("real.db");
+    open(&path)?.execute("CREATE TABLE t(v)", [])?;
+    let alias = dir.path().join("alias.db");
+    std::os::unix::fs::symlink(&path, &alias)?;
+    let writer = open(alias)?;
+    writer.execute("INSERT INTO t VALUES(42)", [])?;
+    assert!(dir.path().join("real.db-wal").is_file());
+    assert!(!dir.path().join("alias.db-wal").exists());
+    assert_eq!(
+        open(path)?.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,
+        42
+    );
+    Ok(())
 }

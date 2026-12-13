@@ -1,36 +1,34 @@
 mod engine;
+mod recovery;
 mod workload;
 
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{bail, ensure, Result};
 use engine::{is_contention, Connection, Database, Engine};
 use futures_executor::block_on;
 use serde_json::{json, Value};
-use std::{
-    env,
-    io::{self, BufRead, BufReader, Read, Write},
-    path::Path,
-    process::{Command, Stdio},
-    sync::mpsc,
-    thread,
-    time::Duration,
-};
+use std::{env, io, path::Path, process::Command};
 
 const CREATE: &str = "CREATE TABLE ledger (id INTEGER PRIMARY KEY, value INTEGER NOT NULL)";
 const INSERT: &str = "INSERT INTO ledger VALUES (?1, ?2)";
 const UPDATE: &str = "UPDATE ledger SET value = value + 1 WHERE id = ?1";
 const READ: &str = "SELECT value FROM ledger WHERE id = ?1";
-const RECOVERY_COMMITS: i64 = 64;
 
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [engine, mode, rest @ ..] = args.as_slice() else {
-        bail!("usage: qualification ENGINE probe|recover|benchmark [WRITERS] [TRANSACTIONS]");
+        bail!("usage: qualification ENGINE probe|recover [commit|committed|checkpoint]|benchmark [WRITERS] [TRANSACTIONS]");
     };
     let selected = Engine::parse(engine)?;
     let report = match (mode.as_str(), rest) {
-        ("crash-child", [path]) => return block_on(crash_child(selected, Path::new(path))),
+        ("crash-child", [path]) => {
+            return block_on(recovery::child(selected, Path::new(path), "pending"))
+        }
+        ("crash-child", [path, phase]) => {
+            return block_on(recovery::child(selected, Path::new(path), phase))
+        }
         ("probe", []) => block_on(probe(selected))?,
-        ("recover", []) => recover(engine, selected)?,
+        ("recover", []) => recovery::run(engine, selected, "pending")?,
+        ("recover", [phase]) => recovery::run(engine, selected, phase)?,
         ("benchmark", []) => block_on(workload::benchmark(selected, 4, 200))?,
         ("benchmark", [writers, transactions]) => block_on(workload::benchmark(
             selected,
@@ -45,12 +43,20 @@ fn main() -> Result<()> {
 
 async fn identify(connection: &Connection, engine: Engine) -> Result<Value> {
     connection.verify_configuration(engine).await?;
+    let fullfsync = if cfg!(target_os = "macos") && engine != Engine::Hctree {
+        let actual = connection.integer("PRAGMA fullfsync", &[]).await?;
+        ensure!(actual == i64::from(cfg!(feature = "macos-fullfsync")));
+        Some(actual)
+    } else {
+        None
+    };
     let source_id = connection.text("SELECT sqlite_source_id()").await?;
     Ok(json!({
         "engine": format!("{engine:?}"),
         "sqlite_version": connection.text("SELECT sqlite_version()").await?,
         "source_id": source_id,
         "turso_header_version": connection.turso_version().await?,
+        "fullfsync": fullfsync,
         "synchronous": connection.integer("PRAGMA synchronous", &[]).await?,
         "busy_timeout_ms": connection.integer("PRAGMA busy_timeout", &[]).await?,
         "journal_mode": connection.text("PRAGMA journal_mode").await?,
@@ -239,118 +245,4 @@ fn sqlite_tool(path: &Path, values: [i64; 2], read_only: bool) -> Result<Value> 
         "stdout": String::from_utf8_lossy(&output.stdout).trim(),
         "stderr": String::from_utf8_lossy(&output.stderr).trim(),
     }))
-}
-
-fn recover(name: &str, engine: Engine) -> Result<Value> {
-    let directory = tempfile::tempdir()?;
-    let path = directory.path().join("crash.db");
-    let mut child = Command::new(env::current_exe()?)
-        .args([name, "crash-child"])
-        .arg(&path)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
-    let output = child.stdout.take().context("missing child output pipe")?;
-    let (send, receive) = mpsc::channel();
-    let reader = thread::spawn(move || {
-        let mut line = String::new();
-        let result = BufReader::new(output).read_line(&mut line).map(|_| line);
-        let _ = send.send(result);
-    });
-    let witness = receive.recv_timeout(Duration::from_secs(15));
-    let killed = child.kill();
-    let status = child.wait();
-    reader
-        .join()
-        .map_err(|_| anyhow!("crash witness reader panicked"))?;
-    ensure!(
-        witness
-            .context("timed out waiting for crash witness")??
-            .trim()
-            == "COMMIT_ACKNOWLEDGED_AND_NEXT_WRITE_OPEN",
-        "crash child exited without an acknowledged commit witness ({status:?})"
-    );
-    killed.context("failed to terminate crash child")?;
-    let status = status?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        ensure!(status.signal() == Some(9), "child was not killed: {status}");
-    }
-    #[cfg(not(unix))]
-    ensure!(!status.success(), "child exited successfully");
-
-    block_on(async {
-        let database = engine.open(&path).await?;
-        let connection = database.connect().await?;
-        let integrity = connection.text("PRAGMA integrity_check").await?;
-        ensure!(integrity == "ok", "integrity check: {integrity}");
-        let rows = RECOVERY_COMMITS * 2;
-        ensure!(
-            connection
-                .integer("SELECT COUNT(*) FROM ledger", &[])
-                .await?
-                == rows
-        );
-        ensure!(
-            connection
-                .integer(
-                    "SELECT COUNT(*) FROM ledger WHERE id BETWEEN 1 AND ?1 AND value = id * 10",
-                    &[rows],
-                )
-                .await?
-                == rows
-        );
-        connection.execute(UPDATE, &[1]).await?;
-        drop((connection, database));
-        let database = engine.open(&path).await?;
-        let connection = database.connect().await?;
-        ensure!(connection.integer(READ, &[1]).await? == 11);
-        Ok(json!({
-            "identity": identify(&connection, engine).await?,
-            "acknowledged_commits_recovered": RECOVERY_COMMITS,
-            "acknowledged_rows_recovered": rows,
-            "uncommitted_changes_visible": false,
-            "post_recovery_write": "pass",
-            "integrity": integrity,
-        }))
-    })
-}
-
-async fn crash_child(engine: Engine, path: &Path) -> Result<()> {
-    ensure!(!path.try_exists()?, "crash fixture must be new");
-    let database = engine.open(path).await?;
-    let connection = database.connect().await?;
-    connection.verify_configuration(engine).await?;
-    connection.execute(CREATE, &[]).await?;
-    for counter in 1..=RECOVERY_COMMITS {
-        let last = 2 * counter;
-        let first = last - 1;
-        match &database {
-            #[cfg(feature = "turso-preview")]
-            Database::Turso(db) => {
-                db.write_batch(
-                    [(INSERT, (first, first * 10)), (INSERT, (last, last * 10))],
-                    0,
-                )
-                .await?;
-            }
-            Database::Sqlite(..) => {
-                connection.execute(engine.begin_write(), &[]).await?;
-                connection.execute(INSERT, &[first, first * 10]).await?;
-                connection.execute(INSERT, &[last, last * 10]).await?;
-                connection.execute("COMMIT", &[]).await?;
-            }
-        }
-    }
-    connection.execute(engine.begin_write(), &[]).await?;
-    connection.execute(UPDATE, &[1]).await?;
-    connection
-        .execute(INSERT, &[RECOVERY_COMMITS * 2 + 1, -1])
-        .await?;
-    println!("COMMIT_ACKNOWLEDGED_AND_NEXT_WRITE_OPEN");
-    io::stdout().flush()?;
-    // EOF also terminates the child if the parent exits before sending a kill.
-    io::stdin().read_exact(&mut [0_u8])?;
-    bail!("unexpected input from crash harness")
 }

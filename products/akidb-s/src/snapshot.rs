@@ -47,6 +47,9 @@ pub(crate) struct Snapshot<'a> {
 
 impl<'a> Snapshot<'a> {
     pub fn new(destination: &'a Path) -> Result<Self, Error> {
+        if !crate::local_path(destination) {
+            return Err(Error::Unsupported("expected a local destination path"));
+        }
         check_destination(destination)?;
         Ok(Self {
             staging: private_dir(parent(destination))?,
@@ -146,22 +149,25 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     name.into()
 }
 
-fn check_destination(path: &Path) -> io::Result<()> {
-    for suffix in ["", "-wal", "-shm", "-journal", "-log"] {
-        let candidate = sidecar(path, suffix);
-        match fs::symlink_metadata(&candidate) {
-            Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(error) => return Err(error),
-            Ok(_) => {
-                return Err(io::Error::new(
-                    ErrorKind::AlreadyExists,
-                    format!(
-                        "database or journal already exists: {}",
-                        candidate.display()
-                    ),
-                ));
-            }
-        }
+pub(crate) fn check_destination(path: &Path) -> io::Result<()> {
+    check_absent(path)?;
+    check_journals(path)
+}
+
+pub(crate) fn check_journals(path: &Path) -> io::Result<()> {
+    for suffix in ["-wal", "-shm", "-journal", "-log"] {
+        check_absent(&sidecar(path, suffix))?;
     }
     Ok(())
+}
+
+fn check_absent(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        Ok(_) => Err(io::Error::new(
+            ErrorKind::AlreadyExists,
+            format!("database or journal already exists: {}", path.display()),
+        )),
+    }
 }

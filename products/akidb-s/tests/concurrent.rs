@@ -177,12 +177,98 @@ fn pending_retry_can_be_cancelled_or_resumed_without_partial_writes() -> Result<
 }
 
 #[test]
+fn scoped_transactions_finish_before_prepared_statements_can_be_reused() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("scoped.db");
+        let db = Database::open(&path).await?;
+        let observer = db.connect().await?;
+        observer.execute_batch(SETUP).await?;
+        let query = "SELECT balance FROM accounts WHERE id=1";
+        let mut read = observer.prepare_cached(query).await?;
+        let mut commit = observer.prepare("COMMIT").await?;
+
+        let mut leftover = None;
+        let aborted: turso::Result<()> = db
+            .with_transaction(async |tx| {
+                tx.execute(ADD, (-5, 1)).await?;
+                assert_eq!(number(tx, query).await?, 5);
+                leftover = Some(tx.prepare("COMMIT").await?);
+                Err(turso::Error::Misuse("cancel transfer".into()))
+            })
+            .await;
+        assert!(
+            matches!(aborted, Err(turso::Error::Misuse(reason)) if reason == "cancel transfer")
+        );
+        assert!(leftover.unwrap().execute(()).await.is_err());
+        assert!(commit.execute(()).await.is_err());
+        assert_eq!(read.query_row(()).await?.get::<i64>(0)?, 10);
+
+        let balance = db
+            .with_transaction(async |tx| {
+                tx.prepare_cached(ADD).await?.execute((-5, 1)).await?;
+                tx.execute(ADD, (5, 2)).await?;
+                number(tx, query).await
+            })
+            .await?;
+        assert_eq!(balance, 5);
+        assert_eq!(read.query_row(()).await?.get::<i64>(0)?, 5);
+        drop((commit, read, observer, db));
+        let reopened = Database::open(path).await?.connect().await?;
+        assert_eq!(number(&reopened, query).await?, 5);
+        assert_eq!(
+            number(&reopened, "SELECT sum(balance) FROM accounts").await?,
+            30
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn cancelling_a_scoped_transaction_releases_its_writer() -> Result<()> {
+    use std::future::{pending, poll_fn};
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("cancel.db")).await?;
+        let observer = db.connect().await?;
+        observer.execute_batch(SETUP).await?;
+        observer
+            .execute("CREATE TABLE child(id REFERENCES accounts(id))", ())
+            .await?;
+        let updated = std::cell::Cell::new(false);
+        let mut write = Box::pin(db.with_transaction(async |tx| {
+            tx.execute(ADD, (100, 1)).await?;
+            updated.set(true);
+            pending::<turso::Result<()>>().await
+        }));
+        poll_fn(|cx| {
+            assert!(std::future::Future::poll(write.as_mut(), cx).is_pending());
+            if updated.get() {
+                std::task::Poll::Ready(())
+            } else {
+                std::task::Poll::Pending
+            }
+        })
+        .await;
+        drop(write);
+        db.write_batch([(ADD, (1, 1))], 0).await?;
+        assert_eq!(
+            number(&observer, "SELECT sum(balance) FROM accounts").await?,
+            31
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn active_writer_does_not_leak_uncommitted_data_into_snapshots() -> Result<()> {
     block_on(async {
         let directory = tempfile::tempdir()?;
         let db = Database::open(directory.path().join("source.db")).await?;
         let writer = db.connect().await?;
         assert_eq!(number(&writer, "PRAGMA busy_timeout").await?, 5000);
+        #[cfg(all(target_os = "macos", feature = "macos-fullfsync"))]
+        assert_eq!(number(&writer, "PRAGMA fullfsync").await?, 1);
         writer.execute_batch(SETUP).await?;
         writer.execute("BEGIN CONCURRENT", ()).await?;
         writer.execute(ADD, (200, 1)).await?;
@@ -238,6 +324,92 @@ fn constraint_violations_and_transaction_controls_fail_atomically() -> Result<()
 }
 
 #[test]
+fn incomplete_or_ambiguous_bindings_never_commit_a_partial_batch() -> Result<()> {
+    use turso::IntoParams;
+
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("params.db")).await?;
+        let conn = db.connect().await?;
+        conn.execute_batch("CREATE TABLE t(v); INSERT INTO t VALUES(42)")
+            .await?;
+        for (sql, params) in [
+            ("UPDATE t SET v=?1", ().into_params()?),
+            ("UPDATE t SET v=?0", ().into_params()?),
+            ("UPDATE t SET v=?18446744073709551615+?", ().into_params()?),
+            ("UPDATE t SET v=?+?", [("?", 1)].into_params()?),
+            ("UPDATE t SET v=?2", [3].into_params()?),
+            ("UPDATE t SET v=? WHERE v=?", [3].into_params()?),
+            ("UPDATE t SET v=?", [3, 4].into_params()?),
+            ("UPDATE t SET v=:x+:y", [(":x", 1)].into_params()?),
+            ("UPDATE t SET v=:x", [(":x", 1), (":x", 2)].into_params()?),
+            ("UPDATE t SET v=:x", [(":X", 1)].into_params()?),
+            ("UPDATE t SET v=?", [f64::NAN].into_params()?),
+            ("UPDATE t SET v=@x", [("@x", f64::INFINITY)].into_params()?),
+        ] {
+            let error = db
+                .write_batch([("UPDATE t SET v=0", ().into_params()?), (sql, params)], 2)
+                .await
+                .expect_err(sql);
+            assert!(matches!(
+                error,
+                turso::Error::BatchStatementFailed { index: 1, .. }
+            ));
+            assert!(!is_contention(&error));
+            assert_eq!(number(&conn, "SELECT v FROM t").await?, 42);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn batch_parameters_follow_sql_numbering_and_preserve_explicit_nulls() -> Result<()> {
+    use turso::{IntoParams, Value};
+
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("bind.db")).await?;
+        let conn = db.connect().await?;
+        conn.execute("CREATE TABLE t(v, note)", ()).await?;
+        let values = db
+            .write_batch(
+                [
+                    (
+                        "INSERT INTO t VALUES(?2+?1+?2+?, '?:x') /* ?9 */",
+                        [1, 2, 3].into_params()?,
+                    ),
+                    (
+                        "INSERT INTO t VALUES(:a+:a+$b, @s) -- ?99",
+                        (("@s", "ok"), ("$b", 3), (":a", 4)).into_params()?,
+                    ),
+                    ("INSERT INTO t VALUES(?1, NULL)", [("?1", 7)].into_params()?),
+                    (
+                        "INSERT INTO t VALUES(?+?, 'anonymous')",
+                        [("?2", 1), ("?1", 3)].into_params()?,
+                    ),
+                    (
+                        "INSERT INTO t VALUES(?, 'NULL')",
+                        [Value::Null].into_params()?,
+                    ),
+                ],
+                0,
+            )
+            .await?;
+        assert_eq!(values.len(), 5);
+        assert_eq!(number(&conn, "SELECT sum(v) FROM t").await?, 30);
+        assert_eq!(
+            number(
+                &conn,
+                "SELECT count(*) FROM t WHERE v IS NULL AND note='NULL'"
+            )
+            .await?,
+            1
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn concurrent_transfers_keep_every_committed_increment() -> Result<()> {
     run_transfers(false)
 }
@@ -259,7 +431,7 @@ fn run_transfers(with_foreign_keys: bool) -> Result<()> {
              INSERT INTO loans VALUES (1), (2);",
         ))?;
     }
-    let start = std::sync::Barrier::new(4);
+    let start = std::sync::Barrier::new(5);
     thread::scope(|scope| -> Result<()> {
         let jobs: Vec<_> = (0..4)
             .map(|_| {
@@ -276,6 +448,24 @@ fn run_transfers(with_foreign_keys: bool) -> Result<()> {
                 })
             })
             .collect();
+        start.wait();
+        let mut previous = 10;
+        for n in 0..3 {
+            let file = directory.path().join(format!("snapshot-{n}.sqlite"));
+            block_on(database.export_sqlite(&file))?;
+            let snapshot = rusqlite::Connection::open_with_flags(
+                file,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+            )?;
+            let (first, total): (i64, i64) = snapshot.query_row(
+                "SELECT max(CASE WHEN id=1 THEN balance END), sum(balance) FROM accounts",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            assert_eq!(total, 30);
+            assert!((previous..=110).contains(&first));
+            previous = first;
+        }
         for job in jobs {
             job.join().expect("writer panicked")?;
         }
@@ -479,6 +669,201 @@ fn sqlite_import_keeps_sequences_for_populated_and_empty_tables() -> Result<()> 
         );
         assert_eq!(number(&connection, "SELECT id FROM empty").await?, 74);
         assert_eq!(number(&connection, "SELECT id FROM unused").await?, 1);
+        Ok(())
+    })
+}
+
+#[cfg(unix)]
+#[test]
+fn mvcc_rejects_link_aliases_that_would_use_a_different_log() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("live.db");
+        let alias = dir.path().join("alias.db");
+        let db = Database::open(&path).await?;
+        db.connect().await?.execute_batch(SETUP).await?;
+        for hard_link in [true, false] {
+            if hard_link {
+                fs::hard_link(&path, &alias)?;
+            } else {
+                std::os::unix::fs::symlink(&path, &alias)?;
+            }
+            assert!(matches!(
+                Database::open(&alias).await,
+                Err(Error::Unsupported(_))
+            ));
+            assert!(!dir.path().join("alias.db-log").exists());
+            fs::remove_file(&alias)?;
+        }
+        assert_eq!(
+            number(&db.connect().await?, "SELECT sum(balance) FROM accounts").await?,
+            30
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn import_uses_the_larger_of_the_live_id_and_the_sequence() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let source = open(dir.path().join("sequence.sqlite"))?;
+        source.execute_batch(
+            "CREATE TABLE moved(id INTEGER PRIMARY KEY AUTOINCREMENT, rowid TEXT);
+             INSERT INTO moved VALUES (1, 'shadow');
+             UPDATE moved SET id=65;
+             CREATE TABLE reset(id INTEGER PRIMARY KEY AUTOINCREMENT);
+             INSERT INTO reset VALUES(19);
+             DELETE FROM sqlite_sequence WHERE name='reset';",
+        )?;
+        let db = Database::import_sqlite(&source, dir.path().join("copy.db")).await?;
+        for table in ["moved", "reset"] {
+            let insert = format!("INSERT INTO {table} DEFAULT VALUES");
+            source.execute(&insert, [])?;
+            db.write_batch([(&insert, ())], 0).await?;
+            let sql = format!("SELECT max(id) FROM {table}");
+            assert_eq!(
+                number(&db.connect().await?, &sql).await?,
+                source.last_insert_rowid()
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn import_preserves_counters_for_quoted_names_and_rejects_orphans() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let source = open(dir.path().join("quoted.sqlite"))?;
+        source.execute_batch(
+            r#"CREATE TABLE "Sam's List" (id INTEGER PRIMARY KEY AUTOINCREMENT);
+               INSERT INTO "Sam's List" VALUES (42);
+               DELETE FROM "Sam's List";"#,
+        )?;
+        let db = Database::import_sqlite(&source, dir.path().join("copy.db")).await?;
+        let insert = r#"INSERT INTO "Sam's List" DEFAULT VALUES"#;
+        db.write_batch([(insert, ())], 0).await?;
+        assert_eq!(
+            number(&db.connect().await?, r#"SELECT id FROM "Sam's List""#).await?,
+            43
+        );
+        let out = dir.path().join("export.sqlite");
+        db.export_sqlite(&out).await?;
+        let exported = open(out)?;
+        exported.execute(insert, [])?;
+        assert_eq!(exported.last_insert_rowid(), 44);
+
+        source.execute(
+            "CREATE TABLE \"not.supported\"(id INTEGER PRIMARY KEY AUTOINCREMENT)",
+            [],
+        )?;
+        let invalid = dir.path().join("dot.db");
+        assert!(matches!(
+            Database::import_sqlite(&source, &invalid).await,
+            Err(Error::Unsupported(_))
+        ));
+        assert!(!invalid.exists());
+        source.execute("DROP TABLE \"not.supported\"", [])?;
+
+        source.execute("INSERT INTO sqlite_sequence VALUES('gone', 88)", [])?;
+        let target = dir.path().join("orphan.db");
+        assert!(matches!(
+            Database::import_sqlite(&source, &target).await,
+            Err(Error::Verification(_))
+        ));
+        assert!(!target.exists());
+        Ok(())
+    })
+}
+
+#[test]
+fn deferred_constraints_and_conflict_actions_keep_batches_atomic() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("deferred.db")).await?;
+        let session = db.connect().await?;
+        session
+            .execute_batch(
+                "CREATE TABLE parent(id INTEGER PRIMARY KEY);
+             CREATE TABLE child(owner INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED);
+             INSERT INTO parent VALUES(1);",
+            )
+            .await?;
+        let insert = "INSERT INTO child VALUES(8)";
+        let mut prepared = None;
+        let result = db
+            .with_transaction(async |tx| {
+                tx.execute(insert, ()).await?;
+                prepared = Some(tx.prepare("SELECT count(*) FROM child").await?);
+                Ok(())
+            })
+            .await;
+        assert!(matches!(result, Err(turso::Error::Constraint(_))));
+        assert_eq!(prepared.unwrap().query_row(()).await?.get::<i64>(0)?, 0);
+        for bad in [
+            insert,
+            "INSERT OR ROLLBACK INTO parent VALUES(1)",
+            "INSERT OR FAIL INTO parent VALUES(3),(1)",
+        ] {
+            let error = db
+                .write_batch([("INSERT INTO parent VALUES(2)", ()), (bad, ())], 2)
+                .await
+                .unwrap_err();
+            assert!(!is_contention(&error));
+            assert_eq!(number(&session, "SELECT count(*) FROM parent").await?, 1);
+            assert_eq!(number(&session, "SELECT count(*) FROM child").await?, 0);
+        }
+        let results = db
+            .write_batch(
+                [
+                    (insert, ()),
+                    ("INSERT INTO parent VALUES(8) RETURNING id", ()),
+                ],
+                0,
+            )
+            .await?;
+        assert_eq!(results[1].rows()[0].get::<i64>(0)?, 8);
+        assert_eq!(number(&session, "SELECT owner FROM child").await?, 8);
+        Ok(())
+    })
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_mvcc_path_aliases_see_the_same_commits_when_the_volume_equates_them() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("Café.db");
+        let original = Database::open(&path).await?;
+        original.connect().await?.execute_batch(SETUP).await?;
+        let mut expected = 30;
+        for alias in ["café.db", "Cafe\u{301}.db"] {
+            let file = dir.path().join(alias);
+            let same_file = file.try_exists()?;
+            let db = Database::open(&file).await?;
+            if same_file {
+                db.write_batch([(ADD, (3, 1))], 0).await?;
+                expected += 3;
+                for handle in [&original, &db] {
+                    let total = number(
+                        &handle.connect().await?,
+                        "SELECT sum(balance) FROM accounts",
+                    )
+                    .await?;
+                    assert_eq!(total, expected);
+                }
+            } else {
+                assert_eq!(
+                    number(
+                        &db.connect().await?,
+                        "SELECT count(*) FROM sqlite_schema WHERE name='accounts'"
+                    )
+                    .await?,
+                    0
+                );
+            }
+        }
         Ok(())
     })
 }
