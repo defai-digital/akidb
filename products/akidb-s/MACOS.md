@@ -1,8 +1,13 @@
 # AkiDB-S macOS qualification
 
-**Result on 2026-12-13.** Passed internal functional qualification on
-macOS 27.2.1, Apple M5 Max, for the single-process preview described below.
-The two runs used the same eight release executables. Each binary's SHA-256,
+**Result on 2026-12-13.** The single-process Rust preview passed functional
+qualification on macOS 27.2.1 (Apple M5 Max) and macOS 26.7.3 (virtual
+Apple M1 on GitHub Actions). All runs used the same source manifest and
+passed the same test inventory. Each build has its own executable hashes.
+
+## Local APFS runs
+
+The two M5 Max runs used the same eight release executables. Each binary's SHA-256,
 test inventory and configuration matched across the two filesystems.
 
 | APFS volume | Feature sets | Test executions | SIGKILL runs | Acknowledged commits recovered | Incomplete journal copies verified |
@@ -26,9 +31,37 @@ confirmed 14,400 committed writes and 1,200 reads.
 | Verification input or receipt | SHA-256 |
 | --- | --- |
 | Source manifest | `a4339c76b861ab3cce08f4391cf617dc6c77833977658d6d1fe7d6145679d75e` |
-| Default qualification executable | `0f1f93b8fdc9fc72cab6a8b65bdf82c30d01d5c00cd10f4f07ef7f2ecfeec5ba` |
+| Local default executable | `0f1f93b8fdc9fc72cab6a8b65bdf82c30d01d5c00cd10f4f07ef7f2ecfeec5ba` |
 | Case-insensitive receipt | `4b68d3f2831066c567512f5a030c4b833f6fe7503dc06c396e9fb4f96df9a158` |
 | Case-sensitive receipt | `87ec692964033dead1f5ab5289fe36fc83ad12e977d9aea91ae8a02bd82292e8` |
+
+## CI and distribution builds
+
+The [Apple Silicon qualification kit](https://github.com/defai-digital/akidb/releases/download/v2.1.0/akidb-s-0.1.0-macos-arm64.zip)
+includes the four JSON receipts, the default test utility, and checksums.
+Use the [Rust package](README.md#install-and-run) to embed AkiDB-S in your app.
+
+The two runs below are separate from the APFS totals above. Both used case-insensitive
+APFS. Each passed 304 tests across eight release builds and verified 7,200
+writes and 600 reads. Every acknowledged commit was recovered.
+
+| Build | SIGKILL runs | Acknowledged commits recovered | Incomplete journal copies verified |
+| --- | ---: | ---: | ---: |
+| [macOS 26.7.3 CI](https://github.com/defai-digital/akidb/actions/runs/49120281433/job/151099776187) | 144 | 9,289 | 108 |
+| macOS 27.2.1 distribution build | 240 | 15,483 | 180 |
+
+The CI runner used build 25G342, SDK 26.5, rustc 1.100.1, bundled SQLite
+3.55.0, and system SQLite 3.51.0. It ran at least three cycles per engine
+and phase. The M5 Max distribution build used five cycles, remapped local
+source paths, and stripped symbols. The arm64 `qualification` utility in
+the GitHub download matches the distribution receipt's default profile.
+It exercises disposable databases. Its local signature is ad hoc.
+
+| Verification input or receipt | SHA-256 |
+| --- | --- |
+| macOS 26.7.3 CI receipt | `55f51eca32e044540359e55f30c051abc9ac2f8953fa6bb5ffaa2e0fe5c4d6e3` |
+| macOS 27.2.1 distribution receipt | `e9f15335b9349361f11a09111995bdb39a44698021baa6eaffdb690a55eb71d6` |
+| Distribution default executable | `c087629bbce33306d2a54e4f592053ac14bf510d2f94840709556c9084960c2c` |
 
 ## Scope
 
@@ -37,7 +70,7 @@ multiple connections on a local Mac. The two backends are SQLite WAL and
 the embedded Turso 0.8.4 MVCC engine. The checks exercise database files
 owned by the application. They make no network or cloud database calls.
 
-| Environment | Recorded on 2026-12-13 |
+| Local environment | Recorded on 2026-12-13 |
 | --- | --- |
 | Runtime | macOS 27.2.1 build 26B131, Apple M5 Max, native arm64 |
 | Tools | Xcode 27.2, SDK 27.2, rustc 1.100.1, `aarch64-apple-darwin` |
@@ -45,19 +78,20 @@ owned by the application. They make no network or cloud database calls.
 | Qualification executable | arm64 Mach-O, minimum OS 26.0, system libraries and frameworks only, local signature verification |
 | Storage | Local APFS and a separate case-sensitive APFS disk image |
 
-The deployment target in the binary does not establish macOS 26 runtime
-coverage. A receipt from the `macos-26` CI job is required to make that
-claim. Intel Macs, other hardware models, multiple application processes,
-network filesystems, physical power loss, Developer ID distribution and
-Apple notarization are outside this result.
+The CI runner built and ran its own executables on macOS 26.7.3. The
+downloadable utility was exercised on macOS 27.2.1 and has a minimum
+deployment target of 26.0. Intel Macs, other hardware, multiple application
+processes, network filesystems, physical power loss, Developer ID distribution,
+and Apple notarization are outside this result.
 
 ## Reproduce
 
-From the repository root on an Apple Silicon Mac with Rust, Xcode command
-line tools, libclang and Python 3.9 or newer, run the following command.
+On an Apple Silicon Mac with Rust, Xcode command line tools, libclang, and
+Python 3.9 or newer, start in the AkiDB-S package directory. This is
+`products/akidb-s/` in the repository or the extracted `akidb-s-0.1.0/`.
 
 ```sh
-python3 products/akidb-s/scripts/qualify-macos.py --cycles 20
+python3 scripts/qualify-macos.py --cycles 20
 ```
 
 The runner builds with `--locked --release`, checks Mach-O metadata and
@@ -78,14 +112,14 @@ intermediate copies.
 
 ```sh
 MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
-  cargo test --locked --release --manifest-path products/akidb-s/Cargo.toml \
+  cargo test --locked --release \
   --test common_sql mixed_batches -- --nocapture
 MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
-  cargo test --locked --release --manifest-path products/akidb-s/Cargo.toml \
+  cargo test --locked --release \
   --no-default-features --features turso-preview \
   --test common_sql mixed_batches -- --nocapture
 MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
-  cargo test --locked --release --manifest-path products/akidb-s/Cargo.toml \
+  cargo test --locked --release \
   --test interchange indexed_wal_records
 ```
 

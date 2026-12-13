@@ -1,8 +1,17 @@
 # Installing AkiDB releases
 
-Release archives are built, tested, and attested by
-`.github/workflows/release.yml` for the two supported targets: macOS 26 Apple
-Silicon and Ubuntu 24.04+ AMD64. Other platforms build from source.
+The release workflow builds, tests, and attests the AkiDB-R archives for
+macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. Other platforms build
+from source. Starting with v2.1.0, the archives also contain the
+[AkiDB-A package](../../products/akidb-a/README.md) and
+[AkiDB-S 0.1.0 Rust preview](../../products/akidb-s/README.md) under `products/`.
+Use the package guides to add these libraries to an application.
+
+For AkiDB-S alone, the [v2.1.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.1.0)
+provides `akidb-s-0.1.0-source.tar.gz` and
+`akidb-s-0.1.0-macos-arm64.zip`. The tarball contains the Rust package.
+The ZIP contains an ad hoc signed test utility, checksums, and
+[macOS qualification receipts](../../products/akidb-s/MACOS.md).
 
 ## Install script
 
@@ -20,7 +29,7 @@ re-pointing the link.
 
 | Variable | Meaning |
 | --- | --- |
-| `AKIDB_VERSION` | Release tag, for example `v2.0.0` (default: latest) |
+| `AKIDB_VERSION` | Release tag, for example `v2.1.0` (default: latest) |
 | `AKIDB_INSTALL_DIR` | Install prefix (default: `~/.akidb`) |
 | `AKIDB_REPO` | GitHub `owner/name` (default: `defai-digital/akidb`) |
 | `AKIDB_API_URL` | Release API base, for mirrors and tests |
@@ -36,7 +45,7 @@ server, MCP server, and CLI are subcommands of it.
 with both archive URLs and their published SHA-256 values:
 
 ```bash
-scripts/render-homebrew-formula.sh v2.0.0 > Formula/akidb.rb
+scripts/render-homebrew-formula.sh v2.1.0 > Formula/akidb.rb
 ```
 
 Run it after the release workflow finishes, then commit the result to the

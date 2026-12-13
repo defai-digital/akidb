@@ -110,7 +110,7 @@ jobs:
         run: |
           "./${{ matrix.package_script }}" "${GITHUB_SHA}" dist
 
-      - name: Verify checksum, manifest, and required binaries
+      - name: Verify checksum, manifest, binaries, and packaged libraries
         env:
           ARCHIVE_PREFIX: ${{ matrix.archive_prefix }}
           EXPECTED_TARGET: ${{ matrix.target }}
@@ -137,6 +137,9 @@ jobs:
           done
           test -f verify/LICENSE
           test -f verify/README.md
+          test -f verify/products/akidb-s/MACOS.md
+          npm --prefix verify/products/akidb-a test
+          cargo test --locked --manifest-path verify/products/akidb-s/Cargo.toml
           python3 - <<'PY'
           import json
           import os
@@ -189,16 +192,18 @@ jobs:
           {
             echo "## AkiDB ${TAG}"
             echo
-            echo "Local-first retrieval for private AI that returns cited, token-budgeted context for agents."
+            echo "AkiDB-R retrieves cited context for agents. AkiDB-A adds DuckDB rollups for AX BI. The AkiDB-S Rust preview embeds transactional SQL with Turso MVCC or SQLite WAL."
             echo
             echo "### Assets"
             echo
-            echo "Download the archive for your platform below and verify the matching \`.sha256\` file."
+            echo "Each platform archive includes the AkiDB-R executables and the AkiDB-A and AkiDB-S source packages. Verify the matching \`.sha256\` file before extracting it."
             echo
             echo "| Target | Archive |"
             echo "| --- | --- |"
-            echo "| macOS Apple Silicon | \`akidb-macos-arm64-*.tar.gz\` / \`akidb-aarch64-apple-darwin*.tar.gz\` |"
-            echo "| Linux AMD64 | \`akidb-linux-amd64-*.tar.gz\` / \`akidb-x86_64-unknown-linux-gnu*.tar.gz\` |"
+            echo "| macOS Apple Silicon | \`akidb-macos-arm64-*.tar.gz\` |"
+            echo "| Linux AMD64 | \`akidb-linux-amd64-*.tar.gz\` |"
+            echo
+            echo "[AkiDB-S Rust guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s/README.md) · [Apple Silicon qualification](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s/MACOS.md)"
             echo
             echo "### Install"
             echo
@@ -206,7 +211,7 @@ jobs:
             echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${TAG}/scripts/install.sh | AKIDB_VERSION=${TAG} sh"
             echo '```'
             echo
-            echo "The script verifies the archive checksum before installing. To install by hand, download the archive and its \`.sha256\`, verify it, then:"
+            echo "The script checks the archive checksum. For a manual installation, download and verify one platform archive in a fresh directory, then run the following commands."
             echo
             echo '```bash'
             echo 'tar -xzf akidb-*.tar.gz'

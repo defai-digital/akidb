@@ -1,25 +1,50 @@
 # AkiDB-S
 
-AkiDB-S is a Rust library for local transactional SQL in one application
-process. The preview supports two ways to store data.
+**0.1.0 Rust preview · 2026-12-13.** AkiDB-S embeds transactional SQL in
+one application process. Open multiple connections to a local file.
+No database service or cloud account is required.
+
+The preview passed [functional qualification on Apple Silicon](MACOS.md)
+on macOS 26.7.3 (virtual M1) and 27.2.1 (M5 Max). The two local APFS
+case-mode runs covered all eight feature combinations and 1,440 forced
+exits. All 92,880 acknowledged commits survived across those two runs.
+Physical power loss, shared network storage, and writers in
+separate processes remain outside the tested scope. Keep a verified
+backup of important data.
+
+## Choose a backend
 
 | Choose | Use it when | Writer behavior | Stock `sqlite3` |
 | --- | --- | --- | --- |
-| `Database::open` | Multiple sessions update independent rows | Turso 0.8.4 MVCC with concurrent transactions. Schemas with foreign keys serialize writers. | Use `export_sqlite` to produce a separate SQLite file. |
+| `Database::open` | Multiple sessions update independent rows | Turso 0.8.4 MVCC. On schemas with foreign keys, new guards and batches serialize writers by default. | Use `export_sqlite` to produce a separate SQLite file. |
 | `akidb_s::open` | Existing SQLite applications and tools must open the working file | Stock SQLite WAL with one active writer | Opens the working database and backups directly. |
 
-Both paths enable foreign keys, `synchronous=FULL` and a five-second busy
-timeout. The [engine evaluation](QUALIFICATION.md) records the isolation,
-recovery and performance evidence behind this choice. This is a preview.
-Keep a verified backup of important data. See the [macOS qualification
-record](MACOS.md) for the tested build, cases and remaining limits.
+Both paths enable foreign keys, `synchronous=FULL`, and a five-second busy
+timeout. Use [import and export](#migration-and-recovery) to move between
+the two formats. The [engine evaluation](QUALIFICATION.md) compares
+isolation, recovery, and throughput.
 
 ## Install and run
 
-Use a path dependency from a Rust application. The package has its own
-Cargo workspace and lockfile. Building the default profile requires a C
-compiler and libclang. The example uses `futures-executor` to drive the
-async API. No database service is required.
+Use the [standalone source archive](https://github.com/defai-digital/akidb/releases/download/v2.1.0/akidb-s-0.1.0-source.tar.gz)
+or the `products/akidb-s` directory from [AkiDB v2.1.0](https://github.com/defai-digital/akidb/releases/tag/v2.1.0).
+Building the default profile requires Rust, a C compiler, and libclang.
+Run `cargo test --locked` in the directory containing the package's
+`Cargo.toml`.
+
+The examples use a Cargo path dependency and assume your app and the
+`akidb` checkout are sibling directories. For the standalone archive,
+use the extracted directory as the path, such as `../akidb-s-0.1.0`.
+
+The separate [macOS qualification kit](MACOS.md#ci-and-distribution-builds)
+contains an arm64 test utility and the four result files. Use it to
+inspect or repeat recovery checks on disposable data.
+
+### Concurrent writes with Turso
+
+The default build enables `bundled` and `turso-preview`. The example uses
+`futures-executor` to drive the async API. It transfers 15 between two
+accounts, takes a native backup, and reads the exported balance with SQLite.
 
 ```toml
 [dependencies]
@@ -60,14 +85,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The default build enables both `bundled` and `turso-preview`. For SQLite
-only, use this dependency. `akidb_s::open` returns a `rusqlite::Connection`
-and enables WAL on the file.
+### Direct SQLite access
+
+For SQLite only, use this dependency. `akidb_s::open` returns a
+`rusqlite::Connection` and enables WAL on the file.
 
 ```toml
 [dependencies]
 akidb-s = { path = "../akidb/products/akidb-s", default-features = false, features = ["bundled"] }
 ```
+
+Run in a fresh directory. The example writes a row and reads it back
+from a standalone backup.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let db = akidb_s::open("notes.sqlite")?;
+    db.execute("CREATE TABLE notes (body TEXT NOT NULL)", [])?;
+    db.execute("INSERT INTO notes VALUES (?1)", ["hello"])?;
+    akidb_s::backup(&db, "notes-backup.sqlite")?;
+
+    let backup = akidb_s::rusqlite::Connection::open("notes-backup.sqlite")?;
+    let body: String = backup.query_row("SELECT body FROM notes", [], |row| row.get(0))?;
+    assert_eq!(body, "hello");
+    Ok(())
+}
+```
+
+### Build options
 
 Disable both defaults to use the platform SQLite library. Add
 `turso-preview` to use MVCC alongside that library. On macOS, adding
@@ -188,28 +233,36 @@ profile.
 
 ## Qualification
 
-1. **Engine choice.** Compare stock WAL, SQLite BEGIN CONCURRENT, HC-tree
-   and Turso at FULL synchronization. Record adjacent-key and same-key
-   outcomes, read dependencies, rollback, recovery, backups and workloads.
-   [Results and reproduction commands](QUALIFICATION.md) are available.
-2. **Rust preview.** Exercise the library through concurrent transfers,
-   forced writer conflicts, backup races, migration, stock SQLite tools
-   and process-kill recovery. The Mac CI job exercises all eight Cargo
-   feature combinations and saves a JSON receipt.
-3. **Release gates.** Qualify representative application schemas, large
-   databases, storage failure modes, physical power loss and each release
-   OS and hardware target. Cross-process access requires a
-   separate locking and recovery evaluation.
+The [macOS record](MACOS.md) covers SQL behavior, transaction conflicts,
+backup races, migration, and recovery during commits and checkpoints.
+The [engine comparison](QUALIFICATION.md) explains the choice of
+Turso MVCC and SQLite WAL. SQLite BEGIN CONCURRENT and HC-tree are
+comparison builds only.
 
-Run from the repository root.
+This package has its own Cargo workspace and lockfile. Start in
+`products/akidb-s/` or the extracted `akidb-s-0.1.0/` directory with
+`sqlite3` on the search path. Each probe records the stock tool's
+result in JSON. For Turso, the expected
+`stock_sqlite_tool.status` is `failed` on a native file, and
+`backup_restore.sqlite_export.status` must be `pass`. CI checks these
+fields separately from the probe's exit status.
 
 ```sh
-manifest=products/akidb-s/Cargo.toml
-cargo test --locked --manifest-path "$manifest"
-cargo test --locked --manifest-path "$manifest" --all-features
-cargo test --locked --manifest-path "$manifest" --no-default-features --features bundled
-cargo run --release --locked --manifest-path "$manifest" --example qualification -- turso probe
-cargo run --release --locked --manifest-path "$manifest" --example qualification -- turso recover
+cargo test --locked
+cargo test --locked --all-features
+cargo test --locked --no-default-features --features bundled
+for engine in sqlite turso; do
+  cargo run --release --locked --example qualification -- "$engine" probe
+  cargo run --release --locked --example qualification -- "$engine" recover committed
+done
 # Native Apple Silicon release checks
-python3 products/akidb-s/scripts/qualify-macos.py
+python3 scripts/qualify-macos.py --cycles 3
 ```
+
+The recovery harness sends `SIGKILL` to its own child using a temporary
+database. Bare `recover` selects `pending`, with a transaction open.
+`recover commit` watches a commit in progress, `recover committed` waits
+for its acknowledgement, and `recover checkpoint` watches the main file
+grow. The Apple Silicon job checks all four phases across eight builds
+and saves a JSON receipt. [Reproduce the extended runs](MACOS.md#reproduce)
+before relying on a new hardware or storage configuration.

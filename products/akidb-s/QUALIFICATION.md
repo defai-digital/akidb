@@ -1,18 +1,17 @@
 # AkiDB-S engine evaluation
 
-See [macOS functional qualification](MACOS.md) for the subsequent
-Apple Silicon tests, including the new recovery phases and optional
-`macos-fullfsync` profile. The measurements below describe the original
-engine comparison.
+This record explains the two backends in the [0.1.0 Rust preview](README.md).
+The [macOS qualification record](MACOS.md) contains the current library
+tests, recovery results, and optional `macos-fullfsync` measurements.
 
 ## Decision
 
-Use the pinned Turso 0.8.4 Rust driver for the concurrent preview. It
+The concurrent backend uses the pinned Turso 0.8.4 Rust driver. It
 committed independent updates to the adjacent fixture rows, rejected the
 overlapping same-row update, recovered acknowledged writes and produced a
-restorable native backup. Keep bundled SQLite WAL for applications that
-need the active file to work with stock SQLite. The other two engines
-remain comparison builds.
+restorable native backup. The SQLite WAL backend provides direct access
+to the working file with stock SQLite tools. SQLite BEGIN CONCURRENT
+and HC-tree were evaluated only for comparison.
 
 ## Behavior
 
@@ -53,8 +52,9 @@ describes further limits on crash recovery.
 
 ## Durability and portability
 
-The recovery child commits 64 transactions, each inserting a distinct
-pair of rows. It updates one row and inserts a new row in another open
+In the original `recover pending` comparison, the child commits 64
+transactions, each inserting a distinct pair of rows. It updates one
+row and inserts a new row in another open
 transaction, then sends a witness to the parent. The parent terminates
 the child with SIGKILL. The test requires all 128 exact committed values,
 no extra rows, `integrity_check = ok`, and a successful new write that
@@ -65,13 +65,18 @@ per engine on macOS. A separate one-time test forcibly stopped an isolated
 Linux ARM64 VM while both children were in the witnessed state. After
 restart a separate Rust application reopened the files from the guest's
 local storage. Both recovered all 128 rows, excluded the pending changes,
-passed integrity checks and persisted another update.
+passed integrity checks and persisted another update. This VM stop
+left the host and its storage powered on.
 
-The library tests and SQLite/Turso probes also passed on Ubuntu 24.04 ARM64
-and under x86-64 Linux emulation with the Ubuntu `sqlite3` 3.45.1 tool.
-These results cover a specific failure boundary. Native AMD64 hardware,
-physical power loss, mid-commit and checkpoint faults, media errors and
-multiple application processes still require qualification.
+The original library tests and SQLite/Turso probes also passed on Ubuntu
+24.04 ARM64 and under x86-64 Linux emulation with the Ubuntu `sqlite3`
+3.45.1 tool. The [Ubuntu 24.04.5 x86-64 CI run](https://github.com/defai-digital/akidb/actions/runs/49120281433/job/151099776222)
+then passed 51 dual-engine and 22 SQLite-only tests, both engine probes,
+four recovery phases per engine, and the three workloads.
+The [Apple Silicon suite](MACOS.md#acceptance-checks)
+subsequently exercised both selected backends during commit and checkpoint,
+after acknowledgement, and with truncated journal copies. Physical power
+loss, media faults, and multiple application processes remain unqualified.
 
 ## Workloads
 
@@ -112,7 +117,8 @@ latency and scheduling. They do not set a release throughput threshold.
 
 ## Reproduce
 
-Run from the repository root. Each invocation creates temporary files and
+Run from the AkiDB-S package directory, either `products/akidb-s/` in the
+repository or the extracted `akidb-s-0.1.0/`. Each invocation creates temporary files and
 writes JSON to standard output. `AKIDB_S_SQLITE3` can select a specific
 stock CLI. A missing tool appears as `tool_not_installed` in the report.
 The CI checks require successful read-only checks of the SQLite backup
@@ -121,13 +127,13 @@ and the Turso export. The pinned Rust crates are listed in `Cargo.lock`.
 file and describes the file header. The driver version is pinned separately.
 
 ```sh
-manifest="$PWD/products/akidb-s/Cargo.toml"
+manifest="$PWD/Cargo.toml"
 cargo build --release --locked --manifest-path "$manifest" --example qualification
-runner="${CARGO_TARGET_DIR:-$PWD/products/akidb-s/target}/release/examples/qualification"
+runner="${CARGO_TARGET_DIR:-$PWD/target}/release/examples/qualification"
 
 evaluate_engine() {
   "$1" "$2" probe
-  "$1" "$2" recover
+  "$1" "$2" recover pending
   for writers in 1 4; do
     for run in 1 2 3 4 5; do
       "$1" "$2" benchmark "$writers" 5000

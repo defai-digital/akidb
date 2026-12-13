@@ -28,7 +28,12 @@ without including sensitive details.
 
 ## Build and test
 
-Supported targets are macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64; see
+AkiDB-S has a separate Rust workspace. From the repository root run
+`cargo test --locked --manifest-path products/akidb-s/Cargo.toml`.
+See [feature combinations and engine probes](products/akidb-s/README.md#qualification)
+and the [Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce).
+
+AkiDB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
 [prerequisites and platform limits](docs/platform/SUPPORT.md).
 
 ```bash

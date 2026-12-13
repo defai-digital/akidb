@@ -2,14 +2,27 @@
 
 - [AkiDB-R retrieval and deployment](../products/akidb-r/README.md)
 - [AkiDB-A analytics and AX BI compatibility](../products/akidb-a/README.md)
-- [AkiDB-S embedded SQL library](../products/akidb-s/README.md) and [engine evaluation](../products/akidb-s/QUALIFICATION.md)
+- [AkiDB-S embedded SQL for Rust](../products/akidb-s/README.md)
 
 ## Get started and contribute
 
-- [Standalone source-build quickstart](development/quickstart.md)
+- [AkiDB-R standalone source-build quickstart](development/quickstart.md)
 - [AX Fabric integration and lifecycle checks](development/fabric-integration.md)
 - [Public synthetic corpus](../contracts/fixtures/adoption/README.md)
 - [Contributor guide and defect workflow](../CONTRIBUTING.md)
+
+## AkiDB-S 0.1.0 preview
+
+Embed SQL in one process with multiple local connections. The package
+has its own Cargo workspace, lockfile, and qualification results.
+
+| Task | Guide |
+| --- | --- |
+| Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
+| Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
+| Import a SQLite file, take a backup, or export a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
+| Review Apple Silicon results, limits, and reproduction steps | [macOS qualification](../products/akidb-s/MACOS.md) |
+| Compare the four engines considered for the preview | [Engine evaluation](../products/akidb-s/QUALIFICATION.md) |
 
 ## AkiDB-R design and status
 

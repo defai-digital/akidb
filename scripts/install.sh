@@ -8,7 +8,7 @@
 # verified before anything is extracted or run.
 #
 # Environment:
-#   AKIDB_VERSION      release tag to install (default: latest), e.g. v2.0.0
+#   AKIDB_VERSION      release tag to install (default: latest), e.g. v2.1.0
 #   AKIDB_INSTALL_DIR  install prefix (default: $HOME/.akidb)
 #   AKIDB_REPO         GitHub owner/name (default: defai-digital/akidb)
 #   AKIDB_API_URL      release API base, for mirrors and tests
@@ -32,7 +32,7 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) PLATFORM="macos-arm64" ;;
   Linux-x86_64 | Linux-amd64) PLATFORM="linux-amd64" ;;
   *)
-    fail "unsupported platform $(uname -s)-$(uname -m). Supported: macOS Apple Silicon and Linux AMD64. Build from source instead: https://github.com/${REPO}#build"
+    fail "unsupported platform $(uname -s)-$(uname -m). See https://github.com/${REPO}/blob/main/products/akidb-r/README.md#build for source builds."
     ;;
 esac
 

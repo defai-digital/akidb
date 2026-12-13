@@ -1,14 +1,15 @@
 # First cited context pack
 
-This tutorial describes the current source checkout. `start`, `index`, and
-`pack` require a release newer than v2.0.0; `doctor`, exclusions and local source
-verification require a build containing those additions. Do not assume the
-latest published binary matches this checkout. Check `akidb --help`.
+Use [AkiDB v2.1.0](../platform/INSTALL.md) or build from this checkout.
+Run `akidb --version` to check the installed CLI. The example paths are
+relative to the extracted release directory or the repository root.
 
 ## Prepare
 
-Use macOS 26 Apple Silicon or Ubuntu 24.04+ AMD64. Follow the native build
-prerequisites in [Platform Support](../platform/SUPPORT.md), then:
+Use macOS 26 Apple Silicon or Ubuntu 24.04+ AMD64. For an extracted
+archive, add its `bin` directory to your path with `export PATH="$PWD/bin:$PATH"`.
+For a source build, follow the [native prerequisites](../platform/SUPPORT.md)
+and run the following commands.
 
 ```bash
 cargo build --release -p akidb-cli

@@ -1,9 +1,13 @@
 # Platform Support
 
-AkiDB v2.0.0 supports the CPU-portable runtime on macOS 26 Apple Silicon and
+AkiDB-R v2.1.0 supports the CPU-portable runtime on macOS 26 Apple Silicon and
 Ubuntu 24.04 or newer on AMD64. Platform support refers to the native Rust
 server, coordinator, CLI, TUI, and SDK interoperability. Container images and
 deployment automation have the narrower qualification matrix below.
+
+The [AkiDB-S Rust preview](../../products/akidb-s/README.md) has a separate
+[macOS qualification record](../../products/akidb-s/MACOS.md) for its
+single-process embedded library. The deployment matrix below covers AkiDB-R.
 
 ## Target use cases
 

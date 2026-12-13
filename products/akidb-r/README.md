@@ -21,7 +21,7 @@ available packaging and qualification.
 
 - **Try standalone:** [source-build quickstart](../../docs/development/quickstart.md)
   walks through diagnosis, safe indexing, and a verifiable pack using public
-  synthetic documents. These CLI additions are not in the v2.0.0 release archive.
+  synthetic documents. These commands ship in the v2.1.0 archive.
 - **Integrate Fabric:** [lifecycle checklist](../../docs/development/fabric-integration.md)
   covers publication, activation, rollback, rebuild, and compatibility evidence.
 - **Help improve reliability:** [contributor guide](../../CONTRIBUTING.md) explains
@@ -75,7 +75,7 @@ profile.
 
 ## Where it runs
 
-AkiDB v2.0.0 uses the CPU-portable HNSW backend. Supported release targets are
+AkiDB-R v2.1.0 uses the CPU-portable HNSW backend. Supported release targets are
 macOS 26 on Apple Silicon and Ubuntu 24.04 or newer on AMD64.
 
 | Audience | Best-fit target | Also supported |
@@ -214,10 +214,9 @@ curl -fsSL https://raw.githubusercontent.com/defai-digital/akidb/main/scripts/in
 
 The script resolves the latest release, verifies the archive's SHA-256 before
 extracting anything, and links `akidb` into `~/.akidb/bin`. Set
-`AKIDB_VERSION` to pin a tag and `AKIDB_INSTALL_DIR` to change the prefix. The
-`akidb start`, `akidb index`, and `akidb pack` commands used below ship in
-releases after v2.0.0; on v2.0.0, or to run from source, build as described
-next. See [`docs/platform/INSTALL.md`](../../docs/platform/INSTALL.md) for Homebrew
+`AKIDB_VERSION` to pin a tag and `AKIDB_INSTALL_DIR` to change the prefix.
+Use v2.1.0 or later for `start`, `doctor`, `index`, and `pack`.
+See [`docs/platform/INSTALL.md`](../../docs/platform/INSTALL.md) for Homebrew
 formula maintenance.
 
 ### Prerequisites
