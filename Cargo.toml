@@ -94,3 +94,8 @@ codegen-units = 1
 [profile.bench]
 inherits = "release"
 debug = true
+
+# async-nats 0.49 requires nkeys 0.4. Keep credential file support on the
+# current signing implementation until the client accepts nkeys 0.6 directly.
+[patch.crates-io]
+nkeys = { path = "crates/ingestion-orchestrator/nkeys-compat" }

@@ -1,0 +1,10 @@
+[package]
+name = "nkeys"
+version = "0.4.5+akidb.1"
+edition = "2021"
+license = "Apache-2.0"
+description = "Compatibility re-export of nkeys 0.6 for async-nats"
+publish = false
+
+[dependencies]
+nkeys-current = { package = "nkeys", version = "0.6" }

@@ -35,7 +35,7 @@ unicode-segmentation = "1.12"
 tiktoken-rs = "0.6"         # Token counting
 
 # SQLite for state tracking
-rusqlite = { version = "0.33", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # S3 client (SeaweedFS S3 gateway)
 aws-sdk-s3 = { version = "1.137", default-features = false, features = ["default-https-client", "rt-tokio"] }

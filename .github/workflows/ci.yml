@@ -339,10 +339,15 @@ jobs:
         run: python3 scripts/check-sensitive-files.py
 
       - name: Install cargo-audit
+        id: install-audit
         run: cargo install cargo-audit
 
-      - name: Run security audit
+      - name: Audit the root Cargo workspace
         run: cargo audit
+
+      - name: Audit the separate AkiDB-S workspace
+        if: ${{ !cancelled() && steps.install-audit.outcome == 'success' }}
+        run: cargo audit --file products/akidb-s/Cargo.lock
 
   # Documentation
   docs:
