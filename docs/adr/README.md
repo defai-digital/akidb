@@ -1,8 +1,8 @@
 # Architecture Decision Records
 
-Architecture Decision Records are maintained in the internal-only
-`.internal/adr/` pack and are intentionally excluded from this public
-repository.
+Current Architecture Decision Records live in the local-only
+`internal/adr/` planning directory. The [monorepo overview](../../README.md)
+describes the three product lines and deployment scopes.
 
 Historical ADR drafts and subsystem notes are local-only. Archive files are not
 authoritative unless a current ADR explicitly references them.

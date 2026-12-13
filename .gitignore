@@ -18,9 +18,10 @@ Thumbs.db
 .env.local
 .env.*.local
 
-# Local AI/agent tool configuration
+# Local product planning and AI/agent tool configuration
 AGENTS.md
 CLAUDE.md
+/internal/
 /.internal/
 /.ax-grok/
 /.claude/

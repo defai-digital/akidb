@@ -1,0 +1,16 @@
+{
+  "name": "akidb-a",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": ["index.mjs", "index.d.mts", "README.md"],
+  "exports": {
+    "types": "./index.d.mts",
+    "default": "./index.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/rollup.test.mjs",
+    "test:ax-bi": "node --test test/ax-bi.test.mjs"
+  },
+  "license": "Apache-2.0"
+}
