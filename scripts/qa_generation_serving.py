@@ -15,17 +15,18 @@ import os
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import grpc
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks" / "python"))
+
+from akidb import akidb_pb2 as pb
+from akidb import akidb_pb2_grpc as pb_grpc
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "sdks" / "python"))
-
-from akidb import akidb_pb2 as pb  # noqa: E402
-from akidb import akidb_pb2_grpc as pb_grpc  # noqa: E402
-
 WORKSPACE = "workspace-a"
 COLLECTION = "knowledge"
 AGENT = "generation-serving-qa"
@@ -37,7 +38,9 @@ def sha256(data: bytes) -> str:
 
 def compact_json(value: Any) -> bytes:
     return (
-        json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+        json.dumps(
+            value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+        ).encode()
         + b"\n"
     )
 
@@ -149,10 +152,8 @@ def prepare_generation(
 
 
 def command_prepare(args: argparse.Namespace) -> None:
-    if args.bundle_source == "s3" and not all(
-        (args.seaweedfs_endpoint, args.seaweedfs_access_key, args.seaweedfs_secret_key)
-    ):
-        raise RuntimeError("S3 preparation requires SeaweedFS endpoint and credentials")
+    if args.bundle_source == "s3" and not args.seaweedfs_endpoint:
+        raise RuntimeError("S3 preparation requires a SeaweedFS endpoint")
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     fixture_dir = ROOT / "contracts" / "fixtures" / "knowledge" / "v1" / "valid"
@@ -208,8 +209,9 @@ def command_prepare(args: argparse.Namespace) -> None:
         updates.extend(
             [
                 ("storage.seaweedfs", "endpoint", json.dumps(args.seaweedfs_endpoint)),
-                ("storage.seaweedfs", "access_key", json.dumps(args.seaweedfs_access_key)),
-                ("storage.seaweedfs", "secret_key", json.dumps(args.seaweedfs_secret_key)),
+                # The shell harness supplies credentials over a pipe at server startup.
+                ("storage.seaweedfs", "access_key", '""'),
+                ("storage.seaweedfs", "secret_key", '""'),
                 ("storage.seaweedfs", "use_ssl", "false"),
             ]
         )
@@ -233,7 +235,9 @@ class GenerationQa:
         data_token = os.environ.get("AKIDB_AUTH_TOKEN", "")
         control_token = os.environ.get("AKIDB_GENERATION_CONTROL_TOKEN", "")
         if not data_token or not control_token or data_token == control_token:
-            raise RuntimeError("distinct data and generation-control tokens are required")
+            raise RuntimeError(
+                "distinct data and generation-control tokens are required"
+            )
         self.data_metadata = (
             ("authorization", f"Bearer {data_token}"),
             ("x-akidb-workspace", WORKSPACE),
@@ -304,9 +308,7 @@ class GenerationQa:
                 workspace_id=WORKSPACE,
                 collection=COLLECTION,
                 target_generation_id=target,
-                expected_active=pb.ActiveGenerationPrecondition(
-                    generation_id=expected
-                ),
+                expected_active=pb.ActiveGenerationPrecondition(generation_id=expected),
             ),
             metadata=self.control_metadata,
             timeout=10,
@@ -323,7 +325,9 @@ class GenerationQa:
             timeout=10,
         )
         if len(response.results) != 1 or not response.HasField("serving_generation"):
-            raise AssertionError("dense response is missing result or generation evidence")
+            raise AssertionError(
+                "dense response is missing result or generation evidence"
+            )
         return response.serving_generation.generation_id, response.results[0].id
 
     def capture_alpha(self) -> dict[str, Any]:
@@ -372,7 +376,10 @@ class GenerationQa:
     def initial(self) -> None:
         self.assert_control_token_is_separate()
         staged_a = self.stage("a")
-        if staged_a.HasField("active") or staged_a.staged.generation_id != "generation-a":
+        if (
+            staged_a.HasField("active")
+            or staged_a.staged.generation_id != "generation-a"
+        ):
             raise AssertionError("staging generation A changed the active pointer")
         active_a = self.activate("generation-a", None)
         if active_a.active.generation_id != "generation-a":
@@ -388,42 +395,39 @@ class GenerationQa:
         ):
             raise AssertionError("staging generation B disturbed generation A")
         if self.dense() != ("generation-a", "chunk-a"):
-            raise AssertionError("generation A stopped serving during generation B staging")
+            raise AssertionError(
+                "generation A stopped serving during generation B staging"
+            )
 
-        observed: list[tuple[str, str]] = [self.dense()]
+        self.check_cutover()
+
+    def check_cutover(self) -> None:
+        observed = {self.dense()}
         stop = threading.Event()
-        lock = threading.Lock()
-        errors: list[BaseException] = []
 
-        def reader() -> None:
+        def reader() -> set[tuple[str, str]]:
+            pairs = set()
             while not stop.is_set():
-                try:
-                    value = self.dense()
-                    with lock:
-                        observed.append(value)
-                except BaseException as error:  # surfaced in the parent thread
-                    with lock:
-                        errors.append(error)
-                    stop.set()
+                pairs.add(self.dense())
+            return pairs
 
-        threads = [threading.Thread(target=reader) for _ in range(4)]
-        for thread in threads:
-            thread.start()
-        time.sleep(0.15)
-        self.activate("generation-b", "generation-a")
-        observed.append(self.dense())
-        time.sleep(0.15)
-        stop.set()
-        for thread in threads:
-            thread.join(timeout=10)
-        if errors:
-            raise errors[0]
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            try:
+                readers = [pool.submit(reader) for _ in range(4)]
+                time.sleep(0.15)
+                self.activate("generation-b", "generation-a")
+                observed.add(self.dense())
+                time.sleep(0.15)
+            finally:
+                stop.set()
+            for future in readers:
+                observed.update(future.result())
         allowed = {
             ("generation-a", "chunk-a"),
             ("generation-b", "chunk-b"),
         }
-        if not set(observed).issubset(allowed) or not allowed.issubset(set(observed)):
-            raise AssertionError(f"atomic cutover observed invalid pairs: {set(observed)}")
+        if observed != allowed:
+            raise AssertionError(f"atomic cutover observed invalid pairs: {observed}")
 
     def after_restart(self) -> None:
         status = self.status()
@@ -439,7 +443,10 @@ class GenerationQa:
             metadata=self.data_metadata,
             timeout=10,
         )
-        if not health.ready or health.serving_generation.generation_id != "generation-b":
+        if (
+            not health.ready
+            or health.serving_generation.generation_id != "generation-b"
+        ):
             raise AssertionError("health does not report recovered generation B")
 
         rolled_back = self.rollback("generation-a", "generation-b")
@@ -487,14 +494,16 @@ def parser() -> argparse.ArgumentParser:
 
     prepare = commands.add_parser("prepare")
     prepare.add_argument("--output", required=True)
-    prepare.add_argument("--bundle-source", choices=("s3", "local_mirror"), default="s3")
+    prepare.add_argument(
+        "--bundle-source", choices=("s3", "local_mirror"), default="s3"
+    )
     prepare.add_argument("--seaweedfs-endpoint")
-    prepare.add_argument("--seaweedfs-access-key")
-    prepare.add_argument("--seaweedfs-secret-key")
     prepare.set_defaults(handler=command_prepare)
 
     exercise = commands.add_parser("exercise")
-    exercise.add_argument("--phase", choices=("initial", "after-restart"), required=True)
+    exercise.add_argument(
+        "--phase", choices=("initial", "after-restart"), required=True
+    )
     exercise.add_argument("--address", required=True)
     exercise.add_argument("--artifacts", required=True)
     exercise.add_argument("--snapshot", required=True)
