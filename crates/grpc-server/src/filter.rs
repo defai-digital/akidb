@@ -165,6 +165,45 @@ pub fn tag_filter_matches(metadata: &Value, filter: &TagFilter) -> bool {
     }
 }
 
+/// Collect required text equalities that SQL can apply before limiting candidates.
+/// Only conjunctions allow a supported leaf to be applied independently.
+pub(crate) fn required_sql_text_tags(filter: &TagFilter) -> Vec<(&str, &str)> {
+    fn collect<'a>(filter: &'a TagFilter, tags: &mut Vec<(&'a str, &'a str)>) {
+        // Bound additional SQL parameters for arbitrarily wide tag filters.
+        if tags.len() >= 16 {
+            return;
+        }
+        match filter.filter_type.as_ref() {
+            Some(FilterType::And(and)) => {
+                for child in &and.filters {
+                    collect(child, tags);
+                }
+            }
+            Some(FilterType::Condition(condition))
+                if condition.op == TagOperator::TagOpEq as i32
+                    && !condition.key.is_empty()
+                    && condition
+                        .key
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_') =>
+            {
+                if let Some(TagVal::Text(text)) =
+                    condition.value.as_ref().and_then(|v| v.value.as_ref())
+                {
+                    if !text.contains('\0') {
+                        tags.push((&condition.key, text));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut tags = Vec::new();
+    collect(filter, &mut tags);
+    tags
+}
+
 fn condition_matches(metadata: &Value, cond: &TagCondition) -> bool {
     let Ok(op) = TagOperator::try_from(cond.op) else {
         return false;
@@ -299,6 +338,35 @@ mod tests {
 
     fn text(s: &str) -> TagVal {
         TagVal::Text(s.to_string())
+    }
+
+    #[test]
+    fn sql_text_tags_only_take_required_simple_equalities() {
+        let filter = TagFilter {
+            filter_type: Some(FilterType::And(AndFilter {
+                filters: vec![
+                    cond("status", TagOperator::TagOpEq, text("open")),
+                    cond("nested.key", TagOperator::TagOpEq, text("literal")),
+                    cond("skip_nul", TagOperator::TagOpEq, text("a\0b")),
+                    cond("version", TagOperator::TagOpEq, TagVal::Number(1.0)),
+                    TagFilter {
+                        filter_type: Some(FilterType::Or(OrFilter {
+                            filters: vec![cond("kind", TagOperator::TagOpEq, text("doc"))],
+                        })),
+                    },
+                    TagFilter {
+                        filter_type: Some(FilterType::Not(Box::new(NotFilter {
+                            filter: Some(Box::new(cond(
+                                "hidden",
+                                TagOperator::TagOpEq,
+                                text("yes"),
+                            ))),
+                        }))),
+                    },
+                ],
+            })),
+        };
+        assert_eq!(required_sql_text_tags(&filter), [("status", "open")]);
     }
 
     #[test]

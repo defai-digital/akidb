@@ -10,6 +10,25 @@ does not prove semantic retrieval quality. Run the quality gates in
 [vector-quality.md](vector-quality.md) for recall, nDCG, MRR, and semantic
 retrieval checks.
 
+## InsertBatch phase comparison
+
+With the [Python SDK](../../sdks/python/) installed, run the phase benchmark
+against an existing server binary:
+
+```bash
+python3 scripts/benchmark_insert_batch.py \
+  --server-bin target/debug/akidb-server \
+  --clients 1 8 --rows 64 --batches 64 --dimensions 128 \
+  --output benchmark-results/insert-batch.json
+```
+
+Pass `--baseline-bin /path/to/instrumented/server` to compare two builds with
+the same tracing event and build profile. Each run uses a fresh standalone
+database, enables the SQLite metadata mirror, and submits disjoint IDs.
+The report includes RPC latency, throughput, and server timings for
+synced RocksDB writes, index updates, and SQL projection. Phase timings
+include time waiting for the relevant locks and omit validation and transport.
+The debug log contains one timing event per batch, with counts and durations.
 ## Default Smoke Benchmark
 
 ```bash

@@ -174,18 +174,8 @@ async fn test_tools_list_exposes_the_tool_surface() {
     let v = call(&svc, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).await;
     let tools = v["result"]["tools"].as_array().unwrap();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    for expected in ["search", "pack", "memory_write", "memory_read", "status"] {
-        assert!(names.contains(&expected), "missing tool {expected}");
-    }
-    // `pack` is the headline tool: it must be listed first so agents see it
-    // before the low-level `search`.
-    assert_eq!(
-        names.first().copied(),
-        Some("pack"),
-        "pack must lead the tool list"
-    );
-    // Workspace ACL must be documented on memory tools (criterion 2).
-    for name in ["memory_write", "memory_read", "search", "pack"] {
+    assert_eq!(names, ["pack", "search", "status"]);
+    for name in ["search", "pack"] {
         let tool = tools.iter().find(|t| t["name"] == name).unwrap();
         let props = &tool["inputSchema"]["properties"];
         assert!(
@@ -205,17 +195,20 @@ async fn test_authoritative_memory_tools_are_explicit_and_round_trip() {
     )
     .await;
     let tools = listed["result"]["tools"].as_array().unwrap();
-    for name in ["memory_remember", "memory_recall"] {
-        assert!(
-            tools.iter().any(|tool| tool["name"] == name),
-            "missing {name}"
-        );
-    }
-    let legacy = tools
+    let names: Vec<&str> = tools
         .iter()
-        .find(|tool| tool["name"] == "memory_write")
-        .unwrap();
-    assert!(legacy["description"].as_str().unwrap().contains("LEGACY"));
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "pack",
+            "search",
+            "status",
+            "memory_remember",
+            "memory_recall"
+        ]
+    );
 
     let remembered = call_with_memory(
         &service,

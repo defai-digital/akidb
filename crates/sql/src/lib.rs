@@ -49,6 +49,10 @@ pub const SQLITE_BACKEND: &str = "sqlite";
 /// PostgreSQL backend name accepted when the `postgres` feature is enabled.
 pub const POSTGRES_BACKEND: &str = "postgres";
 
+// Keep the indexed expression and the query expression identical. A bound
+// JSON path is safe for generic predicates but cannot use this SQLite index.
+const SQLITE_WORKSPACE_VALUE: &str = "json_extract(metadata_json, '$.workspace_id')";
+
 /// One chunk/vector metadata record mirrored into SQL.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SqlMetadataRecord {
@@ -94,6 +98,10 @@ pub enum MetadataPredicate {
     Eq { field: String, value: Value },
     /// `metadata[field]` exists.
     Exists { field: String },
+    /// Workspace ACL scope. Missing and JSON-null workspaces belong to "default".
+    WorkspaceScope(String),
+    /// A top-level typed tag with an exact JSON string value.
+    TagTextEq { key: String, value: String },
 }
 
 /// Structured metadata query supported by the adapter.
@@ -134,6 +142,22 @@ impl MetadataQuery {
         self
     }
 
+    /// Restrict candidates to the authenticated workspace.
+    pub fn with_workspace_scope(mut self, workspace: impl Into<String>) -> Self {
+        self.predicates
+            .push(MetadataPredicate::WorkspaceScope(workspace.into()));
+        self
+    }
+
+    /// Match a string tag without coercing numbers, booleans, or containers.
+    pub fn with_text_tag(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.predicates.push(MetadataPredicate::TagTextEq {
+            key: key.into(),
+            value: value.into(),
+        });
+        self
+    }
+
     /// Set a result limit.
     pub fn with_limit(mut self, limit: usize) -> Self {
         self.limit = limit;
@@ -152,6 +176,20 @@ pub struct SqlMetadataStats {
 pub trait MetadataSqlIndex: Send + Sync {
     /// Upsert one metadata record.
     fn upsert_record(&self, record: &SqlMetadataRecord) -> Result<()>;
+
+    /// Preferred number of rows to project together during ingestion.
+    /// Adapters advertising a size greater than one must commit atomically.
+    fn preferred_upsert_batch_size(&self) -> usize {
+        1
+    }
+
+    /// Upsert a group of metadata records. The default writes rows individually.
+    fn upsert_records(&self, records: &[SqlMetadataRecord]) -> Result<()> {
+        for record in records {
+            self.upsert_record(record)?;
+        }
+        Ok(())
+    }
 
     /// Delete a record by collection/vector id.
     fn delete_record(&self, collection: &str, vector_id: &str) -> Result<()>;
@@ -186,7 +224,7 @@ impl SqliteMetadataIndex {
     fn from_connection(conn: Connection) -> Result<Self> {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
-        conn.execute_batch(
+        conn.execute_batch(&format!(
             "
             CREATE TABLE IF NOT EXISTS akidb_chunks (
                 collection TEXT NOT NULL,
@@ -211,8 +249,10 @@ impl SqliteMetadataIndex {
                 ON akidb_chunks(collection, repo);
             CREATE INDEX IF NOT EXISTS idx_akidb_chunks_file
                 ON akidb_chunks(collection, file);
+            CREATE INDEX IF NOT EXISTS idx_akidb_chunks_workspace_updated
+                ON akidb_chunks(collection, {SQLITE_WORKSPACE_VALUE}, updated_at_ms DESC, vector_id ASC);
             ",
-        )?;
+        ))?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -225,20 +265,7 @@ impl SqliteMetadataIndex {
     }
 }
 
-impl MetadataSqlIndex for SqliteMetadataIndex {
-    fn upsert_record(&self, record: &SqlMetadataRecord) -> Result<()> {
-        let metadata_json = serde_json::to_string(&record.metadata)?;
-        let tenant_id = metadata_string(&record.metadata, "tenant_id");
-        let source = metadata_string(&record.metadata, "source");
-        let repo = metadata_string(&record.metadata, "repo");
-        let file = metadata_string(&record.metadata, "file");
-        let language = metadata_string(&record.metadata, "language");
-        let updated_at = metadata_string(&record.metadata, "updated_at");
-        let created_at_ms = timestamp_ms_i64("created_at_ms", record.created_at_ms)?;
-        let updated_at_ms = timestamp_ms_i64("updated_at_ms", record.updated_at_ms)?;
-
-        self.conn()?.execute(
-            "
+const SQLITE_METADATA_UPSERT: &str = "
             INSERT INTO akidb_chunks (
                 collection, vector_id, internal_id, metadata_json, tenant_id,
                 source, repo, file, language, updated_at, created_at_ms, updated_at_ms
@@ -254,22 +281,65 @@ impl MetadataSqlIndex for SqliteMetadataIndex {
                 language = excluded.language,
                 updated_at = excluded.updated_at,
                 updated_at_ms = excluded.updated_at_ms
-            ",
-            params![
-                record.collection,
-                record.vector_id,
-                record.internal_id,
-                metadata_json,
-                tenant_id,
-                source,
-                repo,
-                file,
-                language,
-                updated_at,
-                created_at_ms,
-                updated_at_ms,
-            ],
-        )?;
+            ";
+
+fn execute_sqlite_upsert(
+    record: &SqlMetadataRecord,
+    execute: impl FnOnce(&[&dyn rusqlite::ToSql]) -> Result<usize>,
+) -> Result<()> {
+    let metadata_json = serde_json::to_string(&record.metadata)?;
+    let tenant_id = metadata_string(&record.metadata, "tenant_id");
+    let source = metadata_string(&record.metadata, "source");
+    let repo = metadata_string(&record.metadata, "repo");
+    let file = metadata_string(&record.metadata, "file");
+    let language = metadata_string(&record.metadata, "language");
+    let updated_at = metadata_string(&record.metadata, "updated_at");
+    let created_at_ms = timestamp_ms_i64("created_at_ms", record.created_at_ms)?;
+    let updated_at_ms = timestamp_ms_i64("updated_at_ms", record.updated_at_ms)?;
+
+    execute(params![
+        record.collection,
+        record.vector_id,
+        record.internal_id,
+        metadata_json,
+        tenant_id,
+        source,
+        repo,
+        file,
+        language,
+        updated_at,
+        created_at_ms,
+        updated_at_ms,
+    ])?;
+    Ok(())
+}
+
+impl MetadataSqlIndex for SqliteMetadataIndex {
+    fn upsert_record(&self, record: &SqlMetadataRecord) -> Result<()> {
+        execute_sqlite_upsert(record, |params| {
+            Ok(self.conn()?.execute(SQLITE_METADATA_UPSERT, params)?)
+        })
+    }
+
+    fn preferred_upsert_batch_size(&self) -> usize {
+        64
+    }
+
+    fn upsert_records(&self, records: &[SqlMetadataRecord]) -> Result<()> {
+        match records {
+            [] => return Ok(()),
+            [record] => return self.upsert_record(record),
+            _ => {}
+        }
+        let mut connection = self.conn()?;
+        let transaction = connection.transaction()?;
+        {
+            let mut statement = transaction.prepare(SQLITE_METADATA_UPSERT)?;
+            for record in records {
+                execute_sqlite_upsert(record, |params| Ok(statement.execute(params)?))?;
+            }
+        }
+        transaction.commit()?;
         Ok(())
     }
 
@@ -299,45 +369,7 @@ impl MetadataSqlIndex for SqliteMetadataIndex {
             return Ok(Vec::new());
         }
 
-        let mut sql = String::from(
-            "SELECT vector_id FROM akidb_chunks WHERE collection = ? ORDER_PLACEHOLDER",
-        );
-        let mut params = vec![SqlValue::Text(query.collection.clone())];
-        let mut clauses = Vec::new();
-
-        for predicate in &query.predicates {
-            match predicate {
-                MetadataPredicate::Eq { field, value } => {
-                    let path = json_path(field)?;
-                    if value.is_null() {
-                        clauses.push("json_type(metadata_json, ?) = 'null'".to_string());
-                        params.push(SqlValue::Text(path));
-                    } else {
-                        clauses.push("json_extract(metadata_json, ?) = ?".to_string());
-                        params.push(SqlValue::Text(path));
-                        params.push(sql_value(value)?);
-                    }
-                }
-                MetadataPredicate::Exists { field } => {
-                    let path = json_path(field)?;
-                    clauses.push("json_type(metadata_json, ?) IS NOT NULL".to_string());
-                    params.push(SqlValue::Text(path));
-                }
-            }
-        }
-
-        if !clauses.is_empty() {
-            sql = sql.replace(
-                " ORDER_PLACEHOLDER",
-                &format!(" AND {} ORDER_PLACEHOLDER", clauses.join(" AND ")),
-            );
-        }
-        sql = sql.replace(
-            " ORDER_PLACEHOLDER",
-            " ORDER BY updated_at_ms DESC, vector_id ASC LIMIT ?",
-        );
-        params.push(SqlValue::Integer(query.limit.min(i64::MAX as usize) as i64));
-
+        let (sql, params) = sqlite_query_sql(query)?;
         let conn = self.conn()?;
         let mut stmt = conn.prepare(&sql)?;
         let rows = stmt.query_map(params_from_iter(params), |row| row.get::<_, String>(0))?;
@@ -355,6 +387,71 @@ impl MetadataSqlIndex for SqliteMetadataIndex {
             records: records.max(0) as u64,
         })
     }
+}
+
+fn sqlite_query_sql(query: &MetadataQuery) -> Result<(String, Vec<SqlValue>)> {
+    let mut sql =
+        String::from("SELECT vector_id, updated_at_ms FROM akidb_chunks WHERE collection = ?");
+    let mut params = vec![SqlValue::Text(query.collection.clone())];
+    let mut include_legacy_default = false;
+
+    for predicate in &query.predicates {
+        match predicate {
+            MetadataPredicate::Eq { field, value }
+                if field == "workspace_id" && value.is_string() =>
+            {
+                sql.push_str(" AND ");
+                sql.push_str(SQLITE_WORKSPACE_VALUE);
+                sql.push_str(" = ?");
+                params.push(sql_value(value)?);
+            }
+            MetadataPredicate::Eq { field, value } if value.is_null() => {
+                sql.push_str(" AND json_type(metadata_json, ?) = 'null'");
+                params.push(SqlValue::Text(json_path(field)?));
+            }
+            MetadataPredicate::Eq { field, value } => {
+                sql.push_str(" AND json_extract(metadata_json, ?) = ?");
+                params.push(SqlValue::Text(json_path(field)?));
+                params.push(sql_value(value)?);
+            }
+            MetadataPredicate::Exists { field } => {
+                sql.push_str(" AND json_type(metadata_json, ?) IS NOT NULL");
+                params.push(SqlValue::Text(json_path(field)?));
+            }
+            MetadataPredicate::WorkspaceScope(workspace) if workspace == "default" => {
+                include_legacy_default = true;
+            }
+            MetadataPredicate::WorkspaceScope(workspace) => {
+                sql.push_str(" AND ");
+                sql.push_str(SQLITE_WORKSPACE_VALUE);
+                sql.push_str(" = ? AND json_type(metadata_json, '$.workspace_id') = 'text'");
+                params.push(SqlValue::Text(workspace.clone()));
+            }
+            MetadataPredicate::TagTextEq { key, value } => {
+                let path = json_path(key)?;
+                sql.push_str(" AND json_type(metadata_json, ?) = 'text' AND json_extract(metadata_json, ?) = ?");
+                params.extend([
+                    SqlValue::Text(path.clone()),
+                    SqlValue::Text(path),
+                    SqlValue::Text(value.clone()),
+                ]);
+            }
+        }
+    }
+    if include_legacy_default {
+        // The arms are disjoint and can each walk the workspace index in
+        // result order. Merge them before the single shared LIMIT.
+        sql = format!(
+            "{sql} AND {SQLITE_WORKSPACE_VALUE} IS NULL
+             UNION ALL
+             {sql} AND {SQLITE_WORKSPACE_VALUE} = 'default'
+                 AND json_type(metadata_json, '$.workspace_id') = 'text'"
+        );
+        params.extend_from_within(..);
+    }
+    sql.push_str(" ORDER BY updated_at_ms DESC, vector_id ASC LIMIT ?");
+    params.push(SqlValue::Integer(query.limit.min(i64::MAX as usize) as i64));
+    Ok((sql, params))
 }
 
 /// PostgreSQL implementation of the optional SQL metadata index.
@@ -622,6 +719,27 @@ fn postgres_query_sql(query: &MetadataQuery) -> Result<(String, Vec<String>, i64
                 let path = postgres_json_path(field)?;
                 sql.push_str(&format!(" AND metadata_json #> {path} IS NOT NULL"));
             }
+            MetadataPredicate::WorkspaceScope(workspace) => {
+                sql.push_str(&format!(
+                    " AND ((jsonb_typeof(metadata_json -> 'workspace_id') = 'string'
+                                AND metadata_json ->> 'workspace_id' = ${param_index})
+                           OR (${param_index} = 'default'
+                                AND (metadata_json -> 'workspace_id' IS NULL
+                                     OR metadata_json -> 'workspace_id' = 'null'::jsonb)))"
+                ));
+                values.push(workspace.clone());
+                param_index += 1;
+            }
+            MetadataPredicate::TagTextEq { key, value } => {
+                let path = postgres_json_path(key)?;
+                sql.push_str(&format!(
+                    " AND jsonb_typeof(metadata_json) = 'object'
+                          AND jsonb_typeof(metadata_json #> {path}) = 'string'
+                          AND metadata_json #>> {path} = ${param_index}"
+                ));
+                values.push(value.clone());
+                param_index += 1;
+            }
         }
     }
 
@@ -635,6 +753,178 @@ fn postgres_query_sql(query: &MetadataQuery) -> Result<(String, Vec<String>, i64
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn sqlite_metadata_batch_rolls_back_on_invalid_row() {
+        let index = SqliteMetadataIndex::in_memory().unwrap();
+        let first = SqlMetadataRecord::new("docs", "first", 1, json!({}), 0, 1);
+        let invalid = SqlMetadataRecord::new("docs", "bad", 2, json!({}), 0, u64::MAX);
+        assert!(index.upsert_records(&[first.clone(), invalid]).is_err());
+        assert_eq!(index.stats().unwrap().records, 0);
+        let second = SqlMetadataRecord::new("docs", "second", 2, json!({}), 0, 2);
+        index.upsert_records(&[first, second]).unwrap();
+        assert_eq!(
+            index.query_ids(&MetadataQuery::new("docs")).unwrap(),
+            ["second", "first"]
+        );
+    }
+
+    #[test]
+    fn workspace_equality_uses_index_for_scope_and_order_on_existing_database() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("metadata.sqlite");
+        let workspace = "team's workspace";
+        let index = SqliteMetadataIndex::open(&path).unwrap();
+        index
+            .conn()
+            .unwrap()
+            .execute_batch("DROP INDEX idx_akidb_chunks_workspace_updated;")
+            .unwrap();
+        for (collection, id, metadata, updated) in [
+            ("docs", "b", json!({"workspace_id": workspace}), 20),
+            ("docs", "a", json!({"workspace_id": workspace}), 20),
+            ("docs", "older", json!({"workspace_id": workspace}), 10),
+            ("docs", "outside", json!({"workspace_id": "other"}), 30),
+            ("docs", "missing", json!({}), 40),
+            ("docs", "null", json!({"workspace_id": null}), 50),
+            (
+                "elsewhere",
+                "foreign",
+                json!({"workspace_id": workspace}),
+                60,
+            ),
+        ] {
+            index
+                .upsert_record(&SqlMetadataRecord::new(
+                    collection, id, 1, metadata, 0, updated,
+                ))
+                .unwrap();
+        }
+        drop(index);
+
+        let index = SqliteMetadataIndex::open(&path).unwrap();
+        let query = MetadataQuery::new("docs")
+            .with_eq("workspace_id", json!(workspace))
+            .with_limit(2);
+        let (sql, bindings) = sqlite_query_sql(&query).unwrap();
+        let plan = {
+            let connection = index.conn().unwrap();
+            let mut statement = connection
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap();
+            let details = statement
+                .query_map(params_from_iter(bindings), |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .unwrap();
+            details.join("\n")
+        };
+        assert!(
+            plan.contains("idx_akidb_chunks_workspace_updated"),
+            "{plan}"
+        );
+        assert!(plan.contains("<expr>=?"), "{plan}");
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        assert_eq!(index.query_ids(&query).unwrap(), ["a", "b"]);
+        assert_eq!(
+            index
+                .query_ids(&MetadataQuery::new("docs").with_eq("workspace_id", Value::Null))
+                .unwrap(),
+            ["null"]
+        );
+
+        index
+            .upsert_record(&SqlMetadataRecord::new(
+                "docs",
+                "a",
+                1,
+                json!({"workspace_id": "other"}),
+                0,
+                70,
+            ))
+            .unwrap();
+        assert_eq!(index.query_ids(&query).unwrap(), ["b", "older"]);
+    }
+
+    #[test]
+    fn default_workspace_merges_both_index_ranges_before_limit() {
+        let index = SqliteMetadataIndex::in_memory().unwrap();
+        for (id, metadata, updated) in [
+            (
+                "explicit",
+                json!({"workspace_id":"default", "status":"open"}),
+                20,
+            ),
+            ("missing", json!({"status":"open"}), 20),
+            ("null", json!({"workspace_id":null, "status":"open"}), 30),
+            (
+                "closed",
+                json!({"workspace_id":"default", "status":"closed"}),
+                40,
+            ),
+            (
+                "outside",
+                json!({"workspace_id":"other", "status":"open"}),
+                50,
+            ),
+            ("invalid", json!({"workspace_id":[], "status":"open"}), 60),
+        ] {
+            index
+                .upsert_record(&SqlMetadataRecord::new("docs", id, 1, metadata, 0, updated))
+                .unwrap();
+        }
+        let query = MetadataQuery::new("docs")
+            .with_eq("status", json!("open"))
+            .with_workspace_scope("default")
+            .with_limit(3);
+        assert_eq!(
+            index.query_ids(&query).unwrap(),
+            ["null", "explicit", "missing"]
+        );
+        let (sql, bindings) = sqlite_query_sql(&query).unwrap();
+        let connection = index.conn().unwrap();
+        let mut statement = connection
+            .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+            .unwrap();
+        let plan = statement
+            .query_map(params_from_iter(bindings), |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .unwrap()
+            .join("\n");
+        assert_eq!(
+            plan.matches("idx_akidb_chunks_workspace_updated").count(),
+            2,
+            "{plan}"
+        );
+        assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+    }
+
+    #[test]
+    fn text_tag_matches_only_json_strings_before_limiting_candidates() {
+        let index = SqliteMetadataIndex::in_memory().unwrap();
+        for (id, value, updated) in [
+            ("string", json!("[]"), 0),
+            ("array", json!([]), 1),
+            ("null", Value::Null, 2),
+        ] {
+            index
+                .upsert_record(&SqlMetadataRecord::new(
+                    "docs",
+                    id,
+                    1,
+                    json!({"label": value}),
+                    0,
+                    updated,
+                ))
+                .unwrap();
+        }
+        let query = MetadataQuery::new("docs")
+            .with_workspace_scope("default")
+            .with_text_tag("label", "[]")
+            .with_limit(1);
+        assert_eq!(index.query_ids(&query).unwrap(), ["string"]);
+    }
 
     #[test]
     fn test_upsert_query_and_delete_metadata() {
@@ -798,6 +1088,27 @@ mod tests {
         assert!(sql.contains("metadata_json #>> '{nested,year}' = $3"));
         assert!(sql.contains("metadata_json #> '{repo}' IS NOT NULL"));
         assert!(sql.contains("LIMIT $4"));
+    }
+
+    #[cfg(feature = "postgres")]
+    #[test]
+    fn postgres_workspace_scope_binds_workspace_and_matches_legacy_default() {
+        let query = MetadataQuery::new("docs")
+            .with_eq("status", json!("open"))
+            .with_workspace_scope("default")
+            .with_text_tag("label", "[]")
+            .with_limit(3);
+        let (sql, values, limit) = postgres_query_sql(&query).unwrap();
+        assert_eq!(values, ["docs", "open", "default", "[]"]);
+        assert_eq!(limit, 3);
+        assert!(sql.contains("jsonb_typeof(metadata_json -> 'workspace_id') = 'string'"));
+        assert!(sql.contains("metadata_json ->> 'workspace_id' = $3"));
+        assert!(sql.contains("$3 = 'default'"));
+        assert!(sql.contains("metadata_json -> 'workspace_id' IS NULL"));
+        assert!(sql.contains("metadata_json -> 'workspace_id' = 'null'::jsonb"));
+        assert!(sql.contains("jsonb_typeof(metadata_json #> '{label}') = 'string'"));
+        assert!(sql.contains("metadata_json #>> '{label}' = $4"));
+        assert!(sql.ends_with("LIMIT $5"));
     }
 
     #[cfg(feature = "postgres")]

@@ -36,7 +36,7 @@ use dashmap::DashSet;
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tonic::{Request, Response, Status};
 use tracing::{debug, info, instrument, warn};
 
@@ -53,6 +53,25 @@ const MAX_GRAPH_EXPANDED_NODES: u32 = 1_024;
 const MAX_GRAPH_SEEDS: usize = 16;
 const GRAPH_HOP_DECAY: f32 = 0.85;
 const GRAPH_PROJECTION_EDGE_IDS: &str = "_projection_edge_ids";
+
+#[derive(Default)]
+struct InsertBatchTiming {
+    rocksdb: Duration,
+    indexes: Duration,
+    sql: Duration,
+}
+
+fn time_batch_phase<T>(duration: Option<&mut Duration>, work: impl FnOnce() -> T) -> T {
+    match duration {
+        Some(duration) => {
+            let start = Instant::now();
+            let result = work();
+            *duration += start.elapsed();
+            result
+        }
+        None => work(),
+    }
+}
 
 struct BuiltContextPack {
     legacy_text: String,
@@ -1140,8 +1159,24 @@ where
 
         let mut inserted_count = 0u32;
         let mut failed_ids = Vec::new();
+        let mut timing = tracing::enabled!(target: "akidb::insert_batch", tracing::Level::DEBUG)
+            .then(InsertBatchTiming::default);
+        let sql_batch_size = self
+            .metadata_sql_index
+            .as_deref()
+            .map_or(1, MetadataSqlIndex::preferred_upsert_batch_size)
+            .max(1);
+        let mut sql_records = Vec::new();
+        let mut sql_guards = Vec::new();
 
-        for mut vector in req.vectors {
+        for (position, mut vector) in req.vectors.into_iter().enumerate() {
+            if position % sql_batch_size == 0 && !sql_records.is_empty() {
+                time_batch_phase(timing.as_mut().map(|t| &mut t.sql), || {
+                    self.flush_sql_metadata_batch(&sql_records);
+                });
+                sql_guards.clear();
+                sql_records.clear();
+            }
             if let Err(message) = Self::validate_vector_payload(&vector.id, &vector.embedding) {
                 warn!(
                     "Batch insert: ID {} failed validation: {}",
@@ -1177,7 +1212,7 @@ where
             };
 
             let vector_id = VectorId::new(&vector.id);
-            let Some(_mutation_guard) =
+            let Some(mutation_guard) =
                 MutationLockGuard::try_acquire(&self.mutation_locks, vector.id.clone())
             else {
                 warn!(
@@ -1229,46 +1264,74 @@ where
                 }
             };
 
-            match self.index.insert(&vector_id, &vector.embedding) {
+            let index_result = time_batch_phase(timing.as_mut().map(|t| &mut t.indexes), || {
+                self.index.insert(&vector_id, &vector.embedding)
+            });
+            match index_result {
                 Ok(internal_id) => {
-                    match self.id_mapping.upsert_with_vector_and_text(
-                        &vector_id,
-                        internal_id,
-                        &vector.embedding,
-                        &vector.metadata,
-                        Some(&vector.text),
-                    ) {
+                    let mapping_result =
+                        time_batch_phase(timing.as_mut().map(|t| &mut t.rocksdb), || {
+                            self.id_mapping.upsert_with_vector_and_text(
+                                &vector_id,
+                                internal_id,
+                                &vector.embedding,
+                                &vector.metadata,
+                                Some(&vector.text),
+                            )
+                        });
+                    match mapping_result {
                         Ok(_) => {
                             crash_point("insert_batch.after_durable_write");
-                            if let Some(old_id) =
-                                old_internal_id.filter(|old_id| *old_id != internal_id)
-                            {
-                                if let Err(e) = self.index.delete(old_id) {
+                            time_batch_phase(timing.as_mut().map(|t| &mut t.indexes), || {
+                                if let Some(old_id) =
+                                    old_internal_id.filter(|old_id| *old_id != internal_id)
+                                {
+                                    if let Err(e) = self.index.delete(old_id) {
+                                        warn!(
+                                            vector_id = %vector.id,
+                                            old_internal_id = old_id.0,
+                                            error = %e,
+                                            "Batch insert: failed to remove replaced vector"
+                                        );
+                                    }
+                                }
+                                self.sync_source_text(&vector_id, &vector.text);
+                                // A graph projection failure leaves the vector
+                                // durable and searchable, so it is a warning, not a
+                                // failed insert: startup reconciliation repairs the
+                                // projection.
+                                if let Err(e) = self.index_graph_chunk(
+                                    &vector_id,
+                                    &vector.metadata,
+                                    old_metadata.as_deref(),
+                                ) {
                                     warn!(
                                         vector_id = %vector.id,
-                                        old_internal_id = old_id.0,
                                         error = %e,
-                                        "Batch insert: failed to remove replaced vector"
+                                        "Batch insert: graph projection failed; startup reconciliation will repair it"
                                     );
                                 }
-                            }
-                            self.sync_source_text(&vector_id, &vector.text);
-                            // A graph projection failure leaves the vector
-                            // durable and searchable, so it is a warning, not a
-                            // failed insert: startup reconciliation repairs the
-                            // projection.
-                            if let Err(e) = self.index_graph_chunk(
-                                &vector_id,
-                                &vector.metadata,
-                                old_metadata.as_deref(),
-                            ) {
-                                warn!(
-                                    vector_id = %vector.id,
-                                    error = %e,
-                                    "Batch insert: graph projection failed; startup reconciliation will repair it"
-                                );
-                            }
-                            self.index_sql_metadata(&vector_id, internal_id.0, &vector.metadata);
+                            });
+                            time_batch_phase(timing.as_mut().map(|t| &mut t.sql), || {
+                                if sql_batch_size > 1 {
+                                    let now = Self::current_timestamp_ms();
+                                    sql_records.push(self.sql_metadata_record(
+                                        &vector_id,
+                                        internal_id.0,
+                                        &vector.metadata,
+                                        now,
+                                        now,
+                                    ));
+                                    // An update or delete cannot overtake its pending SQL upsert.
+                                    sql_guards.push(mutation_guard);
+                                } else {
+                                    self.index_sql_metadata(
+                                        &vector_id,
+                                        internal_id.0,
+                                        &vector.metadata,
+                                    );
+                                }
+                            });
                             inserted_count += 1;
                         }
                         Err(e) => {
@@ -1315,7 +1378,24 @@ where
             }
         }
 
+        if !sql_records.is_empty() {
+            time_batch_phase(timing.as_mut().map(|t| &mut t.sql), || {
+                self.flush_sql_metadata_batch(&sql_records);
+            });
+            sql_guards.clear();
+        }
         let elapsed = start.elapsed();
+        if let Some(timing) = timing {
+            debug!(target: "akidb::insert_batch",
+                inserted_count,
+                failed_count = failed_ids.len(),
+                total_us = elapsed.as_micros() as u64,
+                rocksdb_us = timing.rocksdb.as_micros() as u64,
+                indexes_us = timing.indexes.as_micros() as u64,
+                sql_us = timing.sql.as_micros() as u64,
+                "insert_batch_phase_timing"
+            );
+        }
         info!(
             "Batch insert: {} succeeded, {} failed in {:?}",
             inserted_count,
@@ -2313,14 +2393,47 @@ where
         created_at_ms: u64,
         updated_at_ms: u64,
     ) -> Result<(), akidb_sql::SqlMetadataError> {
-        sql_index.upsert_record(&SqlMetadataRecord::new(
+        sql_index.upsert_record(&self.sql_metadata_record(
+            vector_id,
+            internal_id,
+            metadata,
+            created_at_ms,
+            updated_at_ms,
+        ))
+    }
+
+    fn sql_metadata_record(
+        &self,
+        vector_id: &VectorId,
+        internal_id: i64,
+        metadata: &[u8],
+        created_at_ms: u64,
+        updated_at_ms: u64,
+    ) -> SqlMetadataRecord {
+        SqlMetadataRecord::new(
             self.collection.clone(),
             vector_id.as_str().to_string(),
             internal_id,
             Self::metadata_value_from_bytes(metadata),
             created_at_ms,
             updated_at_ms,
-        ))
+        )
+    }
+
+    fn flush_sql_metadata_batch(&self, records: &[SqlMetadataRecord]) {
+        let Some(sql_index) = self.metadata_sql_index.as_deref() else {
+            return;
+        };
+        if let Err(error) = sql_index.upsert_records(records) {
+            warn!(rows = records.len(), %error, "failed to index SQL metadata batch");
+            // The canonical rows are already durable. Retain the prior
+            // per-row best-effort behavior if a batch transaction rolls back.
+            for record in records {
+                if let Err(error) = sql_index.upsert_record(record) {
+                    warn!(vector_id = %record.vector_id, %error, "failed to index SQL metadata");
+                }
+            }
+        }
     }
 
     fn index_sql_metadata(&self, vector_id: &VectorId, internal_id: i64, metadata: &[u8]) {
@@ -2516,10 +2629,11 @@ where
             .as_ref()
             .and_then(|tag| tag.filter_type.as_ref())
             .is_some();
-        let workspace_pushdown = self.acl.enforce_workspace && ctx.workspace_id != "default";
+        // Preserve the default workspace's bounded overfetch for canonical
+        // rechecks if rows in the best-effort SQL mirror have gone stale.
         let needs_post_filter = has_tag_filter
             || Self::legacy_filter_needs_post_filter(&req.filter)?
-            || (self.acl.enforce_workspace && !workspace_pushdown);
+            || (self.acl.enforce_workspace && ctx.workspace_id == "default");
         let sql_limit = if needs_post_filter {
             (req.top_k as usize)
                 .saturating_mul(self.filter_settings.postfilter_overfetch_factor.max(1) as usize)
@@ -2529,8 +2643,13 @@ where
         };
         let mut query =
             Self::sql_query_from_legacy_filter(&self.collection, &req.filter, sql_limit)?;
-        if workspace_pushdown {
-            query = query.with_eq(acl::WORKSPACE_KEY, serde_json::json!(ctx.workspace_id));
+        if self.acl.enforce_workspace {
+            query = query.with_workspace_scope(&ctx.workspace_id);
+        }
+        if let Some(tag_filter) = &req.tag_filter {
+            for (key, value) in crate::filter::required_sql_text_tags(tag_filter) {
+                query = query.with_text_tag(key, value);
+            }
         }
         let ids = sql_index.query_ids(&query).map_err(|e| match e {
             // A filter that the adapter cannot push down is a caller-input
@@ -4066,6 +4185,7 @@ where
 mod tests {
     use super::*;
     use crate::proto::Query;
+    use akidb_common::InternalId;
     use akidb_faiss::MockIndex;
     use akidb_sql::SqliteMetadataIndex;
     use akidb_storage::RocksDbBackend;
@@ -4078,6 +4198,114 @@ mod tests {
         let id_mapping = Arc::new(IdMapping::new(storage, "test"));
         let index = Arc::new(MockIndex::new(2, 16));
         (AkiDbService::new(index, id_mapping, "test"), dir)
+    }
+
+    struct FailingBatchMirror {
+        sqlite: SqliteMetadataIndex,
+        service: std::sync::Weak<AkiDbService<MockIndex, RocksDbBackend>>,
+    }
+
+    impl MetadataSqlIndex for FailingBatchMirror {
+        fn preferred_upsert_batch_size(&self) -> usize {
+            3
+        }
+
+        fn upsert_record(&self, record: &SqlMetadataRecord) -> akidb_sql::Result<()> {
+            if record.vector_id == "reject-sql" {
+                return Err(akidb_sql::SqlMetadataError::InvalidQuery(
+                    "injected row failure".into(),
+                ));
+            }
+            self.sqlite.upsert_record(record)
+        }
+
+        fn upsert_records(&self, records: &[SqlMetadataRecord]) -> akidb_sql::Result<()> {
+            // Run a competing same-ID mutation at the final write boundary.
+            let service = self.service.upgrade().unwrap();
+            let competing = std::thread::scope(|scope| {
+                scope
+                    .spawn(|| {
+                        service.insert_inner(Request::new(InsertRequest {
+                            collection: "test".into(),
+                            id: records[0].vector_id.clone(),
+                            vector: vec![1.0, 0.0],
+                            ..Default::default()
+                        }))
+                    })
+                    .join()
+                    .unwrap()
+            });
+            assert_eq!(competing.unwrap_err().code(), Code::Aborted);
+            let mut records = records.to_vec();
+            for record in &mut records {
+                if record.vector_id == "reject-sql" {
+                    record.updated_at_ms = u64::MAX;
+                }
+            }
+            self.sqlite.upsert_records(&records)
+        }
+
+        fn delete_record(&self, collection: &str, vector_id: &str) -> akidb_sql::Result<()> {
+            self.sqlite.delete_record(collection, vector_id)
+        }
+
+        fn clear_collection(&self, collection: &str) -> akidb_sql::Result<()> {
+            self.sqlite.clear_collection(collection)
+        }
+
+        fn query_ids(&self, query: &MetadataQuery) -> akidb_sql::Result<Vec<String>> {
+            self.sqlite.query_ids(query)
+        }
+
+        fn stats(&self) -> akidb_sql::Result<akidb_sql::SqlMetadataStats> {
+            self.sqlite.stats()
+        }
+    }
+
+    #[test]
+    fn insert_batch_flushes_projection_before_reply_and_preserves_partial_success() {
+        let (service, _dir) = test_service();
+        let service = Arc::new_cyclic(|service_ref| {
+            service.with_metadata_sql_index(Arc::new(FailingBatchMirror {
+                sqlite: SqliteMetadataIndex::in_memory().unwrap(),
+                service: service_ref.clone(),
+            }))
+        });
+        let vectors = ["good", "bad-vector", "reject-sql", "tail"]
+            .into_iter()
+            .map(|id| Vector {
+                id: id.into(),
+                embedding: if id == "bad-vector" {
+                    vec![]
+                } else {
+                    vec![1.0, 0.0]
+                },
+                metadata: br#"{"status":"original"}"#.to_vec(),
+                text: String::new(),
+            })
+            .collect();
+        let reply = service
+            .insert_batch_inner(Request::new(InsertBatchRequest {
+                collection: "test".into(),
+                vectors,
+            }))
+            .unwrap()
+            .into_inner();
+        assert!(!reply.success);
+        assert_eq!(reply.inserted_count, 3);
+        assert_eq!(reply.failed_ids, ["bad-vector"]);
+        let sql = service.metadata_sql_index.as_ref().unwrap();
+        let mut mirrored = sql
+            .query_ids(&MetadataQuery::new("test").with_eq("status", serde_json::json!("original")))
+            .unwrap();
+        mirrored.sort();
+        assert_eq!(mirrored, ["good", "tail"]);
+        assert!(service
+            .id_mapping
+            .get_vector(&VectorId::new("reject-sql"))
+            .unwrap()
+            .is_some());
+        assert!(service.mutation_locks.is_empty());
     }
 
     struct BadEmbedder;
@@ -5100,6 +5328,138 @@ mod tests {
             .results;
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].id, "sql-a");
+    }
+
+    #[tokio::test]
+    async fn test_structured_sql_default_workspace_applies_before_candidate_limit() {
+        let (service, _dir) = test_service();
+        let sql = Arc::new(SqliteMetadataIndex::in_memory().unwrap());
+        let service = service.with_metadata_sql_index(sql.clone());
+        for (i, (id, metadata)) in [
+            ("missing", serde_json::json!({})),
+            ("null", serde_json::json!({"workspace_id": null})),
+            ("explicit", serde_json::json!({"workspace_id": "default"})),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            service
+                .id_mapping
+                .upsert_with_vector(
+                    &VectorId::new(id),
+                    InternalId(i as i64 + 1),
+                    &[1.0, 0.0],
+                    &serde_json::to_vec(&metadata).unwrap(),
+                )
+                .unwrap();
+            sql.upsert_record(&SqlMetadataRecord::new(
+                "test",
+                id,
+                i as i64 + 1,
+                metadata,
+                0,
+                i as u64,
+            ))
+            .unwrap();
+        }
+        for i in 0..1_000 {
+            sql.upsert_record(&SqlMetadataRecord::new(
+                "test",
+                format!("other-{i}"),
+                i as i64 + 10,
+                serde_json::json!({"workspace_id": "other"}),
+                0,
+                i + 100,
+            ))
+            .unwrap();
+        }
+        // An outdated SQL row may pass the SQL scope, so the canonical ACL
+        // must still reject it without crowding out the three valid rows.
+        service
+            .id_mapping
+            .upsert_with_vector(
+                &VectorId::new("stale"),
+                InternalId(2_000),
+                &[1.0, 0.0],
+                br#"{"workspace_id":"other"}"#,
+            )
+            .unwrap();
+        sql.upsert_record(&SqlMetadataRecord::new(
+            "test",
+            "stale",
+            2_000,
+            serde_json::json!({}),
+            0,
+            2_000,
+        ))
+        .unwrap();
+
+        let mut query = bm25_text_search_request("records", 3);
+        query.retrieval_mode = "structured_sql".to_string();
+        let mut request = Request::new(query);
+        request.extensions_mut().insert(with_workspace("default"));
+        let response = service.text_search(request).await.unwrap().into_inner();
+        let hits: Vec<_> = response.results.into_iter().map(|hit| hit.id).collect();
+        assert_eq!(hits, ["explicit", "null", "missing"]);
+        assert_eq!(response.candidate_limited, Some(false));
+    }
+
+    #[tokio::test]
+    async fn test_structured_sql_text_tag_applies_before_candidate_limit() {
+        use crate::proto::{
+            tag_filter::FilterType, tag_value, TagCondition, TagFilter, TagOperator, TagValue,
+        };
+
+        let (service, _dir) = test_service();
+        let sql = Arc::new(SqliteMetadataIndex::in_memory().unwrap());
+        let service = service.with_metadata_sql_index(sql.clone());
+        let metadata = serde_json::json!({"workspace_id": "team", "label": "target"});
+        service
+            .id_mapping
+            .upsert_with_vector(
+                &VectorId::new("old-match"),
+                InternalId(1),
+                &[1.0, 0.0],
+                &serde_json::to_vec(&metadata).unwrap(),
+            )
+            .unwrap();
+        sql.upsert_record(&SqlMetadataRecord::new(
+            "test",
+            "old-match",
+            1,
+            metadata,
+            0,
+            0,
+        ))
+        .unwrap();
+        for i in 0..1_000 {
+            sql.upsert_record(&SqlMetadataRecord::new(
+                "test",
+                format!("new-{i}"),
+                i as i64 + 2,
+                serde_json::json!({"workspace_id": "team", "label": "other"}),
+                0,
+                i + 1,
+            ))
+            .unwrap();
+        }
+        let mut query = bm25_text_search_request("records", 1);
+        query.retrieval_mode = "structured_sql".to_string();
+        query.tag_filter = Some(TagFilter {
+            filter_type: Some(FilterType::Condition(TagCondition {
+                key: "label".into(),
+                value: Some(TagValue {
+                    value: Some(tag_value::Value::Text("target".into())),
+                }),
+                op: TagOperator::TagOpEq as i32,
+            })),
+        });
+        let mut request = Request::new(query);
+        request.extensions_mut().insert(with_workspace("team"));
+        let response = service.text_search(request).await.unwrap().into_inner();
+        let hits: Vec<_> = response.results.into_iter().map(|hit| hit.id).collect();
+        assert_eq!(hits, ["old-match"]);
+        assert_eq!(response.candidate_limited, Some(false));
     }
 
     #[tokio::test]

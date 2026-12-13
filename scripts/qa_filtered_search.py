@@ -10,6 +10,7 @@ either:
 
 Usage:
   python3 scripts/qa_filtered_search.py --dry-run
+  python3 scripts/qa_filtered_search.py --dry-run --turso-bin /path/to/tursodb
   python3 scripts/qa_filtered_search.py --external-server --server 127.0.0.1:50051
   python3 scripts/qa_filtered_search.py --build
 """
@@ -26,6 +27,7 @@ import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -36,6 +38,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 PROTO_DIR = ROOT / "crates" / "proto" / "proto"
 PROTO_FILE = "akidb.proto"
+# SQL and Python accumulate float32 inputs differently. Treat scores within
+# roughly one float32 epsilon as tied, including at the top-k boundary.
+COSINE_TIE_TOLERANCE = 1e-7
 
 
 def cosine(a: list[float], b: list[float]) -> float:
@@ -57,7 +62,8 @@ def gen_clustered(
         b = i % buckets
         vec = [centers[b][d] + rng.gauss(0, 0.05) for d in range(dim)]
         norm = math.sqrt(sum(v * v for v in vec)) or 1.0
-        vec = [v / norm for v in vec]
+        # Match the float32 values accepted by both gRPC and Turso vector32.
+        vec = [struct.unpack("<f", struct.pack("<f", v / norm))[0] for v in vec]
         meta = {"bucket": str(b), "workspace_id": "default"}
         out.append((f"filt-{seed}-{i:04d}", vec, meta))
     return out
@@ -82,8 +88,79 @@ def recall_at_k(expected: list[str], got: list[str]) -> float:
     if not expected:
         return 1.0
     exp = set(expected)
-    hit = sum(1 for g in got if g in exp)
-    return hit / len(expected)
+    return len(exp.intersection(got)) / len(expected)
+
+
+def sql_text(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def turso_topk(
+    binary: str,
+    corpus: list[tuple[str, list[float], dict[str, Any]]],
+    queries: list[tuple[str, list[float]]],
+    top_k: int,
+    timeout: float,
+) -> tuple[str, list[list[str]]]:
+    """Run an independent exact cosine oracle in a private in-memory database."""
+    statements = [
+        "CREATE TABLE vectors (id TEXT PRIMARY KEY, bucket TEXT NOT NULL, embedding BLOB NOT NULL);",
+        "BEGIN;",
+    ]
+    statements.extend(
+        f"INSERT INTO vectors VALUES ({sql_text(vid)}, {sql_text(meta['bucket'])}, "
+        f"vector32({sql_text(json.dumps(vec, separators=(',', ':'), allow_nan=False))}));"
+        for vid, vec, meta in corpus
+    )
+    statements.append("COMMIT;")
+    for index, (bucket, query) in enumerate(queries):
+        vector = sql_text(json.dumps(query, separators=(",", ":"), allow_nan=False))
+        statements.append(
+            f"SELECT {index}, id FROM vectors WHERE bucket = {sql_text(bucket)} "
+            f"ORDER BY vector_distance_cos(embedding, vector32({vector})), id LIMIT {top_k};"
+        )
+    statements.append("SELECT 'complete', count(*) FROM vectors;")
+    version = subprocess.run(
+        [binary, "--version"], check=True, capture_output=True, text=True, timeout=timeout
+    ).stdout.strip()
+    result = subprocess.run(
+        [binary, "--quiet", "--output-mode", "list", ":memory:"],
+        input="\n".join(statements) + "\n",
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    if result.returncode != 0 or result.stderr.strip():
+        raise RuntimeError(f"tursodb failed: {result.stderr.strip() or result.stdout.strip()}")
+    lines = result.stdout.splitlines()
+    if not lines or lines[-1] != f"complete|{len(corpus)}":
+        raise RuntimeError("tursodb did not confirm loading the full oracle corpus")
+    neighbors: list[list[str]] = [[] for _ in queries]
+    for line in lines[:-1]:
+        ordinal, sep, vector_id = line.partition("|")
+        if not sep or not ordinal.isdecimal() or int(ordinal) >= len(queries) or not vector_id:
+            raise RuntimeError(f"unexpected tursodb oracle output: {line!r}")
+        neighbors[int(ordinal)].append(vector_id)
+    return version, neighbors
+
+
+def equivalent_topk(
+    expected: list[str],
+    actual: list[str],
+    query: list[float],
+    candidates: dict[str, list[float]],
+) -> bool:
+    if len(expected) != len(actual) or len(set(actual)) != len(actual):
+        return False
+    return all(
+        got in candidates
+        and (
+            want == got
+            or abs(cosine(query, candidates[want]) - cosine(query, candidates[got]))
+            <= COSINE_TIE_TOLERANCE
+        )
+        for want, got in zip(expected, actual)
+    )
 
 
 def b64_json(obj: dict[str, Any]) -> str:
@@ -211,7 +288,7 @@ def live_search(
     bucket: str,
     mode: str,
     nprobe: int,
-) -> list[str]:
+) -> tuple[list[str], bool | None]:
     payload: dict[str, Any] = {
         "collection": collection,
         "query": query,
@@ -231,7 +308,8 @@ def live_search(
     else:
         raise ValueError(mode)
     response = grpcurl(address, "Search", payload)
-    return [item["id"] for item in response.get("results", []) if item.get("id")]
+    hits = [item["id"] for item in response.get("results", []) if item.get("id")]
+    return hits, response.get("candidateLimited")
 
 
 def main() -> int:
@@ -248,6 +326,8 @@ def main() -> int:
     parser.add_argument("--max-filter-violation-rate", type=float, default=0.0)
     parser.add_argument("--output", type=Path, default=Path("qa-results/filtered-search-quality.json"))
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--turso-bin", help="Cross-check exact results with this tursodb executable")
+    parser.add_argument("--turso-timeout", type=float, default=120.0)
     parser.add_argument("--external-server", action="store_true")
     parser.add_argument("--server", default="127.0.0.1:50051")
     parser.add_argument("--build", action="store_true")
@@ -266,6 +346,10 @@ def main() -> int:
         parser.error("--vectors must be at least 1")
     if args.queries < 1:
         parser.error("--queries must be at least 1")
+    if args.dimensions < 1 or args.top_k < 1:
+        parser.error("--dimensions and --top-k must be at least 1")
+    if not math.isfinite(args.turso_timeout) or args.turso_timeout <= 0:
+        parser.error("--turso-timeout must be finite and positive")
 
     if not args.dry_run and not args.external_server and not args.build:
         # Allow running against existing debug binary without --build
@@ -275,6 +359,45 @@ def main() -> int:
     corpus = gen_clustered(args.vectors, args.dimensions, args.buckets, args.seed)
     selectivity = 1.0 / args.buckets
     rng = random.Random(args.seed + 1)
+    by_bucket: dict[str, dict[str, list[float]]] = {}
+    for vid, vec, meta in corpus:
+        by_bucket.setdefault(meta["bucket"], {})[vid] = vec
+    queries = []
+    for index in range(args.queries):
+        bucket = str(index % args.buckets)
+        candidates = by_bucket.get(bucket)
+        queries.append((bucket, rng.choice(list(candidates.values())) if candidates else corpus[0][1]))
+    if args.turso_bin:
+        # Exercise zero-result output even when the generated buckets are all populated.
+        queries.append((str(args.buckets), corpus[0][1]))
+    expected = [brute_force_topk(vec, corpus, args.top_k, bucket) for bucket, vec in queries]
+    oracle = None
+    if args.turso_bin:
+        try:
+            version, actual = turso_topk(
+                args.turso_bin, corpus, queries, args.top_k, args.turso_timeout
+            )
+        except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"Turso exact oracle failed: {error}", file=sys.stderr)
+            return 2
+        mismatches = []
+        tie_equivalent_queries = []
+        for index, ((bucket, query), truth, results) in enumerate(zip(queries, expected, actual)):
+            if truth == results:
+                continue
+            if equivalent_topk(truth, results, query, by_bucket.get(bucket, {})):
+                tie_equivalent_queries.append(index)
+            else:
+                mismatches.append(
+                    {"query": index, "bucket": bucket, "python": truth, "turso": results}
+                )
+        oracle = {
+            "version": version,
+            "queries": len(queries),
+            "cosine_tie_tolerance": COSINE_TIE_TOLERANCE,
+            "tie_equivalent_queries": tie_equivalent_queries,
+            "mismatches": mismatches,
+        }
 
     process = None
     temp_dir = None
@@ -286,38 +409,37 @@ def main() -> int:
         if shutil.which("grpcurl") is None:
             print("grpcurl is required for live filtered search", file=sys.stderr)
             return 2
-        process, temp_dir, address = start_server(args)
-        # Load corpus
-        for vid, vec, meta in corpus:
-            grpcurl(
-                address,
-                "Insert",
-                {
-                    "collection": args.collection,
-                    "id": vid,
-                    "vector": vec,
-                    "metadata": b64_json(meta),
-                },
-            )
-        time.sleep(0.5)
         modes = ["legacy", "tag"] if args.filter_mode == "both" else [args.filter_mode]
 
     try:
+        if not args.dry_run:
+            process, temp_dir, address = start_server(args)
+            for vid, vec, meta in corpus:
+                grpcurl(
+                    address,
+                    "Insert",
+                    {
+                        "collection": args.collection,
+                        "id": vid,
+                        "vector": vec,
+                        "metadata": b64_json(meta),
+                    },
+                )
         mode_reports: dict[str, Any] = {}
-        overall_pass = True
+        overall_pass = oracle is None or not oracle["mismatches"]
         for mode in modes:
             recalls: list[float] = []
             violations = 0
             total_hits = 0
-            for qi in range(args.queries):
-                target_bucket = str(qi % args.buckets)
-                candidates = [c for c in corpus if c[2]["bucket"] == target_bucket]
-                _qid, qvec, _ = rng.choice(candidates)
-                expected = brute_force_topk(qvec, corpus, args.top_k, target_bucket)
+            underfilled = 0
+            candidate_limited = 0
+            candidate_limit_reported = 0
+            for (target_bucket, qvec), truth in zip(queries, expected):
+                limited = None
                 if mode == "dry_run":
-                    got = expected
+                    got = truth
                 else:
-                    got = live_search(
+                    got, limited = live_search(
                         address,
                         args.collection,
                         qvec,
@@ -326,8 +448,13 @@ def main() -> int:
                         mode,
                         args.nprobe,
                     )
-                recalls.append(recall_at_k(expected, got))
-                allowed = {c[0] for c in corpus if c[2]["bucket"] == target_bucket}
+                if truth:
+                    recalls.append(recall_at_k(truth, got))
+                allowed = by_bucket.get(target_bucket, {})
+                if mode != "dry_run":
+                    underfilled += len(set(got).intersection(allowed)) < len(truth)
+                    candidate_limit_reported += limited is not None
+                    candidate_limited += limited is True
                 for doc in got:
                     total_hits += 1
                     if doc not in allowed:
@@ -346,6 +473,12 @@ def main() -> int:
                 "total_hits": total_hits,
                 "passed": passed,
             }
+            if mode != "dry_run":
+                mode_reports[mode].update(
+                    underfilled_queries=underfilled,
+                    candidate_limit_reported_queries=candidate_limit_reported,
+                    candidate_limited_queries=candidate_limited,
+                )
 
         artifact = {
             "gate": "filtered_search",
@@ -353,17 +486,19 @@ def main() -> int:
             "dimensions": args.dimensions,
             "buckets": args.buckets,
             "selectivity": selectivity,
-            "queries": args.queries,
+            "queries": len(queries),
             "top_k": args.top_k,
             "min_recall_gate": args.min_recall,
             "modes": mode_reports,
             "passed": overall_pass,
             "server": address or "dry-run",
             "note": (
-                "Offline mode validates ground-truth construction only. "
-                "Live mode inserts tagged vectors and asserts filter purity + recall."
+                "Offline mode constructs ground truth and cross-checks it when Turso is supplied. "
+                "Live mode inserts tagged vectors and asserts filter purity and recall."
             ),
         }
+        if oracle is not None:
+            artifact["turso_exact_oracle"] = oracle
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(json.dumps(artifact, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(artifact, indent=2))

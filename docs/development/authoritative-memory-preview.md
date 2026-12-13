@@ -142,9 +142,9 @@ For MCP:
 ```
 
 This profile binds the principal credential and fixed scope to the MCP
-process. It exposes `memory_remember` and `memory_recall`. The older
-`memory_write` and `memory_read` tools remain visibly labeled
-`LEGACY DOCUMENT MEMORY`.
+process. It exposes `memory_remember` and `memory_recall`. Existing clients
+can still call the legacy `memory_write` and `memory_read` by name. Tool
+discovery omits those two legacy helpers.
 
 ## Durability, visibility, and recovery
 

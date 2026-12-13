@@ -38,6 +38,45 @@ EMBEDDING_DIMENSIONS=1024 \
 ./scripts/qa_all.sh --build --require-text
 ```
 
+### Independent filtered-vector oracle
+
+Use a local `tursodb` binary to compare exact cosine top-k against the Python
+ground truth on the same float32 vectors. The SQL query filters by bucket
+before scoring and includes a deliberate empty bucket. The check runs on an
+in-memory database populated with synthetic data.
+
+```bash
+python3 scripts/qa_filtered_search.py --dry-run --turso-bin /path/to/tursodb
+```
+
+For a live AkiDB comparison, replace `--dry-run` with `--build` and install
+`grpcurl`. The report records the Turso version, ranked-ID mismatches, and
+queries with different rankings within the `1e-7` cosine-score tolerance.
+The command fails on disagreements beyond that tolerance. Live recall and filter
+purity are evaluated separately. This check measures correctness on generated
+fixtures. Neither startup nor query timing is comparable to an embedded
+backend benchmark.
+
+### Persistent lexical comparison
+
+Build the standalone server and run the optional lexical comparison with
+`grpcurl`, a local `tursodb` with FTS support, and a Python environment with
+`tantivy==0.26.0` and SQLite FTS5.
+
+```bash
+cargo build --locked -p akidb-server
+python3 scripts/qa_lexical_backends.py \
+  --turso-bin /path/to/tursodb --output qa-results/lexical-backends.json
+```
+
+The fixture compares live AkiDB BM25, SQLite FTS5, direct Tantivy, and Turso FTS
+using English, Chinese, and code terms. It records ranked results and labeled
+recall before and after an update, delete, and reopen. It also validates the
+source URI and passage text of AkiDB context packs. SQL and Tantivy use
+quoted queries while AkiDB uses its existing term ranking, so the report
+compares the configured retrieval behaviors. The fixture is a correctness
+probe. It does not qualify relevance or performance at production scale.
+
 ## Vector Index Quality
 
 ```bash

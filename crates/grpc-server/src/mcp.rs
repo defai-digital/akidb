@@ -1,18 +1,16 @@
 //! MCP (Model Context Protocol) server surface (INT-001, ADR-006).
 //!
-//! Lets any MCP-capable agent use AkiDB as a memory/retrieval tool. Speaks
+//! Lets MCP-capable agents retrieve cited context from AkiDB. Speaks
 //! JSON-RPC 2.0 over newline-delimited stdio (the MCP stdio transport) and
-//! dispatches `tools/call` into the existing [`AkiDbService`]. The tool surface
-//! (the PRD flags this as an open question) is chosen here as the minimal useful
-//! set:
+//! dispatches `tools/call` into the existing [`AkiDbService`]. The advertised tools are:
 //!
 //! - `search` — hybrid retrieval, returns ranked ids + scores.
 //! - `pack` — `TextSearch` with `pack=true`, returning the typed context pack.
-//! - `memory_write` — store an agent-memory entry (embedded + indexed).
-//! - `memory_read` — retrieve memory, optionally scoped to a conversation.
-//! - `memory_remember` — commit typed authoritative Memory preview data.
-//! - `memory_recall` — retrieve typed authoritative Memory preview data.
 //! - `status` — index statistics.
+//!
+//! An authenticated Memory preview session also advertises `memory_remember` and
+//! `memory_recall`. Registered legacy clients can still call `memory_write`
+//! and `memory_read` by name.
 //!
 //! [`handle_request`] is the pure request→response core (testable without I/O);
 //! [`run_stdio`] is the thin transport loop.
@@ -228,42 +226,6 @@ fn tool_definitions(authoritative_memory: bool) -> Value {
                     "query": { "type": "string" },
                     "top_k": { "type": "integer" },
                     "hybrid": { "type": "boolean" },
-                    "workspace": { "type": "string", "description": "Workspace ACL scope (workspace_id)." },
-                    "workspace_id": { "type": "string" }
-                },
-                "required": ["query"]
-            }
-        }),
-        json!(
-        {
-            "name": "memory_write",
-            "description": "LEGACY DOCUMENT MEMORY: store a metadata-backed entry in the vector collection.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "id": { "type": "string" },
-                    "kind": { "type": "string" },
-                    "text": { "type": "string" },
-                    "conversation_id": { "type": "string" },
-                    "task_id": { "type": "string" },
-                    "tool": { "type": "string" },
-                    "source_uri": { "type": "string" },
-                    "workspace": { "type": "string", "description": "Workspace ACL scope (workspace_id)." },
-                    "workspace_id": { "type": "string" }
-                },
-                "required": ["id", "text"]
-            }
-        }),
-        json!(
-        {
-            "name": "memory_read",
-            "description": "LEGACY DOCUMENT MEMORY: retrieve metadata-backed entries from the vector collection.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string" },
-                    "conversation_id": { "type": "string" },
-                    "top_k": { "type": "integer" },
                     "workspace": { "type": "string", "description": "Workspace ACL scope (workspace_id)." },
                     "workspace_id": { "type": "string" }
                 },
