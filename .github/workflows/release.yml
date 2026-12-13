@@ -15,12 +15,15 @@ jobs:
   validate:
     name: Validate release identity
     runs-on: ubuntu-24.04
+    outputs:
+      sql_version: ${{ steps.identity.outputs.sql_version }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
       - name: Require version-matched tag on main
+        id: identity
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
@@ -34,12 +37,23 @@ jobs:
           observed = os.environ["RELEASE_TAG"]
           if observed != expected:
               raise SystemExit(f"release tag {observed!r} must equal Cargo version tag {expected!r}")
+          sql = tomllib.loads(Path("products/akidb-s/Cargo.toml").read_text())["package"]["version"]
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"sql_version={sql}", file=output)
           PY
           git fetch --no-tags origin main
           git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
 
       - name: Reject sensitive or local-only files
         run: python3 scripts/check-sensitive-files.py
+
+  embedded-sql:
+    needs: [validate]
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/akidb-s-packages.yml
 
   build:
     name: Build (${{ matrix.target }})
@@ -170,7 +184,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [validate, build]
+    needs: [validate, build, embedded-sql]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -178,11 +192,27 @@ jobs:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
 
+      - name: Check every archive before publication
+        env:
+          SQL_VERSION: ${{ needs.validate.outputs.sql_version }}
+        run: |
+          set -euo pipefail
+          for name in linux-amd64 macos-arm64; do
+            stem="akidb-${name}-${GITHUB_SHA}"
+            (cd "$stem" && sha256sum --check "$stem.tar.gz.sha256")
+          done
+          for name in linux-amd64 macos-arm64 windows-x64; do
+            (cd "akidb-s-${name}-${GITHUB_SHA}" && sha256sum --check "akidb-s-${SQL_VERSION}-$name.zip.sha256")
+          done
+          cd "akidb-s-linux-amd64-${GITHUB_SHA}"
+          sha256sum --check "akidb-s-${SQL_VERSION}-source.tar.gz.sha256"
+
       - name: Compose release notes
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          SQL_VERSION: ${{ needs.validate.outputs.sql_version }}
         run: |
           set -euo pipefail
           # Prefer GitHub auto notes (commit list) under a stable product header.
@@ -197,7 +227,22 @@ jobs:
             echo
             echo "AkiDB-R retrieves cited context for agents. AkiDB-A adds DuckDB rollups for AX BI. The AkiDB-S Rust preview embeds transactional SQL with Turso MVCC or SQLite WAL."
             echo
-            echo "### Assets"
+            sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s"
+            assets="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+            sql="akidb-s-${SQL_VERSION}"
+            echo "### AkiDB-S ${SQL_VERSION} Rust preview"
+            echo
+            echo "[Download the Rust source](${assets}/${sql}-source.tar.gz) · [Rust guide](${sql_guide}/README.md) · [Windows x64](${sql_guide}/WINDOWS.md) · [Apple Silicon](${sql_guide}/MACOS.md)"
+            echo
+            echo "Use the Rust package to embed SQL in one application process with multiple connections. Each diagnostics ZIP includes a test utility for disposable databases, its results and instructions in \`RUN.md\`."
+            echo
+            echo "| Diagnostic utility | Download |"
+            echo "| --- | --- |"
+            for platform in windows-x64 macos-arm64 linux-amd64; do
+              echo "| ${platform} | [ZIP](${assets}/${sql}-${platform}.zip) · [SHA-256](${assets}/${sql}-${platform}.zip.sha256) |"
+            done
+            echo
+            echo "### AkiDB-R platform archives"
             echo
             echo "Each platform archive includes the AkiDB-R executables and the AkiDB-A and AkiDB-S source packages. Verify the matching \`.sha256\` file before extracting it."
             echo
@@ -206,10 +251,7 @@ jobs:
             echo "| macOS Apple Silicon | \`akidb-macos-arm64-*.tar.gz\` |"
             echo "| Linux AMD64 | \`akidb-linux-amd64-*.tar.gz\` |"
             echo
-            sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s"
-            echo "[AkiDB-S Rust guide](${sql_guide}/README.md) · [Apple Silicon qualification](${sql_guide}/MACOS.md) · [Windows x64 source build](${sql_guide}/WINDOWS.md)"
-            echo
-            echo "### Install"
+            echo "### Install the AkiDB-R CLI"
             echo
             echo '```bash'
             echo "curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${TAG}/scripts/install.sh | AKIDB_VERSION=${TAG} sh"
@@ -242,5 +284,7 @@ jobs:
           files: |
             akidb-*/akidb-*.tar.gz
             akidb-*/akidb-*.tar.gz.sha256
+            akidb-s-*/akidb-s-*.zip
+            akidb-s-*/akidb-s-*.zip.sha256
           fail_on_unmatched_files: true
           make_latest: true

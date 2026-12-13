@@ -1,14 +1,20 @@
 # Platform Support
 
-AkiDB-R v2.1.0 supports the CPU-portable runtime on macOS 26 Apple Silicon and
+AkiDB-R v2.2.0 supports the CPU-portable runtime on macOS 26 Apple Silicon and
 Ubuntu 24.04 or newer on AMD64. Platform support refers to the native Rust
 server, coordinator, CLI, TUI, and SDK interoperability. Container images and
 deployment automation have the narrower qualification matrix below.
 
-The [AkiDB-S Rust preview](../../products/akidb-s/README.md#platform-coverage)
-has separate qualification records for [macOS on Apple Silicon](../../products/akidb-s/MACOS.md)
-and [Windows 11 x64](../../products/akidb-s/WINDOWS.md). The Windows
-changes follow v2.1.0. The deployment matrix below covers AkiDB-R.
+## Choose a package
+
+| Product | What ships in v2.2.0 | Platform scope |
+| --- | --- | --- |
+| [AkiDB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
+| [AkiDB-A](../../products/akidb-a/README.md) | JavaScript package that generates SQL for AX BI | The application supplies Node.js and the DuckDB execution environment. The release tests the package on macOS and Ubuntu. Windows integration remains unqualified. |
+| [AkiDB-S 0.2.0 preview](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
+
+See the [installation guide](INSTALL.md) for downloads and checksum verification.
+The remaining sections cover AkiDB-R.
 
 ## Target use cases
 

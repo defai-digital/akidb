@@ -1,9 +1,9 @@
 # AkiDB-S macOS qualification
 
-**v2.1.0 release evidence recorded on 2026-12-13.** The single-process Rust preview passed functional
-qualification on macOS 27.2.1 (Apple M5 Max) and macOS 26.7.3 (virtual
-Apple M1 on GitHub Actions). All four release runs used the same source manifest and
-passed the same test inventory. Each build has its own executable hashes.
+**AkiDB-S 0.2.0 Rust preview · AkiDB v2.2.0.** The Apple Silicon checks
+cover transactional SQL, concurrent writes, backup, migration and recovery
+in one application process. For the earlier release's measurements and
+four archived reports, see the [v2.1.0 record](https://github.com/defai-digital/akidb/blob/v2.1.0/products/akidb-s/MACOS.md).
 
 ## Local APFS runs
 
@@ -30,47 +30,33 @@ confirmed 14,400 committed writes and 1,200 reads.
 
 | Verification input or receipt | SHA-256 |
 | --- | --- |
-| Source manifest | `a4339c76b861ab3cce08f4391cf617dc6c77833977658d6d1fe7d6145679d75e` |
-| Local default executable | `0f1f93b8fdc9fc72cab6a8b65bdf82c30d01d5c00cd10f4f07ef7f2ecfeec5ba` |
-| Case-insensitive receipt | `4b68d3f2831066c567512f5a030c4b833f6fe7503dc06c396e9fb4f96df9a158` |
-| Case-sensitive receipt | `87ec692964033dead1f5ab5289fe36fc83ad12e977d9aea91ae8a02bd82292e8` |
+| Source manifest | `6635dbd6ea716a1b30cfd6089a37f1bbf0433b6a2ad801aa9c458134d159cd6d` |
+| Local default executable | `86d0832284fee16f4fd099209f5338ca459fbea4a3e3ad4cf9ee36129829ea90` |
+| Case-insensitive receipt | `54fcdfc92e29756e4ffbccfc0c43371b3fad69b7bf5e15dac08579b3d10cef33` |
+| Case-sensitive receipt | `d37e854aca0bc84d44fca46336654d24e1069f1b603ed4ec7f61ebad27b68f51` |
 
 ## CI and distribution builds
 
-The [Apple Silicon qualification kit](https://github.com/defai-digital/akidb/releases/download/v2.1.0/akidb-s-0.1.0-macos-arm64.zip)
-includes the four JSON receipts, the default test utility, and checksums.
-Use the [Rust package](README.md#install-and-run) to embed AkiDB-S in your app.
+The macOS 26 CI job runs the full eight-profile suite with at least three
+cycles per engine and recovery phase. The [Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-macos-arm64.zip)
+ships a separate build of the default dual-engine utility. Its
+`qualification.json` ties the executable hash and Git revision to the
+probe results, four recovery phases and concurrent workloads. It uses
+at least five cycles per engine and phase. These runs are separate from
+the local APFS totals.
 
-The two runs below are separate from the APFS totals above. Both used case-insensitive
-APFS. Each passed 304 tests across eight release builds and verified 7,200
-writes and 600 reads. Every acknowledged commit was recovered.
-
-| Build | SIGKILL runs | Acknowledged commits recovered | Incomplete journal copies verified |
-| --- | ---: | ---: | ---: |
-| [macOS 26.7.3 CI](https://github.com/defai-digital/akidb/actions/runs/49120281433/job/151099776187) | 144 | 9,289 | 108 |
-| macOS 27.2.1 distribution build | 240 | 15,483 | 180 |
-
-The CI runner used build 25G342, SDK 26.5, rustc 1.100.1, bundled SQLite
-3.55.0, and system SQLite 3.51.0. It ran at least three cycles per engine
-and phase. The M5 Max distribution build used five cycles, remapped local
-source paths, and stripped symbols. The arm64 `qualification` utility in
-the GitHub download matches the distribution receipt's default profile.
-It exercises disposable databases. Its local signature is ad hoc.
-
-| Verification input or receipt | SHA-256 |
-| --- | --- |
-| macOS 26.7.3 CI receipt | `55f51eca32e044540359e55f30c051abc9ac2f8953fa6bb5ffaa2e0fe5c4d6e3` |
-| macOS 27.2.1 distribution receipt | `e9f15335b9349361f11a09111995bdb39a44698021baa6eaffdb690a55eb71d6` |
-| Distribution default executable | `c087629bbce33306d2a54e4f592053ac14bf510d2f94840709556c9084960c2c` |
+After verifying the download against its companion SHA-256 file, unpack
+the ZIP and follow `RUN.md`. The utility uses disposable files and the
+stock SQLite CLI. To embed the library, use the [Rust source](README.md#install-and-run).
 
 ## Scope
 
-The subject is the AkiDB-S 0.1.0 Rust preview for a single process with
+The subject is the AkiDB-S 0.2.0 Rust preview for a single process with
 multiple connections on a local Mac. The two backends are SQLite WAL and
 the embedded Turso 0.8.4 MVCC engine. The checks exercise database files
 owned by the application. They make no network or cloud database calls.
 
-| Local environment | Recorded on 2026-12-13 |
+| Local environment | Recorded on 2026-12-13 UTC |
 | --- | --- |
 | Runtime | macOS 27.2.1 build 26B131, Apple M5 Max, native arm64 |
 | Tools | Xcode 27.2, SDK 27.2, rustc 1.100.1, `aarch64-apple-darwin` |
@@ -78,40 +64,16 @@ owned by the application. They make no network or cloud database calls.
 | Qualification executable | arm64 Mach-O, minimum OS 26.0, system libraries and frameworks only, local signature verification |
 | Storage | Local APFS and a separate case-sensitive APFS disk image |
 
-The CI runner built and ran its own executables on macOS 26.7.3. The
-downloadable utility was exercised on macOS 27.2.1 and has a minimum
-deployment target of 26.0. Hardware coverage is limited to the virtual
-Apple M1 and physical M5 Max described above. Intel Macs, multiple
-application processes, network filesystems, physical power loss,
-Developer ID distribution, and Apple notarization are outside this result.
-
-## Source checkout after v2.1.0
-
-On 2026-12-13 UTC the M5 Max repeated both local APFS runs with the
-Windows path changes, the updated snapshot code and the shared recovery
-checks. The same eight executables ran on both volumes. All 608 test
-executions passed. All 92,880 acknowledged commits survived 1,440 forced
-exits, and all 1,080 incomplete journal copies passed verification.
-These are separate local results. The v2.1.0 kit retains the original
-release binaries and receipts.
-
-The locally packaged source also passed extended checks in temporary
-directories containing quotes and non-ASCII characters. Bundled and
-system SQLite each matched MVCC on 20,000 transaction batches. The
-default build preserved 50,000 articles and 50,000 linked rows through
-import, native backup, restore and SQLite export.
-
-| Verification input or receipt | SHA-256 |
-| --- | --- |
-| Source manifest | `b8e40a8c779d7641126a040d72bc8da065d9142c8d062ac01b70acf06e85bc10` |
-| Case-insensitive receipt | `63898fdb077a49ef42370ff868b51dc9d9adc75cd33ee2f5bcd66b99434bf639` |
-| Case-sensitive receipt | `3a5481c0525059ceac38062df79d77047bb72709847d26d2cd3fa06c2cfdd7e3` |
+The diagnostic utility targets macOS 26.0 or later on Apple Silicon.
+It has an ad hoc signature. Intel Macs, multiple application processes,
+network filesystems, physical power loss, Developer ID distribution and
+Apple notarization remain outside this qualification.
 
 ## Reproduce
 
 On an Apple Silicon Mac with Rust, Xcode command line tools, libclang, and
 Python 3.9 or newer, start in the AkiDB-S package directory. This is
-`products/akidb-s/` in the repository or the extracted `akidb-s-0.1.0/`.
+`products/akidb-s/` in the repository or the extracted `akidb-s-0.2.0/`.
 
 ```sh
 python3 scripts/qualify-macos.py --cycles 20
@@ -124,8 +86,9 @@ success. Use `--output NEW_FILE` to choose a fresh path. The receipt
 includes the OS, filesystem, CPU, SDK, compiler, feature flags, executable
 hashes, engine identities, passing test names, individual recovery records
 and workload results. The source digest covers `Cargo.toml`, `Cargo.lock`,
-the Rust sources, examples and tests, and the runner itself. The newer
-checkout also hashes the shared checks in `scripts/qualification.py`.
+the Rust sources, examples and tests, the runner itself and the shared
+checks in `scripts/qualification.py`.
+
 To check the other APFS case mode, set `TMPDIR` to a writable directory on
 a case-sensitive APFS volume and run the same command with `--cycles 10`.
 
@@ -216,36 +179,13 @@ MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
 
 ## Extended observations
 
-The extended Cargo tests and additional local stress probes used synthetic
-data. Their counts are separate from the qualification receipts and the totals above.
-
-- Both bundled and system SQLite matched Turso for 20,000 batches per
-  pairing. Each run committed 14,635 batches and rejected 5,365 at matching
-  statement positions. Deliberately misreporting the failing index in a
-  disposable copy caused the differential test to fail at seed 0, step 18.
-- The indexed migration test completed with 50,000 articles and 50,000
-  linked rows. It compared both directions of the data, view and links
-  after import, native backup, restore and export. The next generated id
-  stayed above the deleted high-water mark. The v2.1.0 run took 576.65
-  seconds while other checks were active. Budget time for large migrations.
-- A first-open stress test started eight SQLite writers together 1,000
-  times, alternating missing paths and zero-byte files. All 8,000 inserts
-  succeeded. A separate 128-descriptor process completed 256 rounds per
-  backend of opening, rolling back, reading and periodically backing up.
-- Each of SQLite WAL, Turso MVCC and Turso with a foreign-key schema
-  completed 3,200 transfers between pairs of accounts. All 90 snapshots
-  taken during writes preserved the sum for each pair and showed
-  nondecreasing transfer counts.
-- A separate four-writer process was killed 120 times on shared and
-  disjoint accounts. All 43,316 acknowledged transfers survived. Another
-  52 transfers completed without an observed acknowledgement. Each worker's
-  recovered ledger was contiguous, with at most one such extra transfer.
-  Credits and debits matched every ledger.
-- On a private 256 MiB case-sensitive APFS image with less than 12 MiB
-  free, both engines rejected a 16 MiB write. SQLite backup, MVCC backup
-  and SQLite export also failed without publishing a partial snapshot.
-  After freeing space, the original data passed integrity checks and both
-  a live session and a reopened database could write again.
+In separate 0.2.0 release builds on the same Mac, both bundled and
+system SQLite matched MVCC on 20,000 transaction batches each. Each
+pair committed 14,635 and rejected 5,365 at matching statement positions.
+The indexed migration preserved 50,000 articles, 50,000 linked rows and
+the deleted high-water mark through native backup, restore and SQLite
+export. These targeted checks used temporary paths containing quotes and
+non-ASCII characters. Their counts are separate from the APFS suite.
 
 ## Synchronization cost
 
@@ -256,8 +196,8 @@ volume, using the bundled SQLite build.
 
 | Backend | Default median | With `macos-fullfsync` |
 | --- | ---: | ---: |
-| SQLite WAL | 0.038 ms | 3.912 ms |
-| Turso MVCC | 0.138 ms | 7.985 ms |
+| SQLite WAL | 0.039 ms | 3.889 ms |
+| Turso MVCC | 0.153 ms | 8.018 ms |
 
 These timings come from one host with other checks running. Measure the
 application workload before selecting the extra synchronization option.

@@ -5,11 +5,13 @@ on:
     branches: [main, develop]
     paths:
       - 'products/akidb-s/**'
+      - '.github/actions/akidb-s-windows/**'
       - '.github/workflows/akidb-s-windows.yml'
   pull_request:
     branches: [main, develop]
     paths:
       - 'products/akidb-s/**'
+      - '.github/actions/akidb-s-windows/**'
       - '.github/workflows/akidb-s-windows.yml'
   workflow_dispatch:
 
@@ -41,32 +43,9 @@ jobs:
           python-version: '3.12'
           architecture: x64
 
-      - name: Download the pinned stock SQLite CLI
-        shell: pwsh
-        run: |
-          $archive = Join-Path $env:RUNNER_TEMP 'sqlite-tools-win-x64-3550000.zip'
-          $directory = Join-Path $env:RUNNER_TEMP 'akidb-s-sqlite'
-          Invoke-WebRequest -Uri 'https://sqlite.org/2026/sqlite-tools-win-x64-3550000.zip' -OutFile $archive
-          # SHA3-256 from https://sqlite.org/download.html for this release.
-          $actual = python -c 'import hashlib, pathlib, sys; print(hashlib.sha3_256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$archive"
-          if ($LASTEXITCODE -ne 0 -or $actual -ne '44f171f4e6a60b71f07863c30047862cf0a0d0dc980e9db2c11bb14ed447d890') {
-            throw 'SQLite tool archive checksum mismatch'
-          }
-          Expand-Archive -LiteralPath $archive -DestinationPath $directory
-          $sqlite = Join-Path $directory 'sqlite3.exe'
-          if (-not (Test-Path -LiteralPath $sqlite -PathType Leaf)) { throw 'Missing sqlite3.exe' }
-          Add-Content -Path $env:GITHUB_ENV -Encoding utf8 -Value "AKIDB_S_SQLITE3=$sqlite"
-
-      - name: Locate libclang for Turso
-        if: matrix.profile == 'default'
-        shell: pwsh
-        run: |
-          $directory = Get-Command clang.exe -All -ErrorAction Stop |
-            ForEach-Object { Split-Path $_.Source } |
-            Where-Object { Test-Path (Join-Path $_ 'libclang.dll') -PathType Leaf } |
-            Select-Object -First 1
-          if (-not $directory) { throw 'Missing libclang.dll alongside clang.exe' }
-          Add-Content -Path $env:GITHUB_ENV -Encoding utf8 -Value "LIBCLANG_PATH=$directory"
+      - uses: ./.github/actions/akidb-s-windows
+        with:
+          profile: ${{ matrix.profile }}
 
       - name: Lint, test and qualify the Windows x64 build
         shell: pwsh

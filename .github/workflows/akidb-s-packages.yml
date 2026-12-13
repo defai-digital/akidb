@@ -1,0 +1,66 @@
+name: AkiDB-S packages
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+  attestations: write
+
+jobs:
+  package:
+    name: Package (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            target: macos-arm64
+          - os: ubuntu-24.04
+            target: linux-amd64
+          - os: windows-2025
+            target: windows-x64
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '26.0'
+      CARGO_PROFILE_RELEASE_STRIP: symbols
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev sqlite3
+      - uses: ./.github/actions/akidb-s-windows
+        if: runner.os == 'Windows'
+        with:
+          profile: default
+      - name: Test the default library
+        run: cargo test --locked --release --manifest-path products/akidb-s/Cargo.toml
+      - name: Qualify and archive the diagnostic utility
+        run: python -B scripts/package-akidb-s.py ${{ matrix.target }}
+      - name: Verify the Apple Silicon binary
+        if: runner.os == 'macOS'
+        run: |
+          utility=products/akidb-s/target/release/examples/qualification
+          codesign --verify --strict "$utility"
+          test "$(lipo -archs "$utility")" = arm64
+          xcrun vtool -show-build "$utility" | grep -E 'minos 26\.0$'
+      - name: Attest the AkiDB-S release files
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/akidb-s-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akidb-s-${{ matrix.target }}-${{ github.sha }}
+          path: dist/akidb-s-*
+          if-no-files-found: error

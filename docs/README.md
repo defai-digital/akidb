@@ -11,13 +11,14 @@
 - [Public synthetic corpus](../contracts/fixtures/adoption/README.md)
 - [Contributor guide and defect workflow](../CONTRIBUTING.md)
 
-## AkiDB-S 0.1.0 preview
+## AkiDB-S 0.2.0 preview
 
 Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile, and qualification results.
 
 | Task | Guide |
 | --- | --- |
+| Download a prebuilt SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
 | Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
 | Import a SQLite file, take a backup, or export a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |

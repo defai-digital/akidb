@@ -2,9 +2,11 @@
 
 **Cited context for AI agents, DuckDB analytics for AX BI, and embedded SQL for Rust applications.**
 
-[AkiDB v2.1.0](https://github.com/defai-digital/akidb/releases/tag/v2.1.0)
-includes the AkiDB-R command line tools, the AkiDB-A rollup package,
-and the AkiDB-S Rust preview. All three share an Apache-2.0 license.
+[AkiDB v2.2.0](https://github.com/defai-digital/akidb/releases/tag/v2.2.0)
+adds Windows x64 support to the AkiDB-S Rust preview and ships SQL
+diagnostics for Windows, macOS and Linux. It also includes the AkiDB-R
+command line tools and the AkiDB-A rollup package. All three share an
+Apache-2.0 license.
 
 [Choose a product](#choose-a-product) · [Try AkiDB-R](#try-akidb-r) · [Try AkiDB-S](#try-akidb-s) · [Releases](https://github.com/defai-digital/akidb/releases) · [Documentation](docs/README.md)
 
@@ -12,9 +14,9 @@ and the AkiDB-S Rust preview. All three share an Apache-2.0 license.
 
 | Product | What it does | Deployment and status |
 | --- | --- | --- |
-| [AkiDB-R](products/akidb-r/README.md) | Combines vector, keyword, and bounded graph retrieval for small-to-mid-sized RAG workloads. | Available. Container-first, from one node with local storage to SeaweedFS-backed full replicas. |
-| [AkiDB-A](products/akidb-a/README.md) | Adds DuckDB analytics for AX BI. The first package computes detail counts, subtotals, and totals in one query. | Single node. The rollup package passed the AX BI owner compatibility test. Production routing is planned. |
-| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | Rust 0.1.0 preview. [Apple Silicon](products/akidb-s/MACOS.md) in v2.1.0 and [Windows 11 x64](products/akidb-s/WINDOWS.md) in the newer source checkout. |
+| [AkiDB-R](products/akidb-r/README.md) | Combines vector, keyword, and bounded graph retrieval for small-to-mid-sized RAG workloads. | [Docker on Linux AMD64](docs/platform/SUPPORT.md#delivery-and-deployment-matrix). Native archives for Apple Silicon and Ubuntu AMD64. |
+| [AkiDB-A](products/akidb-a/README.md) | Generates DuckDB SQL for detail counts, subtotals, and totals in one query. | Single-node Node.js package. The AX BI owner compatibility test passed. Production routing is planned. |
+| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | Rust 0.2.0 preview for [Windows x64, Apple Silicon and Ubuntu AMD64](products/akidb-s/README.md#platform-coverage). |
 
 ## Try AkiDB-R
 
@@ -36,6 +38,16 @@ the MCP `pack` tool.
 
 ## Try AkiDB-S
 
+**Embed SQL in a Rust app.** Download the [0.2.0 source package](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz)
+and use `akidb-s-0.2.0/` as a Cargo path dependency. The
+[Rust guide](products/akidb-s/README.md#install-and-run) includes examples
+for both engines and [Windows build instructions](products/akidb-s/WINDOWS.md).
+
+**Try the engines without compiling.** Choose a [diagnostics ZIP](products/akidb-s/README.md#platform-coverage)
+for Windows x64, macOS arm64 or Ubuntu AMD64. Verify its checksum and
+follow `RUN.md` to exercise disposable databases and inspect recovery results.
+
+**Run from a checkout.**
 With Rust, a C compiler, libclang, and the `sqlite3` command available, run
 the probes from the repository root or a platform archive containing
 `products/`. Each uses a temporary database and prints JSON. No server
@@ -49,11 +61,9 @@ cargo run --locked --manifest-path "$manifest" --example qualification -- turso 
 
 Stock `sqlite3` can read the SQLite database directly. To read Turso data
 with that tool, call `export_sqlite` and open the resulting snapshot.
-For the standalone source tarball, start in `akidb-s-0.1.0/` and follow
-the [Rust guide](products/akidb-s/README.md#install-and-run). The separate
-[Apple Silicon test kit](products/akidb-s/MACOS.md#ci-and-distribution-builds)
-contains a prebuilt diagnostic utility and receipts. Its `RUN.md` gives
-the commands for that ZIP.
+Keep each database on private local storage. Review the
+[transaction and file guidance](products/akidb-s/README.md#transactions-and-isolation)
+before storing application data.
 
 ## Deploy AkiDB-R
 

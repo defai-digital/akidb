@@ -1,15 +1,14 @@
 # AkiDB-S
 
-**0.1.0 Rust preview · 2026-12-13.** AkiDB-S embeds transactional SQL in
+**0.2.0 Rust preview · AkiDB v2.2.0.** AkiDB-S embeds transactional SQL in
 one application process. Open multiple connections to a local file.
 No database service or cloud account is required.
 
-The v2.1.0 source passed [functional qualification on Apple Silicon](MACOS.md)
-on macOS 26.7.3 (virtual M1) and 27.2.1 (M5 Max). The two local APFS
-case-mode runs covered all eight feature combinations and 1,440 forced
-exits. All 92,880 acknowledged commits survived across those two runs.
-The [Windows 11 x64 qualification](WINDOWS.md) covers a later source
-revision with Windows path handling for SQLite WAL and Turso MVCC.
+This release adds Windows x64 builds for both backends. It fixes WAL
+selection through NTFS short names and supports snapshot directories
+containing apostrophes or long generated paths. See the
+[platform coverage and downloads](#platform-coverage).
+
 Physical power loss, shared network storage, and writers in
 separate processes remain outside the tested scope. Keep a verified
 backup of important data.
@@ -28,36 +27,39 @@ isolation, recovery, and throughput.
 
 ## Install and run
 
-For Windows, use the checkout containing [the Windows guide](WINDOWS.md).
-The [standalone source archive](https://github.com/defai-digital/akidb/releases/download/v2.1.0/akidb-s-0.1.0-source.tar.gz)
-and `products/akidb-s` in [AkiDB v2.1.0](https://github.com/defai-digital/akidb/releases/tag/v2.1.0)
-predate the Windows changes.
+Download the [0.2.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz)
+or use `products/akidb-s/` from [AkiDB v2.2.0](https://github.com/defai-digital/akidb/releases/tag/v2.2.0).
+Verify the [source checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz.sha256) before extracting the archive.
 Building the default profile requires Rust, a C compiler, and libclang.
 Run `cargo test --locked` in the directory containing the package's
 `Cargo.toml`.
 
 The examples use a Cargo path dependency and assume your app and the
 `akidb` checkout are sibling directories. For the standalone archive,
-use the extracted directory as the path, such as `../akidb-s-0.1.0`.
-
-The separate [macOS qualification kit](MACOS.md#ci-and-distribution-builds)
-contains an arm64 test utility and the four result files. Use it to
-inspect or repeat recovery checks on disposable data.
+use the extracted directory as the path, such as `../akidb-s-0.2.0`.
 
 ### Platform coverage
 
-| Platform | Configured CI coverage |
-| --- | --- |
-| macOS 26 Apple Silicon | SQLite WAL and Turso MVCC. The macOS suite also exercises system SQLite and the optional `macos-fullfsync` feature. |
-| Ubuntu 24.04 AMD64 | SQLite WAL and Turso MVCC. |
-| Windows x64 | Bundled SQLite WAL alone and the default SQLite WAL + Turso MVCC build with MSVC. [Reproduce on Windows 11](WINDOWS.md#reproduce). |
+| System | Build and test coverage | Diagnostics |
+| --- | --- | --- |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-linux-amd64.zip.sha256) |
 
-The source checkout after v2.1.0 passed [both local APFS runs](MACOS.md#source-checkout-after-v210)
-and [native Windows 11 tests](WINDOWS.md#native-results). On Ubuntu
-24.04.5, the same Rust code passed 51 dual-engine and 22 SQLite-only
-tests in both debug and release builds on each architecture. These Linux
-checks used an ARM64 virtual machine and an emulated AMD64 machine
-running under QEMU. Both ran the four recovery phases for each engine.
+Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
+checksums and `qualification.json` for that binary. Put stock `sqlite3`
+on your search path and follow `RUN.md` to run the probes on disposable
+databases. The checks forcibly stop their own child processes during
+recovery testing. Use the source package above to link the library.
+
+The Windows binary is unsigned. The Apple Silicon binary has an ad hoc
+signature and no Apple notarization. Where local policy limits execution,
+use a source build in an approved development environment.
+
+Additional Ubuntu 24.04.5 checks on the [pre-release code](https://github.com/defai-digital/akidb/commit/038640946ea876642eb082e74a9ecc404d23a21e)
+used an ARM64 virtual machine and an AMD64 machine under QEMU. Each
+passed 51 dual-engine and 22 SQLite-only tests in both debug and release
+builds, plus all four recovery phases per engine. The Linux ZIP targets AMD64.
 
 On Windows, install Rust for MSVC, Visual Studio C++ build tools and a
 Windows SDK. Install libclang for the default build. For SQLite alone,
@@ -269,7 +271,7 @@ Turso MVCC and SQLite WAL. SQLite BEGIN CONCURRENT and HC-tree are
 comparison builds only.
 
 This package has its own Cargo workspace and lockfile. Start in
-`products/akidb-s/` or the extracted `akidb-s-0.1.0/` directory with
+`products/akidb-s/` or the extracted `akidb-s-0.2.0/` directory with
 `sqlite3` on the search path. Each probe records the stock tool's
 result in JSON. For Turso, the expected
 `stock_sqlite_tool.status` is `failed` on a native file, and

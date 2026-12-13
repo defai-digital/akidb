@@ -1,9 +1,9 @@
 # AkiDB-S engine evaluation
 
-This record explains the two backends in the [0.1.0 Rust preview](README.md).
-The [macOS qualification record](MACOS.md) covers v2.1.0 and optional
-`macos-fullfsync` measurements. The [Windows record](WINDOWS.md) covers
-both engines on local NTFS using a later source revision.
+The [0.2.0 Rust preview](README.md) embeds SQLite WAL and Turso MVCC.
+The [macOS](MACOS.md) and [Windows](WINDOWS.md) records describe the
+platform tests. This page retains the original engine comparison from
+2026-12-13. Its timings apply to those specific builds and workloads.
 
 ## Decision
 
@@ -119,7 +119,7 @@ latency and scheduling. They do not set a release throughput threshold.
 ## Reproduce
 
 Run from the AkiDB-S package directory, either `products/akidb-s/` in the
-repository or the extracted `akidb-s-0.1.0/`. Each invocation creates temporary files and
+repository or the extracted `akidb-s-0.2.0/`. Each invocation creates temporary files and
 writes JSON to standard output. `AKIDB_S_SQLITE3` can select a specific
 stock CLI. A missing tool appears as `tool_not_installed` in the report.
 The CI checks require successful read-only checks of the SQLite backup

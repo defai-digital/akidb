@@ -1,8 +1,23 @@
 # AkiDB-S on Windows x64
 
-The 0.1.0 Rust preview runs in one application process with multiple
-connections on local NTFS. Use a source checkout containing this guide.
-The v2.1.0 downloads predate the Windows fixes.
+AkiDB-S 0.2.0 runs in one application process with multiple connections
+on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-source.tar.gz)
+for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip)
+to check a machine without building Rust. The ZIP contains an unsigned
+MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.0/akidb-s-0.2.0-windows-x64.zip.sha256) before extraction.
+
+For the ZIP, put stock `sqlite3.exe` on `PATH` and run the following
+commands from the extracted directory in PowerShell.
+
+```powershell
+.\qualification.exe sqlite probe
+.\qualification.exe turso probe
+```
+
+The SQLite probe opens the database with the stock CLI. The Turso probe
+expects that CLI to reject a native MVCC file and read the SQLite export.
+See `RUN.md` for the recovery commands. The included `qualification.json`
+records five cycles per phase at minimum for both engines in the default build.
 
 ## Reproduce
 
@@ -12,8 +27,9 @@ set `LIBCLANG_PATH` to the directory containing `libclang.dll`. The
 SQLite-only build omits this dependency.
 
 For the functional checks, put Python 3.9 or later and stock x64
-`sqlite3.exe` on `PATH`. From `products/akidb-s`, run the following in
-PowerShell. Choose `default` for both engines or `bundled` for SQLite alone.
+`sqlite3.exe` on `PATH`. From `products/akidb-s/` or the extracted
+`akidb-s-0.2.0/` directory, run the following in PowerShell.
+Choose `default` for both engines or `bundled` for SQLite alone.
 
 ```powershell
 $build = 'default'
@@ -37,6 +53,7 @@ spaces, an apostrophe and non-ASCII characters. Each profile must match
 the features reported by the executable. The JSON receipt contains the
 source manifest hash, executable and CLI hashes, engine settings and all
 recovery outcomes.
+
 The Windows CI workflow runs the two profiles separately with three cycles
 per phase and retains a receipt for each successful job.
 
@@ -53,6 +70,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Extended tests failed' }
 ```
 
 ## Native results
+
+These extended tests used the [pre-release revision](https://github.com/defai-digital/akidb/commit/038640946ea876642eb082e74a9ecc404d23a21e)
+before the package version bump. Its Rust sources, examples and tests
+match 0.2.0. The manifest hashes below include the earlier Cargo version.
+The release ZIP records the results of a separate Windows Server 2025 build.
 
 The 2026-12-13 UTC run used Windows 11 Pro build 26300.10251 on an AMD
 Ryzen 7 5825U, local NTFS, Rust 1.99.0 MSVC, libclang 19.1.5, Python
