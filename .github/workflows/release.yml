@@ -138,6 +138,9 @@ jobs:
           test -f verify/LICENSE
           test -f verify/README.md
           test -f verify/products/akidb-s/MACOS.md
+          test -f verify/products/akidb-s/WINDOWS.md
+          python3 -B verify/products/akidb-s/scripts/qualify-macos.py --help >/dev/null
+          python3 -B verify/products/akidb-s/scripts/qualify-windows.py --help >/dev/null
           npm --prefix verify/products/akidb-a test
           cargo test --locked --manifest-path verify/products/akidb-s/Cargo.toml
           python3 - <<'PY'
@@ -203,7 +206,8 @@ jobs:
             echo "| macOS Apple Silicon | \`akidb-macos-arm64-*.tar.gz\` |"
             echo "| Linux AMD64 | \`akidb-linux-amd64-*.tar.gz\` |"
             echo
-            echo "[AkiDB-S Rust guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s/README.md) · [Apple Silicon qualification](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s/MACOS.md)"
+            sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s"
+            echo "[AkiDB-S Rust guide](${sql_guide}/README.md) · [Apple Silicon qualification](${sql_guide}/MACOS.md) · [Windows x64 source build](${sql_guide}/WINDOWS.md)"
             echo
             echo "### Install"
             echo

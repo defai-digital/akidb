@@ -12,6 +12,9 @@ provides `akidb-s-0.1.0-source.tar.gz` and
 `akidb-s-0.1.0-macos-arm64.zip`. The tarball contains the Rust package.
 The ZIP contains an ad hoc signed test utility, checksums, and
 [macOS qualification receipts](../../products/akidb-s/MACOS.md).
+For Windows x64, build from a checkout containing the
+[Windows guide](../../products/akidb-s/WINDOWS.md). The v2.1.0 archives
+predate the Windows path and recovery changes.
 
 ## Install script
 

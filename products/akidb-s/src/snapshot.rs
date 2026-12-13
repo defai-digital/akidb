@@ -133,6 +133,11 @@ pub(crate) fn private_dir(parent: &Path) -> io::Result<TempDir> {
     }
     #[cfg(not(unix))]
     {
+        // Turso passes paths directly to CreateFileW. Use a verbatim
+        // absolute parent so a generated snapshot or journal can exceed
+        // MAX_PATH even when the caller supplied a shorter filename.
+        #[cfg(windows)]
+        let parent = crate::windows::resolve_path(parent)?;
         tempfile::tempdir_in(parent)
     }
 }

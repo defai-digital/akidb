@@ -1,8 +1,9 @@
 # AkiDB-S engine evaluation
 
 This record explains the two backends in the [0.1.0 Rust preview](README.md).
-The [macOS qualification record](MACOS.md) contains the current library
-tests, recovery results, and optional `macos-fullfsync` measurements.
+The [macOS qualification record](MACOS.md) covers v2.1.0 and optional
+`macos-fullfsync` measurements. The [Windows record](WINDOWS.md) covers
+both engines on local NTFS using a later source revision.
 
 ## Decision
 

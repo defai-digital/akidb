@@ -22,6 +22,7 @@ has its own Cargo workspace, lockfile, and qualification results.
 | Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
 | Import a SQLite file, take a backup, or export a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
 | Review Apple Silicon results, limits, and reproduction steps | [macOS qualification](../products/akidb-s/MACOS.md) |
+| Build and verify SQLite WAL and Turso MVCC on Windows 11 x64 | [Windows qualification](../products/akidb-s/WINDOWS.md) |
 | Compare the four engines considered for the preview | [Engine evaluation](../products/akidb-s/QUALIFICATION.md) |
 
 ## AkiDB-R design and status

@@ -75,24 +75,21 @@ async fn staged_database(path: &Path) -> Result<turso::Connection, Error> {
 }
 
 async fn vacuum_into(connection: &turso::Connection, target: &Path) -> Result<(), Error> {
-    // Turso 0.8.4 requires a literal path. For directories containing a
-    // quote, use a private generated name and then copy the sealed file.
+    // Turso needs a UTF-8 path. Keep a private fallback for SQLite
+    // exports to directories whose names cannot be represented as UTF-8.
     let scratch;
     let output = match target.to_str() {
-        Some(name) if !name.contains('\'') => target.to_path_buf(),
-        _ => {
+        Some(_) => target.to_path_buf(),
+        None => {
             scratch = private_dir(&std::env::temp_dir())?;
             scratch.path().join("copy.db")
         }
     };
-    let filename = database_path(&output)?;
-    if filename.contains('\'') {
-        return Err(Error::Unsupported(
-            "Turso requires a quote-free temporary directory",
-        ));
-    }
+    // The pinned Turso parser unescapes quoted identifiers in VACUUM
+    // INTO but leaves doubled apostrophes in string literals unchanged.
+    let filename = identifier(database_path(&output)?);
     connection
-        .execute(format!("VACUUM INTO '{filename}'"), ())
+        .execute(format!("VACUUM INTO {filename}"), ())
         .await?;
     check_standalone(&output)?;
     if output != target {

@@ -14,7 +14,7 @@ and the AkiDB-S Rust preview. All three share an Apache-2.0 license.
 | --- | --- | --- |
 | [AkiDB-R](products/akidb-r/README.md) | Combines vector, keyword, and bounded graph retrieval for small-to-mid-sized RAG workloads. | Available. Container-first, from one node with local storage to SeaweedFS-backed full replicas. |
 | [AkiDB-A](products/akidb-a/README.md) | Adds DuckDB analytics for AX BI. The first package computes detail counts, subtotals, and totals in one query. | Single node. The rollup package passed the AX BI owner compatibility test. Production routing is planned. |
-| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | Rust 0.1.0 preview. [Apple Silicon qualification](products/akidb-s/MACOS.md) passed on macOS 26.7.3 and 27.2.1. |
+| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | Rust 0.1.0 preview. [Apple Silicon](products/akidb-s/MACOS.md) in v2.1.0 and [Windows 11 x64](products/akidb-s/WINDOWS.md) in the newer source checkout. |
 
 ## Try AkiDB-R
 
@@ -71,7 +71,8 @@ the commands for that ZIP.
 - **AkiDB-A** can be tested with `npm --prefix products/akidb-a test` or the
   [AX BI owner compatibility check](products/akidb-a/README.md#ax-bi-compatibility).
 - **AkiDB-S** uses a [separate Cargo workspace](products/akidb-s/README.md#qualification).
-  See the [macOS test results and limits](products/akidb-s/MACOS.md).
+  See the [platform coverage](products/akidb-s/README.md#platform-coverage)
+  for Windows, macOS and Linux.
 
 <details>
 <summary>Repository layout</summary>

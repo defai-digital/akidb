@@ -17,10 +17,16 @@ permissions:
   contents: read
 
 jobs:
-  sqlite-windows:
-    name: SQLite WAL (Windows x64)
+  embedded-sql:
+    name: Windows x64 (${{ matrix.profile }})
     runs-on: windows-2025
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [bundled, default]
+    env:
+      AKIDB_S_PROFILE: ${{ matrix.profile }}
     defaults:
       run:
         working-directory: products/akidb-s
@@ -42,36 +48,47 @@ jobs:
           $directory = Join-Path $env:RUNNER_TEMP 'akidb-s-sqlite'
           Invoke-WebRequest -Uri 'https://sqlite.org/2026/sqlite-tools-win-x64-3550000.zip' -OutFile $archive
           # SHA3-256 from https://sqlite.org/download.html for this release.
-          $actual = python -c 'import hashlib, sys; print(hashlib.sha3_256(open(sys.argv[1], "rb").read()).hexdigest())' $archive
+          $actual = python -c 'import hashlib, pathlib, sys; print(hashlib.sha3_256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest())' "$archive"
           if ($LASTEXITCODE -ne 0 -or $actual -ne '44f171f4e6a60b71f07863c30047862cf0a0d0dc980e9db2c11bb14ed447d890') {
             throw 'SQLite tool archive checksum mismatch'
           }
           Expand-Archive -LiteralPath $archive -DestinationPath $directory
           $sqlite = Join-Path $directory 'sqlite3.exe'
           if (-not (Test-Path -LiteralPath $sqlite -PathType Leaf)) { throw 'Missing sqlite3.exe' }
-          "AKIDB_S_SQLITE3=$sqlite" >> $env:GITHUB_ENV
+          Add-Content -Path $env:GITHUB_ENV -Encoding utf8 -Value "AKIDB_S_SQLITE3=$sqlite"
 
-      - name: Lint and test bundled SQLite
+      - name: Locate libclang for Turso
+        if: matrix.profile == 'default'
         shell: pwsh
         run: |
-          cargo clippy --locked --target x86_64-pc-windows-msvc --all-targets --no-default-features --features bundled -- -D warnings
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo test --locked --release --target x86_64-pc-windows-msvc --no-default-features --features bundled
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $directory = Get-Command clang.exe -All -ErrorAction Stop |
+            ForEach-Object { Split-Path $_.Source } |
+            Where-Object { Test-Path (Join-Path $_ 'libclang.dll') -PathType Leaf } |
+            Select-Object -First 1
+          if (-not $directory) { throw 'Missing libclang.dll alongside clang.exe' }
+          Add-Content -Path $env:GITHUB_ENV -Encoding utf8 -Value "LIBCLANG_PATH=$directory"
 
-      - name: Run the Windows x64 qualification suite
+      - name: Lint, test and qualify the Windows x64 build
         shell: pwsh
         run: |
-          cargo build --locked --release --target x86_64-pc-windows-msvc --no-default-features --features bundled --example qualification
+          $options = @('--locked', '--target', 'x86_64-pc-windows-msvc')
+          if ($env:AKIDB_S_PROFILE -eq 'bundled') {
+            $options += @('--no-default-features', '--features', 'bundled')
+          }
+          cargo clippy @options --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test @options --release --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build @options --release --example qualification
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
           $binary = Join-Path $target 'x86_64-pc-windows-msvc/release/examples/qualification.exe'
           $receipt = Join-Path $env:RUNNER_TEMP 'akidb-s-windows.json'
-          python scripts/qualify-windows.py --binary $binary --sqlite3 $env:AKIDB_S_SQLITE3 --output $receipt
+          python scripts/qualify-windows.py --profile $env:AKIDB_S_PROFILE --binary "$binary" --sqlite3 "$env:AKIDB_S_SQLITE3" --output "$receipt"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: akidb-s-windows-${{ github.sha }}
+          name: akidb-s-windows-${{ matrix.profile }}-${{ github.sha }}
           path: ${{ runner.temp }}/akidb-s-windows.json
           if-no-files-found: error

@@ -37,6 +37,13 @@ impl Database {
             }
         }
         check_mvcc_header(path)?;
+        // Check the original leaf for links before resolving it. Turso
+        // derives the WAL from the supplied name, so an NTFS short name
+        // would otherwise create a second WAL for the same main file.
+        #[cfg(windows)]
+        let canonical = Path::new(filename).canonicalize()?;
+        #[cfg(windows)]
+        let filename = database_path(&canonical)?;
         let database = Self(turso::Builder::new_local(filename).build().await?);
         let connection = database.connect().await?;
         let mode = connection
@@ -256,10 +263,10 @@ pub(crate) fn database_path(path: &Path) -> Result<&str, Error> {
     // basename between e.g. x.db and x.sqlite would alias their logical logs.
     path.to_str()
         .filter(|name| {
-            path.extension().is_some_and(|ext| ext == "db")
+            crate::local_path(path)
+                && path.extension().is_some_and(|ext| ext == "db")
                 && name.ends_with(".db")
                 && !name.starts_with(":memory:")
-                && !name.starts_with("file:")
         })
         .ok_or(Error::Unsupported(
             "expected a UTF-8 local filename ending in .db",

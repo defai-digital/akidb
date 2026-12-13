@@ -5,9 +5,10 @@ Ubuntu 24.04 or newer on AMD64. Platform support refers to the native Rust
 server, coordinator, CLI, TUI, and SDK interoperability. Container images and
 deployment automation have the narrower qualification matrix below.
 
-The [AkiDB-S Rust preview](../../products/akidb-s/README.md) has a separate
-[macOS qualification record](../../products/akidb-s/MACOS.md) for its
-single-process embedded library. The deployment matrix below covers AkiDB-R.
+The [AkiDB-S Rust preview](../../products/akidb-s/README.md#platform-coverage)
+has separate qualification records for [macOS on Apple Silicon](../../products/akidb-s/MACOS.md)
+and [Windows 11 x64](../../products/akidb-s/WINDOWS.md). The Windows
+changes follow v2.1.0. The deployment matrix below covers AkiDB-R.
 
 ## Target use cases
 

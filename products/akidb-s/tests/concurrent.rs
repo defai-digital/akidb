@@ -495,7 +495,10 @@ fn run_transfers(with_foreign_keys: bool) -> Result<()> {
 fn sqlite_round_trip_preserves_rows_indexes_and_header_pragmas() -> Result<()> {
     block_on(async {
         let directory = tempfile::tempdir()?;
-        let folder = directory.path().join("O'Brien #讀取?");
+        // Windows forbids double quotes and '?' in filenames. A literal
+        // "%3F" checks that the migration path is never decoded as a URI.
+        let marker = if cfg!(windows) { "%3F" } else { "\"?" };
+        let folder = directory.path().join(format!("O'Brien #讀取{marker}"));
         fs::create_dir(&folder)?;
         let initial = open(folder.join("original.db"))?;
         initial.execute_batch(
@@ -515,7 +518,7 @@ fn sqlite_round_trip_preserves_rows_indexes_and_header_pragmas() -> Result<()> {
             .write_batch([("UPDATE data SET price = ?1 WHERE id = ?2", (8.5, 2))], 0)
             .await?;
         let native = folder.join("backup.db");
-        let sqlite = folder.join("exchange ' #?.sqlite");
+        let sqlite = folder.join(format!("exchange ' #{marker}.sqlite"));
         database.backup(&native).await?;
         database.export_sqlite(&sqlite).await?;
         database.write_batch([("DELETE FROM data", ())], 0).await?;
@@ -829,9 +832,117 @@ fn deferred_constraints_and_conflict_actions_keep_batches_atomic() -> Result<()>
     })
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(windows)]
 #[test]
-fn macos_mvcc_path_aliases_see_the_same_commits_when_the_volume_equates_them() -> Result<()> {
+fn windows_mvcc_staging_can_exceed_the_legacy_path_limit() -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let mut folder = dir.path().to_path_buf();
+        // A short database name fits here, but the private snapshot and
+        // its journals cross the 260 UTF-16 unit limit of legacy Win32 paths.
+        while folder.as_os_str().encode_wide().count() < 236 {
+            folder.push("ledger");
+        }
+        fs::create_dir_all(&folder)?;
+        let db = Database::open(folder.join("live.db")).await?;
+        db.connect().await?.execute_batch(SETUP).await?;
+        let snapshot = folder.join("copy.db");
+        db.backup(&snapshot).await?;
+        let restored = Database::open(snapshot).await?;
+        let sqlite = folder.join("out.sqlite");
+        restored.export_sqlite(&sqlite).await?;
+        let sum: i64 =
+            open(sqlite)?.query_row("SELECT sum(balance) FROM accounts", [], |row| row.get(0))?;
+        assert_eq!(sum, 30);
+        Ok(())
+    })
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_mvcc_short_names_do_not_create_a_second_wal() -> Result<()> {
+    use std::{os::windows::ffi::OsStrExt, path::PathBuf};
+    use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("long ledger name.db");
+    let db = block_on(Database::open(&path))?;
+    let owner = block_on(db.connect())?;
+    block_on(owner.execute_batch(SETUP))?;
+    drop((owner, db));
+
+    let long: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut buffer = vec![0; 32768];
+    // SAFETY: long is NUL-terminated and buffer holds the supplied number of UTF-16 units.
+    let len = unsafe { GetShortPathNameW(long.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) }
+        as usize;
+    if len == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    assert!(len < buffer.len());
+    let short = PathBuf::from(String::from_utf16(&buffer[..len])?).with_extension("db");
+    assert_eq!(short.canonicalize()?, path.canonicalize()?);
+    let reopened = block_on(Database::open(&short))?;
+    block_on(reopened.write_batch([(ADD, (3, 1))], 0))?;
+    // On volumes with 8.3 name creation disabled, the leaf is unchanged.
+    if short.file_name() != path.file_name() {
+        assert!(!short.with_extension("db-wal").try_exists()?);
+        assert!(!short.with_extension("db-log").try_exists()?);
+    }
+    drop(reopened);
+    let db = block_on(Database::open(path))?;
+    let connection = block_on(db.connect())?;
+    assert_eq!(
+        block_on(number(&connection, "SELECT sum(balance) FROM accounts"))?,
+        33
+    );
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_mvcc_rejects_existing_aliases_before_opening_the_engine() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("live.db");
+        let db = Database::open(&path).await?;
+        db.connect().await?.execute_batch(SETUP).await?;
+        drop(db);
+
+        // Point the device namespace at our own existing, valid MVCC file.
+        // Newly created paths are checked separately during publication.
+        let absolute = path.canonicalize()?;
+        let device = absolute.to_str().unwrap().replacen(r"\\?\", r"\\.\", 1);
+        assert_eq!(fs::read(&device)?, fs::read(&path)?);
+        assert!(matches!(
+            Database::open(device).await,
+            Err(Error::Unsupported(_))
+        ));
+
+        let alias = dir.path().join("alias.db");
+        fs::hard_link(&path, &alias)?;
+        for name in [&alias, &path] {
+            assert!(matches!(
+                Database::open(name).await,
+                Err(Error::Unsupported(_))
+            ));
+        }
+        assert!(!dir.path().join("alias.db-log").exists());
+        fs::remove_file(alias)?;
+        let db = Database::open(path).await?;
+        assert_eq!(
+            number(&db.connect().await?, "SELECT sum(balance) FROM accounts").await?,
+            30
+        );
+        Ok(())
+    })
+}
+
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn mvcc_path_aliases_see_the_same_commits_when_the_volume_equates_them() -> Result<()> {
     block_on(async {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("Café.db");

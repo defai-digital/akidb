@@ -62,6 +62,8 @@ async fn identify(connection: &Connection, engine: Engine) -> Result<Value> {
         "journal_mode": connection.text("PRAGMA journal_mode").await?,
         "platform": env::consts::OS,
         "architecture": env::consts::ARCH,
+        "bundled_sqlite": cfg!(feature = "bundled"),
+        "turso_preview": cfg!(feature = "turso-preview"),
     }))
 }
 

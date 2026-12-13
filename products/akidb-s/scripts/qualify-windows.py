@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
-"""Verify bundled SQLite WAL on Windows x64 using the qualification executable."""
+"""Verify bundled SQLite and optional Turso MVCC on Windows x64."""
 
 import argparse
-import hashlib
+import datetime as dt
 import json
 import os
 import platform
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-
-def require(condition, reason):
-    if not condition:
-        raise RuntimeError(reason)
+from qualification import require, sha256, source_hash, verify_engine
 
 
-def qualify(binary, sqlite3):
+def qualify(binary, sqlite3, engine, expected, cycles):
     def run_probe(*args):
         with tempfile.TemporaryDirectory(prefix="akidb ") as temp:
-            work = Path(temp) / "驗證"
+            work = Path(temp) / "O'Brien 驗證"
             work.mkdir()
             env = {
                 **os.environ,
@@ -27,80 +25,11 @@ def qualify(binary, sqlite3):
                 "TEMP": str(work),
                 "TMP": str(work),
             }
-            output = subprocess.check_output(
-                [binary, "sqlite", *args], cwd=work, env=env, timeout=90
-            )
+            output = subprocess.check_output([binary, engine, *args], cwd=work, env=env, timeout=90)
             require(not any(work.iterdir()), f"{args} left temporary files")
             return json.loads(output)
 
-    probe = run_probe("probe")
-    identity = probe["identity"]
-    require(
-        identity["platform"] == "windows" and identity["architecture"] == "x86_64",
-        identity,
-    )
-    require(
-        identity["engine"] == "Sqlite" and identity["journal_mode"] == "wal", identity
-    )
-    require(identity["synchronous"] == 2 and identity["fullfsync"] is None, identity)
-    require(
-        probe["repeatable_read_and_no_dirty_reads"] == probe["rollback"] == "pass",
-        probe,
-    )
-    require(
-        all(
-            probe[key] == "begin"
-            for key in (
-                "adjacent_keys",
-                "same_key",
-                "disjoint_writes_after_reading_both_rows",
-            )
-        ),
-        probe,
-    )
-    backup = probe["backup_restore"]
-    snapshot = backup["stock_sqlite_tool"]
-    require(
-        backup["status"] == "pass"
-        and snapshot["status"] == "pass"
-        and snapshot["read_only"],
-        backup,
-    )
-    require(probe["stock_sqlite_tool"]["status"] == "pass", probe)
-
-    recovery = {}
-    for phase in ("pending", "commit", "committed", "checkpoint"):
-        records = [run_probe("recover", phase) for _ in range(3)]
-        for record in records:
-            require(record["identity"] == identity, record)
-            require(record["phase"] == phase and record["integrity"] == "ok", record)
-            require(record["post_recovery_write"] == "pass", record)
-            require(record["uncommitted_changes_visible"] is False, record)
-            done = record["operation_completion_witness"]
-            extra = phase == "checkpoint" or done
-            require(record["acknowledged_commits_recovered"] == 64 + extra, record)
-            require(record["acknowledged_rows_recovered"] == 128 * (1 + extra), record)
-            if phase != "commit" or done:
-                require(record["extra_transaction_recovered"] == extra, record)
-            growth = record["observed_file_growth_bytes"]
-            require((growth > 0) == (phase != "pending"), record)
-            prefixes = record["verified_journal_prefix_bytes"]
-            if phase == "committed":
-                require(
-                    done and growth >= 4 and prefixes == [1, growth // 2, growth - 1],
-                    record,
-                )
-            else:
-                require(prefixes is None, record)
-        recovery[phase] = records
-    workloads = run_probe("benchmark", "4", "50")
-    require(
-        [row["workload"] for row in workloads] == ["Disjoint", "Hot", "Mixed"],
-        workloads,
-    )
-    require(all(row["writes"]["committed"] == 200 for row in workloads), workloads)
-    require(workloads[-1]["reads"]["committed"] == 50, workloads)
-    return {"probe": probe, "recovery": recovery, "workloads": workloads}
+    return verify_engine(engine, run_probe, expected, cycles)
 
 
 def main():
@@ -108,28 +37,43 @@ def main():
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--sqlite3", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--profile", choices=("bundled", "default"), default="bundled")
+    parser.add_argument("--cycles", type=int, default=3, help="minimum kills per engine and phase")
     args = parser.parse_args()
+    require(1 <= args.cycles <= 100, "cycles must be between 1 and 100")
+    require(not args.output.exists(), f"receipt exists at {args.output}")
     require(
         os.name == "nt" and platform.machine().upper() in ("AMD64", "X86_64"),
         "requires Windows x64",
     )
     binary = args.binary.resolve(strict=True)
     sqlite3 = args.sqlite3.resolve(strict=True)
-    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    dual = args.profile == "default"
+    expected = {
+        "platform": "windows",
+        "architecture": "x86_64",
+        "fullfsync": None,
+        "bundled_sqlite": True,
+        "turso_preview": dual,
+    }
     report = {
         "windows": platform.version(),
         "commit": os.environ.get("GITHUB_SHA"),
-        "features": ["bundled"],
-        "binary_sha256": digest,
-        "sqlite_cli": subprocess.check_output([sqlite3, "-version"], timeout=30)
-        .decode()
-        .strip(),
-        **qualify(binary, sqlite3),
+        "started_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "minimum_cycles": args.cycles,
+        "features": ["bundled", "turso-preview"] if dual else ["bundled"],
+        "source_sha256": source_hash(__file__),
+        "binary_sha256": sha256(binary),
+        "sqlite_cli_sha256": sha256(sqlite3),
+        "sqlite_cli": subprocess.check_output([sqlite3, "-version"], timeout=30).decode().strip(),
     }
-    require(
-        hashlib.sha256(binary.read_bytes()).hexdigest() == digest,
-        "binary changed during qualification",
-    )
+    for engine in ("sqlite", "turso") if dual else ("sqlite",):
+        print(f"Checking {engine} with {args.cycles} kills per phase", flush=True)
+        report[engine] = qualify(binary, sqlite3, engine, expected, args.cycles)
+    require(sha256(binary) == report["binary_sha256"], "binary changed during qualification")
+    require(sha256(sqlite3) == report["sqlite_cli_sha256"], "CLI changed during qualification")
+    require(source_hash(__file__) == report["source_sha256"], "source changed during qualification")
+    report["finished_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
     with args.output.open("x", encoding="utf-8") as output:
         json.dump(report, output, indent=2)
         output.write("\n")
@@ -137,4 +81,7 @@ def main():
 
 
 if __name__ == "__main__":
+    # Redirected Windows output can use a legacy code page even when the
+    # console supports Unicode. A receipt path must not turn a pass into an error.
+    sys.stdout.reconfigure(errors="backslashreplace")
     main()

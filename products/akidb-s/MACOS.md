@@ -2,7 +2,7 @@
 
 **v2.1.0 release evidence recorded on 2026-12-13.** The single-process Rust preview passed functional
 qualification on macOS 27.2.1 (Apple M5 Max) and macOS 26.7.3 (virtual
-Apple M1 on GitHub Actions). All runs used the same source manifest and
+Apple M1 on GitHub Actions). All four release runs used the same source manifest and
 passed the same test inventory. Each build has its own executable hashes.
 
 ## Local APFS runs
@@ -85,6 +85,28 @@ Apple M1 and physical M5 Max described above. Intel Macs, multiple
 application processes, network filesystems, physical power loss,
 Developer ID distribution, and Apple notarization are outside this result.
 
+## Source checkout after v2.1.0
+
+On 2026-12-13 UTC the M5 Max repeated both local APFS runs with the
+Windows path changes, the updated snapshot code and the shared recovery
+checks. The same eight executables ran on both volumes. All 608 test
+executions passed. All 92,880 acknowledged commits survived 1,440 forced
+exits, and all 1,080 incomplete journal copies passed verification.
+These are separate local results. The v2.1.0 kit retains the original
+release binaries and receipts.
+
+The locally packaged source also passed extended checks in temporary
+directories containing quotes and non-ASCII characters. Bundled and
+system SQLite each matched MVCC on 20,000 transaction batches. The
+default build preserved 50,000 articles and 50,000 linked rows through
+import, native backup, restore and SQLite export.
+
+| Verification input or receipt | SHA-256 |
+| --- | --- |
+| Source manifest | `b8e40a8c779d7641126a040d72bc8da065d9142c8d062ac01b70acf06e85bc10` |
+| Case-insensitive receipt | `63898fdb077a49ef42370ff868b51dc9d9adc75cd33ee2f5bcd66b99434bf639` |
+| Case-sensitive receipt | `3a5481c0525059ceac38062df79d77047bb72709847d26d2cd3fa06c2cfdd7e3` |
+
 ## Reproduce
 
 On an Apple Silicon Mac with Rust, Xcode command line tools, libclang, and
@@ -102,9 +124,10 @@ success. Use `--output NEW_FILE` to choose a fresh path. The receipt
 includes the OS, filesystem, CPU, SDK, compiler, feature flags, executable
 hashes, engine identities, passing test names, individual recovery records
 and workload results. The source digest covers `Cargo.toml`, `Cargo.lock`,
-the Rust sources, examples and tests, and the runner itself. To check the
-other APFS case mode, set `TMPDIR` to a writable directory on a
-case-sensitive APFS volume and run the same command with `--cycles 10`.
+the Rust sources, examples and tests, and the runner itself. The newer
+checkout also hashes the shared checks in `scripts/qualification.py`.
+To check the other APFS case mode, set `TMPDIR` to a writable directory on
+a case-sensitive APFS volume and run the same command with `--cycles 10`.
 
 The standard suite uses 100 generated transactions per engine and 256
 articles for the indexed migration test. For the extended runs, allow
@@ -194,7 +217,7 @@ MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
 ## Extended observations
 
 The extended Cargo tests and additional local stress probes used synthetic
-data. Their counts are separate from all four receipts and the totals above.
+data. Their counts are separate from the qualification receipts and the totals above.
 
 - Both bundled and system SQLite matched Turso for 20,000 batches per
   pairing. Each run committed 14,635 batches and rejected 5,365 at matching
@@ -203,7 +226,7 @@ data. Their counts are separate from all four receipts and the totals above.
 - The indexed migration test completed with 50,000 articles and 50,000
   linked rows. It compared both directions of the data, view and links
   after import, native backup, restore and export. The next generated id
-  stayed above the deleted high-water mark. The last full run took 576.65
+  stayed above the deleted high-water mark. The v2.1.0 run took 576.65
   seconds while other checks were active. Budget time for large migrations.
 - A first-open stress test started eight SQLite writers together 1,000
   times, alternating missing paths and zero-byte files. All 8,000 inserts
