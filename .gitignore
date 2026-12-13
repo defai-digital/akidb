@@ -1,5 +1,6 @@
 # Rust
 /target/
+/products/akidb-s/target/
 **/*.rs.bk
 
 # IDE

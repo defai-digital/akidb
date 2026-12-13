@@ -1,0 +1,170 @@
+# AkiDB-S engine evaluation
+
+## Decision
+
+Use the pinned Turso 0.8.4 Rust driver for the concurrent preview. It
+committed independent updates to the adjacent fixture rows, rejected the
+overlapping same-row update, recovered acknowledged writes and produced a
+restorable native backup. Keep bundled SQLite WAL for applications that
+need the active file to work with stock SQLite. The other two engines
+remain comparison builds.
+
+## Behavior
+
+The following probes ran on 2026-12-13 using Rust 1.100.1 release builds
+on macOS 27.2.1, Apple M5 Max, local APFS and the system `sqlite3` 3.54.0.
+
+| Engine | Adjacent keys | Same key | Read both rows, update different rows | Native backup and restore | Stock `sqlite3` |
+| --- | --- | --- | --- | --- | --- |
+| SQLite 3.55.0, WAL | Blocked at begin | Blocked at begin | Blocked at begin | Passed | Opened database and read-only snapshot |
+| SQLite BEGIN CONCURRENT 3.55.0, WAL | Conflict at commit | Conflict at commit | Conflict at commit | Passed | Opened database and read-only snapshot |
+| HC-tree 3.54.0 | Both committed | Conflict at commit | Conflict at commit | Unsupported | Rejected database |
+| Turso 0.8.4, MVCC | Both committed | Conflict during update | Both committed | Passed | Rejected native files. Opened the read-only SQLite export. |
+
+The two writer connections overlap deterministically. Two small integer
+rows start on a single SQLite leaf page. A separate reader sees neither a
+dirty write nor a changed snapshot after the writer commits. A fresh read
+sees the commit. The probe checks rollback of two updates and checks the
+exact contents of both the backup and a subsequently changed source.
+
+The shared-read case exposes **write skew** on Turso. Two decisions based
+on the same old values can both commit. This matters even with
+`foreign_keys=ON`. An explicit `BEGIN CONCURRENT` parent deletion and
+child insertion both committed in a reproduction, leaving an orphan.
+For this reason AkiDB-S chooses `BEGIN IMMEDIATE` for batches and new
+transaction guards on schemas with foreign keys. The regression test checks
+that the second writer is blocked and that the child insert fails after
+the parent deletion. Explicit concurrent SQL bypasses this precaution.
+
+SQLite BEGIN CONCURRENT validates pages read by a transaction, which
+explains the conflict on adjacent rows. The HC-tree prototype excludes
+the SQLite backup API. The initial backup attempt terminated the probe
+process, so the harness skips that operation. The engine documentation
+describes further limits on crash recovery.
+
+- [SQLite BEGIN CONCURRENT](https://sqlite.org/hctree/doc/begin-concurrent/doc/begin_concurrent.md)
+- [HC-tree prototype and limits](https://sqlite.org/hctree/doc/hctree/doc/hctree/index.html)
+- [Turso transactions](https://docs.turso.tech/sql-reference/statements/transactions)
+
+## Durability and portability
+
+The recovery child commits 64 transactions, each inserting a distinct
+pair of rows. It updates one row and inserts a new row in another open
+transaction, then sends a witness to the parent. The parent terminates
+the child with SIGKILL. The test requires all 128 exact committed values,
+no extra rows, `integrity_check = ok`, and a successful new write that
+survives another reopen. All four engines passed this process-kill test.
+
+For the two library backends, the process-kill test also passed 20 cycles
+per engine on macOS. A separate one-time test forcibly stopped an isolated
+Linux ARM64 VM while both children were in the witnessed state. After
+restart a separate Rust application reopened the files from the guest's
+local storage. Both recovered all 128 rows, excluded the pending changes,
+passed integrity checks and persisted another update.
+
+The library tests and SQLite/Turso probes also passed on Ubuntu 24.04 ARM64
+and under x86-64 Linux emulation with the Ubuntu `sqlite3` 3.45.1 tool.
+These results cover a specific failure boundary. Native AMD64 hardware,
+physical power loss, mid-commit and checkpoint faults, media errors and
+multiple application processes still require qualification.
+
+## Workloads
+
+The table gives medians of five runs per engine and writer count. Each
+writer commits 5,000 one-row increments in each workload. In Disjoint,
+writer keys are spaced 16 rows apart in a table with a 512-byte padding
+column. In Hot, every writer updates key 1. Mixed adds one reader to
+Disjoint. The reader runs 5,000 transactions, comparing two reads of key 1
+with a scheduler yield between them. All workers start at a barrier and
+the reader can finish earlier or later than the writers. Each run verifies
+the aggregate and per-key totals.
+
+Both drivers cache prepared statements. Throughput uses the interval from
+the first to the last operation in the corresponding writer or reader
+group. Latency includes failed attempts and backoff. The harness sets
+`busy_timeout=0` to expose individual conflicts and uses a five-second
+retry budget per logical transaction. The library's normal busy timeout is
+five seconds. These figures measure the underlying connection APIs with
+persistent workers, excluding session setup and the batch convenience API.
+
+| Engine | Writers | Disjoint tx/s | Hot tx/s | Mixed write tx/s | Hot retries | Mixed write p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SQLite WAL | 1 | 28,492 | 22,197 | 10,310 | 0 | 0.0532 ms |
+| SQLite WAL | 4 | 9,198 | 8,991 | 9,064 | 888 | 0.0422 ms |
+| BEGIN CONCURRENT | 1 | 10,802 | 8,718 | 26,485 | 0 | 0.0537 ms |
+| BEGIN CONCURRENT | 4 | 11,151 | 13,216 | 9,892 | 241 | 0.0422 ms |
+| HC-tree | 1 | 213,042 | 211,795 | 161,655 | 0 | 0.0123 ms |
+| HC-tree | 4 | 294,913 | 218,374 | 280,166 | 100 | 0.0254 ms |
+| Turso MVCC | 1 | 20,230 | 20,326 | 19,625 | 0 | 0.0625 ms |
+| Turso MVCC | 4 | 49,551 | 19,934 | 48,670 | 1,723 | 0.0975 ms |
+
+Every worker verifies `synchronous=FULL` and foreign-key enforcement.
+The storage and checkpoint implementations differ. HC-tree reports the
+generic journal mode `delete`, so the harness separately checks its
+`hct_npageset` pragma. Its upstream durability limits make its figures
+informational. Small-fixture results vary with the machine, storage
+latency and scheduling. They do not set a release throughput threshold.
+
+## Reproduce
+
+Run from the repository root. Each invocation creates temporary files and
+writes JSON to standard output. `AKIDB_S_SQLITE3` can select a specific
+stock CLI. A missing tool appears as `tool_not_installed` in the report.
+The CI checks require successful read-only checks of the SQLite backup
+and the Turso export. The pinned Rust crates are listed in `Cargo.lock`.
+`turso_header_version` comes from the engine's SQL function on the open
+file and describes the file header. The driver version is pinned separately.
+
+```sh
+manifest="$PWD/products/akidb-s/Cargo.toml"
+cargo build --release --locked --manifest-path "$manifest" --example qualification
+runner="${CARGO_TARGET_DIR:-$PWD/products/akidb-s/target}/release/examples/qualification"
+
+evaluate_engine() {
+  "$1" "$2" probe
+  "$1" "$2" recover
+  for writers in 1 4; do
+    for run in 1 2 3 4 5; do
+      "$1" "$2" benchmark "$writers" 5000
+    done
+  done
+}
+
+evaluate_engine "$runner" sqlite
+evaluate_engine "$runner" turso
+```
+
+To compare the two research branches, build their pinned libraries in
+separate directories and link the same Rust harness against each one.
+Run the following in the same shell with `make`, a C toolchain, `curl` and
+`tar` installed. Verify the linked `sqlite_source_id()` in the output.
+The expected BEGIN CONCURRENT Fossil hash is
+`4d70c58142d87645bd41c9fdaccc31f740154dbfc01f495076e5116687b9890c`.
+The HC-tree hash is the revision in the URL.
+
+```sh
+scratch="$(mktemp -d)"
+mkdir "$scratch/begin-concurrent" "$scratch/hctree"
+curl -fsSL https://codeload.github.com/sqlite/sqlite/tar.gz/13368b37fe605165ca8ed27b9a0518cd2ce88e6f |
+  tar -xz --strip-components=1 -C "$scratch/begin-concurrent"
+curl -fsSL 'https://sqlite.org/hctree/tarball/hctree.tar.gz?r=4e1b1c9fe9aebcdfbd31d94fb83c9962f697fc5b2eb8532ea7516067acb6c038' |
+  tar -xz --strip-components=1 -C "$scratch/hctree"
+
+for engine in begin-concurrent hctree; do
+  (
+    set -e
+    source_dir="$scratch/$engine"
+    cd "$source_dir"
+    ./configure --disable-tcl
+    make libsqlite3.a
+    export SQLITE3_LIB_DIR="$source_dir" SQLITE3_INCLUDE_DIR="$source_dir"
+    export SQLITE3_NO_PKG_CONFIG=1 SQLITE3_STATIC=1 CARGO_TARGET_DIR="$scratch/$engine-target"
+    cargo build --release --locked --manifest-path "$manifest" --no-default-features \
+      --example qualification
+    evaluate_engine "$CARGO_TARGET_DIR/release/examples/qualification" "$engine"
+  )
+done
+```
+
+Record the platform, filesystem, Rust version, engine IDs, SQLite tool
+version and JSON for every release evaluation.

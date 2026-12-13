@@ -1,0 +1,210 @@
+use akidb_s::{backup, open, rusqlite, BackupError};
+use anyhow::Result;
+
+#[test]
+fn sqlite_reopens_existing_files_and_enforces_connection_settings() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("legacy #1?.db");
+    let legacy = rusqlite::Connection::open(&path)?;
+    legacy.execute_batch(
+        "CREATE TABLE parent (id INTEGER PRIMARY KEY);
+         CREATE TABLE child (parent_id INTEGER REFERENCES parent(id));
+         INSERT INTO parent VALUES (1);",
+    )?;
+    legacy.close().map_err(|(_, error)| error)?;
+    let connection = open(path)?;
+    let mode: String = connection.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+    let synchronous: i64 = connection.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+    let timeout: i64 = connection.query_row("PRAGMA busy_timeout", [], |row| row.get(0))?;
+    assert_eq!(mode, "wal");
+    assert_eq!(synchronous, 2);
+    assert_eq!(timeout, 5000);
+    connection.execute("INSERT INTO child VALUES (1)", [])?;
+    let error = connection
+        .execute("INSERT INTO child VALUES (2)", [])
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        rusqlite::Error::SqliteFailure(code, _)
+            if code.code == rusqlite::ErrorCode::ConstraintViolation
+    ));
+    Ok(())
+}
+
+#[test]
+fn online_backup_preserves_the_snapshot_and_existing_destination() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut source = open(directory.path().join("source.db"))?;
+    let destination = directory.path().join("snapshot.db");
+    source.execute_batch(
+        "CREATE TABLE items (id INTEGER PRIMARY KEY); INSERT INTO items VALUES (1)",
+    )?;
+
+    {
+        let write = source.transaction()?;
+        write.execute("INSERT INTO items VALUES (2)", [])?;
+        assert!(matches!(
+            backup(&write, &destination),
+            Err(BackupError::Busy)
+        ));
+        assert!(!destination.exists());
+    }
+    backup(&source, &destination)?;
+    source.execute("INSERT INTO items VALUES (3)", [])?;
+    assert!(matches!(
+        backup(&source, &destination),
+        Err(BackupError::Io(error)) if error.kind() == std::io::ErrorKind::AlreadyExists
+    ));
+    let copy = directory.path().join("standalone.db");
+    std::fs::copy(&destination, &copy)?;
+    assert_eq!(&std::fs::read(&copy)?[18..20], &[1, 1]);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&destination)?.permissions().mode() & 0o777,
+            0o600
+        );
+    }
+    let restored = open(copy)?;
+    let total: i64 = restored.query_row("SELECT SUM(id) FROM items", [], |row| row.get(0))?;
+    assert_eq!(total, 1);
+    Ok(())
+}
+
+#[test]
+fn backup_rejects_active_read_snapshots_and_orphaned_journals() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let mut source = open(directory.path().join("source.db"))?;
+    source.execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY)")?;
+    let destination = directory.path().join("snapshot.db");
+    let read = source.transaction()?;
+    read.query_row("SELECT COUNT(*) FROM items", [], |_| Ok(()))?;
+    assert!(matches!(
+        backup(&read, &destination),
+        Err(BackupError::Busy)
+    ));
+    read.rollback()?;
+    {
+        let mut statement = source.prepare("SELECT 1 UNION ALL SELECT 2")?;
+        let mut rows = statement.query([])?;
+        assert!(rows.next()?.is_some());
+        assert!(matches!(
+            backup(&source, &destination),
+            Err(BackupError::Busy)
+        ));
+        assert!(!destination.exists());
+    }
+    for suffix in ["-wal", "-shm", "-journal", "-log"] {
+        let journal = directory.path().join(format!("snapshot.db{suffix}"));
+        std::fs::write(&journal, b"other database")?;
+        assert!(backup(&source, &destination).is_err());
+        assert!(!destination.exists());
+        assert_eq!(std::fs::read(&journal)?, b"other database");
+        std::fs::remove_file(journal)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn competing_backups_can_publish_only_one_file() -> Result<()> {
+    use std::{sync::Barrier, thread};
+
+    let directory = tempfile::tempdir()?;
+    let destination = directory.path().join("snapshot.db");
+    let sources = [1, 2].map(|number| {
+        let db = open(directory.path().join(format!("source-{number}.db"))).unwrap();
+        db.execute("CREATE TABLE payload (value INTEGER)", [])
+            .unwrap();
+        db.execute("INSERT INTO payload VALUES (?1)", [number])
+            .unwrap();
+        db
+    });
+    let ready = Barrier::new(2);
+    let results = thread::scope(|scope| {
+        let jobs = sources.map(|db| {
+            let (ready, destination) = (&ready, &destination);
+            scope.spawn(move || {
+                ready.wait();
+                backup(&db, destination)
+            })
+        });
+        jobs.map(|job| job.join().expect("backup worker panicked"))
+    });
+    let winner = match &results {
+        [Ok(()), Err(BackupError::Io(error))]
+            if error.kind() == std::io::ErrorKind::AlreadyExists =>
+        {
+            1
+        }
+        [Err(BackupError::Io(error)), Ok(())]
+            if error.kind() == std::io::ErrorKind::AlreadyExists =>
+        {
+            2
+        }
+        _ => panic!("expected exactly one published copy, got {results:?}"),
+    };
+    let value: i64 =
+        open(destination)?.query_row("SELECT value FROM payload", [], |row| row.get(0))?;
+    assert_eq!(value, winner);
+    Ok(())
+}
+
+#[cfg(feature = "turso-preview")]
+#[test]
+fn opening_a_stock_sqlite_file_as_mvcc_preserves_its_format() -> Result<()> {
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("existing.db");
+    rusqlite::Connection::open(&path)?.execute_batch(
+        "CREATE TABLE legacy (id INTEGER PRIMARY KEY); INSERT INTO legacy VALUES (42)",
+    )?;
+    let before = std::fs::read(&path)?;
+    let result = futures_executor::block_on(akidb_s::Database::open(&path));
+    assert!(
+        result.is_err(),
+        "opening a SQLite file must require explicit import"
+    );
+    assert_eq!(std::fs::read(&path)?, before);
+    assert!(!directory.path().join("existing.db-log").exists());
+    Ok(())
+}
+
+#[cfg(feature = "turso-preview")]
+#[test]
+fn turso_native_transaction_guards_allow_disjoint_writes() -> Result<()> {
+    use akidb_s::Database;
+
+    futures_executor::block_on(async {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("turso.db");
+        let database = Database::open(&path).await?;
+        let mut first = database.connect().await?;
+        let mut second = database.connect().await?;
+        first
+            .execute(
+                "CREATE TABLE items (id INTEGER PRIMARY KEY, value INTEGER NOT NULL)",
+                (),
+            )
+            .await?;
+        first
+            .execute("INSERT INTO items VALUES (1, 0), (2, 0)", ())
+            .await?;
+        let first_write = first.transaction().await?;
+        let second_write = second.transaction().await?;
+        first_write
+            .execute("UPDATE items SET value = 10 WHERE id = 1", ())
+            .await?;
+        second_write
+            .execute("UPDATE items SET value = 20 WHERE id = 2", ())
+            .await?;
+        first_write.commit().await?;
+        second_write.commit().await?;
+        let row = first
+            .prepare("SELECT SUM(value) FROM items")
+            .await?
+            .query_row(())
+            .await?;
+        assert_eq!(row.get::<i64>(0)?, 30);
+        Ok(())
+    })
+}

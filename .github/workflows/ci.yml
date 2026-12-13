@@ -63,6 +63,58 @@ jobs:
           shellcheck scripts/install.sh scripts/render-homebrew-formula.sh scripts/package-public-assets.sh scripts/tests/test_install.sh
           sh scripts/tests/test_install.sh
 
+  embedded-sql:
+    name: Embedded SQL (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    defaults:
+      run:
+        working-directory: products/akidb-s
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev sqlite3 jq
+      - run: cargo fmt -- --check
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked --all-targets --no-default-features --features bundled -- -D warnings
+      - run: cargo test --locked --all-features
+      - run: cargo test --locked --no-default-features --features bundled
+      - name: Check isolation, backup, SQLite interoperability and recovery
+        shell: bash
+        run: |
+          cargo build --locked --example qualification
+          runner="${CARGO_TARGET_DIR:-target}/debug/examples/qualification"
+          for engine in sqlite turso; do
+            "$runner" "$engine" probe | tee "$RUNNER_TEMP/$engine-probe.json"
+            "$runner" "$engine" recover | tee "$RUNNER_TEMP/$engine-recovery.json"
+            "$runner" "$engine" benchmark 4 20 | tee "$RUNNER_TEMP/$engine-workloads.json"
+            jq -e '.integrity == "ok" and .acknowledged_commits_recovered == 64
+              and .acknowledged_rows_recovered == 128 and .uncommitted_changes_visible == false
+              and .post_recovery_write == "pass"' "$RUNNER_TEMP/$engine-recovery.json"
+            jq -e 'length == 3 and all(.[]; .writes.committed == 80)
+              and .[2].workload == "Mixed" and .[2].reads.committed == 20' "$RUNNER_TEMP/$engine-workloads.json"
+          done
+          jq -e '.adjacent_keys == "begin" and .same_key == "begin"
+            and .disjoint_writes_after_reading_both_rows == "begin"
+            and .backup_restore.status == "pass" and .backup_restore.stock_sqlite_tool.status == "pass"
+            and .backup_restore.stock_sqlite_tool.read_only == true
+            and .stock_sqlite_tool.status == "pass"' "$RUNNER_TEMP/sqlite-probe.json"
+          jq -e '.adjacent_keys == "committed" and .same_key == "write"
+            and .disjoint_writes_after_reading_both_rows == "committed"
+            and .backup_restore.status == "pass" and .backup_restore.sqlite_export.status == "pass"
+            and .backup_restore.sqlite_export.read_only == true
+            and (.backup_restore.stock_sqlite_tool.stderr | contains("not a database"))
+            and (.stock_sqlite_tool.stderr | contains("not a database"))' "$RUNNER_TEMP/turso-probe.json"
+
   # Unit tests on every supported operating-system and architecture target.
   test:
     name: Test (${{ matrix.name }})

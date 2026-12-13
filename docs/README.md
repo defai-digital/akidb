@@ -2,7 +2,7 @@
 
 - [AkiDB-R retrieval and deployment](../products/akidb-r/README.md)
 - [AkiDB-A analytics and AX BI compatibility](../products/akidb-a/README.md)
-- [AkiDB-S embedded SQL qualification plan](../products/akidb-s/README.md)
+- [AkiDB-S embedded SQL library](../products/akidb-s/README.md) and [engine evaluation](../products/akidb-s/QUALIFICATION.md)
 
 ## Get started and contribute
 

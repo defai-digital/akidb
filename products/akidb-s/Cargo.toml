@@ -1,0 +1,29 @@
+[package]
+name = "akidb-s"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "AkiDB embedded SQL preview and engine qualification"
+repository = "https://github.com/defai-digital/akidb"
+publish = false
+
+[workspace]
+
+[features]
+default = ["bundled", "turso-preview"]
+bundled = ["rusqlite/bundled"]
+turso-preview = ["dep:futures-timer", "dep:turso", "dep:turso_parser"]
+
+[dependencies]
+futures-timer = { version = "3", optional = true }
+rusqlite = { version = "0.44", default-features = false, features = ["backup", "cache"] }
+tempfile = "3.27"
+thiserror = "2"
+turso = { version = "=0.8.4", optional = true, default-features = false }
+turso_parser = { version = "=0.8.4", optional = true, default-features = false }
+
+[dev-dependencies]
+anyhow = "1"
+percent-encoding = "2"
+serde_json = "1"
+futures-executor = "0.3"

@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | [AkiDB-R](products/akidb-r/README.md) | Vector, lexical, and bounded graph retrieval with cited, token-budgeted context for small-to-mid-sized RAG | Container-first, from local storage on one node to SeaweedFS-backed full replicas | Existing AkiDB implementation |
 | [AkiDB-A](products/akidb-a/README.md) | DuckDB enhancements for AX BI analytics | Direct package installation into the single-node AX BI runtime | Rollup package validated against the AX BI owner. Production routing is planned. |
-| [AkiDB-S](products/akidb-s/README.md) | SQLite-compatible embedded OLTP targeting row-level concurrent writes and ACID transactions | Direct application installation on a single computer | Research |
+| [AkiDB-S](products/akidb-s/README.md) | Embedded SQL with concurrent row updates and SQLite import and export | Rust library for a local application on one computer | Preview with Turso MVCC and a stock SQLite WAL option |
 
 ## Repository layout
 
@@ -14,7 +14,7 @@
 products/
   akidb-r/   Retrieval product guide and release entry points
   akidb-a/   DuckDB analytics package and AX BI compatibility tests
-  akidb-s/   Embedded SQL research scope and qualification plan
+  akidb-s/   Embedded SQL library and engine qualification
 crates/      Rust workspace for the existing retrieval runtime and tooling
 sdks/        Existing retrieval clients
 services/    Document ingestion services used by AkiDB-R
