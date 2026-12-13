@@ -20,7 +20,8 @@ and the AkiDB-S Rust preview. All three share an Apache-2.0 license.
 
 Use the [installer](docs/platform/INSTALL.md) or build from source. Index
 the public fixture using the [quickstart](docs/development/quickstart.md).
-Then run this query from the extracted archive or repository root.
+Run this query from the root of the repository or the extracted
+macOS or Linux platform archive.
 
 ```bash
 akidb pack "Cedar service health endpoint" --retrieval-mode bm25 \
@@ -36,8 +37,9 @@ the MCP `pack` tool.
 ## Try AkiDB-S
 
 With Rust, a C compiler, libclang, and the `sqlite3` command available, run
-the two engine probes from the extracted archive or repository root. Each uses a temporary
-database and prints JSON. No server or account is required.
+the probes from the repository root or a platform archive containing
+`products/`. Each uses a temporary database and prints JSON. No server
+or account is required.
 
 ```sh
 manifest=products/akidb-s/Cargo.toml
@@ -47,8 +49,11 @@ cargo run --locked --manifest-path "$manifest" --example qualification -- turso 
 
 Stock `sqlite3` can read the SQLite database directly. To read Turso data
 with that tool, call `export_sqlite` and open the resulting snapshot.
-The [Rust guide](products/akidb-s/README.md#install-and-run) includes
-examples for both backends.
+For the standalone source tarball, start in `akidb-s-0.1.0/` and follow
+the [Rust guide](products/akidb-s/README.md#install-and-run). The separate
+[Apple Silicon test kit](products/akidb-s/MACOS.md#ci-and-distribution-builds)
+contains a prebuilt diagnostic utility and receipts. Its `RUN.md` gives
+the commands for that ZIP.
 
 ## Deploy AkiDB-R
 

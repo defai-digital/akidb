@@ -80,9 +80,10 @@ owned by the application. They make no network or cloud database calls.
 
 The CI runner built and ran its own executables on macOS 26.7.3. The
 downloadable utility was exercised on macOS 27.2.1 and has a minimum
-deployment target of 26.0. Intel Macs, other hardware, multiple application
-processes, network filesystems, physical power loss, Developer ID distribution,
-and Apple notarization are outside this result.
+deployment target of 26.0. Hardware coverage is limited to the virtual
+Apple M1 and physical M5 Max described above. Intel Macs, multiple
+application processes, network filesystems, physical power loss,
+Developer ID distribution, and Apple notarization are outside this result.
 
 ## Reproduce
 
@@ -193,7 +194,7 @@ MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
 ## Extended observations
 
 The extended Cargo tests and additional local stress probes used synthetic
-data. These results are separate from the standard CI receipt.
+data. Their counts are separate from all four receipts and the totals above.
 
 - Both bundled and system SQLite matched Turso for 20,000 batches per
   pairing. Each run committed 14,635 batches and rejected 5,365 at matching
