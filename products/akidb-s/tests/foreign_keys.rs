@@ -3,6 +3,8 @@ use anyhow::Result;
 use futures_executor::block_on;
 
 const ROWID: &str = "CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent)";
+const RESTRICTED: &str =
+    "CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent(id) ON DELETE RESTRICT)";
 const PARTIAL: &str = "CREATE TABLE child(id INTEGER REFERENCES parent(id));
     CREATE INDEX subset ON child(id) WHERE id>50";
 const DELETE: &str = "DELETE FROM parent WHERE id=1";
@@ -249,8 +251,6 @@ fn restrict_catches_implicit_replacements_in_parent_defaults_and_triggers() -> R
         let dir = tempfile::tempdir()?;
         let db = Database::open(dir.path().join("defaults.db")).await?;
         let session = db.connect().await?;
-        let child =
-            "CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent(id) ON DELETE RESTRICT)";
         for definition in [
             "id INTEGER PRIMARY KEY ON CONFLICT REPLACE",
             "id INTEGER PRIMARY KEY, name TEXT UNIQUE ON CONFLICT REPLACE",
@@ -258,7 +258,7 @@ fn restrict_catches_implicit_replacements_in_parent_defaults_and_triggers() -> R
             "id INTEGER PRIMARY KEY, name TEXT, UNIQUE(name) ON CONFLICT REPLACE",
         ] {
             let result = session
-                .execute_batch(format!("CREATE TABLE parent({definition}); {child}"))
+                .execute_batch(format!("CREATE TABLE parent({definition}); {RESTRICTED}"))
                 .await;
             assert!(
                 matches!(result, Err(turso::Error::Misuse(_))),
@@ -276,7 +276,7 @@ fn restrict_catches_implicit_replacements_in_parent_defaults_and_triggers() -> R
         session
             .execute_batch(format!(
                 "CREATE TABLE parent(id INTEGER PRIMARY KEY, name TEXT);
-             {child}; CREATE TABLE events(k INTEGER); CREATE TABLE notes(id INTEGER PRIMARY KEY);
+             {RESTRICTED}; CREATE TABLE events(k INTEGER); CREATE TABLE notes(id INTEGER PRIMARY KEY);
              INSERT INTO parent VALUES(1,'one'); INSERT INTO child VALUES(1);"
             ))
             .await?;
@@ -297,6 +297,91 @@ fn restrict_catches_implicit_replacements_in_parent_defaults_and_triggers() -> R
             )
             .await?;
         assert_eq!(number(&session, "SELECT id FROM notes").await?, 42);
+        assert_eq!(
+            number(&session, "SELECT id FROM parent WHERE name='one'").await?,
+            1
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn outer_replace_cannot_override_an_ordinary_trigger_on_a_restricted_parent() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("trigger-replace.db")).await?;
+        let session = setup(&db, RESTRICTED).await?;
+        session
+            .execute_batch(
+                "CREATE TABLE events(k INTEGER PRIMARY KEY, label TEXT);
+                 CREATE TRIGGER add_parent AFTER INSERT ON events BEGIN
+                     INSERT INTO parent VALUES(NEW.k, NEW.label);
+                 END;",
+            )
+            .await?;
+        let replace = "INSERT OR REPLACE INTO events VALUES(1,'changed')";
+        let result = session.execute(replace, ()).await;
+        assert!(matches!(result, Err(turso::Error::Misuse(_))), "{result:?}");
+        let prior = "INSERT INTO events VALUES(4,'four')";
+        assert!(session
+            .execute_batch(format!("{prior}; {replace}"))
+            .await
+            .is_err());
+        assert!(db
+            .write_batch([(prior, ()), (replace, ())], 0)
+            .await
+            .is_err());
+        assert_eq!(number(&session, "SELECT count(*) FROM events").await?, 0);
+        assert_eq!(number(&session, "SELECT count(*) FROM parent").await?, 2);
+        assert_eq!(
+            number(&session, "SELECT id FROM parent WHERE name='one'").await?,
+            1
+        );
+        assert_eq!(number(&session, "SELECT id FROM child").await?, 1);
+
+        session
+            .execute("INSERT INTO events VALUES(3,'three')", ())
+            .await?;
+        assert_eq!(
+            number(&session, "SELECT id FROM parent WHERE name='three'").await?,
+            3
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn inherited_replace_checks_trigger_chains_on_the_executing_session() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("temporary-trigger.db")).await?;
+        let session = setup(&db, RESTRICTED).await?;
+        session
+            .execute_batch(
+                "CREATE TABLE events(k INTEGER PRIMARY KEY);
+                 CREATE TABLE relay(k INTEGER PRIMARY KEY);
+                 CREATE TRIGGER forward AFTER INSERT ON events BEGIN
+                     INSERT INTO relay VALUES(NEW.k);
+                 END;",
+            )
+            .await?;
+        let sql = "INSERT OR REPLACE INTO main.EVENTS VALUES(1)";
+        let mut statement = session.prepare_cached(sql).await?;
+        session
+            .execute_batch(
+                "CREATE TEMP TRIGGER add_parent AFTER INSERT ON main.relay BEGIN
+                     INSERT INTO Parent VALUES(NEW.k,'changed');
+                 END;",
+            )
+            .await?;
+        assert!(matches!(
+            statement.execute(()).await,
+            Err(turso::Error::Misuse(_))
+        ));
+        assert_eq!(number(&session, "SELECT count(*) FROM relay").await?, 0);
+        // The same main schema on another connection has no TEMP trigger.
+        db.connect().await?.execute(sql, ()).await?;
+        assert_eq!(number(&session, "SELECT k FROM relay").await?, 1);
         assert_eq!(
             number(&session, "SELECT id FROM parent WHERE name='one'").await?,
             1
@@ -442,6 +527,88 @@ fn checks_support_deferred_composite_keys_collation_and_nulls() -> Result<()> {
         assert_eq!(number(&session, "SELECT count(*) FROM links").await?, 3);
         assert_eq!(number(&session, "SELECT count(*) FROM regions").await?, 2);
         db.export_sqlite(dir.path().join("verified.sqlite")).await?;
+        Ok(())
+    })
+}
+
+fn assert_mismatch<T: std::fmt::Debug>(result: turso::Result<T>) {
+    assert!(
+        matches!(&result, Err(turso::Error::Constraint(message)) if message.contains("foreign key mismatch")),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn parent_unique_index_must_use_the_referenced_column_collation() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("index-collation.db")).await?;
+        let session = db.connect().await?;
+        let parent = "CREATE TABLE parent(k TEXT);
+                      CREATE UNIQUE INDEX parent_key ON parent(k COLLATE NOCASE);
+                      INSERT INTO parent VALUES('North');";
+        let child = "CREATE TABLE child(k TEXT REFERENCES parent(k));
+                     INSERT INTO child VALUES('North');";
+        let sqlite = akidb_s::rusqlite::Connection::open_in_memory()?;
+        sqlite.execute_batch("PRAGMA foreign_keys=ON")?;
+        sqlite.execute_batch(parent)?;
+        let error = sqlite.execute_batch(child).unwrap_err();
+        assert!(
+            error.to_string().contains("foreign key mismatch"),
+            "{error}"
+        );
+
+        session.execute_batch(parent).await?;
+        assert_mismatch(session.execute_batch(child).await);
+        assert_eq!(
+            number(
+                &session,
+                "SELECT count(*) FROM sqlite_schema WHERE name='child'"
+            )
+            .await?,
+            0
+        );
+        // A second, compatible unique index makes this reference valid.
+        session
+            .execute("CREATE UNIQUE INDEX valid_key ON parent(k)", ())
+            .await?;
+        session.execute_batch(child).await?;
+        assert_eq!(number(&session, "SELECT count(*) FROM child").await?, 1);
+        assert_mismatch(session.execute("DROP INDEX valid_key", ()).await);
+        session
+            .execute("INSERT INTO child VALUES('North')", ())
+            .await?;
+        assert_eq!(number(&session, "SELECT count(*) FROM child").await?, 2);
+        Ok(())
+    })
+}
+
+#[test]
+fn existing_composite_reference_checks_each_parent_collation() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("existing-collation.db")).await?;
+        // Simulate a schema accepted before collation checks were added.
+        db.connect_native()
+            .await?
+            .execute_batch(
+                "CREATE TABLE regions(code INTEGER, label TEXT COLLATE NOCASE);
+                 CREATE UNIQUE INDEX bad_key ON regions(code,label COLLATE BINARY);
+                 CREATE UNIQUE INDEX partial_key ON regions(code,label) WHERE code>0;
+                 CREATE TABLE links(num INTEGER, name TEXT,
+                     FOREIGN KEY(num,name) REFERENCES regions(code,LABEL));
+                 INSERT INTO regions VALUES(1,'North');",
+            )
+            .await?;
+        let session = db.connect().await?;
+        let insert = "INSERT INTO links VALUES(1,'North')";
+        assert_mismatch(session.execute(insert, ()).await);
+        assert_eq!(number(&session, "SELECT count(*) FROM links").await?, 0);
+        session
+            .execute("CREATE UNIQUE INDEX good_key ON regions(code,label)", ())
+            .await?;
+        session.execute(insert, ()).await?;
+        assert_eq!(number(&session, "SELECT count(*) FROM links").await?, 1);
         Ok(())
     })
 }

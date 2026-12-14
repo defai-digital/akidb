@@ -7,8 +7,8 @@ use std::{
 use turso::{Connection, Error, Result};
 use turso_parser::{
     ast::{
-        Cmd, ColumnConstraint, CreateTableBody, DeferSubclause, InitDeferredPred, InsertBody,
-        ResolveType, Stmt, TableConstraint, TriggerCmd,
+        Cmd, ColumnConstraint, CreateTableBody, DeferSubclause, InitDeferredPred, InsertBody, Name,
+        ResolveType, Stmt, TableConstraint, TriggerCmd, TriggerEvent,
     },
     parser::Parser,
 };
@@ -81,6 +81,12 @@ struct Reference {
     restrict_update: bool,
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum TriggerWrite {
+    Insert,
+    Update,
+}
+
 impl ForeignKeys {
     pub(crate) fn present(&self) -> bool {
         !self.0.is_empty()
@@ -126,11 +132,12 @@ impl ForeignKeys {
                 ));
             }
             for (mut key, deferred) in references.into_values().zip(timing) {
-                let present = tables
+                let parent_sql = tables
                     .iter()
-                    .any(|(t, _)| t.eq_ignore_ascii_case(&key.parent));
+                    .find(|(t, _)| t.eq_ignore_ascii_case(&key.parent))
+                    .map(|(_, sql)| sql.as_str());
                 checks.push(Check {
-                    sql: key.check_sql(connection, &table, present).await?,
+                    sql: key.check_sql(connection, &table, parent_sql).await?,
                     parent: key.parent,
                     restrict_delete: key.restrict_delete,
                     check_update: !deferred || key.restrict_update,
@@ -152,17 +159,18 @@ impl ForeignKeys {
         Ok(())
     }
 
+    fn restricts_delete(&self, name: &str) -> bool {
+        self.0
+            .iter()
+            .any(|c| c.restrict_delete && c.parent.eq_ignore_ascii_case(name))
+    }
+
     // A parent can be replaced without a top-level REPLACE. Check the
     // session's own triggers too, as a temp trigger can target a main table.
     async fn check_replace_sources(&self, connection: &Connection) -> Result<()> {
         if !self.0.iter().any(|c| c.restrict_delete) {
             return Ok(());
         }
-        let restricted = |name: &str| {
-            self.0
-                .iter()
-                .any(|c| c.restrict_delete && c.parent.eq_ignore_ascii_case(name))
-        };
         let mut rows = connection
             .query(
                 "SELECT type,name,sql FROM main.sqlite_schema WHERE type IN ('table','trigger')
@@ -171,7 +179,7 @@ impl ForeignKeys {
             )
             .await?;
         while let Some(row) = rows.next().await? {
-            if row.get::<String>(0)? == "table" && !restricted(&row.get::<String>(1)?) {
+            if row.get::<String>(0)? == "table" && !self.restricts_delete(&row.get::<String>(1)?) {
                 continue;
             }
             let sql = row.get::<String>(2)?;
@@ -218,7 +226,7 @@ impl ForeignKeys {
                             tbl_name,
                             or_conflict: Some(ResolveType::Replace),
                             ..
-                        } => restricted(tbl_name.as_str()),
+                        } => self.restricts_delete(tbl_name.as_str()),
                         _ => false,
                     })
                 }
@@ -233,13 +241,72 @@ impl ForeignKeys {
         Ok(())
     }
 
+    // An outer OR REPLACE overrides even ordinary INSERT and UPDATE commands
+    // in triggers. Follow just the events it can fire, including chains and
+    // the current connection's TEMP triggers, before any rows are changed.
+    async fn check_inherited_replace(
+        &self,
+        connection: &Connection,
+        table: &str,
+        write: TriggerWrite,
+    ) -> Result<()> {
+        let mut rows = connection
+            .query(
+                "SELECT sql FROM main.sqlite_schema WHERE type='trigger'
+                 UNION ALL SELECT sql FROM temp.sqlite_schema WHERE type='trigger'",
+                (),
+            )
+            .await?;
+        let mut triggers = BTreeMap::<_, Vec<_>>::new();
+        while let Some(row) = rows.next().await? {
+            let Stmt::CreateTrigger {
+                tbl_name,
+                event,
+                commands,
+                ..
+            } = parse_statement(&row.get::<String>(0)?)?
+            else {
+                return Err(Error::Misuse("trigger definition unavailable".into()));
+            };
+            let on = match event {
+                TriggerEvent::Insert => TriggerWrite::Insert,
+                TriggerEvent::Update | TriggerEvent::UpdateOf(_) => TriggerWrite::Update,
+                TriggerEvent::Delete => continue,
+            };
+            let source = (tbl_name.name.as_str().to_ascii_lowercase(), on);
+            let writes = triggers.entry(source).or_default();
+            for command in commands {
+                let (target, action) = match command {
+                    TriggerCmd::Insert { tbl_name, .. } => (tbl_name, TriggerWrite::Insert),
+                    TriggerCmd::Update { tbl_name, .. } => (tbl_name, TriggerWrite::Update),
+                    _ => continue,
+                };
+                writes.push((target.as_str().to_ascii_lowercase(), action));
+            }
+        }
+
+        let mut pending = vec![(table.to_ascii_lowercase(), write)];
+        while let Some(source) = pending.pop() {
+            // Removing each event once also terminates cyclic trigger paths.
+            if let Some(writes) = triggers.remove(&source) {
+                if writes.iter().any(|(name, _)| self.restricts_delete(name)) {
+                    return Err(Error::Misuse(
+                        "REPLACE through a trigger on a parent with ON DELETE RESTRICT is unsupported".into(),
+                    ));
+                }
+                pending.extend(writes);
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn has_step_checks(&self) -> bool {
         self.0.iter().any(|c| c.check_update || c.check_delete)
     }
 
     // A later statement could recreate a removed parent key. Check direct
     // parent mutations with immediate constraints before the next statement.
-    fn restrictions(&self, stmt: &Stmt) -> Result<Vec<&Check>> {
+    async fn restrictions(&self, connection: &Connection, stmt: &Stmt) -> Result<Vec<&Check>> {
         let (target, replace, update) = match stmt {
             Stmt::Delete { tbl_name, .. } => (tbl_name, false, false),
             Stmt::Update(u) => (
@@ -261,6 +328,15 @@ impl ForeignKeys {
             }
             _ => return Ok(Vec::new()),
         };
+        if replace && self.0.iter().any(|c| c.restrict_delete) {
+            let event = if matches!(stmt, Stmt::Insert { .. }) {
+                TriggerWrite::Insert
+            } else {
+                TriggerWrite::Update
+            };
+            self.check_inherited_replace(connection, target.name.as_str(), event)
+                .await?;
+        }
         if target
             .db_name
             .as_ref()
@@ -300,7 +376,9 @@ impl ForeignKeys {
         if !self.has_step_checks() {
             return action(connection).await;
         }
-        let checks = self.restrictions(&parse_statement(sql)?)?;
+        let checks = self
+            .restrictions(connection, &parse_statement(sql)?)
+            .await?;
         let value = action(connection).await?;
         verify_step(connection, checks).await?;
         Ok(value)
@@ -332,7 +410,7 @@ impl ForeignKeys {
                             current
                         }
                     };
-                    checks = current.restrictions(stmt)?;
+                    checks = current.restrictions(connection, stmt).await?;
                 }
                 Cmd::Stmt(Stmt::Select(_) | Stmt::Pragma { .. }) => {}
                 _ => keys = None, // Schema change in a preflighted script.
@@ -416,7 +494,7 @@ impl Reference {
         &mut self,
         connection: &Connection,
         child: &str,
-        present: bool,
+        parent_sql: Option<&str>,
     ) -> Result<String> {
         let non_null = self
             .columns
@@ -425,11 +503,11 @@ impl Reference {
             .collect::<Vec<_>>()
             .join(" AND ");
         let scan = format!("SELECT 1 FROM main.{child} AS c NOT INDEXED WHERE {non_null}");
-        if !present {
+        let Some(parent_sql) = parent_sql else {
             // SQLite permits creating the child first. Until the parent
             // exists, every non-null reference would be an orphan.
             return Ok(format!("{scan} LIMIT 1"));
-        }
+        };
         let parent_table = identifier(&self.parent);
         if self.columns.iter().any(|(_, parent)| parent.is_empty()) {
             // REFERENCES parent without a column list targets its primary key.
@@ -440,6 +518,9 @@ impl Reference {
             for ((_, parent), name) in self.columns.iter_mut().zip(primary) {
                 *parent = name;
             }
+        } else {
+            self.check_index_collations(connection, &parent_table, parent_sql)
+                .await?;
         }
         let mut matches = Vec::new();
         for (from, to) in &self.columns {
@@ -452,6 +533,93 @@ impl Reference {
             matches.join(" AND ")
         ))
     }
+
+    // For an explicit parent key, a UNIQUE index must use the collation
+    // declared on each parent column. Comparing the stored values alone
+    // cannot catch an invalid index when the strings happen to be identical.
+    async fn check_index_collations(
+        &self,
+        connection: &Connection,
+        table: &str,
+        parent_sql: &str,
+    ) -> Result<()> {
+        let declared = column_collations(parent_sql)?;
+        let mut expected: Vec<_> = self
+            .columns
+            .iter()
+            .map(|(_, name)| name.to_ascii_lowercase())
+            .collect();
+        expected.sort_unstable();
+        let mut indexes = connection
+            .query(format!("PRAGMA main.index_list({table})"), ())
+            .await?;
+        let mut mismatched = false;
+        let mut indexed_primary = false;
+        while let Some(index) = indexes.next().await? {
+            if index.get::<i64>(2)? == 0 || index.get::<i64>(4)? != 0 {
+                continue; // Non-unique and partial indexes cannot qualify.
+            }
+            indexed_primary |= index.get::<String>(3)? == "pk";
+            let name = identifier(&index.get::<String>(1)?);
+            let mut terms = connection
+                .query(format!("PRAGMA main.index_xinfo({name})"), ())
+                .await?;
+            let mut names = Vec::new();
+            let mut compatible = true;
+            while let Some(term) = terms.next().await? {
+                if term.get::<i64>(5)? == 0 {
+                    continue; // Auxiliary rowid, not part of the key.
+                }
+                let name = term.get::<String>(2)?.to_ascii_lowercase();
+                let collation = declared.get(&name).map_or("BINARY", Name::as_str);
+                compatible &= term.get::<String>(4)?.eq_ignore_ascii_case(collation);
+                names.push(name);
+            }
+            // Column order can differ. Compare each collation by column
+            // name, then require the whole key to match one unique index.
+            names.sort_unstable();
+            if names == expected {
+                if compatible {
+                    return Ok(());
+                }
+                mismatched = true;
+            }
+        }
+        if !mismatched {
+            return Ok(());
+        }
+        // An INTEGER PRIMARY KEY aliases the rowid and needs no index.
+        if !indexed_primary && expected.len() == 1 {
+            let primary = primary_key(connection, table).await?;
+            if matches!(&primary[..], [name] if name.eq_ignore_ascii_case(&expected[0])) {
+                return Ok(());
+            }
+        }
+        Err(Error::Constraint("foreign key mismatch".into()))
+    }
+}
+
+// table_info omits the column's declared collation. index_xinfo reports
+// the effective index collation, including any override on the index term.
+fn column_collations(sql: &str) -> Result<BTreeMap<String, Name>> {
+    let mut declared = BTreeMap::new();
+    if let Stmt::CreateTable {
+        body: CreateTableBody::ColumnsAndConstraints { columns, .. },
+        ..
+    } = parse_statement(sql)?
+    {
+        for column in columns {
+            for item in column.constraints {
+                if let ColumnConstraint::Collate { collation_name } = item.constraint {
+                    declared.insert(
+                        column.col_name.as_str().to_ascii_lowercase(),
+                        collation_name,
+                    );
+                }
+            }
+        }
+    }
+    Ok(declared)
 }
 
 async fn primary_key(connection: &Connection, table: &str) -> Result<Vec<String>> {
