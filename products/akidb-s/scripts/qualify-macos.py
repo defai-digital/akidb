@@ -84,6 +84,8 @@ def profile(features, cycles):
     require(passed == len(names) and not re.search(r"\b[1-9]\d* (ignored|filtered out)", tests), tests)
     required = {"simultaneous_first_sqlite_writers_share_one_database",
                 "commit_rollback_and_nested_savepoints",
+                "sqlite_process_reads_only_committed_rows",
+                "sqlite_backup_rejects_orphans_without_publishing_or_changing_the_source",
                 "sqlite_backup_is_a_single_main_database_even_with_attached_and_temp_tables"}
     if "turso-preview" in features:
         required.update({"differential::mixed_batches_match_sqlite_after_every_commit_and_rollback",
@@ -91,6 +93,27 @@ def profile(features, cycles):
                          "recover_checkpoint_across_imported_page_sizes",
                          "reject_ambiguous_checkpoint_files_without_rewriting_them",
                          "concurrent_openers_only_receive_normal_checkpoint_handles",
+                         "mvcc_process_waits_for_the_owner_to_close",
+                         "existing_sessions_pick_up_the_first_foreign_key_at_transaction_start",
+                         "transaction_control_cannot_escape_through_sql_or_driver_overrides",
+                         "immediate_decisions_reserve_the_writer_before_reading",
+                         "deferred_constraint_failures_release_the_writer_and_allow_session_reuse",
+                         "auto_abort_cannot_turn_scoped_commands_into_independent_commits",
+                         "temporary_tables_and_views_cannot_hide_main_foreign_keys",
+                         "busy_statements_cannot_swallow_the_next_autocommit_write",
+                         "wrong_result_methods_cannot_write_before_reporting_an_error",
+                         "empty_returning_rolls_back_trigger_effects_on_standalone_query_row",
+                         "returning_finishes_all_writes_before_exposing_the_first_row",
+                         "parent_mutations_cannot_orphan_rowid_or_partially_indexed_children",
+                         "parent_collation_and_affinity_govern_reference_checks",
+                         "reference_checks_cover_batches_callbacks_prepared_statements_and_returning",
+                         "schema_changes_cannot_hide_a_violation_in_the_same_script",
+                         "trigger_writes_cannot_break_either_reference_to_the_same_parent",
+                         "restrict_checks_parent_changes_before_a_key_can_be_reused",
+                         "immediate_and_deferred_references_on_one_table_keep_their_timing",
+                         "restrict_catches_implicit_replacements_in_parent_defaults_and_triggers",
+                         "forward_references_and_reordered_primary_keys_allow_valid_deferred_writes",
+                         "mvcc_backup_verifies_references_on_the_snapshot_before_publication",
                          "scoped_transactions_finish_before_prepared_statements_can_be_reused",
                          "indexed_wal_records_and_deleted_ids_survive_the_complete_exchange"})
     require(required.issubset(names), f"missing tests {required.difference(names)}")

@@ -1,6 +1,6 @@
 //! In-process Turso MVCC backend. Each connection owns its transaction state.
 
-use crate::{exchange::initialize, Error};
+use crate::{exchange::initialize, foreign_keys::SchemaCache, Error, Session};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 pub use turso;
-use turso::{params::Params, transaction::TransactionBehavior, BatchStatement, IntoParams, Value};
+use turso::{params::Params, transaction::TransactionBehavior, IntoParams, Value};
 use turso_parser::{
     ast::{Cmd, Stmt},
     lexer::Lexer,
@@ -19,7 +19,7 @@ use turso_parser::{
 
 /// Share this handle between workers and open a connection per session.
 #[derive(Clone, Debug)]
-pub struct Database(turso::Database);
+pub struct Database(turso::Database, SchemaCache);
 
 impl Database {
     /// Create or reopen a dedicated MVCC file. Use a UTF-8 path ending in
@@ -44,8 +44,11 @@ impl Database {
         let canonical = Path::new(filename).canonicalize()?;
         #[cfg(windows)]
         let filename = database_path(&canonical)?;
-        let database = Self(crate::checkpoint::open(filename).await?);
-        let connection = database.connect().await?;
+        let database = Self(
+            crate::checkpoint::open(filename).await?,
+            SchemaCache::default(),
+        );
+        let connection = database.configured().await?;
         let mode = connection
             .prepare("PRAGMA journal_mode")
             .await?
@@ -57,61 +60,91 @@ impl Database {
         Ok(database)
     }
 
-    /// Open a session for the current schema. Transaction guards use
-    /// `BEGIN IMMEDIATE` if any table has foreign keys, and `BEGIN CONCURRENT`
-    /// otherwise. Reconnect workers after schema migrations. Explicitly finish
-    /// native guards before reusing statements. The pinned driver's deferred
-    /// rollback is bypassed by prepared statements after a guard is dropped.
-    /// Prefer [`Self::with_transaction`] for read/modify/write operations.
-    pub async fn connect(&self) -> turso::Result<turso::Connection> {
-        Ok(self.session().await?.0)
+    /// Open a reusable managed session. Its guards select the write mode at
+    /// each begin. Finish schema migrations before serving traffic.
+    pub async fn connect(&self) -> turso::Result<Session> {
+        Ok(Session::new(self.configured().await?, self.1.clone()))
     }
 
-    async fn session(&self) -> turso::Result<(turso::Connection, TransactionBehavior)> {
-        let mut connection = self.0.connect()?;
-        connection.busy_timeout(crate::BUSY_TIMEOUT)?;
-        configure_sync(&connection).await?;
-        connection.execute("PRAGMA foreign_keys = ON", ()).await?;
-        // Snapshot isolation alone allows a parent delete and child insert
-        // to pass their checks against different snapshots and both commit.
-        let has_references = connection
-            .prepare(
-                "SELECT EXISTS (SELECT 1 FROM sqlite_schema AS s,
-                pragma_foreign_key_list(s.name) WHERE s.type = 'table')",
-            )
-            .await?
-            .query_row(())
-            .await?
-            .get::<i64>(0)?
-            != 0;
-        let behavior = if has_references {
+    /// Access the unfiltered Turso driver for native tools. Explicit SQL and
+    /// driver settings bypass the managed transaction rules. Never mix native
+    /// writers with managed writers. Reconnect after each schema change.
+    pub async fn connect_native(&self) -> turso::Result<turso::Connection> {
+        let mut connection = self.configured().await?;
+        let behavior = if self.1.current(&connection).await?.present() {
             TransactionBehavior::Immediate
         } else {
             TransactionBehavior::Concurrent
         };
         connection.set_transaction_behavior(behavior);
-        Ok((connection, behavior))
+        Ok(connection)
     }
 
-    /// Run a read/modify/write decision once on a fresh session. Commit on
-    /// success and roll back on error. The callback must not issue transaction
-    /// control SQL or share the session or statements outside its scope.
+    async fn configured(&self) -> turso::Result<turso::Connection> {
+        let connection = self.0.connect()?;
+        connection.busy_timeout(crate::BUSY_TIMEOUT)?;
+        configure_sync(&connection).await?;
+        connection.execute("PRAGMA foreign_keys = ON", ()).await?;
+        Ok(connection)
+    }
+
+    /// Run a read/modify/write decision once. The callback can neither issue
+    /// transaction control SQL nor return a statement or cursor from its scope.
+    ///
+    /// ```compile_fail
+    /// # async fn read(db: &akidb_s::Database) -> akidb_s::turso::Result<()> {
+    /// let mut rows = db.with_transaction(async |tx| tx.query("SELECT 1", ()).await).await?;
+    /// rows.next().await?;
+    /// # Ok(()) }
+    /// ```
     pub async fn with_transaction<T>(
         &self,
-        run: impl AsyncFnOnce(&turso::Connection) -> turso::Result<T>,
+        run: impl AsyncFnOnce(&Session) -> turso::Result<T>,
     ) -> turso::Result<T> {
-        let mut connection = self.connect().await?;
-        let transaction = connection.transaction().await?;
-        // Keep the guard through COMMIT so even a deferred-constraint failure
-        // is rolled back explicitly. Drop alone schedules a rollback which
-        // prepared statements on the same native session can bypass.
-        let result = match run(&transaction).await {
-            Ok(value) => transaction.execute("COMMIT", ()).await.map(|_| value),
-            Err(error) => Err(error),
+        self.scoped(false, run).await
+    }
+
+    /// Reserve the writer before reading. All writers that participate in
+    /// the same cross-row invariant must use this mode and retry the entire
+    /// decision on contention. The callback runs at most once per call.
+    ///
+    /// ```no_run
+    /// # async fn sign_off(db: &akidb_s::Database, id: i64) -> akidb_s::turso::Result<bool> {
+    /// db.with_immediate_transaction(async |tx| {
+    ///     let row = tx.prepare("SELECT count(*) FROM duty WHERE active = 1")
+    ///         .await?.query_row(()).await?;
+    ///     if row.get::<i64>(0)? <= 1 {
+    ///         return Ok(false);
+    ///     }
+    ///     let changed = tx.execute(
+    ///         "UPDATE duty SET active = 0 WHERE id = ?1 AND active = 1", [id]
+    ///     ).await?;
+    ///     Ok(changed == 1)
+    /// }).await
+    /// # }
+    /// ```
+    pub async fn with_immediate_transaction<T>(
+        &self,
+        run: impl AsyncFnOnce(&Session) -> turso::Result<T>,
+    ) -> turso::Result<T> {
+        self.scoped(true, run).await
+    }
+
+    async fn scoped<T>(
+        &self,
+        immediate: bool,
+        run: impl AsyncFnOnce(&Session) -> turso::Result<T>,
+    ) -> turso::Result<T> {
+        let mut session = self.connect().await?;
+        let tx = if immediate {
+            session
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .await?
+        } else {
+            session.transaction().await?
         };
-        // finish() rolls back only if the transaction is still active.
-        transaction.finish().await?;
-        result
+        let result = run(&tx).await;
+        tx.complete(result).await
     }
 
     /// Commit one transaction of `(sql, params)` pairs. Use one
@@ -137,35 +170,25 @@ impl Database {
                 })
             })
             .collect::<turso::Result<Vec<_>>>()?;
+        if statements.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut retries = 0;
         loop {
-            let (connection, behavior) = self.session().await?;
-            let result = connection
-                .transactional_batch(statements.iter().cloned(), behavior)
-                .await;
-            let error = match result {
-                Ok(results) => return Ok(results),
-                // 0.8.4 auto-aborts some MVCC conflicts before the batch
-                // wrapper issues ROLLBACK. Preserve the original failure only
-                // when the driver confirms that the transaction has ended.
-                Err(turso::Error::BatchRollbackFailed {
-                    error,
-                    rollback_error,
-                }) if matches!(connection.is_autocommit(), Ok(true))
-                    && matches!(rollback_error.as_ref(), turso::Error::Error(message)
-                            if message == "Transaction error: cannot rollback - no transaction is active") =>
-                {
-                    *error
-                }
-                Err(error) => error,
-            };
-            if retries >= max_retries
-                || !is_contention(&error)
-                || !matches!(connection.is_autocommit(), Ok(true))
-            {
-                return Err(error);
+            let result = async {
+                let mut session = self.connect().await?;
+                let mut tx = session.transaction().await?;
+                let result = tx.batch(&statements).await;
+                tx.complete(result).await
             }
-            drop(connection);
+            .await;
+            match result {
+                Ok(results) => return Ok(results),
+                // The session is closed after the attempt. A rollback failure
+                // preserves both errors and is never classified as contention.
+                Err(e) if retries < max_retries && is_contention(&e) => {}
+                Err(e) => return Err(e),
+            }
             let delay = Duration::from_micros(100 << retries.min(6));
             futures_timer::Delay::new(delay).await;
             retries += 1;
@@ -182,7 +205,7 @@ pub(crate) async fn configure_sync(connection: &turso::Connection) -> turso::Res
 
 // The native batch driver prepares only the first statement in each string.
 // Parse with the matching dialect so trailing SQL cannot silently disappear.
-fn checked_statement(sql: String, params: impl IntoParams) -> turso::Result<BatchStatement> {
+fn checked_statement(sql: String, params: impl IntoParams) -> turso::Result<(String, Params)> {
     let mut parser = Parser::new(sql.as_bytes());
     let statement = parser
         .next_cmd()
@@ -200,13 +223,13 @@ fn checked_statement(sql: String, params: impl IntoParams) -> turso::Result<Batc
     }
     let params = params.into_params()?;
     validate_bindings(&sql, &params)?;
-    BatchStatement::new(sql, params)
+    Ok((sql, params))
 }
 
 // The native driver silently substitutes NULL for unbound slots and NaN.
 // Its Rust Statement API does not expose parameter metadata. Use the same
 // lexer and slot numbering as the pinned parser, including repeated names.
-fn validate_bindings(sql: &str, params: &Params) -> turso::Result<()> {
+pub(crate) fn validate_bindings(sql: &str, params: &Params) -> turso::Result<()> {
     let numbered = |key: &[u8]| {
         let digits = key.strip_prefix(b"?")?;
         std::str::from_utf8(digits)

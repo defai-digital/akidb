@@ -13,7 +13,7 @@ use Value::{Blob, Integer as I, Null, Real, Text};
 enum Session {
     Sqlite(rusqlite::Connection),
     #[cfg(feature = "turso-preview")]
-    Turso(turso::Connection),
+    Turso(akidb_s::Session),
 }
 
 fn both(test: impl Fn(&Session) -> Result<()>) -> Result<()> {
@@ -166,28 +166,44 @@ fn check_unique_not_null_foreign_keys_and_trigger_effects() -> Result<()> {
 
 #[test]
 fn commit_rollback_and_nested_savepoints() -> Result<()> {
-    both(|db| {
-        db.execute(
-            "CREATE TABLE ledger(id INTEGER PRIMARY KEY, amount INTEGER);
-                    BEGIN IMMEDIATE;
-                    INSERT INTO ledger VALUES(1,20);
-                    SAVEPOINT outer_step;
-                    UPDATE ledger SET amount=19;
-                    SAVEPOINT inner_step;
-                    DELETE FROM ledger;
-                    ROLLBACK TO inner_step;
-                    RELEASE inner_step;
-                    RELEASE outer_step;
-                    COMMIT;
-                    BEGIN; UPDATE ledger SET amount=0; ROLLBACK;",
-        )?;
-        db.check("SELECT id,amount FROM ledger", &[vec![I(1), I(19)]])?;
-        db.execute("BEGIN; INSERT INTO ledger VALUES(2,30); ROLLBACK")?;
-        db.check(
-            "SELECT count(*),sum(amount) FROM ledger",
-            &[vec![I(1), I(19)]],
-        )
-    })
+    let dir = tempfile::tempdir()?;
+    let sqlite = Session::Sqlite(open(dir.path().join("stock.sqlite"))?);
+    // Explicit savepoints require native SQL. Check each committed result
+    // through a separate application session.
+    #[cfg(feature = "turso-preview")]
+    let (writer, reader) = block_on(async {
+        let db = Database::open(dir.path().join("mvcc.db")).await?;
+        Ok::<_, anyhow::Error>((
+            db.connect_native().await?,
+            Session::Turso(db.connect().await?),
+        ))
+    })?;
+    for script in [
+        "CREATE TABLE ledger(id INTEGER PRIMARY KEY, amount INTEGER);
+         BEGIN IMMEDIATE;
+         INSERT INTO ledger VALUES(1,20);
+         SAVEPOINT outer_step;
+         UPDATE ledger SET amount=19;
+         SAVEPOINT inner_step;
+         DELETE FROM ledger;
+         ROLLBACK TO inner_step;
+         RELEASE inner_step;
+         RELEASE outer_step;
+         COMMIT;
+         BEGIN; UPDATE ledger SET amount=0; ROLLBACK;",
+        "BEGIN; INSERT INTO ledger VALUES(2,30); ROLLBACK",
+    ] {
+        let query = "SELECT id,amount FROM ledger";
+        let expected = [vec![I(1), I(19)]];
+        sqlite.execute(script)?;
+        sqlite.check(query, &expected)?;
+        #[cfg(feature = "turso-preview")]
+        {
+            block_on(writer.execute_batch(script))?;
+            reader.check(query, &expected)?;
+        }
+    }
+    Ok(())
 }
 
 #[test]

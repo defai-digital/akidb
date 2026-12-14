@@ -19,6 +19,17 @@ expects that CLI to reject a native MVCC file and read the SQLite export.
 See `RUN.md` for the recovery commands. The included `qualification.json`
 records five cycles per phase at minimum for both engines in the default build.
 
+## Development checkout
+
+The [0.3.0-dev.1 connection API](README.md#upgrading-from-021) also
+resolves the final destination of every snapshot on Windows. The 0.2.1
+staging directory could exceed the legacy Win32 path limit while the
+final rename still failed for a long destination. On Windows 11 with
+long paths disabled, a directory of 282 UTF-16 code units reproduced
+the failure on MVCC creation, import, backup and export. The
+[long path test](tests/concurrent.rs) exercises all four operations
+and reopens the copies to check their balances.
+
 ## Reproduce
 
 Use x64 Rust for MSVC, the Visual Studio C++ build tools and a Windows SDK.

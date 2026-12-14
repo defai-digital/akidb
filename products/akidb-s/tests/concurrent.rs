@@ -1,6 +1,4 @@
-#![cfg(feature = "turso-preview")]
-
-use akidb_s::{is_contention, open, rusqlite, turso, Database, Error};
+use akidb_s::{is_contention, open, rusqlite, turso, Database, Error, Session};
 use anyhow::Result;
 use futures_executor::block_on;
 use std::{fs, thread};
@@ -9,7 +7,7 @@ const SETUP: &str = "CREATE TABLE accounts (id INTEGER PRIMARY KEY, balance INTE
                       INSERT INTO accounts VALUES (1, 10), (2, 20);";
 const ADD: &str = "UPDATE accounts SET balance=balance+?1 WHERE id=?2";
 
-async fn number(db: &turso::Connection, sql: &str) -> turso::Result<i64> {
+async fn number(db: &Session, sql: &str) -> turso::Result<i64> {
     db.prepare(sql).await?.query_row(()).await?.get(0)
 }
 
@@ -49,10 +47,10 @@ fn conflict_aborts_the_whole_batch_and_can_be_retried() -> Result<()> {
     block_on(async {
         let directory = tempfile::tempdir()?;
         let database = Database::open(directory.path().join("bank.db")).await?;
-        let owner = database.connect().await?;
+        let mut owner = database.connect().await?;
         owner.execute_batch(SETUP).await?;
-        owner.execute("BEGIN CONCURRENT", ()).await?;
-        owner.execute(ADD, (3, 1)).await?;
+        let tx = owner.transaction().await?;
+        tx.execute(ADD, (3, 1)).await?;
         let transfer = [(ADD, (-5, 2)), (ADD, (5, 1))];
         let error = database.write_batch(transfer, 0).await.unwrap_err();
         assert!(is_contention(&error), "{error:?}");
@@ -61,7 +59,7 @@ fn conflict_aborts_the_whole_batch_and_can_be_retried() -> Result<()> {
             number(&reader, "SELECT SUM(balance) FROM accounts").await?,
             30
         );
-        owner.execute("COMMIT", ()).await?;
+        tx.commit().await?;
         let results = database.write_batch(transfer, 2).await?;
         assert_eq!(results.len(), 2);
         assert_eq!(
@@ -147,10 +145,10 @@ fn pending_retry_can_be_cancelled_or_resumed_without_partial_writes() -> Result<
     block_on(async {
         let directory = tempfile::tempdir()?;
         let db = Database::open(directory.path().join("retry.db")).await?;
-        let owner = db.connect().await?;
+        let mut owner = db.connect().await?;
         owner.execute_batch(SETUP).await?;
-        owner.execute("BEGIN CONCURRENT", ()).await?;
-        owner.execute(ADD, (3, 1)).await?;
+        let tx = owner.transaction().await?;
+        tx.execute(ADD, (3, 1)).await?;
         let transfer = [(ADD, (-5, 2)), (ADD, (5, 1))];
         let mut cx = Context::from_waker(Waker::noop());
         let mut cancelled = Box::pin(db.write_batch(transfer, 10));
@@ -158,7 +156,7 @@ fn pending_retry_can_be_cancelled_or_resumed_without_partial_writes() -> Result<
         drop(cancelled);
         let mut pending = Box::pin(db.write_batch(transfer, 10));
         assert!(pending.as_mut().poll(&mut cx).is_pending());
-        owner.execute("COMMIT", ()).await?;
+        tx.commit().await?;
         assert_eq!(
             number(&owner, "SELECT balance FROM accounts WHERE id=2").await?,
             20
@@ -186,22 +184,18 @@ fn scoped_transactions_finish_before_prepared_statements_can_be_reused() -> Resu
         observer.execute_batch(SETUP).await?;
         let query = "SELECT balance FROM accounts WHERE id=1";
         let mut read = observer.prepare_cached(query).await?;
-        let mut commit = observer.prepare("COMMIT").await?;
-
-        let mut leftover = None;
+        assert!(observer.prepare("COMMIT").await.is_err());
         let aborted: turso::Result<()> = db
             .with_transaction(async |tx| {
                 tx.execute(ADD, (-5, 1)).await?;
                 assert_eq!(number(tx, query).await?, 5);
-                leftover = Some(tx.prepare("COMMIT").await?);
+                assert!(tx.prepare("COMMIT").await.is_err());
                 Err(turso::Error::Misuse("cancel transfer".into()))
             })
             .await;
         assert!(
             matches!(aborted, Err(turso::Error::Misuse(reason)) if reason == "cancel transfer")
         );
-        assert!(leftover.unwrap().execute(()).await.is_err());
-        assert!(commit.execute(()).await.is_err());
         assert_eq!(read.query_row(()).await?.get::<i64>(0)?, 10);
 
         let balance = db
@@ -213,7 +207,8 @@ fn scoped_transactions_finish_before_prepared_statements_can_be_reused() -> Resu
             .await?;
         assert_eq!(balance, 5);
         assert_eq!(read.query_row(()).await?.get::<i64>(0)?, 5);
-        drop((commit, read, observer, db));
+        drop(read);
+        drop((observer, db));
         let reopened = Database::open(path).await?.connect().await?;
         assert_eq!(number(&reopened, query).await?, 5);
         assert_eq!(
@@ -265,18 +260,18 @@ fn active_writer_does_not_leak_uncommitted_data_into_snapshots() -> Result<()> {
     block_on(async {
         let directory = tempfile::tempdir()?;
         let db = Database::open(directory.path().join("source.db")).await?;
-        let writer = db.connect().await?;
+        let mut writer = db.connect().await?;
         assert_eq!(number(&writer, "PRAGMA busy_timeout").await?, 5000);
         #[cfg(all(target_os = "macos", feature = "macos-fullfsync"))]
         assert_eq!(number(&writer, "PRAGMA fullfsync").await?, 1);
         writer.execute_batch(SETUP).await?;
-        writer.execute("BEGIN CONCURRENT", ()).await?;
-        writer.execute(ADD, (200, 1)).await?;
+        let tx = writer.transaction().await?;
+        tx.execute(ADD, (200, 1)).await?;
         let native = directory.path().join("native.db");
         let stock = directory.path().join("snapshot.sqlite");
         db.backup(&native).await?;
         db.export_sqlite(&stock).await?;
-        writer.execute("COMMIT", ()).await?;
+        tx.commit().await?;
         let sql = "SELECT SUM(balance) FROM accounts";
         assert_eq!(number(&writer, sql).await?, 230);
         let restored = Database::open(native).await?;
@@ -794,16 +789,16 @@ fn deferred_constraints_and_conflict_actions_keep_batches_atomic() -> Result<()>
             )
             .await?;
         let insert = "INSERT INTO child VALUES(8)";
-        let mut prepared = None;
+        let mut prepared = session.prepare("SELECT count(*) FROM child").await?;
         let result = db
             .with_transaction(async |tx| {
                 tx.execute(insert, ()).await?;
-                prepared = Some(tx.prepare("SELECT count(*) FROM child").await?);
+                assert_eq!(number(tx, "SELECT count(*) FROM child").await?, 1);
                 Ok(())
             })
             .await;
         assert!(matches!(result, Err(turso::Error::Constraint(_))));
-        assert_eq!(prepared.unwrap().query_row(()).await?.get::<i64>(0)?, 0);
+        assert_eq!(prepared.query_row(()).await?.get::<i64>(0)?, 0);
         for bad in [
             insert,
             "INSERT OR ROLLBACK INTO parent VALUES(1)",
@@ -856,6 +851,42 @@ fn windows_mvcc_staging_can_exceed_the_legacy_path_limit() -> Result<()> {
         let sum: i64 =
             open(sqlite)?.query_row("SELECT sum(balance) FROM accounts", [], |row| row.get(0))?;
         assert_eq!(sum, 30);
+        Ok(())
+    })
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_mvcc_publishes_to_long_destination_paths() -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let mut folder = dir.path().to_path_buf();
+        // The caller's destination itself exceeds MAX_PATH, including
+        // when the application has no long-path manifest.
+        while folder.as_os_str().encode_wide().count() < 276 {
+            folder.push("ledger");
+        }
+        fs::create_dir_all(&folder)?;
+        let source = open(dir.path().join("source.sqlite"))?;
+        source.execute_batch(SETUP)?;
+        akidb_s::backup(&source, folder.join("stock.sqlite"))?;
+        let db = Database::open(folder.join("new.db")).await?;
+        db.connect().await?.execute_batch(SETUP).await?;
+        db.backup(folder.join("copy.db")).await?;
+        db.export_sqlite(folder.join("out.sqlite")).await?;
+        drop(Database::import_sqlite(&source, folder.join("import.db")).await?);
+        const SUM: &str = "SELECT sum(balance) FROM accounts";
+        for name in ["copy.db", "import.db"] {
+            let session = Database::open(folder.join(name)).await?.connect().await?;
+            assert_eq!(number(&session, SUM).await?, 30);
+        }
+        for name in ["stock.sqlite", "out.sqlite"] {
+            let sum: i64 = open(folder.join(name))?.query_row(SUM, [], |r| r.get(0))?;
+            assert_eq!(sum, 30);
+        }
+        assert!(db.backup(folder.join("copy.db")).await.is_err());
         Ok(())
     })
 }

@@ -5,6 +5,11 @@ cover transactional SQL, concurrent writes, backup, migration and recovery
 in one application process. For the earlier release's measurements and
 four archived reports, see the [v2.1.0 record](https://github.com/defai-digital/akidb/blob/v2.1.0/products/akidb-s/MACOS.md).
 
+For the unreleased [0.3.0-dev.1 API](README.md#upgrading-from-021), run
+the [qualification script](scripts/qualify-macos.py) from this checkout.
+It also requires managed-session, parent and child integrity, backup and
+separate-process open checks. The historical measurements below apply to 0.2.1.
+
 ## Local APFS runs
 
 The two M5 Max runs used the same eight release executables. Each binary's SHA-256,

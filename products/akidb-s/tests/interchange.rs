@@ -22,6 +22,115 @@ fn read_only(path: &Path) -> Result<rusqlite::Connection> {
     Ok(c)
 }
 
+const BROKEN_REFERENCES: &str = r#"
+    PRAGMA foreign_keys = OFF;
+    CREATE TABLE "Parent records"(
+        region TEXT COLLATE NOCASE, code INTEGER, UNIQUE(region, code));
+    CREATE TABLE "Child's records"(
+        location TEXT, owner INTEGER,
+        FOREIGN KEY(location, owner) REFERENCES "Parent records"(region, code)
+            ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED);
+    INSERT INTO "Parent records" VALUES ('North', 1);
+    INSERT INTO "Child's records" VALUES ('NORTH', 1), ('South', NULL), ('West', 2);
+    PRAGMA foreign_keys = ON;
+"#;
+
+#[test]
+fn sqlite_backup_rejects_orphans_without_publishing_or_changing_the_source() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let source = open(dir.path().join("source.sqlite"))?;
+    source.execute_batch(BROKEN_REFERENCES)?;
+    let snapshot = dir.path().join("copy.sqlite");
+    assert!(matches!(
+        backup(&source, &snapshot),
+        Err(akidb_s::Error::Verification(message)) if message.contains("foreign key")
+    ));
+    assert!(!snapshot.exists());
+    assert!(source.prepare("PRAGMA foreign_key_check")?.exists([])?);
+    source.execute(r#"INSERT INTO "Parent records" VALUES ('West', 2)"#, [])?;
+    backup(&source, &snapshot)?;
+    let copy = read_only(&snapshot)?;
+    assert_eq!(
+        copy.query_row(r#"SELECT COUNT(*) FROM "Child's records""#, [], |r| r
+            .get::<_, i64>(0))?,
+        3
+    );
+    Ok(())
+}
+
+#[cfg(all(feature = "turso-preview", target_os = "linux"))]
+#[test]
+fn sqlite_export_to_a_non_utf8_directory_converts_before_copying() -> Result<()> {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let folder = dir.path().join(OsStr::from_bytes(b"export-\xff"));
+        std::fs::create_dir(&folder)?;
+        let db = Database::open(dir.path().join("app.db")).await?;
+        db.connect()
+            .await?
+            .execute_batch("CREATE TABLE data(v INTEGER); INSERT INTO data VALUES(42)")
+            .await?;
+        let path = folder.join("copy.sqlite");
+        db.export_sqlite(&path).await?;
+        assert_eq!(
+            read_only(&path)?.query_row("SELECT v FROM data", [], |row| row.get::<_, i64>(0))?,
+            42
+        );
+        assert!(db.export_sqlite(&path).await.is_err());
+        assert_eq!(std::fs::read_dir(&folder)?.count(), 1);
+        Ok(())
+    })
+}
+
+#[cfg(feature = "turso-preview")]
+#[test]
+fn mvcc_backup_verifies_references_on_the_snapshot_before_publication() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let source = Database::open(dir.path().join("source.db")).await?;
+        // Simulate inconsistent data from an earlier application.
+        let session = source.connect_native().await?;
+        session.execute_batch(BROKEN_REFERENCES).await?;
+        let snapshot = dir.path().join("copy.db");
+        let export = dir.path().join("export.sqlite");
+        for result in [
+            source.backup(&snapshot).await,
+            source.export_sqlite(&export).await,
+        ] {
+            assert!(
+                matches!(&result, Err(Error::Verification(s)) if s.contains("foreign key")),
+                "{result:?}"
+            );
+        }
+        assert!(!snapshot.exists() && !export.exists());
+        let query = r#"SELECT COUNT(*) FROM "Child's records" WHERE location='West'"#;
+        assert_eq!(
+            session
+                .prepare(query)
+                .await?
+                .query_row(())
+                .await?
+                .get::<i64>(0)?,
+            1
+        );
+        session
+            .execute(r#"INSERT INTO "Parent records" VALUES ('West', 2)"#, ())
+            .await?;
+        source.backup(&snapshot).await?;
+        let restored = Database::open(&snapshot).await?;
+        restored.export_sqlite(&export).await?;
+        let copy = read_only(&export)?;
+        assert_eq!(
+            copy.query_row(r#"SELECT COUNT(*) FROM "Child's records""#, [], |r| r
+                .get::<_, i64>(0))?,
+            3
+        );
+        Ok(())
+    })
+}
+
 #[test]
 fn sqlite_backup_is_a_single_main_database_even_with_attached_and_temp_tables() -> Result<()> {
     let dir = tempfile::tempdir()?;

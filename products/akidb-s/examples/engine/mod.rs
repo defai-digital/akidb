@@ -79,7 +79,8 @@ impl Database<'_> {
             }
             #[cfg(feature = "turso-preview")]
             Self::Turso(database) => {
-                let db = database.connect().await?;
+                // The diagnostic measures explicit engine transaction modes.
+                let db = database.connect_native().await?;
                 db.busy_timeout(Duration::ZERO)?;
                 Ok(Connection::Turso(db))
             }

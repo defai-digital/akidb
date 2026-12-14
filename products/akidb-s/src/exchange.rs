@@ -1,7 +1,8 @@
 //! Switch journal formats only on a private, standalone copy.
 
 use crate::{
-    snapshot::{check_standalone, private_dir, seal_sqlite, Snapshot},
+    foreign_keys::ForeignKeys,
+    snapshot::{check_foreign_keys, check_standalone, private_dir, seal_sqlite, Snapshot},
     turso_preview::{check_mvcc_header, configure_sync, database_path},
     Database, Error,
 };
@@ -48,9 +49,21 @@ impl Database {
         let destination = destination.as_ref();
         database_path(destination)?;
         let snapshot = Snapshot::new(destination)?;
-        vacuum_into(&self.connect().await?, &snapshot.path()).await?;
+        vacuum_into(&self.connect_native().await?, &snapshot.path()).await?;
         check_mvcc_header(&snapshot.path())?;
-        verify_turso(&staged_database(&snapshot.path()).await?).await?;
+        let staged = staged_database(&snapshot.path()).await?;
+        verify_turso(&staged).await?;
+        let references = ForeignKeys::read(&staged).await?.present();
+        drop(staged);
+        if references {
+            // Turso 0.8.4 silently ignores foreign_key_check. Check the exact
+            // staged image with SQLite, preserving its native journal format.
+            check_standalone(&snapshot.path())?;
+            let audit = snapshot.path().with_file_name("audit.db");
+            fs::copy(snapshot.path(), &audit)?;
+            convert(&audit, "wal").await?;
+            check_foreign_keys(&rusqlite::Connection::open(&audit)?)?;
+        }
         snapshot.publish()
     }
 
@@ -58,9 +71,23 @@ impl Database {
     /// and any independent native backups keep their MVCC format.
     pub async fn export_sqlite(&self, destination: impl AsRef<Path>) -> Result<(), Error> {
         let snapshot = Snapshot::new(destination.as_ref())?;
-        vacuum_into(&self.connect().await?, &snapshot.path()).await?;
-        convert(&snapshot.path(), "wal").await?;
-        finish_export(&snapshot.path())?;
+        let target = snapshot.path();
+        // Every Turso step, including the journal conversion, needs a UTF-8
+        // filename. Copy only a complete, sealed SQLite file across volumes.
+        let scratch;
+        let output = if target.to_str().is_some() {
+            target.clone()
+        } else {
+            scratch = private_dir(&std::env::temp_dir())?;
+            scratch.path().join("copy.db")
+        };
+        vacuum_into(&self.connect_native().await?, &output).await?;
+        convert(&output, "wal").await?;
+        finish_export(&output)?;
+        if output != target {
+            check_standalone(&output)?;
+            fs::copy(output, target)?;
+        }
         snapshot.publish()
     }
 }
@@ -75,27 +102,13 @@ async fn staged_database(path: &Path) -> Result<turso::Connection, Error> {
 }
 
 async fn vacuum_into(connection: &turso::Connection, target: &Path) -> Result<(), Error> {
-    // Turso needs a UTF-8 path. Keep a private fallback for SQLite
-    // exports to directories whose names cannot be represented as UTF-8.
-    let scratch;
-    let output = match target.to_str() {
-        Some(_) => target.to_path_buf(),
-        None => {
-            scratch = private_dir(&std::env::temp_dir())?;
-            scratch.path().join("copy.db")
-        }
-    };
     // The pinned Turso parser unescapes quoted identifiers in VACUUM
     // INTO but leaves doubled apostrophes in string literals unchanged.
-    let filename = identifier(database_path(&output)?);
+    let filename = identifier(database_path(target)?);
     connection
         .execute(format!("VACUUM INTO {filename}"), ())
         .await?;
-    check_standalone(&output)?;
-    if output != target {
-        fs::copy(output, target)?;
-    }
-    Ok(())
+    check_standalone(target)
 }
 
 async fn convert(path: &Path, mode: &str) -> Result<(), Error> {
@@ -146,14 +159,6 @@ fn internal_objects(connection: &rusqlite::Connection) -> rusqlite::Result<Vec<S
     names.collect()
 }
 
-fn check_foreign_keys(connection: &rusqlite::Connection) -> Result<(), Error> {
-    let mut check = connection.prepare("PRAGMA foreign_key_check")?;
-    if check.exists([])? {
-        return Err(Error::Verification("foreign key violation".into()));
-    }
-    Ok(())
-}
-
 fn inspect_import(path: &Path) -> Result<Option<HashMap<String, i64>>, Error> {
     let connection = rusqlite::Connection::open(path)?;
     if !internal_objects(&connection)?.is_empty() {
@@ -189,7 +194,6 @@ fn inspect_import(path: &Path) -> Result<Option<HashMap<String, i64>>, Error> {
     if connection.query_row("PRAGMA auto_vacuum", [], |row| row.get::<_, i64>(0))? != 0 {
         return Err(Error::Unsupported("auto_vacuum databases cannot use MVCC"));
     }
-    check_foreign_keys(&connection)?;
     if !connection.table_exists(Some("main"), "sqlite_sequence")? {
         return Ok(None);
     }
@@ -214,7 +218,7 @@ fn inspect_import(path: &Path) -> Result<Option<HashMap<String, i64>>, Error> {
     Ok(Some(sequences.collect::<rusqlite::Result<_>>()?))
 }
 
-fn identifier(name: &str) -> String {
+pub(crate) fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
@@ -323,6 +327,5 @@ fn finish_export(path: &Path) -> Result<(), Error> {
         tx.execute(&format!("DROP TABLE {quoted}"), [])?;
     }
     tx.commit()?;
-    check_foreign_keys(&connection)?;
     seal_sqlite(connection)
 }

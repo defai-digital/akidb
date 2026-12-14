@@ -33,35 +33,32 @@ pub enum Error {
 /// statements and transactions on this connection first. Other sessions may
 /// stay connected. Restore by opening the result with `crate::open`.
 pub fn backup(source: &rusqlite::Connection, destination: impl AsRef<Path>) -> Result<(), Error> {
-    let destination = destination.as_ref();
-    #[cfg(windows)]
-    let resolved = if crate::local_path(destination) {
-        crate::windows::resolve_path(destination)?
-    } else {
-        return Err(Error::Unsupported("expected a local destination path"));
-    };
-    #[cfg(windows)]
-    let destination = resolved.as_path();
-    let snapshot = Snapshot::new(destination)?;
+    let snapshot = Snapshot::new(destination.as_ref())?;
     snapshot.copy_sqlite(source)?;
     snapshot.publish()
 }
 
 /// Stage on the destination volume, keeping all engine journals private until
 /// the main file is self-contained. The final rename must never replace a file.
-pub(crate) struct Snapshot<'a> {
+pub(crate) struct Snapshot {
     staging: TempDir,
-    destination: &'a Path,
+    destination: PathBuf,
 }
 
-impl<'a> Snapshot<'a> {
-    pub fn new(destination: &'a Path) -> Result<Self, Error> {
+impl Snapshot {
+    pub fn new(destination: &Path) -> Result<Self, Error> {
         if !crate::local_path(destination) {
             return Err(Error::Unsupported("expected a local destination path"));
         }
-        check_destination(destination)?;
+        // persist_noclobber passes its destination directly to MoveFileExW.
+        // Use an absolute verbatim path for the final rename as well as staging.
+        #[cfg(windows)]
+        let destination = crate::windows::resolve_path(destination)?;
+        #[cfg(not(windows))]
+        let destination = destination.to_path_buf();
+        check_destination(&destination)?;
         Ok(Self {
-            staging: private_dir(parent(destination))?,
+            staging: private_dir(parent(&destination))?,
             destination,
         })
     }
@@ -95,16 +92,29 @@ impl<'a> Snapshot<'a> {
         file.set_permissions(fs::Permissions::from_mode(0o600))?;
         file.sync_all()?;
         drop(file);
-        check_destination(self.destination)?;
+        check_destination(&self.destination)?;
         TempPath::try_from_path(path)?
-            .persist_noclobber(self.destination)
+            .persist_noclobber(&self.destination)
             .map_err(|failure| failure.error)?;
         #[cfg(unix)]
-        fs::File::open(parent(self.destination))
+        fs::File::open(parent(&self.destination))
             .and_then(|directory| directory.sync_all())
             .map_err(Error::DirectorySync)?;
         Ok(())
     }
+}
+
+pub(crate) fn check_foreign_keys(connection: &rusqlite::Connection) -> Result<(), Error> {
+    // integrity_check covers the file structure, not referential integrity.
+    // Some SQLite-compatible drivers silently ignore unsupported pragmas.
+    let mut check = connection.prepare("PRAGMA main.foreign_key_check")?;
+    if check.column_count() != 4 {
+        return Err(Error::Unsupported("SQLite foreign_key_check unavailable"));
+    }
+    if check.exists([])? {
+        return Err(Error::Verification("foreign key violation".into()));
+    }
+    Ok(())
 }
 
 pub(crate) fn seal_sqlite(connection: rusqlite::Connection) -> Result<(), Error> {
@@ -121,6 +131,7 @@ pub(crate) fn seal_sqlite(connection: rusqlite::Connection) -> Result<(), Error>
     if message != "ok" {
         return Err(Error::Verification(message));
     }
+    check_foreign_keys(&connection)?;
     connection.close().map_err(|(_, error)| error.into())
 }
 

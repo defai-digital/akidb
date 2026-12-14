@@ -23,6 +23,12 @@ mod checkpoint;
 #[cfg(feature = "turso-preview")]
 mod exchange;
 #[cfg(feature = "turso-preview")]
+mod foreign_keys;
+#[cfg(feature = "turso-preview")]
+mod managed;
+#[cfg(feature = "turso-preview")]
+pub use managed::{Rows, Session, Statement, Transaction};
+#[cfg(feature = "turso-preview")]
 pub mod turso_preview;
 #[cfg(feature = "turso-preview")]
 pub use turso_preview::{is_contention, turso, Database};

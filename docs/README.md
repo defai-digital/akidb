@@ -11,15 +11,18 @@
 - [Public synthetic corpus](../contracts/fixtures/adoption/README.md)
 - [Contributor guide and defect workflow](../CONTRIBUTING.md)
 
-## AkiDB-S 0.2.1 preview
+## AkiDB-S embedded SQL
 
 Embed SQL in one process with multiple local connections. The package
-has its own Cargo workspace, lockfile, and qualification results.
+has its own Cargo workspace, lockfile, and qualification results. The
+v2.2.1 downloads contain Rust preview 0.2.1. This checkout contains
+0.3.0-dev.1 with a change to the connection API.
 
 | Task | Guide |
 | --- | --- |
 | Download a prebuilt SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
+| Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
 | Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
 | Import a SQLite file, take a backup, or export a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
 | Reopen an MVCC database after an interrupted checkpoint | [Keep the main file and both journals together](../products/akidb-s/README.md#interrupted-checkpoints) |

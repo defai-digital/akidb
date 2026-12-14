@@ -17,7 +17,7 @@ license.
 | --- | --- | --- |
 | [AkiDB-R](products/akidb-r/README.md) | Combines vector, keyword, and bounded graph retrieval for small-to-mid-sized RAG workloads. | [Docker on Linux AMD64](docs/platform/SUPPORT.md#delivery-and-deployment-matrix). Native archives for Apple Silicon and Ubuntu AMD64. |
 | [AkiDB-A](products/akidb-a/README.md) | Generates DuckDB SQL for detail counts, subtotals, and totals in one query. | Single-node Node.js package. The AX BI owner compatibility test passed. Production routing is planned. |
-| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | Rust 0.2.1 preview for [Windows x64, Apple Silicon and Ubuntu AMD64](products/akidb-s/README.md#platform-coverage). |
+| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | [0.2.1 preview downloads](products/akidb-s/README.md#platform-coverage) for Windows x64, Apple Silicon and Ubuntu AMD64. [0.3.0-dev.1 API changes](products/akidb-s/README.md#upgrading-from-021) in this checkout. |
 
 ## Try AkiDB-R
 
@@ -48,7 +48,13 @@ for both engines and [Windows build instructions](products/akidb-s/WINDOWS.md).
 for Windows x64, macOS arm64 or Ubuntu AMD64. Verify its checksum and
 follow `RUN.md` to exercise disposable databases and inspect recovery results.
 
-**Run from a checkout.**
+**Develop against this checkout.** AkiDB-S 0.3.0-dev.1 introduces
+[managed sessions](products/akidb-s/README.md#upgrading-from-021).
+`connect()` now checks transaction control and selects the write mode
+at each transaction. Backups check foreign keys before publication.
+The v2.2.1 downloads contain the earlier 0.2.1 API.
+
+**Run the engine probes.**
 With Rust, a C compiler, libclang, and the `sqlite3` command available, run
 the probes from the repository root or a platform archive containing
 `products/`. Each uses a temporary database and prints JSON. No server

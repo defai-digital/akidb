@@ -1,5 +1,4 @@
 //! Recreate the final durable state before a TRUNCATE checkpoint clears the WAL.
-#![cfg(feature = "turso-preview")]
 
 use akidb_s::{rusqlite, turso, Database};
 use anyhow::Result;
@@ -131,7 +130,7 @@ fn concurrent_openers_only_receive_normal_checkpoint_handles() -> Result<()> {
     })?;
     block_on(async {
         for db in handles {
-            let conn = db.connect().await?;
+            let conn = db.connect_native().await?;
             // This pragma only compiles in Turso's experimental mode.
             assert!(conn
                 .prepare("PRAGMA wal_checkpoint(PASSIVE)")

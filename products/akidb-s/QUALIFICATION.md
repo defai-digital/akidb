@@ -1,9 +1,12 @@
 # AkiDB-S engine evaluation
 
-The [0.2.1 Rust preview](README.md) embeds SQLite WAL and Turso MVCC.
+The [Rust preview](README.md) embeds SQLite WAL and Turso MVCC.
 The [macOS](MACOS.md) and [Windows](WINDOWS.md) records describe the
 platform tests. This page retains the original engine comparison from
 2026-12-13. Its timings apply to those specific builds and workloads.
+The probes use native connections to exercise the engines directly.
+Measure [managed sessions](README.md#upgrading-from-021) separately when
+estimating application latency and throughput in 0.3.0-dev.1.
 
 ## Decision
 
@@ -42,10 +45,59 @@ The shared-read case exposes **write skew** on Turso. Two decisions based
 on the same old values can both commit. This matters even with
 `foreign_keys=ON`. An explicit `BEGIN CONCURRENT` parent deletion and
 child insertion both committed in a reproduction, leaving an orphan.
-For this reason AkiDB-S chooses `BEGIN IMMEDIATE` for batches and new
-transaction guards on schemas with foreign keys. The regression test checks
-that the second writer is blocked and that the child insert fails after
-the parent deletion. Explicit concurrent SQL bypasses this precaution.
+In 0.2.1 a connection chooses its transaction default when opened. A
+session retained across the first foreign key migration can therefore keep
+its old concurrent default. Explicit concurrent SQL can also bypass it.
+
+In 0.3.0-dev.1 managed transactions inspect the current schema at each
+begin. Foreign keys select `BEGIN IMMEDIATE` for the whole database.
+The [managed tests](tests/managed.rs) warm two sessions before a migration,
+check contention after it, and verify that a cached insert cannot add an
+orphan after the parent deletion. They also exercise immediate decisions
+on a schema without foreign keys. The [interchange tests](tests/interchange.rs)
+check that both backup APIs refuse to publish invalid references.
+The [process tests](tests/process.rs) exercise a separate reader while the
+owner is idle, while a write is pending and after the owner closes.
+Keep a single MVCC owner and avoid native writers in managed applications.
+
+### Managed foreign keys in 0.3.0-dev.1
+
+Serializing writers alone leaves gaps. In a single connection using the
+native Turso 0.8.4 driver, deleting a parent succeeded when its child
+referenced it through an `INTEGER PRIMARY KEY` alias. A partial child
+index excluding the referenced row, different column affinities and
+different collations also reproduced missed references. The
+[foreign key suite](tests/foreign_keys.rs) tests the final rows before
+commit across standalone writes, scripts, guards, callbacks and batches.
+It checks rollback after a schema change and compares valid exports
+with stock SQLite. The [session suite](tests/managed.rs) also checks
+that a prepared statement interrupted by contention cannot hide the next
+successful write from another reader or a reopened database. It retries
+the same cached statement with a different binding. Further cases check
+that a result method mismatch cannot persist a rejected operation and
+that a standalone `query_row` with no returned row rolls back a BEFORE
+trigger's write. Both cases failed on an FK-free schema before the fix.
+
+The tests also remove and recreate a referenced key in the same script,
+mix immediate and deferred constraints in both declaration orders and
+exercise stored and temporary triggers. The
+[replacement limits](README.md#parent-key-updates) are intentional.
+On a restricted parent, a managed write may be refused even when SQLite
+would accept it. The suite does not establish identical SQL semantics.
+
+Budget for a scan of each declared relationship per managed commit.
+Updating referenced keys can incur additional scans within a transaction.
+In a local Apple Silicon release build on APFS, a transaction updating
+one unrelated row took about 22 ms with 50,000 child rows. Ten updates
+in one transaction took about 21 ms. These are medians of 11 calls
+to `with_transaction` per case, including connection setup. The parent
+had an integer primary key from 1 to 50,000 and the unindexed child had
+one matching integer reference per parent. Each update incremented the
+same counter in a third table. Check this cost with application data
+before adopting the managed API. The original throughput table below
+does not include these checks.
+
+### Other engines
 
 SQLite BEGIN CONCURRENT validates pages read by a transaction, which
 explains the conflict on adjacent rows. The HC-tree prototype excludes

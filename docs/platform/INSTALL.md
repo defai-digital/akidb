@@ -15,9 +15,12 @@ database and its journals together and follow the
 [recovery guidance](../../products/akidb-s/README.md#interrupted-checkpoints).
 
 For embedded SQL alone, use the [standalone source package](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz).
-Extract it and follow the [Cargo examples](../../products/akidb-s/README.md#install-and-run)
+Extract it and follow the [0.2.1 Cargo examples](https://github.com/defai-digital/akidb/blob/v2.2.1/products/akidb-s/README.md#install-and-run)
 from `akidb-s-0.2.1/`. The [Windows build guide](../../products/akidb-s/WINDOWS.md)
 covers MSVC prerequisites and both feature sets.
+
+For the unreleased [managed connection API](../../products/akidb-s/README.md#upgrading-from-021),
+use `products/akidb-s/` from this checkout as a Cargo path dependency.
 
 To test without a Rust toolchain, choose a [diagnostic ZIP](../../products/akidb-s/README.md#platform-coverage).
 Each ZIP includes the native utility, a JSON report, checksums and `RUN.md`.

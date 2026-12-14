@@ -1,6 +1,6 @@
 [package]
 name = "akidb-s"
-version = "0.2.1"
+version = "0.3.0-dev.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "AkiDB embedded SQL preview and engine qualification"
@@ -8,6 +8,23 @@ repository = "https://github.com/defai-digital/akidb"
 publish = false
 
 [workspace]
+
+# Do not build empty MVCC test executables in SQLite-only profiles.
+[[test]]
+name = "checkpoint"
+required-features = ["turso-preview"]
+
+[[test]]
+name = "concurrent"
+required-features = ["turso-preview"]
+
+[[test]]
+name = "foreign_keys"
+required-features = ["turso-preview"]
+
+[[test]]
+name = "managed"
+required-features = ["turso-preview"]
 
 [features]
 default = ["bundled", "turso-preview"]

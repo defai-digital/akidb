@@ -1,23 +1,28 @@
 # AkiDB-S
 
-**0.2.1 Rust preview · AkiDB v2.2.1.** AkiDB-S embeds transactional SQL in
+**Rust developer preview.** AkiDB-S embeds transactional SQL in
 one application process. Open multiple connections to a local file.
 No database service or cloud account is required.
 
-This release adds Windows x64 builds for both backends, fixes WAL selection
-through NTFS short names and handles long snapshot paths and apostrophes.
-It also fixes reopening a database after an [interrupted checkpoint](#interrupted-checkpoints).
-See [platform coverage and downloads](#platform-coverage).
+**This checkout contains 0.3.0-dev.1.** The development API adds
+[managed sessions](#upgrading-from-021), an immediate transaction callback
+and foreign key checks before commit and backup publication. This is an unreleased
+change to the Rust API.
 
-Physical power loss, shared network storage, and writers in
-separate processes remain outside the tested scope. Keep a verified
+**AkiDB v2.2.1 ships 0.2.1.** The [released packages](#platform-coverage)
+include Windows x64 builds and the [interrupted checkpoint fix](#interrupted-checkpoints).
+See the [0.2.1 guide](https://github.com/defai-digital/akidb/blob/v2.2.1/products/akidb-s/README.md)
+for that version's native connection API.
+
+Physical power loss, shared network storage, and simultaneous MVCC access
+from separate processes remain outside the support scope. Keep a verified
 backup of important data.
 
 ## Choose a backend
 
 | Choose | Use it when | Writer behavior | Stock `sqlite3` |
 | --- | --- | --- | --- |
-| `Database::open` | Multiple sessions update independent rows | Turso 0.8.4 MVCC. On schemas with foreign keys, new guards and batches serialize writers by default. | Use `export_sqlite` to produce a separate SQLite file. |
+| `Database::open` | Multiple sessions update independent rows | Turso 0.8.4 MVCC. Foreign keys in the main database serialize managed writers. | Use `export_sqlite` to produce a separate SQLite file. |
 | `akidb_s::open` | Existing SQLite applications and tools must open the working file | Stock SQLite WAL with one active writer | Opens the working database and backups directly. |
 
 Both paths enable foreign keys, `synchronous=FULL`, and a five-second busy
@@ -27,7 +32,8 @@ isolation, recovery, and throughput.
 
 ## Install and run
 
-Download the [0.2.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz)
+To try the managed API, use this checkout's `products/akidb-s/` directory.
+For the released preview, download the [0.2.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz)
 or use `products/akidb-s/` from [AkiDB v2.2.1](https://github.com/defai-digital/akidb/releases/tag/v2.2.1).
 Verify the [source checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz.sha256) before extracting the archive.
 Building the default profile requires Rust, a C compiler, and libclang.
@@ -39,6 +45,9 @@ The examples use a Cargo path dependency and assume your app and the
 use the extracted directory as the path, such as `../akidb-s-0.2.1`.
 
 ### Platform coverage
+
+The downloads and published results below are for 0.2.1. Run the
+[qualification commands](#qualification) against the checkout you use.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
@@ -146,6 +155,64 @@ Disable both defaults to use the platform SQLite library. Add
 substantially increase commit latency. The default keeps the engines'
 normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
+## Upgrading from 0.2.1
+
+The following changes apply to **0.3.0-dev.1**. The pinned engines and
+database formats are unchanged. Back up the database before upgrading.
+
+| 0.2.1 application code | 0.3.0-dev.1 application code |
+| --- | --- |
+| `db.connect().await?` returns `turso::Connection` | It returns `akidb_s::Session`. Use one session per worker. |
+| Helpers and transaction callbacks take `&turso::Connection` | Accept `&akidb_s::Session`. Return owned values from callbacks. |
+| Raw `BEGIN`, `COMMIT` or `ROLLBACK` | Use a guard from `session.transaction().await?` or a database callback. |
+| A statement can keep a driver connection alive after a guard is dropped | Managed statements and cursors borrow the session or guard. Drain or drop the cursor before the next operation. |
+| A native backup can preserve broken references | Both backup APIs reject foreign key violations before publication. Check and repair the source separately. |
+
+Managed sessions accept single SELECT, INSERT, UPDATE and DELETE statements,
+including supported CTEs. Create, alter or drop ordinary schema objects
+outside transaction guards while traffic is paused. Use `execute_batch`
+for parameter-free scripts. It checks the entire script before execution
+and runs standalone writes in one transaction. A failure rolls back that
+script. Inside a guard, a script joins the current transaction. Propagate
+errors to the callback or roll back the guard to undo earlier statements.
+Use `write_batch` for parameterized, retryable DML.
+
+SELECT cursors stream rows and keep the session busy until drained or
+dropped. Use `execute` for writes without result columns. Use `query`,
+`query_row` on a prepared statement, or `write_batch` for `RETURNING`.
+The managed API rejects top-level SELECT, read pragmas and `RETURNING`
+in `execute` and `execute_batch` before running any SQL. It rejects DDL
+and writes without `RETURNING` in `query` and `query_row`. A managed
+`query` with `RETURNING` buffers its rows and completes the write before
+returning the cursor. Limit the result size accordingly.
+
+Standalone `RETURNING` writes reserve the writer with `BEGIN IMMEDIATE`.
+If `query_row` gets no row, the operation returns `QueryReturnedNoRows`
+and rolls back any trigger effects. Use `query` if zero rows should count
+as success, for example with `ON CONFLICT DO NOTHING`. Inside a guard,
+the enclosing transaction controls commit and rollback. Propagate errors
+or roll back explicitly to undo trigger effects.
+
+`prepare_cached` can reuse a compiled program. Each execution gets a fresh
+driver statement so that a busy statement cannot hold open a later write.
+
+The managed API allows selected read-only pragmas such as
+`PRAGMA foreign_keys` and `PRAGMA integrity_check`. It rejects transaction
+control SQL, savepoints, pragma assignments and unsupported statement types,
+including through prepared statements, queries and scripts. Use
+`session.busy_timeout(duration)` to change the timeout.
+
+For trusted engine tools, `db.connect_native().await?` exposes the raw
+`turso::Connection`, including savepoints and checkpoint operations.
+It selects the default transaction behavior at connection time. Reconnect
+after schema changes. Native SQL and driver settings can bypass all managed
+protections. **Never mix native writers with managed writers.** A native
+concurrent insert can race a managed parent deletion and leave an orphan.
+Turso 0.8.4 can also miss references on a serial parent deletion, for
+example when the child key aliases its rowid. A native prepared statement
+that returns a busy error can leave an implicit write open. Reset or drop
+it before issuing more SQL on the connection. Use trusted SQL in both APIs.
+
 ## Transactions and isolation
 
 Share a `Database` handle among workers. Open a connection per session.
@@ -169,53 +236,126 @@ files shorter than the minimum 512-byte page are rejected. Leave journals
 in place and do not move or replace files during use. SQLite retries busy
 errors during the initial WAL transition for up to five seconds.
 
+- `session.transaction().await?` checks the current schema on every begin,
+  including on connections opened before a migration. Use a mutable
+  `Session` and finish the guard with `commit().await` or `rollback().await`.
+  Dropping an unfinished guard or losing track of the transaction state
+  discards the session. Open another one. After an ambiguous commit
+  failure, verify the durable outcome before replaying the operation.
+  If a statement aborts the transaction, the guard rejects further SQL.
 - `write_batch(pairs, max_retries)` takes one INSERT, UPDATE or DELETE per
   `(sql, params)` pair. Use `()` for no parameters. Use
   `akidb_s::turso::IntoParams::into_params` for mixed parameter shapes.
   Supply every parameter. Positional lists extend through the largest
   slot number. Named lists bind each used slot once, with its prefix.
   Repeated placeholders reuse a slot. Bind `Value::Null` explicitly for
-  missing data. Batches reject missing or extra values, duplicate bindings
-  and non-finite floats before execution. Raw connections retain their
+  missing data. Batches and managed sessions reject missing or extra values,
+  duplicate bindings and non-finite floats before execution. Raw connections retain their
   native binding semantics.
   A successful result contains one driver result per statement. With
   `RETURNING` inspect `rows()`, as the pinned driver can report zero
   `rows_affected()` when it returns rows. An UPDATE
   affecting zero rows still succeeds. Use `with_transaction` when the
   application needs to check preconditions before deciding to commit.
+  On `BatchStatementFailed`, the zero-based index identifies the failure.
+  Earlier entries in `results` describe completed statements even though
+  their changes rolled back. Treat `BatchRollbackFailed` as an uncertain
+  outcome and check the database before retrying.
 - The batch retries recognized contention only after the previous transaction
   has ended. Each attempt gets a new connection and snapshot. Zero retries
   returns the first failure. The busy timeout applies inside an attempt
   and does not bound total request time. Keep retryable work free of
   external side effects. `is_contention` classifies the pinned driver's
-  conflict errors.
+  conflict errors. Under sustained contention on the same row, a batch can
+  exhaust its retry limit. Consider `with_immediate_transaction` for
+  those writers and measure latency with the expected load.
 - `db.with_transaction(async |tx| { ... }).await` runs the callback once on
   a fresh session. Return `Ok(value)` to commit or a `turso::Error` to
   abort. The method explicitly finishes the transaction even if a deferred
   constraint fails at commit. Keep all statements, cursors and connection
   handles inside the callback. Do not issue transaction control SQL there.
+  Use the supplied `tx` for every operation in the decision. A nested
+  database callback or `write_batch` opens a separate connection and can
+  wait on the outer transaction's writer lock.
   Cancellation during the callback discards its session. As with any
   interrupted commit, check durable state before retrying if cancellation
   overlaps the commit itself.
-- `connect().await?` returns a native Turso connection. Always call
-  `commit().await` or `rollback().await` on a manual transaction guard.
-  The 0.8.4 driver defers rollback on guard drop. A prepared statement
-  can still read or even commit that transaction. Discard the session and
-  all its statements if a guard was dropped or an operation failed.
-- Native transaction guards, `with_transaction` and `write_batch` use
-  `BEGIN CONCURRENT` on schemas without foreign
-  keys. Writers may commit changes to adjacent rows. Conflicts can also
+- Managed transaction guards, `with_transaction` and `write_batch` use
+  `BEGIN CONCURRENT` on schemas without foreign keys. Writers may commit
+  changes to adjacent rows. Conflicts can also
   occur on index entries. Retry the entire decision on a fresh snapshot.
 - Concurrent mode provides snapshot isolation. Two writers can read the
   same old values and commit changes to different rows, a form of write
-  skew. Serialize writers for cross-row rules, for example by having every
-  participant use `transaction_with_behavior(TransactionBehavior::Immediate)`.
-- When any table declares a foreign key, new sessions and batches use
-  `BEGIN IMMEDIATE` for the entire database. This prevents a concurrent
-  parent deletion and child insertion from leaving an orphan. Finish schema
-  migrations before serving traffic and reconnect workers after a schema
-  change. Explicit transaction SQL or changing driver settings can bypass
-  these defaults.
+  skew. For cross-row rules, use `db.with_immediate_transaction` or
+  `session.transaction_with_behavior(TransactionBehavior::Immediate)`
+  on **every participating writer**. Reserve the writer before reading.
+  After contention, retry the entire decision, including the read. This
+  pattern provides no general serializable isolation guarantee.
+- When any table in `main` declares a foreign key, managed guards, batches
+  and standalone writes use `BEGIN IMMEDIATE` for the entire database. An explicit
+  `TransactionBehavior::Concurrent` request then fails. Finish all
+  outstanding operations before changing the schema and resume traffic
+  only after migrations finish. The schema check and begin are separate
+  operations. Concurrent migrations are unsupported. Only main-schema
+  metadata is cached, keyed by `main.schema_version`. Schema scripts
+  inspect their resulting schema before committing.
+- Managed commits check the final rows of every foreign key in `main`,
+  including implicit and composite primary keys. A violation rolls back
+  the transaction. This scans child tables even for updates to unrelated
+  data. Group related changes in one transaction and measure the cost
+  with your own data. Prefer inserting parents first. Turso 0.8.4 can
+  reject valid child-first writes with deferred keys and partial indexes.
+
+### Parent key updates
+
+Direct updates and deletes on a parent can trigger additional checks
+before the next statement. A failed reference check at this point aborts
+the transaction. Ordinary deferred references are checked at commit.
+Use `ON DELETE RESTRICT` when a parent with children must not be replaced.
+Turso 0.8.4 can miss the transient deletion when a replacement recreates
+the same key. The managed API therefore rejects explicit `REPLACE`,
+`INSERT OR REPLACE` and `UPDATE OR REPLACE` on such parents, even if
+the particular row has no children. Use a regular insert or an UPSERT to
+update an existing parent in place.
+
+```sql
+INSERT INTO parent(id, name) VALUES (?1, ?2)
+ON CONFLICT(id) DO UPDATE SET name = excluded.name
+```
+
+On an `ON DELETE RESTRICT` parent, primary-key and unique constraints
+with `ON CONFLICT REPLACE` are unsupported in managed transactions.
+The same applies to triggers that explicitly delete or replace rows of
+that parent, including temporary triggers. The check treats an unqualified
+target with that name as the parent even when a temporary table shadows it.
+Use distinct names or qualify direct writes to temporary tables with `temp.`.
+Resolve these combinations before migrating.
+Use the SQLite backend when an application depends
+on exact SQLite statement and trigger behavior.
+
+### Reserving a writer for a cross-row decision
+
+For example, keep at least one worker on duty. All writers enforcing the
+rule need to reserve the writer before counting workers. The callback
+runs once and returns whether a row changed.
+
+```rust
+use akidb_s::{turso, Database};
+
+async fn sign_off(db: &Database, id: i64) -> turso::Result<bool> {
+    db.with_immediate_transaction(async |tx| {
+        let row = tx.prepare("SELECT count(*) FROM duty WHERE active = 1")
+            .await?.query_row(()).await?;
+        if row.get::<i64>(0)? <= 1 {
+            return Ok(false);
+        }
+        let changed = tx.execute(
+            "UPDATE duty SET active = 0 WHERE id = ?1 AND active = 1", [id]
+        ).await?;
+        Ok(changed == 1)
+    }).await
+}
+```
 
 ## Migration and recovery
 
@@ -239,6 +379,16 @@ verified, synced and published without overwriting a file. On Unix,
 `Error::DirectorySync` means publication succeeded but the parent directory
 sync failed. Inspect the published file before retrying. Allow space for
 temporary copies. Storage work can block the executor thread.
+
+In 0.3.0-dev.1, SQLite snapshots must pass both `integrity_check` and
+`foreign_key_check`. Turso 0.8.4 does not implement the latter check.
+For an MVCC backup with foreign keys, AkiDB-S converts a private copy of
+the staged backup to SQLite for validation. Allow space for another full
+copy and its journals. The published backup retains its MVCC format. A
+failed reference check or conversion leaves the requested path unused.
+No source rows are repaired. On Unix, exporting to a directory with a
+non-UTF-8 name requires a UTF-8 temporary directory with room for the
+converted file.
 
 An abrupt process exit can leave Turso scratch files in the process
 temporary directory. The qualification runner gives each crash child a
