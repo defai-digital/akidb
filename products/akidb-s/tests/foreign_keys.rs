@@ -391,6 +391,96 @@ fn inherited_replace_checks_trigger_chains_on_the_executing_session() -> Result<
 }
 
 #[test]
+fn inherited_replace_checks_upsert_trigger_chains() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("upsert-trigger-replace.db")).await?;
+        let session = setup(&db, RESTRICTED).await?;
+        session
+            .execute_batch(
+                "CREATE TABLE events(k INTEGER PRIMARY KEY);
+                 CREATE TABLE relay(k INTEGER PRIMARY KEY);
+                 INSERT INTO relay VALUES(1);
+                 CREATE TRIGGER forward AFTER INSERT ON events BEGIN
+                     INSERT INTO relay VALUES(NEW.k)
+                     ON CONFLICT(k) DO UPDATE SET k=excluded.k;
+                 END;
+                 CREATE TRIGGER add_parent AFTER UPDATE ON relay BEGIN
+                     INSERT INTO parent VALUES(NEW.k,'changed');
+                 END;",
+            )
+            .await?;
+        let result = session
+            .execute("INSERT OR REPLACE INTO events VALUES(1)", ())
+            .await;
+        assert!(matches!(result, Err(turso::Error::Misuse(_))), "{result:?}");
+        assert_eq!(number(&session, "SELECT count(*) FROM events").await?, 0);
+        assert_eq!(
+            number(&session, "SELECT id FROM parent WHERE name='one'").await?,
+            1
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn do_nothing_upserts_are_not_restricted_parent_updates() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("deferred-do-nothing.db")).await?;
+        let session = db.connect().await?;
+        session
+            .execute("CREATE TABLE parent(id INTEGER PRIMARY KEY)", ())
+            .await?;
+        session
+            .execute_batch(
+                "CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent(id)
+                     ON UPDATE RESTRICT DEFERRABLE INITIALLY DEFERRED);
+                 CREATE TRIGGER ensure_parent AFTER INSERT ON child BEGIN
+                     INSERT INTO parent(id) VALUES(NEW.id) ON CONFLICT(id) DO NOTHING;
+                 END;
+                 INSERT INTO parent VALUES(1);
+                 INSERT INTO child VALUES(1);",
+            )
+            .await?;
+        assert_eq!(number(&session, "SELECT count(*) FROM parent").await?, 1);
+        assert_eq!(number(&session, ORPHANS).await?, 0);
+        Ok(())
+    })
+}
+
+#[test]
+fn do_nothing_upserts_do_not_follow_update_triggers() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("do-nothing-trigger-replace.db")).await?;
+        let session = setup(&db, RESTRICTED).await?;
+        session
+            .execute_batch(
+                "CREATE TABLE events(k INTEGER PRIMARY KEY);
+                 CREATE TABLE relay(k INTEGER PRIMARY KEY);
+                 INSERT INTO relay VALUES(1);
+                 CREATE TRIGGER forward AFTER INSERT ON events BEGIN
+                     INSERT INTO relay VALUES(NEW.k) ON CONFLICT(k) DO NOTHING;
+                 END;
+                 CREATE TRIGGER add_parent AFTER UPDATE ON relay BEGIN
+                     INSERT INTO parent VALUES(NEW.k,'changed');
+                 END;",
+            )
+            .await?;
+        session
+            .execute("INSERT OR REPLACE INTO events VALUES(1)", ())
+            .await?;
+        assert_eq!(number(&session, "SELECT count(*) FROM events").await?, 1);
+        assert_eq!(
+            number(&session, "SELECT id FROM parent WHERE name='one'").await?,
+            1
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn trigger_writes_cannot_break_either_reference_to_the_same_parent() -> Result<()> {
     block_on(async {
         let dir = tempfile::tempdir()?;
@@ -423,6 +513,237 @@ fn trigger_writes_cannot_break_either_reference_to_the_same_parent() -> Result<(
         assert_eq!(number(&session, "SELECT count(*) FROM actions").await?, 1);
         assert_eq!(number(&session, "SELECT sum(id) FROM parent").await?, 3);
         db.export_sqlite(dir.path().join("verified.sqlite")).await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn trigger_deletion_cannot_be_repaired_after_an_immediate_check() -> Result<()> {
+    block_on(async {
+        for batch in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("trigger-timing.db")).await?;
+            let session = setup(&db, ROWID).await?;
+            session
+                .execute_batch(
+                    "CREATE TABLE actions(key INTEGER);
+                     CREATE TRIGGER remove_parent AFTER INSERT ON actions BEGIN
+                         DELETE FROM parent WHERE id=NEW.key;
+                     END;",
+                )
+                .await?;
+            let remove = "INSERT INTO actions VALUES(1)";
+            let restore = "INSERT INTO parent VALUES(1,'restored')";
+            let result = if batch {
+                db.write_batch([(remove, ()), (restore, ())], 0)
+                    .await
+                    .map(|_| ())
+            } else {
+                session.execute_batch(format!("{remove}; {restore}")).await
+            };
+            let constraint = match &result {
+                Err(turso::Error::Constraint(_)) => true,
+                Err(turso::Error::BatchStatementFailed { error, .. }) => {
+                    matches!(error.as_ref(), turso::Error::Constraint(_))
+                }
+                _ => false,
+            };
+            assert!(constraint, "batch={batch}: {result:?}");
+            assert_eq!(number(&session, "SELECT count(*) FROM actions").await?, 0);
+            assert_eq!(
+                number(&session, "SELECT id FROM parent WHERE id=1").await?,
+                1
+            );
+            assert_eq!(number(&session, ORPHANS).await?, 0);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn deferred_restrict_rejects_implicit_parent_replace() -> Result<()> {
+    block_on(async {
+        for batch in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("deferred-implicit-replace.db")).await?;
+            db.connect_native()
+                .await?
+                .execute_batch(
+                    "CREATE TABLE parent(id INTEGER PRIMARY KEY,
+                        name TEXT UNIQUE ON CONFLICT REPLACE);
+                     CREATE TABLE child(id INTEGER REFERENCES parent(id)
+                         ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED);
+                     INSERT INTO parent VALUES(1,'one');
+                     INSERT INTO child VALUES(1);",
+                )
+                .await?;
+            let session = db.connect().await?;
+            let replace = "INSERT INTO parent VALUES(2,'one')";
+            let restore = "INSERT INTO parent VALUES(1,'restored')";
+            let result = if batch {
+                db.write_batch([(replace, ()), (restore, ())], 0)
+                    .await
+                    .map(|_| ())
+            } else {
+                session.execute_batch(format!("{replace}; {restore}")).await
+            };
+            let rejected = match &result {
+                Err(turso::Error::Constraint(_) | turso::Error::Misuse(_)) => true,
+                Err(turso::Error::BatchStatementFailed { error, .. }) => {
+                    matches!(error.as_ref(), turso::Error::Constraint(_))
+                }
+                _ => false,
+            };
+            assert!(rejected, "batch={batch}: {result:?}");
+            assert_eq!(number(&session, "SELECT id FROM parent").await?, 1);
+            assert_eq!(number(&session, ORPHANS).await?, 0);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn plain_parent_inserts_do_not_run_deferred_delete_checks() -> Result<()> {
+    block_on(async {
+        for batch in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("deferred-parent-insert.db")).await?;
+            let session = setup(
+                &db,
+                "CREATE TABLE child(id INTEGER REFERENCES parent(id)
+                    ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED)",
+            )
+            .await?;
+            let writes = [
+                "INSERT INTO child VALUES(3)",
+                "INSERT INTO parent VALUES(4,'other')",
+                "INSERT INTO parent VALUES(3,'three')",
+            ];
+            if batch {
+                db.write_batch(writes.map(|sql| (sql, ())), 0).await?;
+            } else {
+                session.execute_batch(writes.join(";")).await?;
+            }
+            assert_eq!(number(&session, "SELECT count(*) FROM parent").await?, 4);
+            assert_eq!(number(&session, "SELECT count(*) FROM child").await?, 2);
+            assert_eq!(number(&session, ORPHANS).await?, 0);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn trigger_update_cannot_defer_a_restrict_check() -> Result<()> {
+    block_on(async {
+        for trigger in [
+            "UPDATE parent SET id=2 WHERE id=1;",
+            "INSERT INTO parent VALUES(1) ON CONFLICT(id) DO UPDATE SET id=2;",
+        ] {
+            for batch in [false, true] {
+                let dir = tempfile::tempdir()?;
+                let db = Database::open(dir.path().join("trigger-update-restrict.db")).await?;
+                db.connect_native()
+                    .await?
+                    .execute_batch(format!(
+                        "CREATE TABLE parent(id INTEGER PRIMARY KEY);
+                         CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent(id)
+                             ON UPDATE RESTRICT DEFERRABLE INITIALLY DEFERRED);
+                         CREATE TABLE events(k INTEGER PRIMARY KEY);
+                         CREATE TRIGGER change_parent AFTER INSERT ON events BEGIN {trigger} END;
+                         INSERT INTO parent VALUES(1);
+                         INSERT INTO child VALUES(1);"
+                    ))
+                    .await?;
+                let session = db.connect().await?;
+                let change = "INSERT INTO events VALUES(1)";
+                let restore = "INSERT INTO parent VALUES(1)";
+                let result = if batch {
+                    db.write_batch([(change, ()), (restore, ())], 0)
+                        .await
+                        .map(|_| ())
+                } else {
+                    session.execute_batch(format!("{change}; {restore}")).await
+                };
+                assert!(
+                    matches!(result, Err(turso::Error::Misuse(_))),
+                    "trigger={trigger} batch={batch}: {result:?}"
+                );
+                assert_eq!(number(&session, "SELECT count(*) FROM events").await?, 0);
+                assert_eq!(number(&session, "SELECT id FROM parent").await?, 1);
+                assert_eq!(number(&session, ORPHANS).await?, 0);
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn immediate_child_write_cannot_be_repaired_by_a_later_statement() -> Result<()> {
+    block_on(async {
+        for batch in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("child-timing.db")).await?;
+            let session = setup(&db, ROWID).await?;
+            let insert = "INSERT INTO child VALUES(404)";
+            let remove = "DELETE FROM child WHERE id=404";
+            let result = if batch {
+                db.write_batch([(insert, ()), (remove, ())], 0)
+                    .await
+                    .map(|_| ())
+            } else {
+                session.execute_batch(format!("{insert}; {remove}")).await
+            };
+            let constraint = match &result {
+                Err(turso::Error::Constraint(_)) => true,
+                Err(turso::Error::BatchStatementFailed { error, .. }) => {
+                    matches!(error.as_ref(), turso::Error::Constraint(_))
+                }
+                _ => false,
+            };
+            assert!(constraint, "batch={batch}: {result:?}");
+            assert_eq!(number(&session, "SELECT count(*) FROM child").await?, 1);
+            assert_eq!(number(&session, ORPHANS).await?, 0);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn implicit_replace_cannot_be_repaired_after_an_immediate_check() -> Result<()> {
+    block_on(async {
+        for batch in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("implicit-replace-timing.db")).await?;
+            let session = db.connect().await?;
+            session
+                .execute_batch(
+                    "CREATE TABLE parent(id INTEGER PRIMARY KEY,
+                        name TEXT UNIQUE ON CONFLICT REPLACE);
+                     CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent(id));
+                     INSERT INTO parent VALUES(1,'one');
+                     INSERT INTO child VALUES(1);",
+                )
+                .await?;
+            let replace = "INSERT INTO parent VALUES(2,'one')";
+            let restore = "INSERT INTO parent VALUES(1,'restored')";
+            let result = if batch {
+                db.write_batch([(replace, ()), (restore, ())], 0)
+                    .await
+                    .map(|_| ())
+            } else {
+                session.execute_batch(format!("{replace}; {restore}")).await
+            };
+            let constraint = match &result {
+                Err(turso::Error::Constraint(_)) => true,
+                Err(turso::Error::BatchStatementFailed { error, .. }) => {
+                    matches!(error.as_ref(), turso::Error::Constraint(_))
+                }
+                _ => false,
+            };
+            assert!(constraint, "batch={batch}: {result:?}");
+            assert_eq!(number(&session, "SELECT id FROM parent").await?, 1);
+            assert_eq!(number(&session, ORPHANS).await?, 0);
+        }
         Ok(())
     })
 }
@@ -609,6 +930,28 @@ fn existing_composite_reference_checks_each_parent_collation() -> Result<()> {
             .await?;
         session.execute(insert, ()).await?;
         assert_eq!(number(&session, "SELECT count(*) FROM links").await?, 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn unrelated_expression_indexes_do_not_break_reference_checks() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("expression-index.db")).await?;
+        let session = db.connect().await?;
+        session
+            .execute_batch(
+                "CREATE TABLE parent(id INTEGER PRIMARY KEY, label TEXT);
+                 CREATE UNIQUE INDEX normalized_label ON parent(lower(label));
+                 CREATE TABLE child(owner INTEGER REFERENCES parent(id));
+                 INSERT INTO parent VALUES(1,'North');
+                 INSERT INTO child VALUES(1);",
+            )
+            .await?;
+        assert!(session.execute("DELETE FROM parent", ()).await.is_err());
+        assert_eq!(number(&session, "SELECT count(*) FROM parent").await?, 1);
+        db.export_sqlite(dir.path().join("verified.sqlite")).await?;
         Ok(())
     })
 }

@@ -8,7 +8,7 @@ use turso::{Connection, Error, Result};
 use turso_parser::{
     ast::{
         Cmd, ColumnConstraint, CreateTableBody, DeferSubclause, InitDeferredPred, InsertBody, Name,
-        ResolveType, Stmt, TableConstraint, TriggerCmd, TriggerEvent,
+        ResolveType, Stmt, TableConstraint, TriggerCmd, TriggerEvent, Upsert, UpsertDo,
     },
     parser::Parser,
 };
@@ -53,6 +53,8 @@ pub(crate) struct ForeignKeys(Arc<[Check]>);
 struct Check {
     sql: String,
     parent: String,
+    immediate: bool,
+    restrict_update: bool,
     restrict_delete: bool,
     check_update: bool,
     check_delete: bool,
@@ -139,6 +141,8 @@ impl ForeignKeys {
                 checks.push(Check {
                     sql: key.check_sql(connection, &table, parent_sql).await?,
                     parent: key.parent,
+                    immediate: !deferred,
+                    restrict_update: key.restrict_update,
                     restrict_delete: key.restrict_delete,
                     check_update: !deferred || key.restrict_update,
                     check_delete: !deferred || key.restrict_delete,
@@ -152,7 +156,7 @@ impl ForeignKeys {
     // alias, partial index, or differing affinity or collation. Scan every
     // declared reference before allowing COMMIT on this connection.
     pub(crate) async fn verify(&self, connection: &Connection) -> Result<()> {
-        self.check_replace_sources(connection).await?;
+        self.check_restricted_writes(connection).await?;
         for check in self.0.iter() {
             check.verify(connection).await?;
         }
@@ -165,10 +169,20 @@ impl ForeignKeys {
             .any(|c| c.restrict_delete && c.parent.eq_ignore_ascii_case(name))
     }
 
-    // A parent can be replaced without a top-level REPLACE. Check the
-    // session's own triggers too, as a temp trigger can target a main table.
-    async fn check_replace_sources(&self, connection: &Connection) -> Result<()> {
-        if !self.0.iter().any(|c| c.restrict_delete) {
+    fn defers_restrict_update(&self, name: &str) -> bool {
+        self.0
+            .iter()
+            .any(|c| c.restrict_update && !c.immediate && c.parent.eq_ignore_ascii_case(name))
+    }
+
+    // Check the session's own triggers too, as a temp trigger can target a
+    // main table. RESTRICT applies at statement end even when its key is deferred.
+    async fn check_restricted_writes(&self, connection: &Connection) -> Result<()> {
+        if !self
+            .0
+            .iter()
+            .any(|c| c.restrict_delete || (c.restrict_update && !c.immediate))
+        {
             return Ok(());
         }
         let mut rows = connection
@@ -179,8 +193,11 @@ impl ForeignKeys {
             )
             .await?;
         while let Some(row) = rows.next().await? {
-            if row.get::<String>(0)? == "table" && !self.restricts_delete(&row.get::<String>(1)?) {
-                continue;
+            if row.get::<String>(0)? == "table" {
+                let name = row.get::<String>(1)?;
+                if !self.restricts_delete(&name) {
+                    continue;
+                }
             }
             let sql = row.get::<String>(2)?;
             let unsafe_action = match parse_statement(&sql)? {
@@ -216,17 +233,29 @@ impl ForeignKeys {
                 }
                 Stmt::CreateTrigger { commands, .. } => {
                     commands.iter().any(|command| match command {
-                        TriggerCmd::Delete { tbl_name, .. }
-                        | TriggerCmd::Insert {
-                            tbl_name,
-                            or_conflict: Some(ResolveType::Replace),
-                            ..
+                        TriggerCmd::Delete { tbl_name, .. } => {
+                            self.restricts_delete(tbl_name.as_str())
                         }
-                        | TriggerCmd::Update {
+                        TriggerCmd::Insert {
                             tbl_name,
-                            or_conflict: Some(ResolveType::Replace),
+                            or_conflict,
+                            upsert,
                             ..
-                        } => self.restricts_delete(tbl_name.as_str()),
+                        } => {
+                            (*or_conflict == Some(ResolveType::Replace)
+                                && self.restricts_delete(tbl_name.as_str()))
+                                || (upsert_updates(upsert)
+                                    && self.defers_restrict_update(tbl_name.as_str()))
+                        }
+                        TriggerCmd::Update {
+                            tbl_name,
+                            or_conflict,
+                            ..
+                        } => {
+                            self.defers_restrict_update(tbl_name.as_str())
+                                || (*or_conflict == Some(ResolveType::Replace)
+                                    && self.restricts_delete(tbl_name.as_str()))
+                        }
                         _ => false,
                     })
                 }
@@ -234,7 +263,7 @@ impl ForeignKeys {
             };
             if unsafe_action {
                 return Err(Error::Misuse(
-                    "ON DELETE RESTRICT does not support parent REPLACE defaults or triggers deleting or replacing the parent".into()
+                    "ON DELETE or UPDATE RESTRICT does not support parent REPLACE defaults or triggers deleting, replacing or updating the parent".into()
                 ));
             }
         }
@@ -276,12 +305,17 @@ impl ForeignKeys {
             let source = (tbl_name.name.as_str().to_ascii_lowercase(), on);
             let writes = triggers.entry(source).or_default();
             for command in commands {
-                let (target, action) = match command {
-                    TriggerCmd::Insert { tbl_name, .. } => (tbl_name, TriggerWrite::Insert),
-                    TriggerCmd::Update { tbl_name, .. } => (tbl_name, TriggerWrite::Update),
+                let (target, action, upsert) = match command {
+                    TriggerCmd::Insert {
+                        tbl_name, upsert, ..
+                    } => (tbl_name, TriggerWrite::Insert, upsert_updates(&upsert)),
+                    TriggerCmd::Update { tbl_name, .. } => (tbl_name, TriggerWrite::Update, false),
                     _ => continue,
                 };
                 writes.push((target.as_str().to_ascii_lowercase(), action));
+                if upsert {
+                    writes.push((target.as_str().to_ascii_lowercase(), TriggerWrite::Update));
+                }
             }
         }
 
@@ -304,15 +338,17 @@ impl ForeignKeys {
         self.0.iter().any(|c| c.check_update || c.check_delete)
     }
 
-    // A later statement could recreate a removed parent key. Check direct
-    // parent mutations with immediate constraints before the next statement.
+    // A later statement could recreate a removed parent key. Check every
+    // ordinary immediate reference after each write, including trigger effects.
+    // Deferred RESTRICT constraints need checks only for direct parent mutations.
     async fn restrictions(&self, connection: &Connection, stmt: &Stmt) -> Result<Vec<&Check>> {
-        let (target, replace, update) = match stmt {
-            Stmt::Delete { tbl_name, .. } => (tbl_name, false, false),
+        let (target, replace, update, delete) = match stmt {
+            Stmt::Delete { tbl_name, .. } => (tbl_name, false, false, true),
             Stmt::Update(u) => (
                 &u.tbl_name,
                 u.or_conflict == Some(ResolveType::Replace),
                 true,
+                false,
             ),
             Stmt::Insert {
                 tbl_name,
@@ -321,30 +357,40 @@ impl ForeignKeys {
                 ..
             } => {
                 let replace = *or_conflict == Some(ResolveType::Replace);
-                if !replace && !matches!(body, InsertBody::Select(_, Some(_))) {
-                    return Ok(Vec::new());
-                }
-                (tbl_name, replace, true)
+                let update = match body {
+                    InsertBody::Select(_, upsert) => upsert_updates(upsert),
+                    _ => false,
+                };
+                (tbl_name, replace, update, false)
             }
             _ => return Ok(Vec::new()),
         };
         if replace && self.0.iter().any(|c| c.restrict_delete) {
-            let event = if matches!(stmt, Stmt::Insert { .. }) {
+            let insert = matches!(stmt, Stmt::Insert { .. });
+            let event = if insert {
                 TriggerWrite::Insert
             } else {
                 TriggerWrite::Update
             };
             self.check_inherited_replace(connection, target.name.as_str(), event)
                 .await?;
+            if insert && update {
+                self.check_inherited_replace(
+                    connection,
+                    target.name.as_str(),
+                    TriggerWrite::Update,
+                )
+                .await?;
+            }
         }
+        let mut checks: Vec<_> = self.0.iter().filter(|check| check.immediate).collect();
         if target
             .db_name
             .as_ref()
             .is_some_and(|db| !db.as_str().eq_ignore_ascii_case("main"))
         {
-            return Ok(Vec::new());
+            return Ok(checks);
         }
-        let mut checks = Vec::new();
         for check in self
             .0
             .iter()
@@ -357,9 +403,8 @@ impl ForeignKeys {
                     "REPLACE on a parent with ON DELETE RESTRICT is unsupported, use UPSERT".into(),
                 ));
             }
-            if (update && check.check_update)
-                || (!update && check.check_delete)
-                || (replace && check.check_delete)
+            if !check.immediate
+                && ((update && check.check_update) || ((delete || replace) && check.check_delete))
             {
                 checks.push(check);
             }
@@ -406,7 +451,7 @@ impl ForeignKeys {
                         Some(current) => current,
                         None => {
                             let current = keys.insert(Self::read(connection).await?);
-                            current.check_replace_sources(connection).await?;
+                            current.check_restricted_writes(connection).await?;
                             current
                         }
                     };
@@ -422,6 +467,17 @@ impl ForeignKeys {
         }
         Ok(())
     }
+}
+
+fn upsert_updates(upsert: &Option<Box<Upsert>>) -> bool {
+    let mut current = upsert.as_deref();
+    while let Some(clause) = current {
+        if matches!(&clause.do_clause, UpsertDo::Set { .. }) {
+            return true;
+        }
+        current = clause.next.as_deref();
+    }
+    false
 }
 
 fn parse_statement(sql: &str) -> Result<Stmt> {

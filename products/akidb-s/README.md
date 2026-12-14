@@ -308,10 +308,12 @@ errors during the initial WAL transition for up to five seconds.
 
 ### Parent key updates
 
-Direct updates and deletes on a parent can trigger additional checks
-before the next statement. A failed reference check at this point aborts
-the transaction. Ordinary deferred references are checked at commit.
-Use `ON DELETE RESTRICT` when a parent with children must not be replaced.
+Every managed write checks ordinary immediate foreign keys before the next
+statement, including trigger effects and implicit constraint `REPLACE`. A
+failed reference check at this point aborts the transaction, so a later
+statement cannot recreate a parent key to hide the violation. Ordinary
+deferred references are checked at commit. Use `ON DELETE RESTRICT` when a
+parent with children must not be replaced.
 Turso 0.8.4 can miss the transient deletion when a replacement recreates
 the same key. The managed API therefore rejects explicit `REPLACE`,
 `INSERT OR REPLACE` and `UPDATE OR REPLACE` on such parents, even if
@@ -326,8 +328,10 @@ ON CONFLICT(id) DO UPDATE SET name = excluded.name
 On an `ON DELETE RESTRICT` parent, primary-key and unique constraints
 with `ON CONFLICT REPLACE` are unsupported in managed transactions.
 The same applies to triggers that explicitly delete or replace rows of
-that parent, including temporary triggers. The check treats an unqualified
-target with that name as the parent even when a temporary table shadows it.
+that parent, including temporary triggers. On a deferred `ON UPDATE RESTRICT`
+parent, triggers that update the parent directly or through UPSERT `DO UPDATE`
+are also unsupported. The check treats an unqualified target with that name as the
+parent even when a temporary table shadows it.
 Use distinct names or qualify direct writes to temporary tables with `temp.`.
 Resolve these combinations before migrating.
 Use the SQLite backend when an application depends
