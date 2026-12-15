@@ -1,10 +1,10 @@
 # AkiDB-S on Windows x64
 
-AkiDB-S 0.2.1 runs in one application process with multiple connections
-on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz)
-for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip)
+AkiDB-S 0.3.0 Public Beta runs in one application process with multiple connections
+on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz)
+for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip)
 to check a machine without building Rust. The ZIP contains an unsigned
-MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip.sha256) before extraction.
+MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip.sha256) before extraction.
 
 For the ZIP, put stock `sqlite3.exe` on `PATH` and run the following
 commands from the extracted directory in PowerShell.
@@ -19,9 +19,9 @@ expects that CLI to reject a native MVCC file and read the SQLite export.
 See `RUN.md` for the recovery commands. The included `qualification.json`
 records five cycles per phase at minimum for both engines in the default build.
 
-## Development checkout
+## Long paths in 0.3.0
 
-The [0.3.0-dev.1 connection API](README.md#upgrading-from-021) also
+The [0.3.0 connection API](README.md#upgrading-from-021) also
 resolves the final destination of every snapshot on Windows. The 0.2.1
 staging directory could exceed the legacy Win32 path limit while the
 final rename still failed for a long destination. On Windows 11 with
@@ -39,7 +39,7 @@ SQLite-only build omits this dependency.
 
 For the functional checks, put Python 3.9 or later and stock x64
 `sqlite3.exe` on `PATH`. From `products/akidb-s/` or the extracted
-`akidb-s-0.2.1/` directory, run the following in PowerShell.
+`akidb-s-0.3.0/` directory, run the following in PowerShell.
 Choose `default` for both engines or `bundled` for SQLite alone.
 
 ```powershell

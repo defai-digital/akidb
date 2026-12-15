@@ -1,16 +1,15 @@
 # AkiDB-S macOS qualification
 
-**AkiDB-S 0.2.1 Rust preview · AkiDB v2.2.1.** The Apple Silicon checks
-cover transactional SQL, concurrent writes, backup, migration and recovery
-in one application process. For the earlier release's measurements and
-four archived reports, see the [v2.1.0 record](https://github.com/defai-digital/akidb/blob/v2.1.0/products/akidb-s/MACOS.md).
+**AkiDB-S 0.3.0 Public Beta · AkiDB v2.3.0.** The [Apple Silicon package](#ci-and-distribution-builds)
+includes the default dual-engine utility and the results for that binary.
+The [qualification script](scripts/qualify-macos.py) also tests the
+[managed API](README.md#upgrading-from-021), parent and child integrity,
+backups and access from a second process.
 
-For the unreleased [0.3.0-dev.1 API](README.md#upgrading-from-021), run
-the [qualification script](scripts/qualify-macos.py) from this checkout.
-It also requires managed-session, parent and child integrity, backup and
-separate-process open checks. The historical measurements below apply to 0.2.1.
+## Local APFS runs for 0.2.1
 
-## Local APFS runs
+These historical figures apply to v2.2.1. See also the
+[v2.1.0 record](https://github.com/defai-digital/akidb/blob/v2.1.0/products/akidb-s/MACOS.md).
 
 The two M5 Max runs used the same eight release executables. Each binary's SHA-256,
 test inventory and configuration matched across the two filesystems.
@@ -43,7 +42,7 @@ confirmed 14,400 committed writes and 1,200 reads.
 ## CI and distribution builds
 
 The macOS 26 CI job runs the full eight-profile suite with at least three
-cycles per engine and recovery phase. The [Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-macos-arm64.zip)
+cycles per engine and recovery phase. The [Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip)
 ships a separate build of the default dual-engine utility. Its
 `qualification.json` ties the executable hash and Git revision to the
 probe results, four recovery phases and concurrent workloads. It uses
@@ -56,12 +55,12 @@ stock SQLite CLI. To embed the library, use the [Rust source](README.md#install-
 
 ## Scope
 
-The subject is the AkiDB-S 0.2.1 Rust preview for a single process with
+The checks cover AkiDB-S in a single process with
 multiple connections on a local Mac. The two backends are SQLite WAL and
 the embedded Turso 0.8.4 MVCC engine. The checks exercise database files
 owned by the application. They make no network or cloud database calls.
 
-| Local environment | Recorded on 2026-12-13 UTC |
+| Local environment for 0.2.1 | Recorded on 2026-12-13 UTC |
 | --- | --- |
 | Runtime | macOS 27.2.1 build 26B131, Apple M5 Max, native arm64 |
 | Tools | Xcode 27.2, SDK 27.2, rustc 1.100.1, `aarch64-apple-darwin` |
@@ -78,7 +77,7 @@ Apple notarization remain outside this qualification.
 
 On an Apple Silicon Mac with Rust, Xcode command line tools, libclang, and
 Python 3.9 or newer, start in the AkiDB-S package directory. This is
-`products/akidb-s/` in the repository or the extracted `akidb-s-0.2.1/`.
+`products/akidb-s/` in the repository or the extracted `akidb-s-0.3.0/`.
 
 ```sh
 python3 scripts/qualify-macos.py --cycles 20

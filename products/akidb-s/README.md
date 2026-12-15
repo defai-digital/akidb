@@ -1,18 +1,18 @@
 # AkiDB-S
 
-**Rust developer preview.** AkiDB-S embeds transactional SQL in
-one application process. Open multiple connections to a local file.
-No database service or cloud account is required.
+**0.3.0 Public Beta · [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0).**
+Embed transactional SQL in a Rust application. Open multiple connections
+to a local file in one process. No database service or cloud account is required.
 
-**This checkout contains 0.3.0-dev.1.** The development API adds
-[managed sessions](#upgrading-from-021), an immediate transaction callback
-and foreign key checks before commit and backup publication. This is an unreleased
-change to the Rust API.
+The Turso backend introduces [managed sessions](#upgrading-from-021),
+an immediate transaction callback and foreign key checks before commit
+and backup publication. Applications using the [0.2.1 native API](https://github.com/defai-digital/akidb/blob/v2.2.1/products/akidb-s/README.md)
+need a source change. The database formats are unchanged.
 
-**AkiDB v2.2.1 ships 0.2.1.** The [released packages](#platform-coverage)
-include Windows x64 builds and the [interrupted checkpoint fix](#interrupted-checkpoints).
-See the [0.2.1 guide](https://github.com/defai-digital/akidb/blob/v2.2.1/products/akidb-s/README.md)
-for that version's native connection API.
+Use the beta to evaluate real application workloads and test upgrades.
+Foreign keys serialize managed writers across the database. Immediate
+checks can scan child tables after each write, including writes to unrelated
+tables. [Measure the cost](QUALIFICATION.md#managed-foreign-keys-in-030) before rollout.
 
 Physical power loss, shared network storage, and simultaneous MVCC access
 from separate processes remain outside the support scope. Keep a verified
@@ -32,28 +32,27 @@ isolation, recovery, and throughput.
 
 ## Install and run
 
-To try the managed API, use this checkout's `products/akidb-s/` directory.
-For the released preview, download the [0.2.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz)
-or use `products/akidb-s/` from [AkiDB v2.2.1](https://github.com/defai-digital/akidb/releases/tag/v2.2.1).
-Verify the [source checksum](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-source.tar.gz.sha256) before extracting the archive.
+Download the [0.3.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz)
+or use `products/akidb-s/` from [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0).
+Verify the [source checksum](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz.sha256) before extracting the archive.
 Building the default profile requires Rust, a C compiler, and libclang.
 Run `cargo test --locked` in the directory containing the package's
 `Cargo.toml`.
 
 The examples use a Cargo path dependency and assume your app and the
 `akidb` checkout are sibling directories. For the standalone archive,
-use the extracted directory as the path, such as `../akidb-s-0.2.1`.
+use the extracted directory as the path, such as `../akidb-s-0.3.0`.
 
 ### Platform coverage
 
-The downloads and published results below are for 0.2.1. Run the
+The downloads below contain 0.3.0. Historical measurements identify their versions. Run the
 [qualification commands](#qualification) against the checkout you use.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
-| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-macos-arm64.zip.sha256) |
-| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.2.1/akidb-s-0.2.1-linux-amd64.zip.sha256) |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
 checksums and `qualification.json` for that binary. Put stock `sqlite3`
@@ -77,7 +76,7 @@ Store data and backups in private local directories with appropriate ACLs.
 
 ### Concurrent writes with Turso
 
-The default build enables `bundled` and `turso-preview`. The example uses
+The default build keeps the existing `bundled` and `turso-preview` feature names. The example uses
 `futures-executor` to drive the async API. It transfers 15 between two
 accounts, takes a native backup, and reads the exported balance with SQLite.
 
@@ -157,10 +156,10 @@ normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
 ## Upgrading from 0.2.1
 
-The following changes apply to **0.3.0-dev.1**. The pinned engines and
+The following changes apply to **0.3.0**. The pinned engines and
 database formats are unchanged. Back up the database before upgrading.
 
-| 0.2.1 application code | 0.3.0-dev.1 application code |
+| 0.2.1 application code | 0.3.0 application code |
 | --- | --- |
 | `db.connect().await?` returns `turso::Connection` | It returns `akidb_s::Session`. Use one session per worker. |
 | Helpers and transaction callbacks take `&turso::Connection` | Accept `&akidb_s::Session`. Return owned values from callbacks. |
@@ -384,7 +383,7 @@ verified, synced and published without overwriting a file. On Unix,
 sync failed. Inspect the published file before retrying. Allow space for
 temporary copies. Storage work can block the executor thread.
 
-In 0.3.0-dev.1, SQLite snapshots must pass both `integrity_check` and
+In 0.3.0, SQLite snapshots must pass both `integrity_check` and
 `foreign_key_check`. Turso 0.8.4 does not implement the latter check.
 For an MVCC backup with foreign keys, AkiDB-S converts a private copy of
 the staged backup to SQLite for validation. Allow space for another full
@@ -446,7 +445,7 @@ Turso MVCC and SQLite WAL. SQLite BEGIN CONCURRENT and HC-tree are
 comparison builds only.
 
 This package has its own Cargo workspace and lockfile. Start in
-`products/akidb-s/` or the extracted `akidb-s-0.2.1/` directory with
+`products/akidb-s/` or the extracted `akidb-s-0.3.0/` directory with
 `sqlite3` on the search path. Each probe records the stock tool's
 result in JSON. For Turso, the expected
 `stock_sqlite_tool.status` is `failed` on a native file, and

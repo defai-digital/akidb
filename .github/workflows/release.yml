@@ -225,16 +225,22 @@ jobs:
           {
             echo "## AkiDB ${TAG}"
             echo
-            echo "AkiDB-R retrieves cited context for agents. AkiDB-A adds DuckDB rollups for AX BI. The AkiDB-S Rust preview embeds transactional SQL with Turso MVCC or SQLite WAL."
+            echo "AkiDB-R retrieves cited context for agents. AkiDB-A adds DuckDB rollups for AX BI. AkiDB-S embeds transactional SQL in Rust applications with Turso MVCC or SQLite WAL."
             echo
             sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s"
             assets="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
             sql="akidb-s-${SQL_VERSION}"
-            echo "### AkiDB-S ${SQL_VERSION} Rust preview"
+            echo "### AkiDB-S ${SQL_VERSION} Public Beta"
             echo
-            echo "[Download the Rust source](${assets}/${sql}-source.tar.gz) · [Rust guide](${sql_guide}/README.md) · [Windows x64](${sql_guide}/WINDOWS.md) · [Apple Silicon](${sql_guide}/MACOS.md)"
+            echo "[Download the Rust source](${assets}/${sql}-source.tar.gz) · [SHA-256](${assets}/${sql}-source.tar.gz.sha256) · [Rust guide](${sql_guide}/README.md) · [Windows x64](${sql_guide}/WINDOWS.md) · [Apple Silicon](${sql_guide}/MACOS.md)"
             echo
-            echo "Use the Rust package to embed SQL in one application process with multiple connections. Each diagnostics ZIP includes a test utility for disposable databases, its results and instructions in \`RUN.md\`."
+            echo "Back up your database before upgrading. [Moving from 0.2.1](${sql_guide}/README.md#upgrading-from-021) requires adapting Turso callers to managed sessions. The file formats are unchanged."
+            echo
+            echo "Managed sessions check the schema at transaction start, guard transaction control and check foreign keys on writes and backups. Foreign keys serialize managed writers. [Measure scan costs](${sql_guide}/QUALIFICATION.md#managed-foreign-keys-in-030) on your own data, including writes to unrelated tables."
+            echo
+            echo "Use local storage. Simultaneous MVCC access from multiple processes, network storage and physical power loss are outside the beta's qualification."
+            echo
+            echo "Use the Rust package to embed SQL in one application process with multiple connections. Each diagnostics ZIP includes a test utility for disposable databases, its results and instructions in \`RUN.md\`. Install the stock sqlite3 CLI before running it. The Windows binary is unsigned. The macOS binary has an ad hoc signature and no notarization."
             echo
             echo "| Diagnostic utility | Download |"
             echo "| --- | --- |"

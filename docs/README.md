@@ -14,9 +14,9 @@
 ## AkiDB-S embedded SQL
 
 Embed SQL in one process with multiple local connections. The package
-has its own Cargo workspace, lockfile, and qualification results. The
-v2.2.1 downloads contain Rust preview 0.2.1. This checkout contains
-0.3.0-dev.1 with a change to the connection API.
+has its own Cargo workspace, lockfile, and qualification results. AkiDB
+v2.3.0 ships AkiDB-S 0.3.0 Public Beta. Applications using Turso should
+review the managed connection API before upgrading.
 
 | Task | Guide |
 | --- | --- |
@@ -28,7 +28,7 @@ v2.2.1 downloads contain Rust preview 0.2.1. This checkout contains
 | Reopen an MVCC database after an interrupted checkpoint | [Keep the main file and both journals together](../products/akidb-s/README.md#interrupted-checkpoints) |
 | Review Apple Silicon results, limits, and reproduction steps | [macOS qualification](../products/akidb-s/MACOS.md) |
 | Build and verify SQLite WAL and Turso MVCC on Windows 11 x64 | [Windows qualification](../products/akidb-s/WINDOWS.md) |
-| Compare the four engines considered for the preview | [Engine evaluation](../products/akidb-s/QUALIFICATION.md) |
+| Compare the four SQL engines originally evaluated | [Engine evaluation](../products/akidb-s/QUALIFICATION.md) |
 
 ## AkiDB-R design and status
 

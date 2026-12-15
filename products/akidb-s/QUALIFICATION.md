@@ -1,12 +1,12 @@
 # AkiDB-S engine evaluation
 
-The [Rust preview](README.md) embeds SQLite WAL and Turso MVCC.
+The [AkiDB-S 0.3.0 Public Beta](README.md) embeds SQLite WAL and Turso MVCC.
 The [macOS](MACOS.md) and [Windows](WINDOWS.md) records describe the
 platform tests. This page retains the original engine comparison from
 2026-12-13. Its timings apply to those specific builds and workloads.
 The probes use native connections to exercise the engines directly.
 Measure [managed sessions](README.md#upgrading-from-021) separately when
-estimating application latency and throughput in 0.3.0-dev.1.
+estimating application latency and throughput in 0.3.0.
 
 ## Decision
 
@@ -49,7 +49,7 @@ In 0.2.1 a connection chooses its transaction default when opened. A
 session retained across the first foreign key migration can therefore keep
 its old concurrent default. Explicit concurrent SQL can also bypass it.
 
-In 0.3.0-dev.1 managed transactions inspect the current schema at each
+In 0.3.0 managed transactions inspect the current schema at each
 begin. Foreign keys select `BEGIN IMMEDIATE` for the whole database.
 The [managed tests](tests/managed.rs) warm two sessions before a migration,
 check contention after it, and verify that a cached insert cannot add an
@@ -60,7 +60,7 @@ The [process tests](tests/process.rs) exercise a separate reader while the
 owner is idle, while a write is pending and after the owner closes.
 Keep a single MVCC owner and avoid native writers in managed applications.
 
-### Managed foreign keys in 0.3.0-dev.1
+### Managed foreign keys in 0.3.0
 
 Serializing writers alone leaves gaps. In a single connection using the
 native Turso 0.8.4 driver, deleting a parent succeeded when its child
@@ -85,17 +85,25 @@ exercise stored and temporary triggers. The
 On a restricted parent, a managed write may be refused even when SQLite
 would accept it. The suite does not establish identical SQL semantics.
 
-Budget for a scan of each declared relationship per managed commit.
-Updating referenced keys can incur additional scans within a transaction.
-In a local Apple Silicon release build on APFS, a transaction updating
-one unrelated row took about 22 ms with 50,000 child rows. Ten updates
-in one transaction took about 21 ms. These are medians of 11 calls
-to `with_transaction` per case, including connection setup. The parent
-had an integer primary key from 1 to 50,000 and the unindexed child had
-one matching integer reference per parent. Each update incremented the
-same counter in a third table. Check this cost with application data
-before adopting the managed API. The original throughput table below
-does not include these checks.
+Budget for a scan of each immediate relationship after each managed write
+and a full check at commit. On an Apple M5 Max with macOS 27.2.1 and local
+APFS, the [code entering 0.3.0](https://github.com/defai-digital/akidb/commit/1f68c8f05f7cf42da6bdce988741680278952b1f)
+produced these transaction times in a release build.
+
+| Child rows | One update | Ten updates in one transaction |
+| ---: | ---: | ---: |
+| 0 | 0.55 ms | 0.81 ms |
+| 1,000 | 1.33 ms | 4.69 ms |
+| 10,000 | 8.27 ms | 41.87 ms |
+| 50,000 | 39.18 ms | 211.21 ms |
+
+Each value is the median of three rounds of eleven timed calls to
+`with_transaction`, including connection setup. Each round reports its
+median. One unindexed child references each integer parent key. Each
+update increments a counter in a third table. Adding an index on the
+child key still took 244.89 ms for ten updates at 50,000 rows in this
+test. Check the cost on your own schema. The native engine throughput
+comparison below excludes managed checks.
 
 ### Other engines
 
@@ -177,7 +185,7 @@ latency and scheduling. They do not set a release throughput threshold.
 ## Reproduce
 
 Run from the AkiDB-S package directory, either `products/akidb-s/` in the
-repository or the extracted `akidb-s-0.2.1/`. Each invocation creates temporary files and
+repository or the extracted `akidb-s-0.3.0/`. Each invocation creates temporary files and
 writes JSON to standard output. `AKIDB_S_SQLITE3` can select a specific
 stock CLI. A missing tool appears as `tool_not_installed` in the report.
 The CI checks require successful read-only checks of the SQLite backup

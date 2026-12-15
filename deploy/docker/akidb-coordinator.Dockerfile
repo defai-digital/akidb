@@ -38,7 +38,7 @@ FROM debian:bookworm-slim
 LABEL org.opencontainers.image.title="AkiDB Coordinator"
 LABEL org.opencontainers.image.description="AkiDB distributed query coordinator"
 LABEL org.opencontainers.image.vendor="AkiDB"
-LABEL org.opencontainers.image.version="2.2.1"
+LABEL org.opencontainers.image.version="2.3.0"
 
 WORKDIR /app
 
