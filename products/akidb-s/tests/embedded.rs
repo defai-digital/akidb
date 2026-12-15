@@ -411,8 +411,12 @@ fn opening_a_truncated_main_file_never_reinitializes_it() -> Result<()> {
 #[test]
 fn simultaneous_first_sqlite_writers_share_one_database() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    for precreated in [false, true] {
-        let path = dir.path().join(format!("race-{precreated}.db"));
+    // On Windows a creator can race the two path lookups before initialization.
+    // Exercise that window repeatedly with fresh filenames.
+    let missing = if cfg!(windows) { 16 } else { 1 };
+    let cases = std::iter::repeat_n(false, missing).chain([true]);
+    for (index, precreated) in cases.enumerate() {
+        let path = dir.path().join(format!("race-{index}-{precreated}.db"));
         if precreated {
             std::fs::write(&path, [])?;
         }

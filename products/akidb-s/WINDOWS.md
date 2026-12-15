@@ -20,6 +20,20 @@ backends. Its diagnostic results are listed separately in the
 a native Windows 11 workstation run on NTFS. The earlier Windows 11
 measurements below apply only to their recorded revisions.
 
+### Concurrent first open
+
+A [later SQLite-only package test](https://github.com/defai-digital/akidb/actions/runs/49603011026/job/152751223143)
+on `98f10bf` returned `InvalidPath` when eight writers opened a missing
+database. A file can appear after the first path lookup reports it
+missing. The old resolver returned the initial error even when the second
+lookup found the newly created file.
+
+The [resolver](src/windows.rs) now resolves that entry once more and
+validates the resulting local path. A dangling link still fails. The unit
+test creates the file between lookups. The [integration test](tests/embedded.rs)
+races eight writers on each of 16 fresh paths and on a precreated empty
+file. The earlier counts above describe their original revision.
+
 ## Published 0.3.0 downloads
 
 AkiDB-S 0.3.0 Public Beta runs in one application process with multiple connections
