@@ -1,10 +1,11 @@
 # AkiDB-S
 
-**0.3.0 Public Beta · [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0).**
+**[0.3.0 Public Beta in AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)** · [0.4.0-dev.1 development build](#testing-the-development-build)
+
 Embed transactional SQL in a Rust application. Open multiple connections
 to a local file in one process. No database service or cloud account is required.
 
-The Turso backend introduces [managed sessions](#upgrading-from-021),
+The 0.3.0 Turso backend introduces [managed sessions](#upgrading-from-021),
 an immediate transaction callback and foreign key checks before commit
 and backup publication. Applications using the [0.2.1 native API](https://github.com/defai-digital/akidb/blob/v2.2.1/products/akidb-s/README.md)
 need a source change. The database formats are unchanged.
@@ -40,7 +41,8 @@ Run `cargo test --locked` in the directory containing the package's
 `Cargo.toml`.
 
 The examples use a Cargo path dependency and assume your app and the
-`akidb` checkout are sibling directories. For the standalone archive,
+`akidb` checkout are sibling directories. Use the `v2.3.0` tag to build
+the published beta from Git. For the standalone archive,
 use the extracted directory as the path, such as `../akidb-s-0.3.0`.
 
 ### Platform coverage
@@ -153,6 +155,39 @@ Disable both defaults to use the platform SQLite library. Add
 `macos-fullfsync` requests `PRAGMA fullfsync=ON` on both backends. It can
 substantially increase commit latency. The default keeps the engines'
 normal `synchronous=FULL` behavior. All other platforms ignore this flag.
+
+## Testing the development build
+
+`0.4.0-dev.1` is an unreleased build on the way to a release candidate.
+It keeps the 0.3.0 public Rust API, feature names, pinned engines and file
+formats. The [managed foreign key measurements](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
+show which transactions benefit from fewer scans. Foreign keys still
+serialize managed writers across the database.
+
+To rehearse an upgrade, extract a verified [0.3.0 source archive](#install-and-run)
+beside this package. Run the following in the **development** package with
+Python 3.9 or later and the Rust build prerequisites.
+
+```sh
+python3 scripts/qualify-upgrade.py ../akidb-s-0.3.0 --output upgrade-results.json
+```
+
+The [runner](scripts/qualify-upgrade.py) builds the [same Rust application](examples/upgrade_fixture.rs)
+against each package's lockfile. It uses disposable files and tests both
+engines after clean shutdown and after the old application exits with a
+delete pending. It checks committed rows, rejects an invalid child insert,
+adds a new entry, reopens the databases and restores the new backups.
+It then restores the old backups separately and verifies that the old
+application can still write and reopen them. Python's SQLite library checks
+the WAL databases and SQLite exports independently. Use a new receipt
+filename for each run.
+
+For a real upgrade, stop writers and verify a backup with the old version
+before changing binaries. Rehearse on copies first. To roll back, stop
+the new version, preserve its files and restore the **pre-upgrade backup**
+to a fresh path for the old version. Reconcile any writes made after the
+backup separately. Opening upgraded live files with an older engine is
+outside this test.
 
 ## Upgrading from 0.2.1
 
@@ -298,21 +333,29 @@ errors during the initial WAL transition for up to five seconds.
   operations. Concurrent migrations are unsupported. Only main-schema
   metadata is cached, keyed by `main.schema_version`. Schema scripts
   inspect their resulting schema before committing.
-- Managed commits check the final rows of every foreign key in `main`,
-  including implicit and composite primary keys. A violation rolls back
-  the transaction. This scans child tables even for updates to unrelated
-  data. Group related changes in one transaction and measure the cost
-  with your own data. Prefer inserting parents first. Turso 0.8.4 can
+- Managed transactions validate every foreign key in `main`, including
+  implicit and composite primary keys. A violation rolls back the transaction.
+  The first write can scan child tables even for updates to unrelated data.
+  Group related changes in one transaction and measure the cost with
+  your own data. Prefer inserting parents first. Turso 0.8.4 can
   reject valid child-first writes with deferred keys and partial indexes.
 
 ### Parent key updates
 
-Every managed write checks ordinary immediate foreign keys before the next
+Managed writes enforce ordinary immediate foreign keys before the next
 statement, including trigger effects and implicit constraint `REPLACE`. A
 failed reference check at this point aborts the transaction, so a later
 statement cannot recreate a parent key to hide the violation. Ordinary
 deferred references are checked at commit. Use `ON DELETE RESTRICT` when a
 parent with children must not be replaced.
+
+In 0.3.0, immediate references are scanned after every write and again
+at commit. In 0.4.0-dev.1, the same transaction can reuse a successful
+check at commit and across subsequent unrelated writes. A parent or child
+write, or any trigger in the main or temporary schema, requires another
+check after the write. Deferred references still get checked at commit.
+Results never carry over to the next transaction.
+
 Turso 0.8.4 can miss the transient deletion when a replacement recreates
 the same key. The managed API therefore rejects explicit `REPLACE`,
 `INSERT OR REPLACE` and `UPDATE OR REPLACE` on such parents, even if

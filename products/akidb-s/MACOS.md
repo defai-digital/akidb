@@ -6,6 +6,52 @@ The [qualification script](scripts/qualify-macos.py) also tests the
 [managed API](README.md#upgrading-from-021), parent and child integrity,
 backups and access from a second process.
 
+## Local APFS runs for 0.3.0
+
+On 2026-12-15, the [published beta](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
+passed eight release configurations on an Apple M5 Max running macOS 27.2.1.
+Each volume ran four dual-engine configurations with 105 tests each and
+four SQLite-only configurations with 25 tests each. The executable hashes
+and test inventories matched between the two volumes.
+
+| APFS volume | Test executions | SIGKILL runs | Acknowledged commits recovered | Incomplete journal copies verified |
+| --- | ---: | ---: | ---: | ---: |
+| Case-insensitive | 520 | 960 | 61,923 | 720 |
+| Case-sensitive | 520 | 480 | 30,960 | 360 |
+| Combined | 1,040 | 1,440 | 92,883 | 1,080 |
+
+All acknowledged commits were present after reopening, with no uncommitted
+changes visible. Recovered databases passed integrity checks and accepted
+new writes. The [extended runs](#reproduce) also matched 20,000 generated
+batches with each SQLite build and preserved 50,000 articles and 50,000
+linked rows through migration, backup, restore and export.
+
+## Development checks for 0.4.0-dev.1
+
+On the same Mac on 2026-12-15, the [development build](README.md#testing-the-development-build)
+passed 112 tests per dual-engine configuration and 25 per SQLite-only
+configuration. The eight executable hashes and test inventories matched
+between volumes. The source manifest for the two runs was
+`03e1f6d5403ef250abeff1d141a715ff4ed0d737ac9f1a64379ec8c608006e38`.
+
+| APFS volume | Test executions | SIGKILL runs | Acknowledged commits recovered | Incomplete journal copies verified |
+| --- | ---: | ---: | ---: | ---: |
+| Case-insensitive | 548 | 960 | 61,922 | 720 |
+| Case-sensitive | 548 | 480 | 30,960 | 360 |
+| Combined | 1,096 | 1,440 | 92,882 | 1,080 |
+
+Every acknowledged commit survived. The number of acknowledgements
+depends on whether the interrupted commit finishes before the kill.
+Both [extended differential runs](#reproduce) matched 14,635 commits
+and 5,365 rejections. The 100,000-row migration round trip also passed.
+
+The [upgrade test](scripts/qualify-upgrade.py) passed with 0.1.0, 0.2.1
+and 0.3.0 on both engines. Separately, a 200 MiB APFS image with under
+6 MiB free forced failures on 16 MiB writes in both engines, both native
+backups, SQLite import and MVCC export. The source data survived each
+failure and no incomplete destination was published. Retrying after
+freeing space succeeded in all six cases.
+
 ## Local APFS runs for 0.2.1
 
 These historical figures apply to v2.2.1. See also the

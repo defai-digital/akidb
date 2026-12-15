@@ -45,6 +45,20 @@ jobs:
           profile: default
       - name: Test the default library
         run: cargo test --locked --release --manifest-path products/akidb-s/Cargo.toml
+      - name: Get the 0.3.0 Public Beta as the upgrade baseline
+        uses: actions/checkout@v4
+        with:
+          ref: 001021e6b4b7065780a3e35b4ec3ed95fc1afa32 # v2.3.0
+          path: upgrade-baseline
+          sparse-checkout: products/akidb-s
+          persist-credentials: false
+      - name: Verify upgrades and rollback from pre-upgrade backups
+        run: python -B products/akidb-s/scripts/qualify-upgrade.py upgrade-baseline/products/akidb-s --output upgrade-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sql-upgrade-${{ matrix.target }}-${{ github.sha }}
+          path: upgrade-results.json
+          if-no-files-found: error
       - name: Qualify and archive the diagnostic utility
         run: python -B scripts/package-akidb-s.py ${{ matrix.target }}
       - name: Verify the Apple Silicon binary

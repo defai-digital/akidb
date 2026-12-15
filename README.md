@@ -57,6 +57,10 @@ managed writers serialize and immediate checks can scan child tables after
 each write. [Measure this cost](products/akidb-s/QUALIFICATION.md#managed-foreign-keys-in-030)
 with application data.
 
+**Testing the next release.** The [0.4.0-dev.1 source](products/akidb-s/README.md#testing-the-development-build)
+on `main` reduces repeated checks within a transaction and includes a
+two-version upgrade and rollback test. The downloads above contain 0.3.0.
+
 **Run the engine probes.**
 With Rust, a C compiler, libclang, and the `sqlite3` command available, run
 the probes from the repository root or a platform archive containing

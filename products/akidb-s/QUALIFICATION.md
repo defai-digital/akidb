@@ -105,6 +105,56 @@ child key still took 244.89 ms for ten updates at 50,000 rows in this
 test. Check the cost on your own schema. The native engine throughput
 comparison below excludes managed checks.
 
+### Managed foreign keys in 0.4.0-dev.1
+
+The development build keeps validation results inside one managed writer
+transaction. The first write checks all immediate references. A later
+write to an unrelated table can reuse that result when both the main and
+temporary schemas have no triggers. Changes to a parent or child still
+check all immediate relationships, including the effects of cascades.
+Commit checks deferred keys and any immediate keys without a current
+result. A failed or interrupted write invalidates the earlier result.
+Schema scripts rebuild their checks after DDL. The schema cache shares
+only metadata between transactions.
+
+The [scan-count tests](src/foreign_keys.rs) check the amount of work
+without relying on timing. In a transaction with twelve independent
+updates and one immediate and one deferred reference, each relationship
+is scanned once. The [integration tests](tests/foreign_keys.rs) then
+exercise parent deletion, cascades, temporary triggers, deferred failure
+and an existing orphan introduced between transactions.
+
+On 2026-12-15 the [same benchmark](examples/managed_fk_cost.rs) ran
+against the published 0.3.0 archive and 0.4.0-dev.1 on an Apple M5 Max,
+macOS 27.2.1, local APFS and Rust 1.100.1. Each update increments a
+counter unrelated to the single immediate reference. No triggers are
+present. Each measurement includes connection setup, all updates and
+commit through `with_transaction`, using the default release profile.
+
+| Child rows | Child key index | Updates per transaction | 0.3.0 | 0.4.0-dev.1 |
+| ---: | --- | ---: | ---: | ---: |
+| 0 | No | 10 | 0.99 ms | 0.94 ms |
+| 1,000 | No | 10 | 6.10 ms | 1.34 ms |
+| 10,000 | No | 10 | 51.77 ms | 5.52 ms |
+| 50,000 | No | 1 | 46.00 ms | 23.12 ms |
+| 50,000 | No | 10 | 249.75 ms | 23.65 ms |
+| 50,000 | Yes | 1 | 55.43 ms | 28.72 ms |
+| 50,000 | Yes | 10 | 300.50 ms | 29.25 ms |
+
+Each value is the median of three round medians, with eleven transactions
+per round. The two builds alternated which one ran first. The remaining
+scan still grows with the number of child rows. These measurements cover
+one writer and do not predict throughput for related table updates or
+workloads with triggers.
+
+Run this from the development package. For the beta comparison, copy
+`examples/managed_fk_cost.rs` into the `examples/` directory of a fresh
+0.3.0 source extraction and run the same command there.
+
+```sh
+cargo run --locked --release --example managed_fk_cost
+```
+
 ### Other engines
 
 SQLite BEGIN CONCURRENT validates pages read by a transaction, which

@@ -19,6 +19,13 @@ expects that CLI to reject a native MVCC file and read the SQLite export.
 See `RUN.md` for the recovery commands. The included `qualification.json`
 records five cycles per phase at minimum for both engines in the default build.
 
+The [0.3.0 release job](https://github.com/defai-digital/akidb/actions/runs/49440137426)
+used Windows Server 2025 x64. Its packaged executable recovered all 2,580
+acknowledged commits in 40 forced exits and checked 30 incomplete journal
+copies. Earlier Windows 11 results below identify the builds tested on
+that system. The [development upgrade test](README.md#testing-the-development-build)
+also checks rollback using the original version and pre-upgrade backups.
+
 ## Long paths in 0.3.0
 
 The [0.3.0 connection API](README.md#upgrading-from-021) also

@@ -1,6 +1,6 @@
 [package]
 name = "akidb-s"
-version = "0.3.0"
+version = "0.4.0-dev.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "Embedded SQL for Rust with SQLite WAL and Turso MVCC"
@@ -24,6 +24,14 @@ required-features = ["turso-preview"]
 
 [[test]]
 name = "managed"
+required-features = ["turso-preview"]
+
+[[example]]
+name = "managed_fk_cost"
+required-features = ["turso-preview"]
+
+[[example]]
+name = "upgrade_fixture"
 required-features = ["turso-preview"]
 
 [features]

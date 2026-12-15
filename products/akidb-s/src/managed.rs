@@ -171,8 +171,9 @@ impl Session {
         // RETURNING concurrently could turn a busy begin into a failed commit
         // and make the session unusable for a retry.
         let immediate = kind == Kind::Returning || keys.as_ref().is_none_or(ForeignKeys::present);
-        let mut tx = Transaction::start(access, immediate, keys.clone()).await?;
-        let result = action(tx.connection()?, keys.as_ref()).await;
+        let mut tx = Transaction::start(access, immediate, keys).await?;
+        let (connection, keys) = tx.parts()?;
+        let result = action(connection, keys).await;
         tx.complete(result).await
     }
 
@@ -312,18 +313,21 @@ impl<'a> Transaction<'a> {
         Ok(Self { owner, scoped })
     }
 
-    fn connection(&mut self) -> Result<&Connection> {
-        self.scoped.slot.get_mut().as_ref().ok_or_else(discarded)
+    fn parts(&mut self) -> Result<(&Connection, Option<&ForeignKeys>)> {
+        let Scope::Transaction(keys) = &self.scoped.scope else {
+            return Err(Error::Misuse("expected a transaction".into()));
+        };
+        let connection = self.scoped.slot.get_mut().as_ref().ok_or_else(discarded)?;
+        Ok((connection, keys.as_ref()))
     }
 
     pub(crate) async fn batch(
         &mut self,
         statements: &[(String, Params)],
     ) -> Result<Vec<turso::BatchResult>> {
-        let Scope::Transaction(Some(keys)) = &self.scoped.scope else {
+        let (connection, Some(keys)) = self.parts()? else {
             return Err(Error::Misuse("expected a DML transaction".into()));
         };
-        let connection = self.scoped.slot.get_mut().as_ref().ok_or_else(discarded)?;
         if !keys.has_step_checks() {
             return connection.batch(statements.iter().cloned()).await;
         }
@@ -400,7 +404,7 @@ impl<'a> Transaction<'a> {
     }
 
     pub async fn rollback(mut self) -> Result<()> {
-        let connection = self.connection()?;
+        let (connection, _) = self.parts()?;
         if !connection.is_autocommit()? {
             connection.execute("ROLLBACK", ()).await?;
             if !connection.is_autocommit()? {

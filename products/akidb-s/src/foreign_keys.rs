@@ -2,7 +2,10 @@
 use crate::exchange::identifier;
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
 };
 use turso::{Connection, Error, Result};
 use turso_parser::{
@@ -19,12 +22,12 @@ pub(crate) struct SchemaCache(Arc<Mutex<Option<VersionedKeys>>>);
 #[derive(Debug)]
 struct VersionedKeys {
     version: i64,
-    keys: ForeignKeys,
+    checks: Arc<[Check]>,
 }
 
 impl SchemaCache {
-    // Cache metadata only. Each begin checks the committed schema version
-    // and each commit checks the actual rows. Do not cache uncommitted DDL.
+    // Cache only immutable metadata. A validation result belongs to one
+    // transaction, even when another connection uses this same schema.
     pub(crate) async fn current(&self, connection: &Connection) -> Result<ForeignKeys> {
         let version = connection
             .prepare_cached("PRAGMA main.schema_version")
@@ -34,24 +37,32 @@ impl SchemaCache {
             .get::<i64>(0)?;
         if let Some(entry) = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             if entry.version == version {
-                return Ok(entry.keys.clone());
+                return Ok(ForeignKeys::new(entry.checks.clone()));
             }
         }
         let keys = ForeignKeys::read(connection).await?;
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(VersionedKeys {
             version,
-            keys: keys.clone(),
+            checks: keys.checks.clone(),
         });
         Ok(keys)
     }
 }
 
-#[derive(Debug, Clone)]
-pub(crate) struct ForeignKeys(Arc<[Check]>);
+#[derive(Debug)]
+pub(crate) struct ForeignKeys {
+    checks: Arc<[Check]>,
+    // Session access serializes statements. Atomic storage keeps &Session
+    // Sync without carrying a separate lock across async driver calls.
+    immediate_valid: AtomicBool,
+}
 
 #[derive(Debug)]
 struct Check {
+    #[cfg(test)]
+    scans: std::sync::atomic::AtomicUsize,
     sql: String,
+    child: String,
     parent: String,
     immediate: bool,
     restrict_update: bool,
@@ -62,6 +73,8 @@ struct Check {
 
 impl Check {
     async fn verify(&self, connection: &Connection) -> Result<()> {
+        #[cfg(test)]
+        self.scans.fetch_add(1, Ordering::Relaxed);
         if connection
             .query(&self.sql, ())
             .await?
@@ -90,8 +103,15 @@ enum TriggerWrite {
 }
 
 impl ForeignKeys {
+    fn new(checks: Arc<[Check]>) -> Self {
+        Self {
+            checks,
+            immediate_valid: AtomicBool::new(false),
+        }
+    }
+
     pub(crate) fn present(&self) -> bool {
-        !self.0.is_empty()
+        !self.checks.is_empty()
     }
 
     pub(crate) async fn read(connection: &Connection) -> Result<Self> {
@@ -139,7 +159,10 @@ impl ForeignKeys {
                     .find(|(t, _)| t.eq_ignore_ascii_case(&key.parent))
                     .map(|(_, sql)| sql.as_str());
                 checks.push(Check {
+                    #[cfg(test)]
+                    scans: Default::default(),
                     sql: key.check_sql(connection, &table, parent_sql).await?,
+                    child: name.clone(),
                     parent: key.parent,
                     immediate: !deferred,
                     restrict_update: key.restrict_update,
@@ -149,28 +172,31 @@ impl ForeignKeys {
                 });
             }
         }
-        Ok(Self(checks.into()))
+        Ok(Self::new(checks.into()))
     }
 
-    // Even serialized parent mutations can miss a child through a rowid
-    // alias, partial index, or differing affinity or collation. Scan every
-    // declared reference before allowing COMMIT on this connection.
+    // Deferred references always need a final scan. An immediate check
+    // can cover COMMIT only on the same reserved writer, with no unchecked
+    // writes since it ran. A fresh schema or an error forces a full scan.
     pub(crate) async fn verify(&self, connection: &Connection) -> Result<()> {
         self.check_restricted_writes(connection).await?;
-        for check in self.0.iter() {
-            check.verify(connection).await?;
+        let valid = self.immediate_valid.load(Ordering::Relaxed);
+        for check in self.checks.iter() {
+            if !valid || !check.immediate {
+                check.verify(connection).await?;
+            }
         }
         Ok(())
     }
 
     fn restricts_delete(&self, name: &str) -> bool {
-        self.0
+        self.checks
             .iter()
             .any(|c| c.restrict_delete && c.parent.eq_ignore_ascii_case(name))
     }
 
     fn defers_restrict_update(&self, name: &str) -> bool {
-        self.0
+        self.checks
             .iter()
             .any(|c| c.restrict_update && !c.immediate && c.parent.eq_ignore_ascii_case(name))
     }
@@ -179,7 +205,7 @@ impl ForeignKeys {
     // main table. RESTRICT applies at statement end even when its key is deferred.
     async fn check_restricted_writes(&self, connection: &Connection) -> Result<()> {
         if !self
-            .0
+            .checks
             .iter()
             .any(|c| c.restrict_delete || (c.restrict_update && !c.immediate))
         {
@@ -335,13 +361,40 @@ impl ForeignKeys {
     }
 
     pub(crate) fn has_step_checks(&self) -> bool {
-        self.0.iter().any(|c| c.check_update || c.check_delete)
+        self.checks.iter().any(|c| c.check_update || c.check_delete)
     }
 
-    // A later statement could recreate a removed parent key. Check every
-    // ordinary immediate reference after each write, including trigger effects.
-    // Deferred RESTRICT constraints need checks only for direct parent mutations.
-    async fn restrictions(&self, connection: &Connection, stmt: &Stmt) -> Result<Vec<&Check>> {
+    // Any parent or child write can have indirect effects through cascades
+    // or conflict resolution. A trigger can also reach a related table from
+    // an otherwise unrelated one, including through connection-local TEMP
+    // triggers. Fall back to the complete immediate check in all these cases.
+    async fn independent(&self, connection: &Connection, table: &str) -> Result<bool> {
+        // The driver parser already unquotes identifiers and, like SQLite,
+        // uses ASCII-only case folding for table names.
+        if self
+            .checks
+            .iter()
+            .any(|c| c.child.eq_ignore_ascii_case(table) || c.parent.eq_ignore_ascii_case(table))
+        {
+            return Ok(false);
+        }
+        let mut triggers = connection
+            .prepare_cached(
+                "SELECT 1 FROM main.sqlite_schema WHERE type='trigger'
+                 UNION ALL SELECT 1 FROM temp.sqlite_schema WHERE type='trigger' LIMIT 1",
+            )
+            .await?
+            .query(())
+            .await?;
+        Ok(triggers.next().await?.is_none())
+    }
+
+    async fn restrictions(
+        &self,
+        connection: &Connection,
+        stmt: &Stmt,
+        valid: bool,
+    ) -> Result<Vec<&Check>> {
         let (target, replace, update, delete) = match stmt {
             Stmt::Delete { tbl_name, .. } => (tbl_name, false, false, true),
             Stmt::Update(u) => (
@@ -363,46 +416,46 @@ impl ForeignKeys {
                 };
                 (tbl_name, replace, update, false)
             }
-            _ => return Ok(Vec::new()),
+            _ => return Err(Error::Misuse("expected a write statement".into())),
         };
-        if replace && self.0.iter().any(|c| c.restrict_delete) {
+        let main = target
+            .db_name
+            .as_ref()
+            .is_none_or(|db| db.as_str().eq_ignore_ascii_case("main"));
+        let table = target.name.as_str();
+        // A transient REPLACE deletion is invisible to row checks. Always
+        // enforce the restrictions, even after a successful earlier write.
+        if replace && self.checks.iter().any(|c| c.restrict_delete) {
+            if main && self.restricts_delete(table) {
+                return Err(Error::Misuse(
+                    "REPLACE on a parent with ON DELETE RESTRICT is unsupported, use UPSERT".into(),
+                ));
+            }
             let insert = matches!(stmt, Stmt::Insert { .. });
             let event = if insert {
                 TriggerWrite::Insert
             } else {
                 TriggerWrite::Update
             };
-            self.check_inherited_replace(connection, target.name.as_str(), event)
+            self.check_inherited_replace(connection, table, event)
                 .await?;
             if insert && update {
-                self.check_inherited_replace(
-                    connection,
-                    target.name.as_str(),
-                    TriggerWrite::Update,
-                )
-                .await?;
+                self.check_inherited_replace(connection, table, TriggerWrite::Update)
+                    .await?;
             }
         }
-        let mut checks: Vec<_> = self.0.iter().filter(|check| check.immediate).collect();
-        if target
-            .db_name
-            .as_ref()
-            .is_some_and(|db| !db.as_str().eq_ignore_ascii_case("main"))
-        {
+        if valid && main && self.independent(connection, table).await? {
+            return Ok(Vec::new());
+        }
+        let mut checks: Vec<_> = self.checks.iter().filter(|check| check.immediate).collect();
+        if !main {
             return Ok(checks);
         }
         for check in self
-            .0
+            .checks
             .iter()
-            .filter(|c| c.parent.eq_ignore_ascii_case(target.name.as_str()))
+            .filter(|c| c.parent.eq_ignore_ascii_case(table))
         {
-            // REPLACE can delete and recreate a referenced key within one
-            // statement. No subsequent snapshot can observe that deletion.
-            if replace && check.restrict_delete {
-                return Err(Error::Misuse(
-                    "REPLACE on a parent with ON DELETE RESTRICT is unsupported, use UPSERT".into(),
-                ));
-            }
             if !check.immediate
                 && ((update && check.check_update) || ((delete || replace) && check.check_delete))
             {
@@ -421,11 +474,23 @@ impl ForeignKeys {
         if !self.has_step_checks() {
             return action(connection).await;
         }
-        let checks = self
-            .restrictions(connection, &parse_statement(sql)?)
-            .await?;
+        self.write_step(connection, &parse_statement(sql)?, action)
+            .await
+    }
+
+    async fn write_step<T>(
+        &self,
+        connection: &Connection,
+        stmt: &Stmt,
+        action: impl AsyncFnOnce(&Connection) -> Result<T>,
+    ) -> Result<T> {
+        // Clear before the first await. A failed or cancelled statement
+        // may have applied some changes even if its caller catches the error.
+        let valid = self.immediate_valid.swap(false, Ordering::Relaxed);
+        let checks = self.restrictions(connection, stmt, valid).await?;
         let value = action(connection).await?;
         verify_step(connection, checks).await?;
+        self.immediate_valid.store(true, Ordering::Relaxed);
         Ok(value)
     }
 
@@ -439,30 +504,36 @@ impl ForeignKeys {
         }
         let mut parser = Parser::new(sql.as_bytes());
         let mut start = 0;
-        let mut keys = keys.cloned();
+        let mut local_keys = None;
         while let Some(cmd) = parser
             .next_cmd()
             .map_err(|e| Error::Misuse(e.to_string()))?
         {
-            let mut checks = Vec::new();
+            let end = parser.offset();
+            let step = &sql[start..end];
             match &cmd {
                 Cmd::Stmt(stmt @ (Stmt::Insert { .. } | Stmt::Update(_) | Stmt::Delete { .. })) => {
-                    let current = match &keys {
+                    let current = match keys.or(local_keys.as_ref()) {
                         Some(current) => current,
                         None => {
-                            let current = keys.insert(Self::read(connection).await?);
+                            let current = local_keys.insert(Self::read(connection).await?);
                             current.check_restricted_writes(connection).await?;
                             current
                         }
                     };
-                    checks = current.restrictions(connection, stmt).await?;
+                    current
+                        .write_step(connection, stmt, async |c| c.execute_batch(step).await)
+                        .await?;
                 }
-                Cmd::Stmt(Stmt::Select(_) | Stmt::Pragma { .. }) => {}
-                _ => keys = None, // Schema change in a preflighted script.
+                _ => {
+                    // Schema scripts start without cached keys. Every DDL
+                    // statement invalidates their private schema and results.
+                    if !matches!(cmd, Cmd::Stmt(Stmt::Select(_) | Stmt::Pragma { .. })) {
+                        local_keys = None;
+                    }
+                    connection.execute_batch(step).await?;
+                }
             }
-            let end = parser.offset();
-            connection.execute_batch(&sql[start..end]).await?;
-            verify_step(connection, checks).await?;
             start = end;
         }
         Ok(())
@@ -690,4 +761,125 @@ async fn primary_key(connection: &Connection, table: &str) -> Result<Vec<String>
         }
     }
     Ok(columns.into_values().collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Database;
+    use futures_executor::block_on;
+
+    const INCREMENT: &str = "UPDATE ticks SET v=v+1";
+    const SCHEMA: &str = "CREATE TABLE parent(id INTEGER PRIMARY KEY);
+         CREATE TABLE child(id INTEGER REFERENCES parent(id));
+         CREATE TABLE ticks(v INTEGER);
+         INSERT INTO ticks VALUES(0);
+         INSERT INTO parent VALUES(1);
+         INSERT INTO child VALUES(1);";
+
+    fn scans(keys: &ForeignKeys, child: &str) -> usize {
+        keys.checks
+            .iter()
+            .find(|c| c.child == child)
+            .unwrap()
+            .scans
+            .load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn unrelated_writes_scan_once_and_deferred_keys_scan_at_commit() -> anyhow::Result<()> {
+        block_on(async {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("scans.db")).await?;
+            let c = db.connect_native().await?;
+            c.execute_batch(SCHEMA).await?;
+            c.execute_batch(
+                "CREATE TABLE later(id INTEGER REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)",
+            )
+            .await?;
+            let cache = SchemaCache::default();
+            for transaction in 1..=2 {
+                let keys = cache.current(&c).await?;
+                c.execute("BEGIN IMMEDIATE", ()).await?;
+                for _ in 0..10 {
+                    keys.write(&c, INCREMENT, async |c| c.execute(INCREMENT, ()).await)
+                        .await?;
+                }
+                ForeignKeys::script(
+                    &c,
+                    Some(&keys),
+                    "UPDATE main.ticks SET v=v+1; UPDATE ticks SET v=v+1;",
+                )
+                .await?;
+                assert_eq!(scans(&keys, "child"), transaction);
+                assert_eq!(scans(&keys, "later"), transaction - 1);
+                keys.verify(&c).await?;
+                assert_eq!(scans(&keys, "child"), transaction);
+                assert_eq!(scans(&keys, "later"), transaction);
+                c.execute("COMMIT", ()).await?;
+            }
+            let keys = cache.current(&c).await?;
+            c.execute("BEGIN IMMEDIATE", ()).await?;
+            ForeignKeys::script(
+                &c,
+                Some(&keys),
+                "UPDATE ticks SET v=0; UPDATE main.[PaReNt] SET id=id; DELETE FROM \"ChIlD\";",
+            )
+            .await?;
+            assert_eq!(scans(&keys, "child"), 5);
+            c.execute("ROLLBACK", ()).await?;
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn failed_or_cancelled_write_forces_revalidation() -> anyhow::Result<()> {
+        block_on(async {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("interrupted.db")).await?;
+            let c = db.connect_native().await?;
+            c.execute_batch(SCHEMA).await?;
+            // Model an engine error after changing rows. The driver cannot
+            // enforce the constraint for us in this test.
+            c.execute("PRAGMA foreign_keys=OFF", ()).await?;
+            for cancel in [false, true] {
+                let keys = ForeignKeys::read(&c).await?;
+                c.execute("BEGIN IMMEDIATE", ()).await?;
+                keys.write(&c, INCREMENT, async |c| c.execute(INCREMENT, ()).await)
+                    .await?;
+                assert_eq!(scans(&keys, "child"), 1);
+                let delete = "DELETE FROM parent";
+                {
+                    let changed = AtomicBool::new(false);
+                    let mut write = std::pin::pin!(keys.write(&c, delete, async |c| {
+                        c.execute(delete, ()).await?;
+                        changed.store(true, Ordering::Relaxed);
+                        if cancel {
+                            std::future::pending::<()>().await;
+                        }
+                        Err::<(), _>(Error::Misuse("interrupted write".into()))
+                    }));
+                    std::future::poll_fn(|cx| {
+                        use std::{future::Future, task::Poll};
+                        match write.as_mut().poll(cx) {
+                            Poll::Pending if cancel && changed.load(Ordering::Relaxed) => {
+                                Poll::Ready(())
+                            }
+                            Poll::Pending => Poll::Pending,
+                            Poll::Ready(result) => {
+                                assert!(!cancel && result.is_err());
+                                Poll::Ready(())
+                            }
+                        }
+                    })
+                    .await;
+                    assert!(changed.load(Ordering::Relaxed));
+                }
+                assert!(matches!(keys.verify(&c).await, Err(Error::Constraint(_))));
+                assert_eq!(scans(&keys, "child"), 2);
+                c.execute("ROLLBACK", ()).await?;
+            }
+            Ok(())
+        })
+    }
 }

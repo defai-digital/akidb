@@ -1026,3 +1026,202 @@ fn forward_references_and_reordered_primary_keys_allow_valid_deferred_writes() -
         Ok(())
     })
 }
+
+#[test]
+fn unrelated_writes_cannot_hide_a_later_parent_change() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("parent-after-counter.db")).await?;
+        let mut session = setup(&db, PARTIAL).await?;
+        session
+            .execute_batch("CREATE TABLE ticks(v INTEGER); INSERT INTO ticks VALUES(0)")
+            .await?;
+        let tick = "UPDATE ticks SET v=v+1";
+        let delete = "DELETE FROM main.[PaReNt] WHERE id=1";
+        let repair = "INSERT INTO parent VALUES(1,'new')";
+        let result = db
+            .write_batch([(tick, ()), (tick, ()), (delete, ()), (repair, ())], 0)
+            .await;
+        assert!(
+            matches!(result, Err(turso::Error::BatchStatementFailed {index:2, ref error, ..}) if matches!(error.as_ref(), turso::Error::Constraint(_))),
+            "{result:?}"
+        );
+        assert!(matches!(
+            session
+                .execute_batch(format!("{tick}; {tick}; {delete}; {repair}"))
+                .await,
+            Err(turso::Error::Constraint(_))
+        ));
+        let tx = session.transaction().await?;
+        tx.execute_batch(format!("{tick}; {tick}")).await?;
+        let result = tx
+            .prepare_cached(format!("{delete} RETURNING id"))
+            .await?
+            .query_row(())
+            .await;
+        assert!(matches!(result, Err(turso::Error::Constraint(_))));
+        assert!(tx.commit().await.is_err());
+        assert_eq!(number(&session, "SELECT v FROM ticks").await?, 0);
+        assert_eq!(
+            number(&session, "SELECT count(*) FROM parent WHERE name='one'").await?,
+            1
+        );
+        assert_eq!(number(&session, ORPHANS).await?, 0);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_cascade_still_checks_other_relationships_after_unrelated_writes() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("cascade.db")).await?;
+        let session = setup(
+            &db,
+            "CREATE TABLE child(id INTEGER PRIMARY KEY REFERENCES parent(id) ON DELETE CASCADE)",
+        )
+        .await?;
+        session
+            .execute_batch(
+                "CREATE TABLE leaf(k INTEGER REFERENCES child(id));
+                 CREATE INDEX subset ON leaf(k) WHERE k>50;
+                 INSERT INTO leaf VALUES(1);
+                 CREATE TABLE ticks(v INTEGER);",
+            )
+            .await?;
+        // The leaf relationship does not mention the target of the DELETE.
+        // The cascade would remove its parent before the attempted repair.
+        let result = session
+            .execute_batch(
+                "INSERT INTO ticks VALUES(1); UPDATE ticks SET v=2;
+                 DELETE FROM parent WHERE id=1;
+                 INSERT INTO parent VALUES(1,'repaired'); INSERT INTO child VALUES(1);",
+            )
+            .await;
+        assert!(
+            matches!(result, Err(turso::Error::Constraint(_))),
+            "{result:?}"
+        );
+        assert_eq!(number(&session, "SELECT count(*) FROM ticks").await?, 0);
+        assert_eq!(
+            number(&session, "SELECT id FROM parent WHERE name='one'").await?,
+            1
+        );
+        assert_eq!(number(&session, "SELECT id FROM child").await?, 1);
+        assert_eq!(number(&session, "SELECT k FROM leaf").await?, 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn unrelated_writes_cannot_skip_a_deferred_violation_at_commit() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("deferred-after-counter.db")).await?;
+        let mut session = setup(&db, ROWID).await?;
+        session
+            .execute_batch(
+                "CREATE TABLE later(id INTEGER PRIMARY KEY REFERENCES parent(id)
+                     DEFERRABLE INITIALLY DEFERRED);
+                 INSERT INTO later VALUES(2); CREATE TABLE ticks(v INTEGER);",
+            )
+            .await?;
+        for repair in [false, true] {
+            let tx = session.transaction().await?;
+            tx.execute("DELETE FROM parent WHERE id=2", ()).await?;
+            tx.execute_batch("INSERT INTO ticks VALUES(1); UPDATE ticks SET v=2;")
+                .await?;
+            if repair {
+                tx.execute("INSERT INTO parent VALUES(2,'repaired')", ())
+                    .await?;
+                tx.commit().await?;
+            } else {
+                assert!(matches!(
+                    tx.commit().await,
+                    Err(turso::Error::Constraint(_))
+                ));
+            }
+            assert_eq!(
+                number(&session, "SELECT count(*) FROM ticks").await?,
+                i64::from(repair)
+            );
+            assert_eq!(number(&session, "SELECT count(*) FROM parent").await?, 2);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn unrelated_writes_respect_main_and_session_local_triggers() -> Result<()> {
+    block_on(async {
+        for scope in ["", "TEMP"] {
+            let dir = tempfile::tempdir()?;
+            let db = Database::open(dir.path().join("trigger-after-counter.db")).await?;
+            let session = setup(&db, ROWID).await?;
+            session
+                .execute_batch(
+                    "CREATE TABLE ticks(v INTEGER); INSERT INTO ticks VALUES(0);
+                     CREATE TABLE events(id INTEGER)",
+                )
+                .await?;
+            let tick = "UPDATE ticks SET v=v+1";
+            // Populate statement caches before adding a trigger. Creating a
+            // TEMP trigger does not change the version of the main schema.
+            session.execute_batch(format!("{tick}; {tick}")).await?;
+            session
+                .execute_batch(format!(
+                    "CREATE {scope} TRIGGER fire AFTER INSERT ON events
+                     BEGIN DELETE FROM parent WHERE id=NEW.id; END;"
+                ))
+                .await?;
+            let result = session
+                .execute_batch(format!(
+                    "{tick}; INSERT INTO events VALUES(1);
+                     INSERT INTO parent VALUES(1,'repaired');"
+                ))
+                .await;
+            assert!(
+                matches!(result, Err(turso::Error::Constraint(_))),
+                "{scope} {result:?}"
+            );
+            assert_eq!(number(&session, "SELECT v FROM ticks").await?, 2);
+            assert_eq!(number(&session, "SELECT count(*) FROM events").await?, 0);
+            assert_eq!(number(&session, ORPHANS).await?, 0);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn new_transactions_recheck_existing_rows_even_with_a_warm_schema() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("legacy-rows.db")).await?;
+        let mut session = setup(&db, ROWID).await?;
+        session
+            .execute_batch("CREATE TABLE ticks(v INTEGER); INSERT INTO ticks VALUES(0)")
+            .await?;
+        let tick = "UPDATE ticks SET v=v+1";
+        session.execute_batch(format!("{tick}; {tick}")).await?;
+        // Model rows from an earlier client without changing the schema.
+        db.connect_native()
+            .await?
+            .execute_batch("PRAGMA foreign_keys=OFF; INSERT INTO child VALUES(404)")
+            .await?;
+        let tx = session.transaction().await?;
+        let result = tx.execute(tick, ()).await;
+        assert!(
+            matches!(result, Err(turso::Error::Constraint(_))),
+            "{result:?}"
+        );
+        assert!(tx.commit().await.is_err());
+        assert_eq!(number(&session, "SELECT v FROM ticks").await?, 2);
+        assert_eq!(number(&session, ORPHANS).await?, 1);
+        session
+            .execute("DELETE FROM child WHERE id=404", ())
+            .await?;
+        session.execute(tick, ()).await?;
+        assert_eq!(number(&session, "SELECT v FROM ticks").await?, 3);
+        Ok(())
+    })
+}
