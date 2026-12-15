@@ -1,10 +1,9 @@
 # Contributing to AkiDB
 
-AkiDB is an Apache-2.0 retrieval engine that runs independently and supports
-AX Fabric. Real workloads, reproducible failures, documentation corrections,
-and regression tests all help improve the shared engine. Commercial conversion
-is not a project goal. Contributions intentionally submitted for inclusion
-are governed by the project's [Apache-2.0 license](LICENSE).
+AkiDB includes embedded SQL (AkiDB-S), cited retrieval (AkiDB-R) and
+DuckDB analytics (AkiDB-A). Start with the [component guides](docs/README.md)
+and the tests for the affected package. Contributions intentionally submitted
+for inclusion are governed by the project's [Apache-2.0 license](LICENSE).
 
 ## Report a problem
 
@@ -12,12 +11,12 @@ Use the bug template for crashes, installation failures, incorrect updates,
 or isolation problems. Use the retrieval-quality template when a query misses
 an expected passage or returns an incorrect citation. Include:
 
-- the exact release or commit and supported OS/architecture;
-- standalone or generation mode, SDK version, and retrieval mode;
-- minimal reproduction commands, expected result, and actual result;
+- the component, exact release or commit, OS and architecture
+- the SQL backend and Cargo features, retrieval profile and SDK, or Node.js and DuckDB versions
+- minimal reproduction commands, expected result and actual result
 - a small synthetic or redistributable fixture, when possible.
 
-Run `akidb doctor --json` for a content-free prerequisite report on a build
+For AkiDB-R, run `akidb doctor --json` for a content-free prerequisite report on a build
 that includes the command. It does not upload anything. Inspect any attachment
 before sharing it. Do not post tokens, private documents, raw production logs,
 private paths, or a database dump. A reproduction using synthetic data is enough.
@@ -35,6 +34,10 @@ See the [AkiDB-S release checklist](products/akidb-s/GA.md),
 [Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce)
 and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
 
+For AkiDB-A, run `npm --prefix products/akidb-a test`. Changes to generated
+SQL or results also need the [AX BI owner comparison](products/akidb-a/README.md#ax-bi-compatibility).
+Check results and permissions before comparing execution time.
+
 AkiDB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
 [prerequisites and platform limits](docs/platform/SUPPORT.md).
 
@@ -49,11 +52,12 @@ The adoption smoke uses a real server and a deterministic local test embedder.
 It tests contracts and setup, not semantic model quality. For a real-model
 check, follow the [standalone tutorial](docs/development/quickstart.md).
 
-For engine changes, run the affected crate's tests and the relevant integration
-tests. SDK/proto changes require both SDK suites and
-`./sdks/check-proto-drift.sh`; regenerate Python bindings using the provided
-generator. Cross-product changes also require a pinned Fabric compatibility
-check. Full validation commands are in the [README](README.md#validation).
+For AkiDB-R changes, run the affected crate's tests and the relevant integration
+tests. SDK or protocol changes require both SDK suites and
+`./sdks/check-proto-drift.sh`. Regenerate Python bindings using the provided
+generator. Cross-product changes involving Fabric also require a pinned
+[Fabric compatibility check](docs/development/fabric-integration.md).
+See the [validation index](README.md#validation).
 
 ## Turn a failure into a regression
 

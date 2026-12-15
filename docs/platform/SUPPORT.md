@@ -1,66 +1,40 @@
 # Platform Support
 
-AkiDB-R v2.3.0 supports the CPU-portable runtime on macOS 26 Apple Silicon and
-Ubuntu 24.04 or newer on AMD64. Platform support refers to the native Rust
-server, coordinator, CLI, TUI, and SDK interoperability. Container images and
-deployment automation have the narrower qualification matrix below.
+Choose the runtime and evidence for your component. A release archive can
+contain several packages with different version numbers and test coverage.
 
 ## Choose a package
 
 | Product | What ships in v2.3.0 | Platform scope |
 | --- | --- | --- |
 | [AkiDB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AkiDB-A](../../products/akidb-a/README.md) | JavaScript package that generates SQL for AX BI | The application supplies Node.js and the DuckDB execution environment. The release tests the package on macOS and Ubuntu. Windows integration remains unqualified. |
+| [AkiDB-A 0.1.0](../../products/akidb-a/README.md) | Node.js package that generates DuckDB count rollups | The application supplies Node.js and the DuckDB execution environment. The release tests the package on macOS and Ubuntu. Windows integration remains unqualified. |
 | [AkiDB-S 0.3.0 Public Beta](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
-For the AkiDB-S 1.0.0 checkout, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
+For the AkiDB-S 1.0.0 source under qualification, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.
 
-The remaining sections cover AkiDB-R.
+## AkiDB-R deployment choices
 
-## Target use cases
-
-| Audience | Best-fit deployment | Why this is the product center |
-| --- | --- | --- |
-| Single user / private workstation | **Mac Studio** or **AMD64 PC** standalone | Enough RAM, local NVMe, and quiet always-on capacity for private RAG, agent memory, and code intelligence on one machine |
-| Enterprise / team | **Mac Studio cluster** (on-prem target) or **AMD64 cluster in cloud** | Full-replica knowledge cells and generation-aware gateways; the current checked-in cluster qualification is Ubuntu AMD64 |
-
-These are the deployments AkiDB optimizes for in architecture, sizing guidance,
-and release packaging. A product target is not automatically a qualified
-capacity claim: Mac cluster qualification remains separate from the measured
-Ubuntu AMD64 cell.
-
-## Also supported
-
-| Form factor | Role | Notes |
-| --- | --- | --- |
-| **Mac Mini** or **MacBook** standalone | Supported secondary single-node path | Same macOS Apple Silicon portable runtime as Mac Studio. Prefer Studio when corpus, concurrency, or always-on duty cycle grows. |
-
-Secondary support means the portable binary path is intended to build and run
-there. It does **not** mean every cluster playbook, release artifact, or
-capacity claim is qualified on that form factor.
+Use a single writable server and a local volume for an application that
+manages its own documents. Choose full replicas for read failover over
+published generations. The [Memory developer preview](../development/authoritative-memory-preview.md)
+uses a separate single-process ledger. Its results do not establish
+replicated Memory support.
 
 ## Runtime matrix
 
-| Operating system | Architecture | Rust target | Support tier | Notes |
-| --- | --- | --- | --- | --- |
-| macOS 26 | Apple Silicon ARM64 | `aarch64-apple-darwin` | **Primary** on Mac Studio; also supported on Mac Mini / MacBook | M2 or newer. Preferred private single-node and Mac cluster hardware is Mac Studio. |
-| Ubuntu 24.04+ | AMD64 | `x86_64-unknown-linux-gnu` | **Primary** on workstation PCs and cloud VMs | Standalone, shard/coordinator, release archive, Docker, and qualified Ansible knowledge-cell path. |
+| Operating system | Architecture | Rust target | Scope |
+| --- | --- | --- | --- |
+| macOS 26 | Apple Silicon ARM64, M2 or newer | `aarch64-apple-darwin` | Native standalone on Mac Studio, Mac mini and MacBook |
+| Ubuntu 24.04+ | AMD64 | `x86_64-unknown-linux-gnu` | Native standalone, published containers and the measured full-replica profile |
 
-Outside the support matrix:
-
-- macOS Intel;
-- Linux ARM64, including NVIDIA Thor;
-- Ubuntu older than 24.04;
-- other Linux distributions; and
-- CUDA / NVIDIA GPU-accelerated vector-index paths.
-
-An unsupported platform may happen to compile, but that does not establish a
-release, CI, security-update, or capacity commitment. Both supported targets
-use the portable HNSW (`usearch`) backend.
+Both native targets use portable HNSW (`usearch`). The release matrix excludes
+Intel Macs, Linux ARM64, Ubuntu before 24.04, other Linux distributions and
+GPU-accelerated vector indexes.
 
 ## Delivery and deployment matrix
 
@@ -70,17 +44,17 @@ use the portable HNSW (`usearch`) backend.
 | GitHub release archive | Supported | Supported |
 | Standalone server | Supported | Supported |
 | Shard and coordinator binaries | Supported | Supported |
-| Immutable single-node generation serving | Preview | Supported |
-| PostgreSQL-led full-replica knowledge cell | Mac Studio cluster is an intended enterprise path; not yet qualified | Supported for the documented three-replica, 100k × 768 envelope |
-| Docker images | Development use only | Supported image architecture |
+| Immutable single-node generation serving | Opt-in preview | Opt-in preview |
+| PostgreSQL-led full-replica knowledge cell | Unqualified | Three replicas within the measured scope below |
+| Docker images | No native arm64 image | Published Linux AMD64 images |
 | Checksum-pinned Ansible artifact | Not applicable | Supported |
-| Four-Mac Thunderbolt evidence tooling | Experimental; not a production-readiness claim | Not applicable |
+| Four-Mac Thunderbolt evidence tooling | Historical experiment | Not applicable |
 
-The runtime being supported does not imply that every packaging, cluster, or
-preview path is qualified on every form factor. Docker, immutable Ansible
-artifacts, and the measured knowledge-cell envelope are AMD64-only. Mac Studio
-remains the preferred Apple Silicon capacity host; Mac Mini and MacBook are
-valid standalone hosts with smaller practical envelopes.
+The native standalone runtime does not imply cluster qualification. The
+[Ubuntu AMD64 report](../quality/linux-amd64-knowledge-cell-qualification.md)
+used 100,000 vectors of 768 dimensions for retrieval and a separate fixture
+of 1,000 vectors and 1,000 edges for generation and failover drills.
+The recorded object store was MinIO. Current deployments use SeaweedFS.
 
 The knowledge cell provides full-copy retrieval replicas and read failover; it
 does not provide PostgreSQL or SeaweedFS HA. The `generation-postgres` build
@@ -93,11 +67,8 @@ requests **anonymously when it is started without a credential configuration**.
 Every deployment must start the gateway with an S3 identity config
 (`-s3.config`); an unconfigured gateway is never an acceptable deployment.
 
-Measured AMD64 envelope, failure drills, and control-plane limits:
-[Ubuntu AMD64 qualification report](../quality/linux-amd64-knowledge-cell-qualification.md).
-
-Market ANN / competitor parity remains a separate gate:
-[market-readiness qualification](../quality/market-readiness-qualification.md).
+See the [market comparison plan](../quality/market-readiness-qualification.md)
+for tests beyond this deployment.
 
 ## macOS 26 on Apple Silicon
 
@@ -109,17 +80,9 @@ brew install cmake protobuf
 ```
 
 The build script verifies `Darwin/arm64`, checks and tests the workspace, and
-builds the unified `akidb` CLI. Optional local text embeddings can use
+builds the AkiDB-R `akidb` CLI. Optional local text embeddings can use
 `scripts/ax_engine_embedding_server.py` with native `ax-engine` model
 artifacts.
-
-**Hardware guidance**
-
-- **Mac Studio:** preferred single-user and cluster node for sustained private
-  RAG and multi-collection work.
-- **Mac Mini:** supported standalone appliance for lighter always-on loads.
-- **MacBook:** supported for development and personal standalone use; not the
-  preferred always-on cluster node.
 
 ## Ubuntu 24.04+ on AMD64
 
@@ -146,11 +109,8 @@ and the Ansible knowledge-serving playbooks rather than compiling on each host.
 
 ## Cluster qualification
 
-Enterprise designs center on:
-
-1. **Mac Studio cluster** — private on-prem full replicas / capacity cells; and
-2. **AMD64 cloud cluster** — the checked-in Ansible knowledge-serving cell and
-   independent-shard lab on Ubuntu 24.04+ AMD64.
+The measured deployment uses Ubuntu AMD64. Qualify Apple Silicon clusters
+independently before applying those results.
 
 The coordinator can fan out requests to shards on supported native runtimes.
 Independent-shard deployments may run **two or more active-active
@@ -193,7 +153,5 @@ GitHub Actions exercises:
 - Ansible syntax checks for knowledge-cell and market-qualification playbooks
   (no live SIFT1M, competitor, or soak execution).
 
-Platform-specific hardware, performance, and failure claims require their own
-checked-in evidence; a successful compile or playbook syntax check is not a
-production-readiness claim. Lighter supported Mac form factors need their own
-evidence for capacity claims.
+Record operating system, storage, workload, hardware and failure scenarios
+with every capacity claim. CI build checks alone cannot establish capacity.

@@ -1,24 +1,39 @@
 # AkiDB
 
-**Cited context for AI agents, DuckDB analytics for AX BI, and embedded SQL for Rust applications.**
+**Data tools for agentic AI** · Embedded SQL, cited retrieval and DuckDB analytics
 
-[AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
-introduces **AkiDB-S 0.3.0 Public Beta** with managed Rust sessions,
-transaction guards and foreign key checks on writes and backups.
-It ships SQL diagnostics for Windows, macOS and Linux, the AkiDB-R command
-line tools and the AkiDB-A rollup package. All three share an Apache-2.0
-license. The [AkiDB-S 1.0.0 source](products/akidb-s/README.md) in this
-checkout has its own [release plan and qualification record](products/akidb-s/GA.md).
+An agent answering a support ticket needs to know which task it owns, which
+source supports its answer and how many tickets it resolved. AkiDB provides
+three components you can use independently. Today your application connects
+them and controls what data each one can see.
 
-[Choose a product](#choose-a-product) · [Try AkiDB-R](#try-akidb-r) · [Try AkiDB-S](#try-akidb-s) · [Releases](https://github.com/defai-digital/akidb/releases) · [Documentation](docs/README.md)
+[Choose a component](#choose-a-product) · [Try AkiDB-S](#try-akidb-s) · [Try AkiDB-R](#try-akidb-r) · [Try AkiDB-A](#try-akidb-a) · [Documentation](docs/README.md) · [Releases](https://github.com/defai-digital/akidb/releases)
 
 ## Choose a product
 
-| Product | What it does | Deployment and status |
+| Start with | What you can do today | How it runs |
 | --- | --- | --- |
-| [AkiDB-R](products/akidb-r/README.md) | Combines vector, keyword, and bounded graph retrieval for small-to-mid-sized RAG workloads. | [Docker on Linux AMD64](docs/platform/SUPPORT.md#delivery-and-deployment-matrix). Native archives for Apple Silicon and Ubuntu AMD64. |
-| [AkiDB-A](products/akidb-a/README.md) | Generates DuckDB SQL for detail counts, subtotals, and totals in one query. | Single-node Node.js package. The AX BI owner compatibility test passed. Production routing is planned. |
-| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | [1.0.0 source](products/akidb-s/GA.md) and [0.3.0 Public Beta downloads](products/akidb-s/README.md#platform-coverage) for Windows x64, Apple Silicon and Ubuntu AMD64. |
+| [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Choose SQLite WAL or Turso MVCC. | Embedded Rust library. One process owns the local database and opens a session per worker. |
+| [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
+| [AkiDB-A · Analytics](products/akidb-a/README.md) | Generate detail counts, subtotals and totals from an authorized query. | Node.js package. Your DuckDB host runs the SQL. AX BI compatibility has been tested. Production routing is planned. |
+
+**Release status.** [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
+ships AkiDB-R tools, the AkiDB-A package and **AkiDB-S 0.3.0 Public Beta**.
+This checkout contains **AkiDB-S 1.0.0 source under qualification**.
+See the [platform matrix](docs/platform/SUPPORT.md) and [1.0 release checks](products/akidb-s/GA.md).
+
+### Where the components fit together
+
+Our goal is a **unified data platform for agentic AI**. The first planned
+workflow follows a task through interruption and recovery, keeps a reference
+to the evidence used and counts the outcome once across retries. A shared
+SDK, automatic delivery between components and coordinated restore are
+planned work. Each component has its own commit and recovery boundary.
+
+Read the [product requirements](docs/product/agentic-data-platform.md) and
+[architecture decision](docs/adr/0001-agentic-data-platform.md) for the
+proposed workflow and the tests it must pass. The [AkiDB-A roadmap](docs/product/akidb-a-prd.md)
+describes its planned role as an **Agentic Analytics Engine** over DuckDB.
 
 ## Try AkiDB-R
 
@@ -41,11 +56,11 @@ the MCP `pack` tool.
 ## Try AkiDB-S
 
 **Embed SQL in a Rust app.** Use `products/akidb-s/` as a Cargo path
-dependency for 1.0.0. The [Rust guide](products/akidb-s/README.md#install-and-run)
+dependency to evaluate 1.0.0. The [Rust guide](products/akidb-s/README.md#install-and-run)
 has examples for both engines. The [1.0 support scope](products/akidb-s/GA.md)
 covers one application process with multiple connections on local storage.
 
-**Move an existing app to 1.0.** [Rehearse the upgrade](products/akidb-s/README.md#upgrading-from-030)
+**Evaluate a move to 1.0.** [Rehearse the upgrade](products/akidb-s/README.md#upgrading-from-030)
 on copies. Use `open_existing` for routine startup and `restore` to verify
 and restore a backup to a new path. Managed schema changes exclude active
 operations. For decisions that depend on several rows, configure the shared
@@ -75,6 +90,26 @@ with that tool, call `export_sqlite` and open the resulting snapshot.
 Keep each database on private local storage. Review the
 [transaction and file guidance](products/akidb-s/README.md#transactions-and-isolation)
 before storing application data.
+
+## Try AkiDB-A
+
+From the repository root, use Node.js to generate a query that counts runs
+by outcome and returns a grand total. The application supplies an authorized
+view with one row per run and binds the workspace when it executes the SQL.
+
+```sh
+node --input-type=module <<'JS'
+import { compileCountRollup } from './products/akidb-a/index.mjs'
+console.log(compileCountRollup({
+  sourceSql: 'SELECT outcome FROM run_summary WHERE workspace_id = ?',
+  dimensions: ['outcome'],
+  groupingSets: [['outcome'], []]
+}))
+JS
+```
+
+The [package guide](products/akidb-a/README.md) explains the result columns
+and the AX BI compatibility test.
 
 ## Deploy AkiDB-R
 

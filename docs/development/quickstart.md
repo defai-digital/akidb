@@ -1,6 +1,7 @@
 # First cited context pack
 
-Use [AkiDB v2.3.0](../platform/INSTALL.md) or build from this checkout.
+This guide runs AkiDB-R on its own. Use [AkiDB v2.3.0](../platform/INSTALL.md)
+or build from this checkout.
 Run `akidb --version` to check the installed CLI. The example paths are
 relative to the extracted release directory or the repository root.
 

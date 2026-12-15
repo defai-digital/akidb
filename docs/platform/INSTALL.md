@@ -5,11 +5,12 @@ macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See [platform support](SUPPORT.m
 for deployment options. The v2.3.0 archives also contain the
 [AkiDB-A package](../../products/akidb-a/README.md) and
 [AkiDB-S 0.3.0 Public Beta](../../products/akidb-s/README.md) under `products/`.
-Use the package guides to add these libraries to an application.
+Choose just the component you need. The installer sets up the AkiDB-R
+command. Applications add AkiDB-S and AkiDB-A separately.
 
 ## AkiDB-S for Rust
 
-For 1.0.0, use the [Rust source in this checkout](../../products/akidb-s/README.md#install-and-run)
+To evaluate 1.0.0 under qualification, use the [Rust source in this checkout](../../products/akidb-s/README.md#install-and-run)
 as a path dependency. Run `cargo test --locked --manifest-path products/akidb-s/Cargo.toml`
 at the repository root. Review the [platform evidence](../../products/akidb-s/GA.md#platform-evidence)
 and [pre-upgrade backup procedure](../../products/akidb-s/README.md#upgrading-from-030)
@@ -48,6 +49,19 @@ if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
 }
 Expand-Archive -LiteralPath $file -DestinationPath akidb-s-diagnostics
 ```
+
+## AkiDB-A for Node.js
+
+From your Node.js project, install the local package from an extracted
+platform archive or checkout.
+
+```sh
+npm install /path/to/akidb/products/akidb-a
+```
+
+The package generates SQL. Run it through your application's DuckDB
+connection with the authorized source and bindings. See the
+[count example](../../products/akidb-a/README.md#usage).
 
 ## Install script
 

@@ -1,0 +1,77 @@
+# ADR-0002 public summary — Agentic analytics over DuckDB
+
+**Decision** · Retain upstream DuckDB and the existing AX BI execution
+boundary. Develop metric semantics, source adapters, statistical methods
+and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
+defines the proposed work. The only current package API is
+[`compileCountRollup`](../../products/akidb-a/index.d.mts).
+
+## Why this boundary matters
+
+Two agents can run valid SQL and report different success rates. One counts
+attempts, the other counts runs. Adding evidence to a join can multiply
+the rows again. A single versioned definition must fix what one row means,
+which states qualify and which dimensions can be joined without changing
+the population. A database execution plan alone cannot choose those rules.
+
+## Proposed request path
+
+1. The host resolves the caller and authorizes a registered dataset,
+   permitted metrics, columns, row filters and a resource budget.
+2. AkiDB-A validates a typed request against the versioned catalog. Reject
+   missing joins and ambiguous cardinality. Generate SQL from approved
+   expressions and preserve bound values. Keep evidence joins outside the
+   aggregate unless their declared cardinality preserves the metric.
+3. The host executes the plan on its managed DuckDB connection. AX BI keeps
+   admission, file lifecycle, cancellation, Arrow encoding and UI. A local
+   SDK can use another host with the same responsibilities.
+4. AkiDB-A returns the metric version, units, snapshot positions, method,
+   uncertainty where applicable and authorized evidence references with
+   the typed rows. Report changes as contributions or associations unless
+   a separately validated causal design supports a stronger claim.
+
+## Sources and consistency
+
+| Source | Permitted input in the proposed design | What to do on a gap |
+| --- | --- | --- |
+| AkiDB-S | Approved rows from a committed snapshot or SQLite export. The application opens the working file. | Rebuild from a fresh snapshot when the change history is incomplete. Keep DuckDB away from a live native Turso file. |
+| AkiDB-R | Versioned document or entity references and bounded passages from an authorized request. Treat Memory as a separate opt-in source. | Identify unavailable or revoked evidence. Withhold a claim that requires it. Keep top-K matches out of population totals. |
+| Files and host datasets | Host-approved Parquet, CSV, JSON or views with declared schema, version and access scope. | Reject changed or incompatible inputs until the owner supplies a validated version. |
+
+Each source gets its own position, timestamp and completeness status.
+An explicitly optional citation may be missing from an otherwise complete
+metric. Mark that omission. If a request requires aligned sources or a
+freshness bound, decline it when the owner cannot demonstrate compliance.
+No cross-engine transaction is assumed.
+
+## Reuse, invalidation and recovery
+
+Use one identity for a reusable result that covers the canonical plan,
+parameters, grain, schema, metric and operator versions, source snapshots,
+time zone, cutoff, exactness and effective authorization scope. Recheck
+current grants on every read. Expire derived copies on revocation, deletion
+or correction. Do not use an older result when a required source is missing.
+
+Only combine compatible queries. Preserve sum and count for a mean and
+both totals for a ratio. Exact distinct counts cannot be added across
+overlapping sets. Limit grouping combinations before planning. Stage and
+validate refreshed outputs, then atomically publish a new local manifest.
+Check cancellation, failed publication and restart against a full rebuild.
+Treat cached and materialized results as disposable.
+
+## Adoption and alternatives
+
+Keep the existing AX BI route authoritative during shadow comparisons.
+Run the candidate on the same permitted snapshot and compare typed outputs
+including NULLs, subtotals, empty input, decimals and 64-bit integers.
+Keep a route switch for rollback. A fallback must enforce the same policy
+and must never retry a denied request through a less restricted path.
+
+Direct SQL remains useful for trusted host integrations. It is too broad
+for an agent tool contract. A second query engine or a DuckDB fork would
+add an independent compatibility and maintenance burden. Evaluate an
+extension only after [profiling](https://duckdb.org/docs/2.0/dev/profiling)
+shows that a specific operator dominates a representative workload.
+
+See [ADR-0001](0001-agentic-data-platform.md) for the application transaction
+and recovery boundaries.

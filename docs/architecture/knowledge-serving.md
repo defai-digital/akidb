@@ -6,15 +6,15 @@ generation-aware read gateway form the Ubuntu AMD64 knowledge-serving profile.
 
 ## Product boundary
 
-AkiDB is the low-latency retrieval-serving engine inside AX Fabric's agentic
+AkiDB-R is the retrieval service inside AX Fabric's agentic
 knowledge layer. It materializes vector, BM25, payload, and bounded-graph
 indexes from versioned knowledge and returns source-grounded retrieval
 evidence to agents and GenAI services.
 
-This profile does not make AkiDB the canonical document store, a general graph
-database, or a cloud-scale distributed vector database. The mutable standalone
-profile remains available for local applications that write directly to one
-AkiDB process.
+This profile serves rebuildable indexes. The mutable standalone profile
+remains available for applications that write directly to one AkiDB-R
+process. The [platform decision](../adr/0001-agentic-data-platform.md)
+explains how this boundary relates to transactional state and analytics.
 
 ## Ownership and authority
 
@@ -126,7 +126,12 @@ in place.
 | --- | --- |
 | Published documents and distilled knowledge | Atomic generation publication; stable after activation |
 | Curated updates between generations | Ordered, idempotent mutation sequence with an explicit checkpoint barrier |
-| Agent session state and immediate working memory | Strongly consistent PostgreSQL path first, or an explicit wait/fallback barrier before querying AkiDB |
+| Session state for this distributed AX Fabric profile | Use the strongly consistent PostgreSQL path first, or wait for an explicit barrier and fall back to the owner if retrieval lags. |
+
+An independent local application may keep its own session state in AkiDB-S.
+That commit does not advance the PostgreSQL generation or a replica's
+checkpoint. The [Memory preview](../development/authoritative-memory-preview.md)
+has its own ledger and lifecycle.
 
 Generation publication is eventually materialized but atomically visible.
 It must never expose a mixture of vector, lexical, payload, and graph data from
@@ -222,14 +227,13 @@ capacity claims are different evidence classes:
 
 | Claim | Current public status | Evidence |
 | --- | --- | --- |
-| Target deployments | Single user: Mac Studio or AMD64 PC. Enterprise: Mac Studio cluster target or AMD64 cloud cluster. Secondary: Mac Mini/MacBook standalone | [Platform Support](../platform/SUPPORT.md) |
 | Portable standalone runtime | Supported on macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64 | [Platform Support](../platform/SUPPORT.md) |
-| PostgreSQL-led full-replica cell | Implemented; Ubuntu AMD64 qualified for a bounded 100k × 768 envelope; Mac Studio cluster is an intended enterprise path | [Ubuntu AMD64 qualification](../quality/linux-amd64-knowledge-cell-qualification.md) |
-| Market ANN / competitor parity / larger soak | Active release gate; automation ready, full verdict not complete | [Market-readiness qualification](../quality/market-readiness-qualification.md) |
+| PostgreSQL-led full replicas | Ubuntu AMD64 retrieval at 100,000 × 768. Generation and failover drills used 1,000 vectors and 1,000 edges. | [Ubuntu AMD64 qualification](../quality/linux-amd64-knowledge-cell-qualification.md) |
+| Market ANN, competitor comparisons and longer workloads | Automation available. Full results pending. | [Market-readiness qualification](../quality/market-readiness-qualification.md) |
 
-The full PostgreSQL-led replica cell, gateway failover, and production capacity
-envelope still require their own multi-replica correctness, failure, security,
-and performance evidence. A compile-time feature flag is never a capacity claim.
+The recorded cell used MinIO. Current deployments use SeaweedFS. Repeat the
+drills on that stack before extending the measured results to it or to
+other operating systems, corpus sizes or failure scenarios.
 
 See [Immutable Generation Serving](../development/generation-serving-preview.md)
 for the implemented preview and configuration surface, the

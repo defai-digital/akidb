@@ -1,15 +1,14 @@
 # Architecture Decision Records
 
-Current Architecture Decision Records live in the local-only
-`internal/adr/` planning directory. The [monorepo overview](../../README.md)
-describes the three product lines and deployment scopes.
+These public summaries distinguish the accepted architecture from proposed
+integration work. The [platform matrix](../platform/SUPPORT.md) records
+which deployments have been tested.
 
-Historical ADR drafts and subsystem notes are local-only. Archive files are not
-authoritative unless a current ADR explicitly references them.
+| Decision | Scope |
+| --- | --- |
+| [ADR-0001 · One platform with independent data owners](0001-agentic-data-platform.md) | AkiDB-S, AkiDB-R and AkiDB-A keep independent commit and recovery boundaries. The shared task protocol is proposed. |
+| [ADR-0002 · Agentic analytics over DuckDB](0002-agentic-analytics.md) | Keep execution in the host. Plan semantic metrics, governed analysis and source evidence in AkiDB-A. |
+| [Knowledge publication and replica recovery](../architecture/knowledge-serving.md) | AkiDB-R rebuilds replicas from immutable SeaweedFS artifacts. PostgreSQL controls activation and progress. |
 
-The public, implementation-status-aware summary of the accepted
-versioned/rebuildable replica decision is
-[Agentic Knowledge-Serving Architecture](../architecture/knowledge-serving.md).
-
-The accepted object-store decision (SeaweedFS as the repository's
-S3-compatible store) is described in the same document.
+See the [product requirements](../product/agentic-data-platform.md) for the
+first planned workflow and its acceptance criteria.

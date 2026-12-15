@@ -1,16 +1,11 @@
-# Market-Aligned Product Readiness Qualification
+# AkiDB-R market readiness qualification
 
-Status: active release gate (automation ready; full evidence verdict not complete)
+This plan covers retrieval comparisons. Automation is available. The full
+comparison is pending. See the [runtime and delivery matrix](../platform/SUPPORT.md)
+for current targets and [measured cell results](linux-amd64-knowledge-cell-qualification.md)
+for the scope of the earlier deployment.
 
-Primary targets: Mac Studio / AMD64 PC (single user); Mac Studio cluster /
-AMD64 cloud cluster (enterprise)
-
-Also supported: Mac Mini / MacBook standalone
-
-Outside the release matrix: macOS Intel, Linux ARM64/NVIDIA Thor, Ubuntu older
-than 24.04, CUDA/GPU index acceleration, and unqualified Linux distributions
-
-## Current status (2026-07-26)
+## Recorded status on 2026-07-26
 
 | Lane | Automation | Evidence status |
 | --- | --- | --- |
@@ -38,7 +33,7 @@ document. Missing, stale, mismatched, or failed reports never count as pass.
 
 ## Decision
 
-AkiDB is ready for a market-aligned release claim only when one immutable
+AkiDB-R is ready for a market-aligned release claim only when one immutable
 release candidate passes three independent evidence lanes:
 
 1. **Vector retrieval:** exact-ground-truth ANN quality and performance using

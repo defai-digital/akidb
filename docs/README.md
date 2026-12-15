@@ -1,12 +1,21 @@
 # AkiDB Documentation
 
-- [AkiDB-R retrieval and deployment](../products/akidb-r/README.md)
-- [AkiDB-A analytics and AX BI compatibility](../products/akidb-a/README.md)
-- [AkiDB-S embedded SQL for Rust](../products/akidb-s/README.md)
+Choose the component that owns the data you need. Applications connect the
+components today. Our [product requirements](product/agentic-data-platform.md)
+and [architecture decision](adr/0001-agentic-data-platform.md) describe the
+planned unified experience, including task recovery and audit.
+
+| I want to | Start here |
+| --- | --- |
+| Save task state and commit related changes together | [AkiDB-S embedded SQL for Rust](../products/akidb-s/README.md) |
+| Return cited knowledge to an agent | [AkiDB-R retrieval](../products/akidb-r/README.md) and [first context pack](development/quickstart.md) |
+| Evaluate a versioned memory ledger | [AkiDB-R Memory developer preview](development/authoritative-memory-preview.md) |
+| Count outcomes over an authorized data set | [AkiDB-A DuckDB rollups](../products/akidb-a/README.md) and [AX BI compatibility](../products/akidb-a/README.md#ax-bi-compatibility) |
 
 ## Get started and contribute
 
-- [AkiDB-R standalone source-build quickstart](development/quickstart.md)
+- [Packages, platforms and test coverage](platform/SUPPORT.md)
+- [Install a release](platform/INSTALL.md)
 - [AX Fabric integration and lifecycle checks](development/fabric-integration.md)
 - [Public synthetic corpus](../contracts/fixtures/adoption/README.md)
 - [Contributor guide and defect workflow](../CONTRIBUTING.md)
@@ -15,7 +24,7 @@
 
 Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results. This
-checkout contains AkiDB-S 1.0.0. Downloads for AkiDB v2.3.0 contain
+checkout contains AkiDB-S 1.0.0 source under qualification. Downloads for AkiDB v2.3.0 contain
 AkiDB-S 0.3.0 Public Beta.
 
 | Task | Guide |
@@ -38,25 +47,30 @@ AkiDB-S 0.3.0 Public Beta.
 
 | Area | Status | Canonical document |
 | --- | --- | --- |
-| Target deployments | Single user: Mac Studio or AMD64 PC. Enterprise: Mac Studio cluster target or AMD64 cloud cluster. Also supported: Mac Mini/MacBook standalone | [Platform Support](platform/SUPPORT.md) |
-| Mutable standalone server | Primary supported profile for single-user targets | [Platform Support](platform/SUPPORT.md) |
+| Writable standalone server | Local RocksDB on Apple Silicon or Ubuntu AMD64. Docker images target Linux AMD64. | [Platform support](platform/SUPPORT.md) |
 | Immutable single-node generation serving | Opt-in preview | [Immutable Generation Serving](development/generation-serving-preview.md) |
-| PostgreSQL-led full-replica knowledge cell | Implemented; Ubuntu AMD64 qualified for a bounded envelope; Mac Studio cluster is an intended enterprise path | [Agentic Knowledge-Serving Architecture](architecture/knowledge-serving.md), [Ubuntu AMD64 qualification](quality/linux-amd64-knowledge-cell-qualification.md) |
-| Multi-shard coordinator | Capacity / fan-out path; optional multi-coordinator entrypoint HA; not shard data replication | [Ansible deployment](../deploy/ansible/README.md) |
-| Native GraphRAG | Shipped as bounded retrieval graph, not a general graph DB | [Native GraphRAG Plan](development/native-graphrag-plan.md) |
+| PostgreSQL-led full replicas | Three replicas on Ubuntu AMD64, measured at 100,000 vectors of 768 dimensions | [Knowledge serving](architecture/knowledge-serving.md), [qualification](quality/linux-amd64-knowledge-cell-qualification.md) |
+| Multi-shard coordinator | Fans queries out to independent shards. Each shard owns its data. | [Ansible deployment](../deploy/ansible/README.md) |
+| Native GraphRAG | Bounded graph expansion during retrieval | [Native GraphRAG plan](development/native-graphrag-plan.md) |
 
-> Detailed product requirements and Architecture Decision Records live in the
-> local-only `internal/` planning directory. The public architecture and
-> qualification documents record released capabilities.
+## AkiDB-A analytics
+
+The Node.js package compiles one DuckDB query for detail counts, subtotals
+and totals. The host supplies authorized rows, bindings and execution.
+See [how to count runs](../products/akidb-a/README.md#counting-agent-runs)
+and [the AX BI fixture](../products/akidb-a/README.md#ax-bi-compatibility).
+
+The [Agentic Analytics Engine PRD](product/akidb-a-prd.md) covers semantic
+metrics, cross-engine evidence, exploratory statistics, performance and
+typed tools. [ADR-0002](adr/0002-agentic-analytics.md) explains how a
+proposed analysis plan would use the existing DuckDB owner.
 
 ## Design
 
-- [Platform Support](platform/SUPPORT.md)
-- [Installing releases](platform/INSTALL.md)
-- [Agentic Knowledge-Serving Architecture](architecture/knowledge-serving.md)
+- [Architecture decisions](adr/README.md)
+- [AkiDB-R knowledge-serving architecture](architecture/knowledge-serving.md)
 - [Immutable Generation Serving](development/generation-serving-preview.md)
 - [Native GraphRAG Productization Plan](development/native-graphrag-plan.md)
-- [ADR index](adr/README.md)
 
 ## Qualification and evidence
 
@@ -85,4 +99,3 @@ AkiDB-S 0.3.0 Public Beta.
 ## Development notes
 
 - [Agent Configs](development/AGENT_CONFIGS.md)
-- [Authoritative Memory Developer Preview](development/authoritative-memory-preview.md)

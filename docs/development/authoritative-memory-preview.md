@@ -5,7 +5,11 @@ bitemporal queries, retained replay, deletion workflow, and quality-extension
 contracts are implemented for evaluation. They are not a production,
 system-of-record, HA, or fleet qualification.
 
-This profile is separate from AkiDB's legacy metadata-backed
+The AkiDB-R Memory ledger is independent of the application's task records
+in AkiDB-S. The application controls what to remember and when to delete it.
+There is no automatic transfer from a SQL transaction into Memory.
+
+This profile is separate from AkiDB-R's legacy metadata-backed
 `memory_write`/`memory_read` helpers. New integrations should use the
 `MemoryService` gRPC API, the Python client's authoritative Memory methods, or
 the explicitly named `memory_remember` and `memory_recall` MCP tools.

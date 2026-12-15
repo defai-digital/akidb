@@ -6,6 +6,13 @@ is optional for standalone use. For distributed serving, SeaweedFS supplies
 immutable knowledge generations, PostgreSQL coordinates publication, and
 full replicas serve from their own local indexes.
 
+For an agent that must explain a decision, keep the citation, source version
+and verification status with the application's record of the decision.
+AkiDB-R serves the evidence. The application owns task state and retries.
+The [Memory developer preview](../../docs/development/authoritative-memory-preview.md)
+is a separate opt-in ledger for one workspace per process. Its bounded BM25
+recall operates independently of vector retrieval.
+
 ## Deployment direction
 
 Containers are the primary deployment target. The server and coordinator
@@ -70,39 +77,29 @@ records.
 **Published generations are optional and off by default.** AX Fabric publishes
 an immutable, checksum-addressed knowledge generation. AkiDB builds a local
 projection in a shadow directory, verifies it, and then switches the serving
-pointer. The projection can be discarded and rebuilt. In this profile AkiDB is
-not the system of record and not a consensus database. Canonical data stays in
-AX Fabric object storage and PostgreSQL. `--standalone` does not enable this
-profile.
+pointer. The projection can be discarded and rebuilt. AX Fabric object
+storage and PostgreSQL retain the canonical data and publication state.
+`--standalone` leaves this profile disabled.
 
 ## Where it runs
 
 AkiDB-R v2.3.0 uses the CPU-portable HNSW backend. Supported release targets are
 macOS 26 on Apple Silicon and Ubuntu 24.04 or newer on AMD64.
 
-| Audience | Best-fit target | Also supported |
+| Operating system | Architecture | Delivery path |
 | --- | --- | --- |
-| Single user | **Mac Studio** or **AMD64 PC** standalone | Mac Mini / MacBook standalone |
-| Enterprise | **Mac Studio cluster** or **AMD64 cloud cluster** | Mac cluster qualification is pending; the checked-in cell evidence is Ubuntu AMD64 |
-
-| Operating system | Architecture | Support tier | Delivery path |
-| --- | --- | --- | --- |
-| macOS 26 | Apple Silicon (`arm64`, M2 or newer) | Primary on Mac Studio; also Mac Mini / MacBook | Release archive or source build |
-| Ubuntu 24.04+ | AMD64 (`x86_64`) | Primary workstation and cloud | Release archive, source build, Docker, qualified Ansible artifacts |
+| macOS 26 | Apple Silicon (`arm64`, M2 or newer) | Native release archive or source build |
+| Ubuntu 24.04+ | AMD64 (`x86_64`) | Native release archive, source build, Docker or qualified Ansible artifact |
 
 Linux ARM64 (including NVIDIA Thor), macOS Intel, Ubuntu older than 24.04,
 other Linux distributions, and CUDA/GPU-accelerated index paths are outside
 the support matrix. A successful source build on an unsupported target is not
 a product support claim. See [Platform Support](../../docs/platform/SUPPORT.md).
 
-> **Project status:** writable standalone is the primary supported deployment.
-> Immutable generation serving adds independently rebuilt full replicas, quorum
-> activation, and generation-aware read failover. The Ubuntu AMD64
-> three-replica knowledge cell is qualified for a bounded 100k × 768 envelope.
-> Broader market ANN, graph, and competitor-parity claims remain an active
-> release gate, not a completed verdict. The multi-shard coordinator is a
-> separate capacity path. It fans out queries; it does not replicate shard
-> data.
+Writable standalone is the default. The [Ubuntu AMD64 qualification](../../docs/quality/linux-amd64-knowledge-cell-qualification.md)
+covers three full replicas and retrieval over 100,000 vectors of 768
+dimensions. A separate failover drill used 1,000 vectors and 1,000 edges.
+That run used MinIO. Current deployments use SeaweedFS.
 
 ## How one request becomes a pack
 
@@ -188,9 +185,9 @@ ownership, consistency, and release boundaries.
 
 | Shape | Components | Status and intended use |
 | --- | --- | --- |
-| Mutable standalone | One `akidb` server and local storage | Best-fit single-user path on Mac Studio or AMD64 PC; also Mac Mini / MacBook |
+| Mutable standalone | One `akidb` server and local storage | Default for a writable collection on one host |
 | Immutable single node | SeaweedFS plus one generation-enabled AkiDB server | Opt-in atomic-publication preview; no replication or failover |
-| Full-replica cell | HA PostgreSQL, SeaweedFS, three independent AkiDB replicas, and two or more AX gateways | Enterprise design: Mac Studio cluster or AMD64 cloud cell. Ubuntu AMD64 envelope is the checked-in qualification; PostgreSQL and object-store HA remain external |
+| Full-replica cell | HA PostgreSQL, SeaweedFS, three independent AkiDB-R replicas and two or more AX gateways | Qualified on Ubuntu AMD64 within the measured workload. PostgreSQL and object-store availability remain external responsibilities. |
 | Multi-shard | Coordinator plus two or more independent shard servers | Fan-out search and capacity experiments; not the HA replica design |
 | Ingestion stack | Upload gateway, parsers, NATS, SeaweedFS, ingestion workers, embedding service, and AkiDB | Document-processing and integration workflows; its NATS stream is separate from knowledge-generation authority |
 
@@ -552,10 +549,8 @@ akidb/
 - The storage crate includes WAL primitives, but the server write path does not
   yet use the configured WAL.
 - The native BM25 index is rebuilt in memory from persisted records.
-- Primary Linux packaging and knowledge-cell qualification evidence are
-  AMD64-only; Mac Studio is the preferred Apple Silicon capacity host.
-- Mac Mini / MacBook are supported standalone form factors, not substitutes
-  for Studio or AMD64 enterprise capacity claims.
+- Linux packaging and knowledge-cell qualification cover AMD64. A cluster
+  on Apple Silicon requires its own qualification.
 - Linux ARM64, NVIDIA Thor, and CUDA/GPU-accelerated vector-index paths are
   unsupported release paths.
 - Authoritative Memory is an experimental, single-process developer preview.

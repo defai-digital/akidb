@@ -1,6 +1,6 @@
 # AkiDB-S
 
-**1.0.0 Rust source** · [Release plan and support scope](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
+**1.0.0 Rust source under qualification** · [Release plan and support scope](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
 
 Embed transactional SQL in a Rust application. Run multiple connections
 in one process against private local storage. No server or cloud account
@@ -21,6 +21,21 @@ for the scope of the binaries.
 Keep verified backups. Physical power interruption, shared storage and
 simultaneous MVCC access by separate processes remain outside the
 qualification scope.
+
+## Using SQL for agent state
+
+An application can store a task, its resumable state and an audit record in
+the same transaction. Give each worker its own session. For a claim, update
+the task only if its state and revision still match. Check that exactly one
+row changed before recording the claim. If the decision depends on other
+rows, follow the [isolation guidance](#transactions-and-isolation).
+
+The host schedules workers and defines the application checkpoint. A database
+checkpoint persists engine state. It cannot tell you whether a tool call
+succeeded. Save a stable operation ID before making the call outside the
+transaction. Reconcile unknown outcomes with the destination before retrying,
+including after restoring an older backup. The library provides no agent
+scheduler or automatic synchronization with retrieval and analytics.
 
 ## Choose a backend
 

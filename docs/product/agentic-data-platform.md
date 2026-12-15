@@ -1,0 +1,79 @@
+# AkiDB product requirements for agentic AI
+
+**Direction** · A unified data platform for agentic AI, with three components
+that applications can adopt separately. The integrated workflow below is a
+proposal. The [release matrix](../platform/SUPPORT.md#choose-a-package)
+describes available packages.
+
+## The problem to solve
+
+A support agent finds the answer to a ticket, sends a reply and stops before
+recording success. Its replacement needs to know what the first worker saw,
+whether the reply arrived and which work is safe to repeat. An operator
+needs to explain the decision and count one resolved ticket even if several
+workers attempted it.
+
+Start with one application that owns the local task database. The application
+chooses the workers, schedules work, calls tools and enforces access policy.
+Deployments that only need SQL, retrieval or reporting must remain usable
+without starting the other components.
+
+## What developers can use today
+
+| Need | Available building block | Application responsibility |
+| --- | --- | --- |
+| Task and session state | [AkiDB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
+| Knowledge and citations | [AkiDB-R](../../products/akidb-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
+| Long-term memory | The [Memory developer preview](../development/authoritative-memory-preview.md) has a versioned ledger and bounded BM25 recall in one workspace per process. | Opt in explicitly. Memory has separate credentials and retention rules. Its recall path is independent of vector search. |
+| Outcome counts | [AkiDB-A](../../products/akidb-a/README.md) generates DuckDB SQL with grouping sets. | Supply an authorized data set, remove duplicate deliveries, choose the row being counted and run the query. |
+
+[AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
+contains AkiDB-S 0.3.0 Public Beta. The [1.0.0 SQL source](../../products/akidb-s/GA.md)
+is under qualification. The existing Python and TypeScript clients target
+AkiDB-R. AX BI has tested the count query through its DuckDB owner. Its
+production chart queries still use their existing route.
+
+## First planned workflow
+
+1. **Claim a task.** Competing workers try to claim the same task. Only
+   the winning worker can advance it. Record the worker, attempt, lease
+   version and next safe step in the same local commit as the audit event.
+2. **Record the evidence.** Store the cited source version and passage
+   reference with the decision. Keep sensitive content at its owner. If a
+   source changes or access is withdrawn, show that status during review.
+3. **Resume safely.** Persist a stable operation ID before sending the reply.
+   If the outcome is unknown, look it up at the destination. Escalate when
+   it cannot be resolved. A replacement worker must never infer failure from
+   a missing local acknowledgement.
+4. **Explain and count.** Show the attempts, evidence, effect and any later
+   correction in order. Count the resolved ticket once. Report attempts
+   separately and show the latest included event position.
+
+The [architecture decision](../adr/0001-agentic-data-platform.md) describes
+the proposed identifiers, transaction boundaries and recovery rules.
+
+## Acceptance criteria
+
+| Milestone | Evidence required before claiming it |
+| --- | --- |
+| Recoverable local tasks | Race at least eight workers for one task, then expire the lease and restart the application. Exactly one claim wins per lease. A stale conditional update of that task row changes zero rows. A rollback leaves state, audit and delivery unchanged. Check SQLite WAL and both MVCC policies, with and without foreign keys. |
+| Decisions spanning several rows | Have all participating writers reserve the writer before reading. Race two updates that would jointly break an invariant. Require the second decision to observe the first commit or retry. Test ordinary MVCC separately for snapshot write skew. |
+| Concurrent independent work | Publish throughput, conflict counts and tail latency for independent tasks and a shared task. Include writer counts, schema, durability, retry policy and hardware. Measure serialized foreign key workloads separately. |
+| Traceable decisions | Resolve every allowed citation to the recorded version or show why it is unavailable. Test a changed document, a revoked grant and a deleted memory. Never return another workspace's content. |
+| Reliable delivery | Stop the application before and after each external request and acknowledgement. Replay duplicates and gaps. A confirmed reply appears once. An unresolved effect stays blocked for review. |
+| Reproducible reports | With duplicate, delayed and reordered events, compare counts with the source at the same cutoff. Check empty input, real NULLs, retries, corrections and workspace separation. |
+| Integrated developer experience | Ship an example and a documented SDK with shared identifiers, permission checks, explicit errors and supported component versions. Run it in a real consumer and test upgrades and independent installation. |
+| Coordinated recovery | Restore an older backup with delivery paused. Prove that revoked access, expired leases and completed external work cannot be revived. Reconcile the owners and rebuild reports before reopening. |
+
+## Later work and limits
+
+Prioritize the recoverable task and evidence trail before expanding the SDK.
+Evaluate AX Code and AutomatosX as consumers. The [AkiDB-A requirements](akidb-a-prd.md)
+start with a versioned definition of run success rate. Cost reporting
+requires authorized usage records, units, pricing versions and a rule for
+attributing retries. A count of runs alone cannot establish cost.
+
+Keep workflow scheduling, model execution and external tool permissions with
+the host application. The design excludes a shared storage kernel,
+distributed SQL and a transaction spanning all three components. AkiDB-S
+can reach its own Rust release milestones independently of this roadmap.
