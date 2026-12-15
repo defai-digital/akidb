@@ -80,6 +80,8 @@ known_hosts.old
 
 # Build artifacts
 /deploy/bin/
+/products/akidb-a/node_modules/
+/products/akidb-a/*.tgz
 *.tar.gz
 *.zip
 dist/

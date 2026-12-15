@@ -34,8 +34,9 @@ See the [AkiDB-S release checklist](products/akidb-s/GA.md),
 [Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce)
 and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
 
-For AkiDB-A, run `npm --prefix products/akidb-a test`. Changes to generated
-SQL or results also need the [AX BI owner comparison](products/akidb-a/README.md#ax-bi-compatibility).
+For AkiDB-A, run the [Node.js, TypeScript and DuckDB checks](products/akidb-a/README.md#testing).
+Changes to generated SQL or results also need the
+[AX BI owner comparison](products/akidb-a/README.md#ax-bi-compatibility).
 Check results and permissions before comparing execution time.
 
 AkiDB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See

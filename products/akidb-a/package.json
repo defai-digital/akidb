@@ -10,7 +10,14 @@
   },
   "scripts": {
     "test": "node --test test/rollup.test.mjs",
-    "test:ax-bi": "node --test test/ax-bi.test.mjs"
+    "test:types": "tsc --noEmit --strict --target es2022 --module nodenext test/api.mts",
+    "test:duckdb": "node --test test/duckdb.test.mjs",
+    "test:ax-bi": "node --test test/ax-bi.test.mjs",
+    "bench": "node bench/counts.mjs"
+  },
+  "devDependencies": {
+    "@duckdb/node-api": "2.0.0-r.1",
+    "typescript": "6.0.3"
   },
   "license": "Apache-2.0"
 }

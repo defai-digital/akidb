@@ -18,6 +18,8 @@ test('quotes identifiers and passes the authorized source and bindings through o
 test('rejects malformed or duplicate groupings and conflicting output names', () => {
   assert.throws(() => compileCountRollup({ ...plan, sourceSql: 'SELECT 1;' }), TypeError);
   assert.throws(() => compileCountRollup({ ...plan, groupingSets: [['unknown']] }), TypeError);
+  assert.throws(() => compileCountRollup({ ...plan, groupingSets: [plan.dimensions, , []] }), TypeError);
+  assert.throws(() => compileCountRollup({ ...plan, groupingSets: [plan.dimensions, Array(1)] }), TypeError);
   assert.throws(() => compileCountRollup({ ...plan, groupingSets: [plan.dimensions, [...plan.dimensions].reverse()] }), TypeError);
   assert.throws(() => compileCountRollup({ ...plan, groupingSets: [['re"gion']] }), TypeError);
   assert.throws(() => compileCountRollup({ ...plan, dimensions: ['ROW_COUNT'] }), TypeError);

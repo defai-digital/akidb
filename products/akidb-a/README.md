@@ -58,13 +58,28 @@ Results contain the dimensions in input order, followed by
 `grouping_id` and `row_count` as DuckDB BIGINT values. Result order is
 unspecified.
 
+## Testing
+
+The unit suite requires only Node.js. For the direct DuckDB and TypeScript
+checks, install the locked development dependencies in this checkout.
+The package has no runtime dependencies.
+
 ```bash
-npm --prefix products/akidb-a test
+cd products/akidb-a
+npm test
+npm ci --ignore-scripts
+npm run test:types
+npm run test:duckdb
+npm run bench
 ```
+
+The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-counts.md)
+compares three individual queries with one combined count at three scales,
+both directly and through the AX BI chart owner.
 
 ## AX BI compatibility
 
-Use a checkout whose `ax-services` dependencies and compiled output are
+From the repository root, use an AX BI checkout whose `ax-services` dependencies and compiled output are
 available. The compatibility test runs the actual owner and compares the
 single query with separate grouping queries against a temporary fixture.
 It checks Arrow integer width, workspace and integer bindings, real NULLs,

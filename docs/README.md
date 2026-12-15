@@ -57,8 +57,9 @@ AkiDB-S 0.3.0 Public Beta.
 
 The Node.js package compiles one DuckDB query for detail counts, subtotals
 and totals. The host supplies authorized rows, bindings and execution.
-See [how to count runs](../products/akidb-a/README.md#counting-agent-runs)
-and [the AX BI fixture](../products/akidb-a/README.md#ax-bi-compatibility).
+See [how to count runs](../products/akidb-a/README.md#counting-agent-runs),
+[the AX BI fixture](../products/akidb-a/README.md#ax-bi-compatibility)
+and [the direct DuckDB and AX BI count baseline](quality/akidb-a-counts.md).
 
 The [Agentic Analytics Engine PRD](product/akidb-a-prd.md) covers semantic
 metrics, cross-engine evidence, exploratory statistics, performance and

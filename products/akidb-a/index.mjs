@@ -33,10 +33,10 @@ export function compileCountRollup({ sourceSql, dimensions, groupingSets }) {
 
   const seen = new Set();
   const grouped = new Set();
-  const sets = groupingSets.map(set => {
+  const sets = Array.from(groupingSets, set => {
     if (!Array.isArray(set)) throw new TypeError('a grouping set must be an array');
     const unique = new Set(set);
-    if (unique.size !== set.length || set.some(name => !columns.has(name))) {
+    if (unique.size !== set.length || [...unique].some(name => !columns.has(name))) {
       throw new TypeError('each grouping set must reference distinct declared dimensions');
     }
     const names = dimensions.filter(name => unique.has(name));

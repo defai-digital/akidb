@@ -63,6 +63,27 @@ jobs:
           shellcheck scripts/install.sh scripts/render-homebrew-formula.sh scripts/package-public-assets.sh scripts/tests/test_install.sh
           sh scripts/tests/test_install.sh
 
+  analytics:
+    name: AkiDB-A (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, windows-2025]
+    defaults:
+      run:
+        working-directory: products/akidb-a
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm test
+      - run: npm ci --ignore-scripts
+      - run: npm run test:types
+      - run: npm run test:duckdb
+      - run: npm run bench
+
   embedded-sql:
     name: Embedded SQL (${{ matrix.os }})
     runs-on: ${{ matrix.os }}

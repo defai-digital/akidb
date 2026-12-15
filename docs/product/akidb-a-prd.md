@@ -32,9 +32,10 @@ generates one DuckDB `GROUPING SETS` query over a trusted SELECT. The
 with separate queries using the existing owner. It checks bindings, integer
 width, actual NULLs, subtotals and an empty total on synthetic data.
 
-Production charts still follow their existing route. AkiDB-A does not yet
-provide a metric catalog, a statistical toolkit, automatic source adapters,
-a managed service or a measured speedup.
+The [M0 count baseline](../quality/akidb-a-counts.md) measures this one
+synthetic chart on macOS. Production charts still follow their existing
+route. AkiDB-A does not yet provide a metric catalog, a statistical
+toolkit, automatic source adapters or a managed service.
 
 ## 3. Users and first decisions
 
@@ -212,8 +213,9 @@ must leave all three values of `run_count` unchanged.
 
 ## 10. Proposed qualification and performance targets
 
-Establish M0 measurements before adopting thresholds. The following figures
-are candidate targets. There are no measured performance claims here.
+Use M0 measurements to evaluate thresholds. The following figures
+remain candidate targets. The single-chart baseline does not qualify
+a dashboard or the metric SDK.
 
 | Check | Test and candidate target |
 | --- | --- |
