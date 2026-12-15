@@ -26,7 +26,7 @@ export function loadEngine(axBi = false) {
   return { api, versions, tableFromIPC, LocalDuckDbOwner };
 }
 
-export async function withFixture({ api }, seedSql, run) {
+export async function withFixture({ api }, initialize, run) {
   const directory = await realpath(await mkdtemp(join(tmpdir(), 'akidb-a-')));
   const path = join(directory, 'chart.duckdb');
   try {
@@ -34,7 +34,8 @@ export async function withFixture({ api }, seedSql, run) {
     try {
       const connection = await seed.connect();
       try {
-        (await connection.run(seedSql)).closeSync();
+        if (typeof initialize === 'function') await initialize(connection);
+        else (await connection.run(initialize)).closeSync();
       } finally {
         connection.closeSync();
       }

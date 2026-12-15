@@ -19,6 +19,7 @@
     "test:duckdb": "node --test test/duckdb.test.mjs test/run-query.test.mjs",
     "test:ax-bi": "node --test test/ax-bi.test.mjs test/ax-bi-runs.test.mjs",
     "example": "node examples/agent-runs.mjs",
+    "example:platform": "node examples/platform.mjs",
     "bench": "node bench/counts.mjs",
     "check:scale": "node bench/runs.mjs"
   },

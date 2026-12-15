@@ -36,6 +36,11 @@ Read the [product requirements](docs/product/agentic-data-platform.md) and
 proposed workflow and the tests it must pass. The [AkiDB-A roadmap](docs/product/akidb-a-prd.md)
 describes its planned role as an **Agentic Analytics Engine** over DuckDB.
 
+**Try the three components together.** The [local reporting example](docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+records two verified AkiDB-R references for one run in AkiDB-S. AkiDB-A
+uses committed snapshots to count the run once. The example also checks
+what happens when the document changes or the reader loses access.
+
 ## Try AkiDB-R
 
 Use the [installer](docs/platform/INSTALL.md) or build from source. Index

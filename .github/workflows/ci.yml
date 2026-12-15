@@ -214,6 +214,18 @@ jobs:
           cargo build --locked -p akidb-cli
           python3 scripts/qa_adoption.py
 
+      - uses: actions/setup-node@v4
+        if: runner.os == 'Linux'
+        with:
+          node-version: '24'
+
+      - name: Check run reports from both AkiDB-S engines with verified AkiDB-R citations
+        if: runner.os == 'Linux'
+        working-directory: products/akidb-a
+        run: |
+          npm ci --ignore-scripts
+          npm run example:platform
+
   # Explicit macOS 26 Apple Silicon validation path for M2 or later hosts.
   macos-arm64:
     name: macOS 26 Apple Silicon

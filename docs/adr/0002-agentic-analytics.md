@@ -52,7 +52,8 @@ memory budget may pin that snapshot for several sequential scans,
 partitioned by run ID. Merge exact counts before rounding and discard
 all partial results on any failure. This trades extra scans for less
 working memory. General joins and automatic evidence resolution remain
-future work.
+future work. The [local integration example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+keeps the identity check and document validation in the application.
 
 ## Sources and consistency
 

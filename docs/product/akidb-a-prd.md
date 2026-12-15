@@ -38,8 +38,10 @@ implements the first M1 use case. It checks the v1 `agent_runs` schema,
 resolves revisions, computes `run_count` and `success_rate`, and profiles
 one permitted dimension. The [AX BI shadow test](../../products/akidb-a/test/ax-bi-runs.test.mjs)
 compares the candidate with independent queries and switches it off again.
+The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+uses verified S snapshots and bounded R citations through a local host.
 
-The test uses an immutable synthetic snapshot. Production charts still
+These tests use synthetic snapshots. Production charts still
 follow their existing route. General metric registration, full A04
 aggregation coverage, automatic source adapters and a managed service
 remain open. The M1 beta gate has not been met.

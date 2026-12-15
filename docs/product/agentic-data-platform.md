@@ -33,6 +33,11 @@ is under qualification. The existing Python and TypeScript clients target
 AkiDB-R. AX BI has tested the count query through its DuckDB owner. Its
 production chart queries still use their existing route.
 
+In this checkout, the [three-component example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+checks a small part of the workflow. A host stages authorized, committed
+S facts for A and validates two R references separately. The two data
+sources keep independent observation times and version identifiers.
+
 ## First planned workflow
 
 1. **Claim a task.** Competing workers try to claim the same task. Only

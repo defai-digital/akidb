@@ -18,6 +18,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -62,6 +63,8 @@ def main() -> None:
     parser.add_argument("--embedding-url", help="Optional real loopback embeddings endpoint")
     parser.add_argument("--embedding-model", default="nomic-embed-text")
     parser.add_argument("--dimensions", type=int, default=768)
+    parser.add_argument("--include-run-references", action="store_true",
+                        help="Include two verified synthetic runbook references without paths or text")
     args = parser.parse_args()
     binary = args.binary.resolve(strict=True)
     # Crash qualification is intentional; never leave large core files behind.
@@ -157,6 +160,26 @@ def main() -> None:
             assert result["used_tokens"] <= result["token_budget"]
             assert result["token_count_is_estimate"] is True
             assert all(item["source_verification"] == "verified" for item in result["items"])
+            extra = {}
+            if args.include_run_references:
+                second = json.loads(run("pack", "Before restarting save current request count", *connect,
+                                        "--retrieval-mode", "bm25", "--json", "--token-budget", "512",
+                                        "--verify-sources-under", str(corpus)).stdout)
+                refs = []
+                for matched, term in [(result, "7410"), (second, "Before restarting")]:
+                    item = next(entry for entry in matched["items"] if term in entry["text"])
+                    citation = item["citation"]
+                    if item["source_verification"] != "verified" or citation["citation_status"] != "complete":
+                        raise ValueError("expected a verified runbook reference")
+                    refs.append({key: citation[key] for key in (
+                        "document_id", "document_version", "chunk_id", "content_hash", "start_offset", "end_offset"
+                    )})
+                if refs[0]["chunk_id"] == refs[1]["chunk_id"]:
+                    raise ValueError("expected distinct runbook passages")
+                extra["run_references"] = {
+                    "observed_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                    "items": refs,
+                }
             if args.embedding_url:
                 for query, expected in [("Cedar service health endpoint port", "runbook.md"),
                                         ("Who owns canonical knowledge sources and publication decisions?", "releases.md")]:
@@ -211,7 +234,7 @@ def main() -> None:
             source.unlink()
             assert "1 removed" in index().stdout
             assert not pack()["items"]
-            print(json.dumps({"schema": "akidb.adoption-smoke.v1", "ok": True,
+            print(json.dumps({"schema": "akidb.adoption-smoke.v1", "ok": True, **extra,
                               "embedding": "real-model-two-known-sources" if args.embedding_url else "deterministic-stub-not-quality-evidence",
                               "checks": ["doctor", "negative-dimensions", "exclusions", "index",
                                          "unchanged", "citations", "scope", "changed-source",

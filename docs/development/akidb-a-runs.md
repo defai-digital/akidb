@@ -142,3 +142,50 @@ AX_BI_ROOT="$HOME/code/ax-bi" npm run check:scale -- --full --ax-bi
 This is a correctness check. The [M0 timings](../quality/akidb-a-counts.md)
 measure raw count rollups only. Neither test certifies an entire platform
 or a production dashboard.
+
+## 5. Check a report across the three components
+
+The [platform example](../../products/akidb-a/examples/platform.mjs) exercises
+the actual AkiDB-R CLI, AkiDB-S APIs and DuckDB. On macOS or Ubuntu use
+Node.js 24 or later, Python 3, Rust and the [AkiDB-R build prerequisites](../../CONTRIBUTING.md#build-and-test).
+From the repository root run the following commands.
+
+```sh
+cargo build --locked -p akidb-cli
+npm --prefix products/akidb-a ci --ignore-scripts
+npm --prefix products/akidb-a run example:platform
+```
+
+To use an existing CLI, append `-- --binary /absolute/path/to/akidb`
+to the final command. With a built AX BI checkout, run the same report
+through the managed chart owner.
+
+```sh
+AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run example:platform -- --ax-bi
+```
+
+1. The [onboarding check](../../scripts/qa_adoption.py) starts an isolated
+   AkiDB-R process and a deterministic local embedding stub. Two BM25
+   searches return different passages from the [synthetic runbook](../../contracts/fixtures/adoption/documents/runbook.md).
+   The CLI verifies both. The example keeps only IDs, version hashes,
+   observation time, byte ranges and content hashes. This checks retrieval
+   integration without measuring embedding quality.
+2. The [Rust producer](../../products/akidb-s/examples/analytics_snapshot.rs)
+   commits two references with run 1. Run 2 succeeds on retry and the
+   retry is delivered twice. A rolled-back run and rows from a different
+   workspace are excluded. The producer verifies a SQLite backup and a
+   separate SQLite export from a private Turso copy with a later revision.
+   Only permitted rows from those snapshots leave the producer.
+3. The application stages the complete run histories in disposable DuckDB
+   files with bound values. Both snapshots must produce **two successes
+   in ten runs**. The application then checks the current authorization
+   and verifies each citation against the runbook's version and byte
+   range. Changing the document or revoking access blocks the evidence.
+
+The report identifies each fact snapshot by a hash of its authorized
+export. References carry their own observation time. `common_cutoff: false`
+means the host cannot use this example to support a claim requiring one
+shared instant across S and R. The two citations explain a run. They do
+not change the measured population. The example uses a fixed synthetic
+reader and single document. Production applications must provide current
+permissions and an authoritative mapping between their runs and documents.

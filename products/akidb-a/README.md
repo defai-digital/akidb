@@ -67,7 +67,8 @@ permitted dimension, missing and distinct counts, and date quartiles for `day`.
 
 Keep citations separate from facts. Two references to one run must leave
 the denominator unchanged. There is no automatic AkiDB-S or AkiDB-R
-connection. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
+connection. The [three-component example](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+shows host-managed snapshots and citation checks. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
 and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
 for the remaining work.
 

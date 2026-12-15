@@ -12,6 +12,7 @@ planned unified experience, including task recovery and audit.
 | Evaluate a versioned memory ledger | [AkiDB-R Memory developer preview](development/authoritative-memory-preview.md) |
 | Count outcomes over an authorized data set | [AkiDB-A DuckDB rollups](../products/akidb-a/README.md) and [AX BI compatibility](../products/akidb-a/README.md#ax-bi-compatibility) |
 | Report success rates and profile runs from a snapshot | [AkiDB-A development SDK](development/akidb-a-runs.md) and [local example](../products/akidb-a/examples/agent-runs.mjs) |
+| Use verified knowledge with an outcome report | [Local AkiDB-S, AkiDB-R and AkiDB-A example](development/akidb-a-runs.md#5-check-a-report-across-the-three-components) |
 
 ## Get started and contribute
 
