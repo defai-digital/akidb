@@ -168,6 +168,18 @@ fn damaged_inputs(
         assert!(!destination.exists());
         assert_eq!(fs::read(&broken)?, &original[..len]);
     }
+    // A whole trailing page still passes the page-alignment check.
+    let mut extra = original.clone();
+    let page_size = match u16::from_be_bytes([original[16], original[17]]) {
+        1 => 65536,
+        size => usize::from(size),
+    };
+    extra.resize(extra.len() + page_size, 0);
+    fs::write(&broken, &extra)?;
+    assert!(!verify(&broken), "accepted an extra page");
+    assert!(!attempt(&broken, &destination));
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&broken)?, extra);
     for offset in [0, 16, 18, 19] {
         let mut bytes = original.clone();
         bytes[offset] = 7;

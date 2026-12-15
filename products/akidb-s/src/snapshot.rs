@@ -100,12 +100,14 @@ pub(crate) fn stage_backup(source: &Path, copy: &Path, versions: [u8; 2]) -> Res
     let size = u16::from_be_bytes([header[16], header[17]]);
     let page_size = if size == 1 { 65536 } else { u64::from(size) };
     let pages = u32::from_be_bytes(header[28..32].try_into().unwrap());
+    // Turso's standalone MVCC backups use database_size directly. They do
+    // not maintain SQLite's change-counter / version-valid-for pairing.
+    let check_page_count =
+        versions == [255, 255] || (pages != 0 && header[24..28] == header[92..96]);
     if page_size < crate::MIN_PAGE_SIZE
         || !page_size.is_power_of_two()
         || !metadata.len().is_multiple_of(page_size)
-        || (pages != 0
-            && header[24..28] == header[92..96]
-            && u64::from(pages) != metadata.len() / page_size)
+        || (check_page_count && u64::from(pages) != metadata.len() / page_size)
     {
         return Err(Error::Verification(
             "inconsistent backup page count or size".into(),

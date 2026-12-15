@@ -472,13 +472,16 @@ async fn sign_off(db: &Database, id: i64) -> turso::Result<bool> {
 Use a trusted, offline, single-file backup. A live database can depend
 on journals. Make an online backup first. The restore APIs reject links
 to the backup file, any adjacent journals, wrong formats and incomplete
-pages. Use a UTF-8 `.db` name for native backups. The SQLite source must
-be in rollback-journal format. Publication requires an unused destination that has no existing journals
-and cannot serve as the journal of another existing database.
+pages. The page count in an MVCC backup must match its exact file size.
+Use a UTF-8 `.db` name for native backups. The SQLite source must be in
+rollback-journal format. Publication requires an unused destination that
+has no existing journals and cannot serve as the journal of another
+existing database.
 Keep both directories private and stable throughout the operation.
 Restore validates the staged file itself even after a separate verification.
-A successful check cannot establish that the file is the right backup
-for your application. Check expected identities and balances after reopening.
+A change to a stored value can leave the database structurally valid.
+Keep a trusted checksum of the completed backup and compare it before
+restoring. Check expected identities and balances after reopening.
 
 The [offline tool](examples/restore.rs) verifies a backup with one path,
 or restores it with two. Run only the commands for your engine.
