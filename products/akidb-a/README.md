@@ -132,7 +132,9 @@ Use a built AX BI checkout with `ax-services` dependencies installed. From
 the AkiDB repository root, run the HTTP contract and chart-owner checks.
 The synthetic shadow comparison uses separate reference queries with
 independent arithmetic. It covers actual NULLs, cancellation, 64-bit
-cutoffs, empty input and switching off the candidate read.
+cutoffs, empty input and switching off the candidate read. Concurrent
+charts check workspace isolation and the `OWNER_BUSY` response when
+the owner declines a read. The SDK does not retry automatically.
 
 ```bash
 AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run test:ax-bi

@@ -109,6 +109,12 @@ revisions, exhausted limits, cancellation, timeout, invalid results and
 execution failure. A failure returns no partial chart. Never retry a denial
 through another path.
 
+When an owner declines a read with `BUSY`, the SDK returns `OWNER_BUSY`.
+The host can bound its queue or offer a new request later. An owner
+`CAPACITY` error maps to `LIMIT_EXCEEDED`. A failed authorization always
+denies access, even if the policy service was busy. The SDK never retries
+or resumes a partial result. A new invocation starts with fresh authorization.
+
 ## 4. Work within an owner memory limit
 
 The default is one statement. When a complete run history does not fit in

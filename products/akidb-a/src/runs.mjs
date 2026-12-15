@@ -181,6 +181,7 @@ async function executeRuns(request, host, operation) {
         active();
         if (error?.code === 'DEADLINE') throw new AnalysisError('TIMEOUT');
         if (error?.code === 'CANCELLED') throw new AnalysisError('CANCELLED');
+        if (error?.code === 'BUSY') throw new AnalysisError('OWNER_BUSY');
         if (error?.code === 'CAPACITY') throw new AnalysisError('LIMIT_EXCEEDED');
         throw new AnalysisError('EXECUTION_FAILED');
       }

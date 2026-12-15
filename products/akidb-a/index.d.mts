@@ -13,7 +13,7 @@ export type RunDimension = 'agent_id' | 'model_id' | 'day';
 export type AnalysisErrorCode =
   | 'INVALID_REQUEST' | 'UNKNOWN_METRIC' | 'UNKNOWN_DIMENSION' | 'ACCESS_DENIED'
   | 'INCOMPLETE_SOURCE' | 'INVALID_SOURCE' | 'CONFLICTING_REVISION'
-  | 'INVALID_RESULT' | 'LIMIT_EXCEEDED' | 'CANCELLED' | 'TIMEOUT' | 'EXECUTION_FAILED';
+  | 'INVALID_RESULT' | 'LIMIT_EXCEEDED' | 'OWNER_BUSY' | 'CANCELLED' | 'TIMEOUT' | 'EXECUTION_FAILED';
 
 export class AnalysisError extends Error {
   constructor(code: AnalysisErrorCode);

@@ -216,6 +216,39 @@ test('a cancelled authorization that rejects still reports cancellation', async 
   await assert.rejects(pending, { code: 'CANCELLED' });
 });
 
+test('distinguish busy readers from exhausted budgets without retrying or exposing owner errors', async () => {
+  for (const [cause, code] of [
+    ['BUSY', 'OWNER_BUSY'], ['CAPACITY', 'LIMIT_EXCEEDED'], ['DEADLINE', 'TIMEOUT'],
+    ['CANCELLED', 'CANCELLED'], ['UNAVAILABLE', 'EXECUTION_FAILED'],
+  ]) {
+    let reads = 0;
+    const grant = host(async () => {
+      if (++reads === 1) return [answer];
+      throw Object.assign(new Error('private owner details'), { code: cause });
+    }, { run_partitions: 3 });
+    await assert.rejects(analyzeRuns(total, grant), error =>
+      error instanceof AnalysisError && error.code === code && error.message === code && !error.cause);
+    assert.equal(reads, 2);
+  }
+  await assert.rejects(analyzeRuns(total, {
+    authorize() { throw Object.assign(new Error('policy unavailable'), { code: 'BUSY' }); },
+  }), { code: 'ACCESS_DENIED' });
+
+  const caller = new AbortController();
+  let calls = 0;
+  const owner = host(() => {
+    if (++calls === 2) {
+      caller.abort();
+      throw Object.assign(new Error('late refusal'), { code: 'BUSY' });
+    }
+    return [answer];
+  }, { run_partitions: 3 });
+  await assert.rejects(analyzeRuns(total, { ...owner, signal: caller.signal }), { code: 'CANCELLED' });
+  assert.equal(calls, 2);
+  assert.deepEqual((await analyzeRuns(total, owner)).rows, [{ run_count: '30', success_rate: '0.20000000' }]);
+  assert.equal(calls, 5);
+});
+
 test('enforce combined budgets across partitions and discard earlier answers on failure', async () => {
   for (const run_partitions of [0, -1, 0.5, 65]) {
     await assert.rejects(analyzeRuns(total, host(respond(), { run_partitions })), { code: 'LIMIT_EXCEEDED' });

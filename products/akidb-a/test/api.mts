@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import {
-  agentRuns, analyzeRuns, compileCountRollup, profileRuns, type CountRollupOptions,
+  agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
   type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
 
@@ -12,6 +12,7 @@ const plan = {
 } as const satisfies CountRollupOptions;
 
 const sql: string = compileCountRollup(plan);
+const busy: AnalysisErrorCode = 'OWNER_BUSY';
 // @ts-expect-error groupingSets is a list of lists
 compileCountRollup({ ...plan, groupingSets: ['outcome'] });
 

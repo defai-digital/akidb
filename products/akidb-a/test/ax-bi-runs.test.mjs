@@ -105,6 +105,59 @@ test('AX BI preserves exact cutoff bindings, rejects conflicting revisions and k
   }));
 });
 
+test('concurrent charts isolate workspaces, report admission failures and recover after cancellation', async () => {
+  const scopes = [
+    ['cedar', '10', '0.20000000'], ['CEDAR', '1', '0.00000000'],
+    ['nulls', '3', '0.33333333'], ['empty', '0', null],
+  ];
+  const total = { ...request, group_by: [] };
+  await withFixture(engine, seed, file => withOwner(engine, file, async read => {
+    let attempts = 0;
+    let busy = 0;
+    const observe = async (...args) => {
+      attempts++;
+      try {
+        return await read(...args);
+      } catch (error) {
+        if (error.code === 'BUSY') busy++;
+        throw error;
+      }
+    };
+    // Submit together, without queuing or retry. Observe the actual owner
+    // limit so the SDK does not hard-code the owner's concurrency policy.
+    const results = await Promise.allSettled(Array.from({ length: 16 }, (_, i) =>
+      analyzeRuns(total, host(observe, { workspace_id: scopes[i % scopes.length][0] }))));
+    assert.equal(attempts, results.length);
+    assert.ok(busy > 0 && busy < attempts);
+    assert.equal(results.filter(r => r.status === 'rejected').length, busy);
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'rejected') {
+        assert.equal(result.reason.code, 'OWNER_BUSY');
+      } else {
+        const [, run_count, success_rate] = scopes[i % scopes.length];
+        assert.deepEqual(result.value.rows, [{ run_count, success_rate }]);
+      }
+    }
+
+    const caller = new AbortController();
+    let pending;
+    const interrupted = analyzeRuns(total, {
+      signal: caller.signal,
+      ...host((...args) => {
+        pending = read(...args);
+        queueMicrotask(() => caller.abort());
+        return pending;
+      }),
+    });
+    const sibling = analyzeRuns(total, host(read, { workspace_id: 'CEDAR' }));
+    const [, completed] = await Promise.all([assert.rejects(interrupted, { code: 'CANCELLED' }), sibling]);
+    await assert.rejects(pending, { code: 'CANCELLED' });
+    assert.deepEqual(completed.rows, [{ run_count: '1', success_rate: '0.00000000' }]);
+    assert.deepEqual((await analyzeRuns(total, host(read))).rows,
+      [{ run_count: '10', success_rate: '0.20000000' }]);
+  }));
+});
+
 test('the chart owner drains an interrupted read and accepts the next statement', { timeout: 10_000 }, async () => {
   // The view has one row. Computing its ID takes long enough to interrupt
   // without constructing a large result or retaining a large working set.
