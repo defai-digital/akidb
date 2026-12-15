@@ -2,12 +2,23 @@
 
 ## 1.0.0 source
 
-Target Windows x64 with MSVC and a private directory on local NTFS.
-The 1.0.0 source cross-compiled for `x86_64-pc-windows-gnu` in the
-2026-12-15 build check. The default, SQLite-only and legacy feature
-test executables compiled. This check covers compilation only. Native
-MSVC execution and Windows 11 filesystem and recovery checks on this
-revision remain pending. See the [release plan](GA.md#platform-evidence).
+Target Windows x64 with MSVC and a private directory on local NTFS. The
+[Windows workflow](https://github.com/defai-digital/akidb/actions/runs/49505935120)
+tested [`3ad2e9e`](https://github.com/defai-digital/akidb/commit/3ad2e9ed08c92ea2f53e5317423236ea4593b64d)
+on Windows Server 2025 x64 on 2026-12-15. Clippy passed with warnings
+denied. The native MSVC builds produced these results.
+
+| Profile | Tests passed | Forced exits | Acknowledged commits recovered | Incomplete journal copies |
+| --- | ---: | ---: | ---: | ---: |
+| Default, SQLite WAL and Turso MVCC | 132 | 24 | 1,548 | 18 |
+| Bundled SQLite only | 33 | 12 | 774 | 9 |
+
+The independent [package job](https://github.com/defai-digital/akidb/actions/runs/49505934134)
+also checked the legacy feature, upgrades from 0.3.0 and rollback on both
+backends. Its diagnostic results are listed separately in the
+[platform record](GA.md#platform-evidence). The 1.0.0 source still needs
+a native Windows 11 workstation run on NTFS. The earlier Windows 11
+measurements below apply only to their recorded revisions.
 
 ## Published 0.3.0 downloads
 

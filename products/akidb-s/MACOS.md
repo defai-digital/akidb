@@ -7,7 +7,8 @@ The [published diagnostics](#ci-and-distribution-builds) are version-specific.
 
 ## Local APFS runs for 1.0.0
 
-On 2026-12-15, the source passed on an Apple M5 Max, macOS 27.2.1,
+On 2026-12-15, [`1416bc0`](https://github.com/defai-digital/akidb/commit/1416bc01516b34b75de2bae71cbcbb7eaf848051)
+passed on an Apple M5 Max, macOS 27.2.1,
 Rust 1.100.1, with a macOS 26.0 deployment target. Each volume ran 127
 tests in each of four dual-engine configurations and 31 tests in each of
 four SQLite-only configurations. These span the bundled and system SQLite
@@ -16,7 +17,7 @@ binary hashes matched across volumes. The [runner](scripts/qualify-macos.py)
 recorded the same source manifest for both runs.
 
 ```text
-facbf621918586dd6096d5546cd54a9f1760ea7dd94645210117a632663f9ca8
+f104cf155920a70fe27c9f15c6f239f3c618ee46a7a84aa3cf5d8f6a557850ba
 ```
 
 | APFS volume | Test executions | Forced exits | Acknowledged commits recovered | Incomplete journal copies checked |
@@ -53,8 +54,12 @@ Additional local tests covered these workloads.
 - A 1 GiB and a 10 GiB payload were verified byte for byte across SQLite
   backup and restore, MVCC import, rollback, commit, reopen, native backup
   and restore, and SQLite export. Each used deterministic 512 KiB BLOBs.
-  The 10 GiB run reached about 40 GiB resident memory. Allow headroom for
-  the engine and multiple temporary copies.
+  The 10 GiB run reached about 52.4 GiB maximum resident memory. Allow
+  headroom for the engine and multiple temporary copies.
+- Verification and restore rejected 20 structurally damaged backups,
+  including a complete extra page on a native MVCC backup. A change to
+  a BLOB byte can leave a valid database structure. Verify an independent
+  checksum before restoring a backup.
 - In 100,000 races between parent deletion and child insertion, exactly
   one side committed in every pair. No orphan remained after reopening.
   This exercises the managed writer reservation. The foreign key schema
@@ -63,11 +68,33 @@ Additional local tests covered these workloads.
 A separate contention test used 64 writers and 100 requests per
 writer against one row. It ran three times per configuration on the
 same host with `WritePolicy::Immediate`. Without application retries,
-19,189 of 19,200 requests committed. With a limit of 12 retries before
-the transaction callback started, all 19,200 committed after 25 begin
+19,157 of 19,200 requests committed. With a limit of 12 retries before
+the transaction callback started, all 19,200 committed after 19 begin
 retries in total. Every committed counter value matched its audit row
 after reopen. Contention depends on scheduling and load. An application
 must still handle exhausted attempts and uncertain commit outcomes.
+
+### Four hours of active load
+
+The [sustained workload](GA.md#sustained-load) on `1416bc0` used four
+writers and one observer per profile, with `--seconds 14400 --pause-ms 40`.
+The host slept and resumed during the run on 15 December 2026 UTC.
+The active timer recorded 14,400.12 seconds over 38,206.72 seconds of wall
+time. This measures cumulative activity across sleep and wake. Uninterrupted
+four-hour and 72-hour runs remain unverified.
+
+| Profile | Acknowledged commits | Reads | Live restores verified |
+| --- | ---: | ---: | ---: |
+| SQLite WAL | 1,095,456 | 1,144,555 | 7,069 |
+| MVCC concurrent | 1,160,031 | 1,131,061 | 7,047 |
+| MVCC immediate | 1,156,731 | 1,131,034 | 7,047 |
+| MVCC with foreign keys | 1,086,292 | 1,124,791 | 7,027 |
+| Total | 4,498,510 | 4,531,441 | 28,190 |
+
+All per-writer counters matched after reopen. The workload also checked
+257,054 explicit rollbacks, 257,054 immediate constraint rejections and
+128,342 deferred constraint rejections. Integrity and foreign key checks
+passed on the SQLite database and the SQLite exports of each MVCC profile.
 
 The [release plan](GA.md) describes ongoing checks and deployment limits.
 The historical figures below belong to their respective versions.
@@ -153,8 +180,20 @@ confirmed 14,400 committed writes and 1,200 reads.
 
 ## CI and distribution builds
 
-The macOS 26 CI job runs the full eight-profile suite with at least three
-cycles per engine and recovery phase. The [0.3.0 Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip)
+The [1.0.0 package run](https://github.com/defai-digital/akidb/actions/runs/49505934134)
+passed on macOS 26.7.3 arm64. After download the extracted diagnostic
+passed checksum and ad hoc signature checks on macOS 27.2.1. Both engines
+passed a fresh set of recovery and workload probes. See the
+[platform record](GA.md#platform-evidence) for the revision and counts.
+
+The [eight-profile CI job](https://github.com/defai-digital/akidb/actions/runs/49505934717)
+on the same revision ran on a virtual Apple M1 with macOS 26.7.3 and
+case-insensitive APFS. It passed 632 tests, recovered 9,288 acknowledged
+commits across 144 forced exits and checked 108 incomplete journal copies.
+The source manifest matched the [local 1.0.0 runs](#local-apfs-runs-for-100).
+These counts are separate from the package and local results.
+
+The [0.3.0 Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip)
 ships a separate build of the default dual-engine utility. Its
 `qualification.json` ties the executable hash and Git revision to the
 probe results, four recovery phases and concurrent workloads. It uses

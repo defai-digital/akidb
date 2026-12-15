@@ -15,6 +15,14 @@ It should be able to cite a relevant document without changing the number.
 The first evaluation will use one authorized AX BI chart and compare it
 with the existing route before changing what users see.
 
+| Capability | First priority | What the first implementation must show |
+| --- | --- | --- |
+| Semantic analytics | P0 · A02–A04 | Two callers get the same answer from a versioned definition of a run, its outcome and its reporting period. |
+| Cross-engine analytics | P0 · A08 | A committed AkiDB-S snapshot supplies the facts. AkiDB-R can add evidence without changing the totals. |
+| Automated statistical analysis | P0 · A05 | A profile reports missing data, distribution and sampling limits. Detection, attribution and inference follow in A10–A13. |
+| Agent analysis interface | P0 · A01, A06, A07 | A typed request produces an authorized result, method, source versions and warnings through the host. |
+| Adaptive OLAP acceleration | P1 · A09, A14 | Reused or incrementally refreshed results agree with recomputation at the same cutoff and under the same permissions. |
+
 ## 2. Current package and gaps
 
 The Node.js package exports [`compileCountRollup`](../../products/akidb-a/index.mjs)
