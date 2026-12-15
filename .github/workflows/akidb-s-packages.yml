@@ -45,6 +45,10 @@ jobs:
           profile: default
       - name: Test the default library
         run: cargo test --locked --release --manifest-path products/akidb-s/Cargo.toml
+      - name: Test the SQLite-only library
+        run: cargo test --locked --release --no-default-features --features bundled --manifest-path products/akidb-s/Cargo.toml
+      - name: Check the legacy feature and module with a compatible Rust caller
+        run: cargo test --locked --release --no-default-features --features bundled,turso-preview --manifest-path products/akidb-s/Cargo.toml --test managed beta_module_uses_the_same_public_database_and_driver_types
       - name: Get the 0.3.0 Public Beta as the upgrade baseline
         uses: actions/checkout@v4
         with:
@@ -58,6 +62,13 @@ jobs:
         with:
           name: sql-upgrade-${{ matrix.target }}-${{ github.sha }}
           path: upgrade-results.json
+          if-no-files-found: error
+      - name: Exercise managed writers, readers and live restores
+        run: python -B products/akidb-s/scripts/qualify-soak.py --seconds 30 --pause-ms 20 --output soak-results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sql-soak-${{ matrix.target }}-${{ github.sha }}
+          path: soak-results.json
           if-no-files-found: error
       - name: Qualify and archive the diagnostic utility
         run: python -B scripts/package-akidb-s.py ${{ matrix.target }}

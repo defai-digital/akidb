@@ -14,20 +14,22 @@
 ## AkiDB-S embedded SQL
 
 Embed SQL in one process with multiple local connections. The package
-has its own Cargo workspace, lockfile, and qualification results. AkiDB
-v2.3.0 ships AkiDB-S 0.3.0 Public Beta. Applications using Turso should
-review the managed connection API before upgrading.
+has its own Cargo workspace, lockfile and qualification results. This
+checkout contains AkiDB-S 1.0.0. Downloads for AkiDB v2.3.0 contain
+AkiDB-S 0.3.0 Public Beta.
 
 | Task | Guide |
 | --- | --- |
-| Download a prebuilt SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
+| Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/akidb-s/GA.md) |
+| Download a 0.3.0 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
 | Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
-| Rehearse an upgrade and restore the previous release's backup | [Testing the development build](../products/akidb-s/README.md#testing-the-development-build) |
+| Rehearse an upgrade and restore the previous release's backup | [Upgrading from 0.3.0](../products/akidb-s/README.md#upgrading-from-030) |
 | Measure foreign key checks when batching unrelated updates | [Transaction costs in 0.4.0-dev.1](../products/akidb-s/QUALIFICATION.md#managed-foreign-keys-in-040-dev1) |
 | Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
-| Import a SQLite file, take a backup, or export a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
+| Convert files, verify backups and restore a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
 | Reopen an MVCC database after an interrupted checkpoint | [Keep the main file and both journals together](../products/akidb-s/README.md#interrupted-checkpoints) |
+| Run concurrent readers, writers and live restores | [Sustained load checks](../products/akidb-s/GA.md#sustained-load) |
 | Review Apple Silicon results, limits, and reproduction steps | [macOS qualification](../products/akidb-s/MACOS.md) |
 | Build and verify SQLite WAL and Turso MVCC on Windows 11 x64 | [Windows qualification](../products/akidb-s/WINDOWS.md) |
 | Compare the four SQL engines originally evaluated | [Engine evaluation](../products/akidb-s/QUALIFICATION.md) |

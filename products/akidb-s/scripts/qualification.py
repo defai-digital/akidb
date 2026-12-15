@@ -1,6 +1,10 @@
 """Common acceptance checks for the native AkiDB-S qualification runners."""
 
 import hashlib
+import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +31,23 @@ def source_hash(runner):
     names = sorted(p.relative_to(ROOT).as_posix() for p in files)
     manifest = "".join(f"{sha256(ROOT / name)}  {name}\n" for name in names)
     return hashlib.sha256(manifest.encode()).hexdigest()
+
+
+def build_example(source, work, example):
+    # Share dependencies, but keep each executable before Cargo replaces it.
+    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
+    output = subprocess.check_output(
+        ["cargo", "build", "--locked", "--release", "--example", example,
+         "--message-format=json-render-diagnostics"],
+        cwd=source, env={**os.environ, "CARGO_TARGET_DIR": str(target)}, timeout=1800,
+    )
+    binary, = (Path(row["executable"]) for row in map(json.loads, output.splitlines())
+               if row.get("executable") and row["target"]["name"] == example)
+    probe = work / binary.name
+    shutil.copy2(binary, probe)
+    version = subprocess.check_output([probe, "--version"], text=True, timeout=10).strip()
+    return probe, {"version": version, "executable_sha256": sha256(probe),
+                   "lock_sha256": sha256(source / "Cargo.lock")}
 
 
 def verify_engine(engine, invoke, expected, cycles):

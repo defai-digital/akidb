@@ -63,13 +63,18 @@ pub(crate) fn resolve_path(path: &Path) -> io::Result<PathBuf> {
 }
 
 pub(crate) fn has_one_link(path: &Path) -> bool {
-    let Ok(file) = fs::OpenOptions::new().access_mode(0).open(path) else {
-        return false;
-    };
+    file_info(path).is_ok_and(|info| info.nNumberOfLinks == 1)
+}
+
+pub(crate) fn file_info(path: &Path) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
+    let file = fs::OpenOptions::new().access_mode(0).open(path)?;
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
     // SAFETY: the file keeps the handle alive and info is writable for the call.
     let found = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
-    found != 0 && info.nNumberOfLinks == 1
+    if found == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(info)
 }
 
 #[cfg(test)]

@@ -155,7 +155,7 @@ fn competing_backups_can_publish_only_one_file() -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn opening_a_stock_sqlite_file_as_mvcc_preserves_its_format() -> Result<()> {
     let directory = tempfile::tempdir()?;
@@ -174,7 +174,7 @@ fn opening_a_stock_sqlite_file_as_mvcc_preserves_its_format() -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn turso_native_transaction_guards_allow_disjoint_writes() -> Result<()> {
     use akidb_s::Database;
@@ -235,7 +235,7 @@ fn sqlite_rejects_hard_links_that_would_use_a_different_wal() -> Result<()> {
     Ok(())
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn stock_open_refuses_mvcc_without_changing_it() -> Result<()> {
     futures_executor::block_on(async {
@@ -352,7 +352,7 @@ fn opening_a_missing_database_preserves_orphaned_journals() -> Result<()> {
         let sidecar = dir.path().join(format!("missing.db{suffix}"));
         std::fs::write(&sidecar, b"recover me")?;
         assert!(open(&path).is_err(), "opened despite {suffix}");
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
         assert!(!path.exists());
         assert_eq!(std::fs::read(&sidecar)?, b"recover me");
@@ -370,7 +370,7 @@ fn empty_database_cannot_discard_recoverable_journals() -> Result<()> {
     let alias = dir.path().join("alias.db");
     #[cfg(unix)]
     std::os::unix::fs::symlink(&path, &alias)?;
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     {
         // The native API requires a fresh name and cannot replace even
         // a zero-byte placeholder owned by the application.
@@ -383,7 +383,7 @@ fn empty_database_cannot_discard_recoverable_journals() -> Result<()> {
         assert!(open(&path).is_err(), "opened despite {suffix}");
         #[cfg(unix)]
         assert!(open(&alias).is_err(), "opened via symlink despite {suffix}");
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
         assert_eq!(std::fs::metadata(&path)?.len(), 0);
         assert_eq!(std::fs::read(&journal)?, b"recover me");
@@ -400,7 +400,7 @@ fn opening_a_truncated_main_file_never_reinitializes_it() -> Result<()> {
     for bytes in [&b"S"[..], b"SQLite format 3\0", &[0xff; 511]] {
         std::fs::write(&path, bytes)?;
         assert!(open(&path).is_err());
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
         assert_eq!(std::fs::read(&path)?, bytes);
         assert_eq!(dir.path().read_dir()?.count(), 1);

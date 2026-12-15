@@ -29,7 +29,7 @@ fn watched_file(engine: Engine, path: &Path, phase: &str) -> Result<Option<PathB
     }
     let journal = match engine {
         Engine::Sqlite => path.with_extension("db-wal"),
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         Engine::Turso => path.with_extension("db-log"),
         _ => bail!("file growth probes require sqlite or turso"),
     };
@@ -261,7 +261,7 @@ pub async fn child(engine: Engine, path: &Path, phase: &str) -> Result<()> {
         let last = 2 * counter;
         let first = last - 1;
         match &database {
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Database::Turso(db) => {
                 db.write_batch(
                     [(INSERT, (first, first * 10)), (INSERT, (last, last * 10))],

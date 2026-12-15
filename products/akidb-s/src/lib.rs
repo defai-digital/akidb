@@ -13,32 +13,46 @@ const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const MIN_PAGE_SIZE: u64 = 512;
 
 mod snapshot;
-pub use snapshot::{backup, Error, Error as BackupError};
+pub use snapshot::{backup, restore, verify_backup, Error, Error as BackupError};
 
 #[cfg(windows)]
 mod windows;
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 mod checkpoint;
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 mod exchange;
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 mod foreign_keys;
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 mod managed;
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
+mod migration;
+#[cfg(feature = "mvcc")]
 pub use managed::{Rows, Session, Statement, Transaction};
-#[cfg(feature = "turso-preview")]
-pub mod turso_preview;
-#[cfg(feature = "turso-preview")]
-pub use turso_preview::{is_contention, turso, Database};
+#[cfg(feature = "mvcc")]
+pub mod mvcc;
+/// Compatibility path for applications built against the 0.3 API.
+#[cfg(feature = "mvcc")]
+pub use mvcc as turso_preview;
+#[cfg(feature = "mvcc")]
+pub use mvcc::{is_contention, turso, Database, WritePolicy};
 
 /// Open an on-disk SQLite database with WAL, FULL synchronization, and foreign keys.
 ///
 /// Each thread should open its own connection. SQLite serializes writers and
 /// waits up to five seconds for a lock when SQLite's busy handler can retry.
 pub fn open(path: impl AsRef<Path>) -> rusqlite::Result<rusqlite::Connection> {
-    let path = path.as_ref();
+    open_sqlite(path.as_ref(), true)
+}
+
+/// Reopen a local SQLite database. A missing or empty main file is an error.
+/// This is suitable for normal startup after an explicit provisioning step.
+pub fn open_existing(path: impl AsRef<Path>) -> rusqlite::Result<rusqlite::Connection> {
+    open_sqlite(path.as_ref(), false)
+}
+
+fn open_sqlite(path: &Path, create: bool) -> rusqlite::Result<rusqlite::Connection> {
     if !local_path(path) {
         return Err(rusqlite::Error::InvalidPath(path.to_owned()));
     }
@@ -47,11 +61,12 @@ pub fn open(path: impl AsRef<Path>) -> rusqlite::Result<rusqlite::Connection> {
         windows::resolve_path(path).map_err(|_| rusqlite::Error::InvalidPath(path.to_owned()))?;
     #[cfg(windows)]
     let path = resolved.as_path();
-    let _initialization = check_sqlite_path(path)?;
-    let connection = rusqlite::Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_CREATE,
-    )?;
+    let _initialization = check_sqlite_path(path, create)?;
+    let mut flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE;
+    if create {
+        flags |= rusqlite::OpenFlags::SQLITE_OPEN_CREATE;
+    }
+    let connection = rusqlite::Connection::open_with_flags(path, flags)?;
     #[cfg(all(target_os = "macos", feature = "macos-fullfsync"))]
     connection.execute_batch("PRAGMA fullfsync = ON;")?;
     // Switching a rollback journal to WAL can return SQLITE_BUSY without
@@ -82,7 +97,10 @@ pub fn open(path: impl AsRef<Path>) -> rusqlite::Result<rusqlite::Connection> {
 // SQLite can discard existing journals when initializing a missing or empty
 // main file. Keep first openers from mistaking one another's temporary
 // rollback journals for orphaned data. Existing databases skip the lock.
-fn check_sqlite_path(path: &Path) -> rusqlite::Result<Option<MutexGuard<'static, ()>>> {
+fn check_sqlite_path(
+    path: &Path,
+    create: bool,
+) -> rusqlite::Result<Option<MutexGuard<'static, ()>>> {
     static INITIALIZE: Mutex<()> = Mutex::new(());
     let mut guard = None;
     let mut metadata = path.metadata();
@@ -94,6 +112,7 @@ fn check_sqlite_path(path: &Path) -> rusqlite::Result<Option<MutexGuard<'static,
         Ok(meta) if !regular_database(path, &meta) => false,
         // SQLite treats a one-byte file as empty. Preserve partial pages.
         Ok(meta) if meta.len() > 0 => meta.len() >= MIN_PAGE_SIZE,
+        _ if !create => false,
         // Resolve an empty symlink target just as SQLite does for its WAL.
         Ok(_) => path
             .canonicalize()

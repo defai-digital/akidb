@@ -17,8 +17,10 @@ for required in docs/development/quickstart.md docs/development/fabric-integrati
   contracts/fixtures/adoption/documents/runbook.md CONTRIBUTING.md scripts/qa_adoption.py \
   products/akidb-r/README.md products/akidb-a/index.mjs products/akidb-a/package.json \
   products/akidb-s/Cargo.toml products/akidb-s/Cargo.lock products/akidb-s/src/lib.rs \
-  products/akidb-s/MACOS.md products/akidb-s/WINDOWS.md \
+  products/akidb-s/GA.md products/akidb-s/MACOS.md products/akidb-s/WINDOWS.md \
   products/akidb-s/scripts/qualification.py products/akidb-s/scripts/qualify-macos.py \
+  products/akidb-s/examples/restore.rs products/akidb-s/examples/soak.rs \
+  products/akidb-s/scripts/qualify-soak.py products/akidb-s/scripts/qualify-upgrade.py \
   products/akidb-s/scripts/qualify-windows.py; do
   [[ -f "$staging_dir/$required" ]] || { echo "missing public asset: $required" >&2; exit 1; }
 done

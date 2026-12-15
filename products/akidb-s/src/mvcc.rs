@@ -1,11 +1,12 @@
 //! In-process Turso MVCC backend. Each connection owns its transaction state.
 
-use crate::{exchange::initialize, foreign_keys::SchemaCache, Error, Session};
+use crate::{exchange::initialize, foreign_keys::SchemaCache, migration::Gate, Error, Session};
 use std::{
     collections::{HashMap, HashSet},
     fs,
     io::{ErrorKind, Read},
     path::Path,
+    sync::Arc,
     time::Duration,
 };
 pub use turso;
@@ -17,16 +18,39 @@ use turso_parser::{
     token::TokenType,
 };
 
+/// How managed writers acquire a snapshot. The policy is inherited by
+/// sessions and clones of the configured database handle.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum WritePolicy {
+    /// Permit concurrent transactions on schemas without foreign keys.
+    #[default]
+    Automatic,
+    /// Reserve the writer before reading, even without foreign keys.
+    /// All writers enforcing a shared invariant must use this policy.
+    Immediate,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Settings {
+    pub(crate) schema: SchemaCache,
+    pub(crate) gate: Arc<Gate>,
+    pub(crate) policy: WritePolicy,
+}
+
 /// Share this handle between workers and open a connection per session.
 #[derive(Clone, Debug)]
-pub struct Database(turso::Database, SchemaCache);
+pub struct Database {
+    inner: turso::Database,
+    pub(crate) settings: Settings,
+}
 
 impl Database {
     /// Create or reopen a dedicated MVCC file. Use a UTF-8 path ending in
     /// `.db`. To migrate a stock SQLite file, use [`Self::import_sqlite`].
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
         let path = path.as_ref();
-        let filename = database_path(path)?;
+        database_path(path)?;
         if !path.try_exists()? {
             match initialize(path).await {
                 // A concurrent first opener may have published its file.
@@ -36,6 +60,14 @@ impl Database {
                 result => result?,
             }
         }
+        Self::open_existing(path).await
+    }
+
+    /// Reopen a provisioned MVCC database without initializing a new one.
+    /// A missing main file or invalid header fails before opening the engine.
+    pub async fn open_existing(path: impl AsRef<Path>) -> Result<Self, Error> {
+        let path = path.as_ref();
+        let filename = database_path(path)?;
         check_mvcc_header(path)?;
         // Check the original leaf for links before resolving it. Turso
         // derives the WAL from the supplied name, so an NTFS short name
@@ -44,10 +76,16 @@ impl Database {
         let canonical = Path::new(filename).canonicalize()?;
         #[cfg(windows)]
         let filename = database_path(&canonical)?;
-        let database = Self(
-            crate::checkpoint::open(filename).await?,
-            SchemaCache::default(),
-        );
+        let gate = Gate::for_file(Path::new(filename))?;
+        let _permit = gate.enter(false)?;
+        let database = Self {
+            inner: crate::checkpoint::open(filename).await?,
+            settings: Settings {
+                gate: gate.clone(),
+                schema: SchemaCache::default(),
+                policy: WritePolicy::default(),
+            },
+        };
         let connection = database.configured().await?;
         let mode = connection
             .prepare("PRAGMA journal_mode")
@@ -60,18 +98,38 @@ impl Database {
         Ok(database)
     }
 
+    /// Choose the policy before sharing this handle with application workers.
+    /// Existing clones, previously opened sessions and independent opens retain
+    /// their own policy. The choice does not modify the on-disk database.
+    #[must_use]
+    pub fn with_write_policy(mut self, policy: WritePolicy) -> Self {
+        self.settings.policy = policy;
+        self
+    }
+
     /// Open a reusable managed session. Its guards select the write mode at
     /// each begin. Finish schema migrations before serving traffic.
     pub async fn connect(&self) -> turso::Result<Session> {
-        Ok(Session::new(self.configured().await?, self.1.clone()))
+        let _permit = self.settings.gate.enter(false)?;
+        Ok(Session::new(
+            self.configured().await?,
+            self.settings.clone(),
+        ))
     }
 
     /// Access the unfiltered Turso driver for native tools. Explicit SQL and
     /// driver settings bypass the managed transaction rules. Never mix native
     /// writers with managed writers. Reconnect after each schema change.
+    /// Handles using [`WritePolicy::Immediate`] reject native access.
     pub async fn connect_native(&self) -> turso::Result<turso::Connection> {
+        if self.settings.policy == WritePolicy::Immediate {
+            return Err(turso::Error::Misuse(
+                "native access would bypass the immediate writer policy".into(),
+            ));
+        }
+        let _permit = self.settings.gate.enter(false)?;
         let mut connection = self.configured().await?;
-        let behavior = if self.1.current(&connection).await?.present() {
+        let behavior = if self.settings.schema.current(&connection).await?.present() {
             TransactionBehavior::Immediate
         } else {
             TransactionBehavior::Concurrent
@@ -80,8 +138,8 @@ impl Database {
         Ok(connection)
     }
 
-    async fn configured(&self) -> turso::Result<turso::Connection> {
-        let connection = self.0.connect()?;
+    pub(crate) async fn configured(&self) -> turso::Result<turso::Connection> {
+        let connection = self.inner.connect()?;
         connection.busy_timeout(crate::BUSY_TIMEOUT)?;
         configure_sync(&connection).await?;
         connection.execute("PRAGMA foreign_keys = ON", ()).await?;

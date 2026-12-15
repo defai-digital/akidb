@@ -63,7 +63,9 @@ async fn identify(connection: &Connection, engine: Engine) -> Result<Value> {
         "platform": env::consts::OS,
         "architecture": env::consts::ARCH,
         "bundled_sqlite": cfg!(feature = "bundled"),
-        "turso_preview": cfg!(feature = "turso-preview"),
+        "mvcc": cfg!(feature = "mvcc"),
+        // Preserve the beta receipt key for existing diagnostic consumers.
+        "turso_preview": cfg!(feature = "mvcc"),
     }))
 }
 
@@ -160,7 +162,7 @@ async fn backup_report(engine: Engine, path: &Path, values: [i64; 2]) -> Result<
     ensure!(connection.text("PRAGMA integrity_check").await? == "ok");
     let export: Option<Value> = match &restored {
         Database::Sqlite(..) => None,
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         Database::Turso(db) => {
             let sqlite = path.with_extension("sqlite");
             db.export_sqlite(&sqlite).await?;

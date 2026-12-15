@@ -151,8 +151,11 @@ jobs:
           done
           test -f verify/LICENSE
           test -f verify/README.md
+          test -f verify/products/akidb-s/GA.md
           test -f verify/products/akidb-s/MACOS.md
           test -f verify/products/akidb-s/WINDOWS.md
+          python3 -B verify/products/akidb-s/scripts/qualify-soak.py --help >/dev/null
+          python3 -B verify/products/akidb-s/scripts/qualify-upgrade.py --help >/dev/null
           python3 -B verify/products/akidb-s/scripts/qualify-macos.py --help >/dev/null
           python3 -B verify/products/akidb-s/scripts/qualify-windows.py --help >/dev/null
           npm --prefix verify/products/akidb-a test
@@ -202,7 +205,24 @@ jobs:
             (cd "$stem" && sha256sum --check "$stem.tar.gz.sha256")
           done
           for name in linux-amd64 macos-arm64 windows-x64; do
-            (cd "akidb-s-${name}-${GITHUB_SHA}" && sha256sum --check "akidb-s-${SQL_VERSION}-$name.zip.sha256")
+            kit="akidb-s-${name}-${GITHUB_SHA}"
+            archive="akidb-s-${SQL_VERSION}-$name.zip"
+            (cd "$kit" && sha256sum --check "$archive.sha256")
+            unzip -p "$kit/$archive" qualification.json |
+              jq -e --arg target "$name" --arg sha "$GITHUB_SHA" --arg v "$SQL_VERSION" \
+                '.target == $target and .commit == $sha and .version == $v'
+            jq -e --arg sha "$GITHUB_SHA" --arg v "$SQL_VERSION" \
+              '.commit == $sha and .candidate.version == $v and .previous.version == "0.3.0"
+               and .restore_tool.version == $v and (.cases | keys == ["interrupt", "seed"])
+               and all(.cases[]; .upgrade == "pass" and .reopen == "pass" and
+                 .restore == "pass" and .no_clobber == "pass" and .rollback == "pass")' \
+              "sql-upgrade-${name}-${GITHUB_SHA}/upgrade-results.json"
+            jq -e --arg sha "$GITHUB_SHA" --arg v "$SQL_VERSION" \
+              '.commit == $sha and .build.version == $v and .workload.version == $v
+               and (.workload.profiles | length == 4)
+               and all(.workload.profiles[]; .integrity == "ok" and
+                 .validated_live_restores > 0 and .commits == (.reopened | add))' \
+              "sql-soak-${name}-${GITHUB_SHA}/soak-results.json"
           done
           cd "akidb-s-linux-amd64-${GITHUB_SHA}"
           sha256sum --check "akidb-s-${SQL_VERSION}-source.tar.gz.sha256"
@@ -230,15 +250,15 @@ jobs:
             sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s"
             assets="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
             sql="akidb-s-${SQL_VERSION}"
-            echo "### AkiDB-S ${SQL_VERSION} Public Beta"
+            echo "### AkiDB-S ${SQL_VERSION}"
             echo
             echo "[Download the Rust source](${assets}/${sql}-source.tar.gz) · [SHA-256](${assets}/${sql}-source.tar.gz.sha256) · [Rust guide](${sql_guide}/README.md) · [Windows x64](${sql_guide}/WINDOWS.md) · [Apple Silicon](${sql_guide}/MACOS.md)"
             echo
-            echo "Back up your database before upgrading. [Moving from 0.2.1](${sql_guide}/README.md#upgrading-from-021) requires adapting Turso callers to managed sessions. The file formats are unchanged."
+            echo "[Rehearse the upgrade and restore](${sql_guide}/README.md#upgrading-from-030) with verified pre-upgrade backups. The 0.3.0 feature spelling and file formats remain supported."
             echo
-            echo "Managed sessions check the schema at transaction start, guard transaction control and check foreign keys on writes and backups. Foreign keys serialize managed writers. [Measure scan costs](${sql_guide}/QUALIFICATION.md#managed-foreign-keys-in-030) on your own data, including writes to unrelated tables."
+            echo "Use open_existing for normal startup. Managed migrations exclude active operations. Use the immediate writer policy for decisions spanning multiple rows. Foreign keys serialize managed writers. [Review the Rust API and operating limits](${sql_guide}/GA.md)."
             echo
-            echo "Use local storage. Simultaneous MVCC access from multiple processes, network storage and physical power loss are outside the beta's qualification."
+            echo "Use local storage. Simultaneous MVCC access from multiple processes, network storage and physical power loss are outside the qualified scope."
             echo
             echo "Use the Rust package to embed SQL in one application process with multiple connections. Each diagnostics ZIP includes a test utility for disposable databases, its results and instructions in \`RUN.md\`. Install the stock sqlite3 CLI before running it. The Windows binary is unsigned. The macOS binary has an ad hoc signature and no notarization."
             echo

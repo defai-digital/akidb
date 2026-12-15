@@ -1,6 +1,6 @@
 [package]
 name = "akidb-s"
-version = "0.4.0-dev.1"
+version = "1.0.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Embedded SQL for Rust with SQLite WAL and Turso MVCC"
@@ -12,33 +12,39 @@ publish = false
 # Do not build empty MVCC test executables in SQLite-only profiles.
 [[test]]
 name = "checkpoint"
-required-features = ["turso-preview"]
+required-features = ["mvcc"]
 
 [[test]]
 name = "concurrent"
-required-features = ["turso-preview"]
+required-features = ["mvcc"]
 
 [[test]]
 name = "foreign_keys"
-required-features = ["turso-preview"]
+required-features = ["mvcc"]
 
 [[test]]
 name = "managed"
-required-features = ["turso-preview"]
+required-features = ["mvcc"]
 
 [[example]]
 name = "managed_fk_cost"
-required-features = ["turso-preview"]
+required-features = ["mvcc"]
 
 [[example]]
 name = "upgrade_fixture"
-required-features = ["turso-preview"]
+required-features = ["mvcc"]
+
+[[example]]
+name = "soak"
+required-features = ["mvcc"]
 
 [features]
-default = ["bundled", "turso-preview"]
+default = ["bundled", "mvcc"]
 bundled = ["rusqlite/bundled"]
 macos-fullfsync = []
-turso-preview = ["dep:futures-timer", "dep:futures-util", "dep:turso", "dep:turso_parser"]
+# Compatibility spelling for 0.3 applications.
+turso-preview = ["mvcc"]
+mvcc = ["dep:futures-timer", "dep:futures-util", "dep:turso", "dep:turso_parser"]
 
 [dependencies]
 futures-timer = { version = "3", optional = true }

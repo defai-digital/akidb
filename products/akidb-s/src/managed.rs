@@ -1,7 +1,8 @@
 //! Managed access to a Turso connection.
 use crate::{
-    foreign_keys::{ForeignKeys, SchemaCache},
-    turso_preview::validate_bindings,
+    foreign_keys::ForeignKeys,
+    migration::Permit,
+    mvcc::{validate_bindings, Settings, WritePolicy},
 };
 use futures_util::lock::{Mutex, MutexGuard};
 use std::{ops::Deref, time::Duration};
@@ -21,17 +22,20 @@ pub struct Session {
 }
 
 enum Scope {
-    Application(SchemaCache),
+    Application(Settings),
     // A schema script must inspect its own, potentially uncommitted DDL.
     Transaction(Option<ForeignKeys>),
 }
 
-struct Access<'a>(MutexGuard<'a, Option<Connection>>);
+struct Access<'a> {
+    slot: MutexGuard<'a, Option<Connection>>,
+    permit: Option<Permit<'a>>,
+}
 
 impl Access<'_> {
     fn autocommit(&mut self) -> Result<bool> {
         self.is_autocommit().inspect_err(|_| {
-            self.0.take();
+            self.slot.take();
         })
     }
 }
@@ -39,15 +43,15 @@ impl Access<'_> {
 impl Deref for Access<'_> {
     type Target = Connection;
     fn deref(&self) -> &Connection {
-        self.0.as_ref().expect("checked on session entry")
+        self.slot.as_ref().expect("checked on session entry")
     }
 }
 
 impl Session {
-    pub(crate) fn new(connection: Connection, schema: SchemaCache) -> Self {
+    pub(crate) fn new(connection: Connection, settings: Settings) -> Self {
         Self {
             slot: Mutex::new(Some(connection)),
-            scope: Scope::Application(schema),
+            scope: Scope::Application(settings),
         }
     }
 
@@ -62,17 +66,25 @@ impl Session {
         if guard.is_none() {
             return Err(discarded());
         }
-        Ok(Access(guard))
+        Ok(Access {
+            slot: guard,
+            permit: None,
+        })
     }
 
-    fn enter(&self) -> Result<Access<'_>> {
+    fn enter(&self, kind: Kind) -> Result<Access<'_>> {
         let mut connection = self.access()?;
+        // Acquire before inspecting the schema. Inside a transaction, the
+        // outer guard already holds the permit until commit or rollback.
+        if let Scope::Application(settings) = &self.scope {
+            connection.permit = Some(settings.gate.enter(kind == Kind::Schema)?);
+        }
         match (self.in_transaction(), connection.autocommit()?) {
             // An automatically aborted guard must reject subsequent SQL.
             (true, true) => Err(Error::Misuse("transaction already aborted".into())),
             // A transaction outside a guard has no owner to roll it back.
             (false, false) => {
-                connection.0.take();
+                connection.slot.take();
                 Err(Error::Misuse("unexpected transaction, reconnect".into()))
             }
             _ => Ok(connection),
@@ -92,7 +104,8 @@ impl Session {
         self.begin(None).await
     }
 
-    /// Request immediate serialization, or concurrent writes on an FK-free schema.
+    /// Request immediate serialization, or concurrent writes on an FK-free
+    /// schema under the automatic writer policy.
     pub async fn transaction_with_behavior(
         &mut self,
         behavior: TransactionBehavior,
@@ -101,18 +114,19 @@ impl Session {
     }
 
     async fn begin(&mut self, requested: Option<TransactionBehavior>) -> Result<Transaction<'_>> {
-        let access = self.enter()?;
-        let Scope::Application(schema) = &self.scope else {
+        let access = self.enter(Kind::Write)?;
+        let Scope::Application(settings) = &self.scope else {
             return Err(Error::Misuse("nested transaction".into()));
         };
-        let keys = schema.current(&access).await?;
+        let keys = settings.schema.current(&access).await?;
+        let reserve = keys.present() || settings.policy == WritePolicy::Immediate;
         let immediate = match requested {
-            None => keys.present(),
+            None => reserve,
             Some(TransactionBehavior::Immediate) => true,
-            Some(TransactionBehavior::Concurrent) if !keys.present() => false,
+            Some(TransactionBehavior::Concurrent) if !reserve => false,
             _ => {
                 return Err(Error::Misuse(
-                    "use transaction() or request Immediate on schemas with foreign keys".into(),
+                    "use transaction() or request an allowed writer mode".into(),
                 ))
             }
         };
@@ -141,16 +155,16 @@ impl Session {
         kind: Kind,
         action: impl AsyncFnOnce(&Connection, Option<&ForeignKeys>) -> Result<T>,
     ) -> Result<T> {
-        let mut access = self.enter()?;
+        let mut access = self.enter(kind)?;
         if kind == Kind::Read {
             return action(&access, None).await;
         }
-        let schema = match &self.scope {
-            Scope::Application(schema) => schema,
+        let settings = match &self.scope {
+            Scope::Application(settings) => settings,
             Scope::Transaction(keys) => {
                 let result = action(&access, keys.as_ref()).await;
                 if matches!(result, Err(Error::BatchRollbackFailed { .. })) {
-                    access.0.take();
+                    access.slot.take();
                 }
                 return result;
             }
@@ -158,11 +172,11 @@ impl Session {
         let keys = if kind == Kind::Schema {
             None
         } else {
-            let keys = schema.current(&access).await?;
+            let keys = settings.schema.current(&access).await?;
             // RETURNING needs an explicit transaction even without foreign
             // keys. A BEFORE trigger can write before query_row reports
             // QueryReturnedNoRows, e.g. on INSERT ... ON CONFLICT DO NOTHING.
-            if !keys.present() && kind == Kind::Write {
+            if !keys.present() && kind == Kind::Write && settings.policy == WritePolicy::Automatic {
                 return action(&access, Some(&keys)).await;
             }
             Some(keys)
@@ -170,7 +184,9 @@ impl Session {
         // Preserve the native single-statement writer reservation. Starting
         // RETURNING concurrently could turn a busy begin into a failed commit
         // and make the session unusable for a retry.
-        let immediate = kind == Kind::Returning || keys.as_ref().is_none_or(ForeignKeys::present);
+        let immediate = settings.policy == WritePolicy::Immediate
+            || kind == Kind::Returning
+            || keys.as_ref().is_none_or(ForeignKeys::present);
         let mut tx = Transaction::start(access, immediate, keys).await?;
         let (connection, keys) = tx.parts()?;
         let result = action(connection, keys).await;
@@ -196,7 +212,7 @@ impl Session {
     }
 
     async fn prepare_inner(&self, sql: &str, cached: bool) -> Result<Statement<'_>> {
-        let access = self.enter()?;
+        let access = self.enter(Kind::Read)?;
         let kind = validate_sql(sql, self.in_transaction(), false)?;
         let names = prepare(&access, sql, cached).await?.column_names();
         Ok(Statement {
@@ -227,7 +243,7 @@ impl Session {
     async fn rows(&self, sql: &str, kind: Kind, cached: bool, params: Params) -> Result<Rows<'_>> {
         kind.check_query()?;
         if kind == Kind::Read {
-            let access = self.enter()?;
+            let access = self.enter(Kind::Read)?;
             let rows = prepare(&access, sql, cached).await?.query(params).await?;
             return Ok(Rows {
                 names: rows.column_names(),
@@ -281,6 +297,8 @@ fn discarded() -> Error {
 pub struct Transaction<'a> {
     owner: MutexGuard<'a, Option<Connection>>,
     scoped: Session,
+    // Drop the scoped driver connection before allowing migrations.
+    _permit: Option<Permit<'a>>,
 }
 
 impl Deref for Transaction<'_> {
@@ -293,7 +311,7 @@ impl Deref for Transaction<'_> {
 impl<'a> Transaction<'a> {
     async fn start(access: Access<'a>, immediate: bool, keys: Option<ForeignKeys>) -> Result<Self> {
         // On cancellation drop the only driver handle, even without async Drop.
-        let mut owner = access.0;
+        let mut owner = access.slot;
         let connection = owner.take().ok_or_else(discarded)?;
         let begin = if immediate {
             "BEGIN IMMEDIATE"
@@ -310,7 +328,11 @@ impl<'a> Transaction<'a> {
             slot: Mutex::new(Some(connection)),
             scope: Scope::Transaction(keys),
         };
-        Ok(Self { owner, scoped })
+        Ok(Self {
+            owner,
+            scoped,
+            _permit: access.permit,
+        })
     }
 
     fn parts(&mut self) -> Result<(&Connection, Option<&ForeignKeys>)> {

@@ -1,10 +1,76 @@
 # AkiDB-S macOS qualification
 
-**AkiDB-S 0.3.0 Public Beta · AkiDB v2.3.0.** The [Apple Silicon package](#ci-and-distribution-builds)
-includes the default dual-engine utility and the results for that binary.
-The [qualification script](scripts/qualify-macos.py) also tests the
-[managed API](README.md#upgrading-from-021), parent and child integrity,
-backups and access from a second process.
+The [1.0.0 source](README.md) targets Apple Silicon on macOS 26 or later.
+The [qualification runner](scripts/qualify-macos.py) checks eight release
+configurations, process recovery, managed transactions and file interchange.
+The [published diagnostics](#ci-and-distribution-builds) are version-specific.
+
+## Local APFS runs for 1.0.0
+
+On 2026-12-15, the source passed on an Apple M5 Max, macOS 27.2.1,
+Rust 1.100.1, with a macOS 26.0 deployment target. Each volume ran 127
+tests in each of four dual-engine configurations and 31 tests in each of
+four SQLite-only configurations. These span the bundled and system SQLite
+libraries with and without `macos-fullfsync`. The test inventories and
+binary hashes matched across volumes. The [runner](scripts/qualify-macos.py)
+recorded the same source manifest for both runs.
+
+```text
+facbf621918586dd6096d5546cd54a9f1760ea7dd94645210117a632663f9ca8
+```
+
+| APFS volume | Test executions | Forced exits | Acknowledged commits recovered | Incomplete journal copies checked |
+| --- | ---: | ---: | ---: | ---: |
+| Case-insensitive | 632 | 960 | 61,920 | 720 |
+| Case-sensitive | 632 | 480 | 30,960 | 360 |
+| Combined | 1,264 | 1,440 | 92,880 | 1,080 |
+
+Every acknowledged transaction was present. No uncommitted write was
+visible. Each recovered database passed integrity checks and accepted a
+new write. This measures process interruption while the OS stays up.
+Separate ownership tests exercise process death during a managed write
+and takeover by the next owner.
+
+The [upgrade rehearsal](README.md#upgrading-from-030) passed with 0.1.0,
+0.2.1 and 0.3.0 on both engines, including a pending delete at process exit.
+Both generations of backups passed verification and restore. An occupied
+destination stayed unchanged. The old application reopened and wrote to
+its own restored pre-upgrade backup.
+
+Additional local tests covered these workloads.
+
+- Both the bundled and system SQLite comparison runs matched all
+  20,000 generated transaction batches with MVCC. Each accepted 14,635
+  and rejected 5,365. Each interchange run preserved 50,000 articles and
+  50,000 linked rows through migration and backup.
+- Twenty additional rounds alternated one and eight test threads.
+  All 1,900 test executions passed across the managed session, foreign
+  key, process, checkpoint, concurrency, interchange and restore suites.
+- A 200 MiB disposable APFS volume with less than 8 MiB left failed eight
+  operations as expected. Both engines rejected an oversized write,
+  backup and restore. Import and export also failed without publishing
+  incomplete files. All source checks and retries passed after making room.
+- A 1 GiB and a 10 GiB payload were verified byte for byte across SQLite
+  backup and restore, MVCC import, rollback, commit, reopen, native backup
+  and restore, and SQLite export. Each used deterministic 512 KiB BLOBs.
+  The 10 GiB run reached about 40 GiB resident memory. Allow headroom for
+  the engine and multiple temporary copies.
+- In 100,000 races between parent deletion and child insertion, exactly
+  one side committed in every pair. No orphan remained after reopening.
+  This exercises the managed writer reservation. The foreign key schema
+  still serializes writers.
+
+A separate contention test used 64 writers and 100 requests per
+writer against one row. It ran three times per configuration on the
+same host with `WritePolicy::Immediate`. Without application retries,
+19,189 of 19,200 requests committed. With a limit of 12 retries before
+the transaction callback started, all 19,200 committed after 25 begin
+retries in total. Every committed counter value matched its audit row
+after reopen. Contention depends on scheduling and load. An application
+must still handle exhausted attempts and uncertain commit outcomes.
+
+The [release plan](GA.md) describes ongoing checks and deployment limits.
+The historical figures below belong to their respective versions.
 
 ## Local APFS runs for 0.3.0
 
@@ -28,7 +94,7 @@ linked rows through migration, backup, restore and export.
 
 ## Development checks for 0.4.0-dev.1
 
-On the same Mac on 2026-12-15, the [development build](README.md#testing-the-development-build)
+On the same Mac on 2026-12-15, the [development build](https://github.com/defai-digital/akidb/commit/2eb7ef4fe19350a5516ca1dab6fe4003f41abfe0)
 passed 112 tests per dual-engine configuration and 25 per SQLite-only
 configuration. The eight executable hashes and test inventories matched
 between volumes. The source manifest for the two runs was
@@ -88,7 +154,7 @@ confirmed 14,400 committed writes and 1,200 reads.
 ## CI and distribution builds
 
 The macOS 26 CI job runs the full eight-profile suite with at least three
-cycles per engine and recovery phase. The [Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip)
+cycles per engine and recovery phase. The [0.3.0 Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip)
 ships a separate build of the default dual-engine utility. Its
 `qualification.json` ties the executable hash and Git revision to the
 probe results, four recovery phases and concurrent workloads. It uses
@@ -123,7 +189,7 @@ Apple notarization remain outside this qualification.
 
 On an Apple Silicon Mac with Rust, Xcode command line tools, libclang, and
 Python 3.9 or newer, start in the AkiDB-S package directory. This is
-`products/akidb-s/` in the repository or the extracted `akidb-s-0.3.0/`.
+`products/akidb-s/` in the repository or the extracted source directory.
 
 ```sh
 python3 scripts/qualify-macos.py --cycles 20
@@ -153,7 +219,7 @@ MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
   --test common_sql mixed_batches -- --nocapture
 MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
   cargo test --locked --release \
-  --no-default-features --features turso-preview \
+  --no-default-features --features mvcc \
   --test common_sql mixed_batches -- --nocapture
 MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
   cargo test --locked --release \

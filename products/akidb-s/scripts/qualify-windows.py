@@ -54,14 +54,14 @@ def main():
         "architecture": "x86_64",
         "fullfsync": None,
         "bundled_sqlite": True,
-        "turso_preview": dual,
+        "mvcc": dual,
     }
     report = {
         "windows": platform.version(),
         "commit": os.environ.get("GITHUB_SHA"),
         "started_utc": dt.datetime.now(dt.timezone.utc).isoformat(),
         "minimum_cycles": args.cycles,
-        "features": ["bundled", "turso-preview"] if dual else ["bundled"],
+        "features": ["bundled", "mvcc"] if dual else ["bundled"],
         "source_sha256": source_hash(__file__),
         "binary_sha256": sha256(binary),
         "sqlite_cli_sha256": sha256(sqlite3),

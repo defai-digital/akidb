@@ -1,5 +1,16 @@
 # AkiDB-S on Windows x64
 
+## 1.0.0 source
+
+Target Windows x64 with MSVC and a private directory on local NTFS.
+The 1.0.0 source cross-compiled for `x86_64-pc-windows-gnu` in the
+2026-12-15 build check. The default, SQLite-only and legacy feature
+test executables compiled. This check covers compilation only. Native
+MSVC execution and Windows 11 filesystem and recovery checks on this
+revision remain pending. See the [release plan](GA.md#platform-evidence).
+
+## Published 0.3.0 downloads
+
 AkiDB-S 0.3.0 Public Beta runs in one application process with multiple connections
 on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz)
 for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip)
@@ -23,7 +34,7 @@ The [0.3.0 release job](https://github.com/defai-digital/akidb/actions/runs/4944
 used Windows Server 2025 x64. Its packaged executable recovered all 2,580
 acknowledged commits in 40 forced exits and checked 30 incomplete journal
 copies. Earlier Windows 11 results below identify the builds tested on
-that system. The [development upgrade test](README.md#testing-the-development-build)
+that system. The [1.0 upgrade test](README.md#upgrading-from-030)
 also checks rollback using the original version and pre-upgrade backups.
 
 ## Long paths in 0.3.0
@@ -46,7 +57,7 @@ SQLite-only build omits this dependency.
 
 For the functional checks, put Python 3.9 or later and stock x64
 `sqlite3.exe` on `PATH`. From `products/akidb-s/` or the extracted
-`akidb-s-0.3.0/` directory, run the following in PowerShell.
+source directory, run the following in PowerShell.
 Choose `default` for both engines or `bundled` for SQLite alone.
 
 ```powershell
@@ -74,6 +85,11 @@ recovery outcomes.
 
 The Windows CI workflow runs the two profiles separately with three cycles
 per phase and retains a receipt for each successful job.
+
+For the 1.0.0 default profile, also run the [upgrade rehearsal](README.md#upgrading-from-030)
+and [sustained application test](GA.md#sustained-load). Use a new results path
+for each run. Set `PYTHONUTF8=1` when redirecting output on a legacy console.
+Record the OS build and volume type with the results.
 
 To repeat the larger interchange and transaction tests, use the default
 build in a fresh PowerShell session. These checks can take tens of minutes

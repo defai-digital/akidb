@@ -9,6 +9,14 @@ Use the package guides to add these libraries to an application.
 
 ## AkiDB-S for Rust
 
+For 1.0.0, use the [Rust source in this checkout](../../products/akidb-s/README.md#install-and-run)
+as a path dependency. Run `cargo test --locked --manifest-path products/akidb-s/Cargo.toml`
+at the repository root. Review the [platform evidence](../../products/akidb-s/GA.md#platform-evidence)
+and [pre-upgrade backup procedure](../../products/akidb-s/README.md#upgrading-from-030)
+before opening an existing file.
+
+### Published 0.3.0 beta
+
 The v2.2.0 tag failed a macOS checkpoint recovery
 test before publication. If you built that tag from source, keep the
 database and its journals together and follow the

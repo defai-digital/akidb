@@ -2,8 +2,10 @@
 
 use crate::{
     foreign_keys::ForeignKeys,
-    snapshot::{check_foreign_keys, check_standalone, private_dir, seal_sqlite, Snapshot},
-    turso_preview::{check_mvcc_header, configure_sync, database_path},
+    mvcc::{check_mvcc_header, configure_sync, database_path},
+    snapshot::{
+        check_foreign_keys, check_standalone, private_dir, seal_sqlite, stage_backup, Snapshot,
+    },
     Database, Error,
 };
 use std::{collections::HashMap, fs, path::Path};
@@ -41,29 +43,46 @@ impl Database {
         }
         convert(&snapshot.path(), "mvcc").await?;
         snapshot.publish()?;
-        Self::open(destination).await
+        Self::open_existing(destination).await
     }
 
-    /// Make a standalone MVCC backup. Reopen it with [`Self::open`].
+    async fn copy_snapshot(&self, target: &Path) -> Result<(), Error> {
+        let _permit = self.settings.gate.enter(false)?;
+        vacuum_into(&self.configured().await?, target).await
+    }
+
+    /// Make a standalone MVCC backup. Use [`Self::restore`] to preserve it.
     pub async fn backup(&self, destination: impl AsRef<Path>) -> Result<(), Error> {
         let destination = destination.as_ref();
         database_path(destination)?;
         let snapshot = Snapshot::new(destination)?;
-        vacuum_into(&self.connect_native().await?, &snapshot.path()).await?;
-        check_mvcc_header(&snapshot.path())?;
-        let staged = staged_database(&snapshot.path()).await?;
-        verify_turso(&staged).await?;
-        let references = ForeignKeys::read(&staged).await?.present();
-        drop(staged);
-        if references {
-            // Turso 0.8.4 silently ignores foreign_key_check. Check the exact
-            // staged image with SQLite, preserving its native journal format.
-            check_standalone(&snapshot.path())?;
-            let audit = snapshot.path().with_file_name("audit.db");
-            fs::copy(snapshot.path(), &audit)?;
-            convert(&audit, "wal").await?;
-            check_foreign_keys(&rusqlite::Connection::open(&audit)?)?;
-        }
+        self.copy_snapshot(&snapshot.path()).await?;
+        verify_native_backup(&snapshot.path()).await?;
+        snapshot.publish()
+    }
+
+    /// Check a standalone MVCC backup on a private copy. The .db backup
+    /// must be offline with no journals. The original is never opened in Turso.
+    pub async fn verify_backup(source: impl AsRef<Path>) -> Result<(), Error> {
+        database_path(source.as_ref())?;
+        let scratch = private_dir(&std::env::temp_dir())?;
+        let copy = scratch.path().join("verify.db");
+        stage_backup(source.as_ref(), &copy, [255, 255])?;
+        verify_native_backup(&copy).await
+    }
+
+    /// Restore an offline MVCC backup to a fresh .db path. Verify the
+    /// staged file before publication. Use [`Self::open_existing`] afterwards.
+    pub async fn restore(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+    ) -> Result<(), Error> {
+        database_path(source.as_ref())?;
+        let destination = destination.as_ref();
+        database_path(destination)?;
+        let snapshot = Snapshot::new(destination)?;
+        stage_backup(source.as_ref(), &snapshot.path(), [255, 255])?;
+        verify_native_backup(&snapshot.path()).await?;
         snapshot.publish()
     }
 
@@ -81,7 +100,7 @@ impl Database {
             scratch = private_dir(&std::env::temp_dir())?;
             scratch.path().join("copy.db")
         };
-        vacuum_into(&self.connect_native().await?, &output).await?;
+        self.copy_snapshot(&output).await?;
         convert(&output, "wal").await?;
         finish_export(&output)?;
         if output != target {
@@ -90,6 +109,24 @@ impl Database {
         }
         snapshot.publish()
     }
+}
+
+async fn verify_native_backup(path: &Path) -> Result<(), Error> {
+    check_mvcc_header(path)?;
+    let staged = staged_database(path).await?;
+    verify_turso(&staged).await?;
+    let references = ForeignKeys::read(&staged).await?.present();
+    drop(staged);
+    if references {
+        // Turso 0.8.4 silently ignores foreign_key_check. Check the exact
+        // staged image with SQLite, preserving its native journal format.
+        check_standalone(path)?;
+        let audit = path.with_file_name("audit.db");
+        fs::copy(path, &audit)?;
+        convert(&audit, "wal").await?;
+        check_foreign_keys(&rusqlite::Connection::open(&audit)?)?;
+    }
+    check_standalone(path)
 }
 
 async fn staged_database(path: &Path) -> Result<turso::Connection, Error> {

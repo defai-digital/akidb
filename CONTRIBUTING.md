@@ -30,7 +30,8 @@ without including sensitive details.
 
 AkiDB-S has a separate Rust workspace. From the repository root run
 `cargo test --locked --manifest-path products/akidb-s/Cargo.toml`.
-See [feature combinations and engine probes](products/akidb-s/README.md#qualification),
+See the [AkiDB-S release checklist](products/akidb-s/GA.md),
+[feature combinations and engine probes](products/akidb-s/README.md#qualification),
 [Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce)
 and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
 

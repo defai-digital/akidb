@@ -1,12 +1,30 @@
 # AkiDB-S engine evaluation
 
-The [AkiDB-S 0.3.0 Public Beta](README.md) embeds SQLite WAL and Turso MVCC.
-The [macOS](MACOS.md) and [Windows](WINDOWS.md) records describe the
-platform tests. This page retains the original engine comparison from
-2026-12-13. Its timings apply to those specific builds and workloads.
-The probes use native connections to exercise the engines directly.
-Measure [managed sessions](README.md#upgrading-from-021) separately when
-estimating application latency and throughput in 0.3.0.
+[AkiDB-S 1.0.0](README.md) embeds SQLite WAL and Turso MVCC.
+The [release plan](GA.md) distinguishes the 1.0.0 source checks from
+earlier measurements. See the [macOS](MACOS.md) and [Windows](WINDOWS.md)
+records for platform details. Timings from the 2026-12-13 comparison
+apply to those specific builds and workloads. The probes use native
+connections to exercise the engines directly. Measure [managed sessions](README.md#using-managed-sessions)
+separately with the constraints and transaction sizes of the application.
+
+## 1.0.0 application behavior
+
+The default managed writer policy uses snapshot isolation on schemas
+without foreign keys. The optional immediate policy reserves the writer
+before the transaction's reads. Configure all participants consistently.
+On schemas with foreign keys both policies serialize managed writes.
+The [foreign key optimization](#managed-foreign-keys-in-040-dev1) from
+the development build is included. There is no general serializability
+claim or change to either engine's file format.
+
+Schema changes now acquire exclusive access across managed opens of
+the same file. An active cursor or transaction can return a busy error
+to the migration. This closes the gap between checking foreign key
+metadata and starting a write. Native connections are outside this
+coordination. Verify and restore offline snapshots using the [backup
+APIs](README.md#migration-and-recovery). Use the [workload runner](GA.md#sustained-load)
+to check the combined application path.
 
 ## Decision
 
@@ -235,7 +253,7 @@ latency and scheduling. They do not set a release throughput threshold.
 ## Reproduce
 
 Run from the AkiDB-S package directory, either `products/akidb-s/` in the
-repository or the extracted `akidb-s-0.3.0/`. Each invocation creates temporary files and
+repository or an extracted source archive. Each invocation creates temporary files and
 writes JSON to standard output. `AKIDB_S_SQLITE3` can select a specific
 stock CLI. A missing tool appears as `tool_not_installed` in the report.
 The CI checks require successful read-only checks of the SQLite backup

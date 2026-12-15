@@ -14,9 +14,11 @@ deployment automation have the narrower qualification matrix below.
 | [AkiDB-S 0.3.0 Public Beta](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
-The AkiDB-S [managed session changes](../../products/akidb-s/README.md#upgrading-from-021)
-in 0.3.0 retain the single-process MVCC boundary. A second process
-must wait for the owner to close the database before opening it.
+For the AkiDB-S 1.0.0 checkout, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
+The supported deployment uses one process with separate sessions. A
+second MVCC process must wait until the original owner closes or exits.
+Use local storage and keep the main database and journals together.
+
 The remaining sections cover AkiDB-R.
 
 ## Target use cases

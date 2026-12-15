@@ -62,14 +62,14 @@ def qualify(binary, engine, features, cycles):
         "architecture": "aarch64",
         "fullfsync": int("macos-fullfsync" in features),
         "bundled_sqlite": "bundled" in features,
-        "turso_preview": "turso-preview" in features,
+        "mvcc": "mvcc" in features,
     }
     return verify_engine(engine, invoke, expected, cycles)
 
 
 def profile(features, cycles):
     # Build the default and all-features combinations as consumers do.
-    if features == ["bundled", "turso-preview"]:
+    if features == ["bundled", "mvcc"]:
         flags = []
     elif len(features) == 3:
         flags = ["--all-features"]
@@ -85,15 +85,28 @@ def profile(features, cycles):
     required = {"simultaneous_first_sqlite_writers_share_one_database",
                 "commit_rollback_and_nested_savepoints",
                 "sqlite_process_reads_only_committed_rows",
+                "sqlite_another_process_can_write_only_after_the_writer_releases",
+                "existing_only_never_initializes_missing_or_empty_files",
+                "sqlite_verified_restore_is_independent_and_never_clobbers",
+                "sqlite_restore_is_fail_closed_and_preserves_journals",
+                "snapshot_destinations_cannot_be_journals_of_the_existing_database",
                 "sqlite_backup_rejects_orphans_without_publishing_or_changing_the_source",
                 "sqlite_backup_is_a_single_main_database_even_with_attached_and_temp_tables"}
-    if "turso-preview" in features:
+    if "mvcc" in features:
         required.update({"differential::mixed_batches_match_sqlite_after_every_commit_and_rollback",
                          "reopen_after_log_truncate_before_wal_truncate",
                          "recover_checkpoint_across_imported_page_sizes",
                          "reject_ambiguous_checkpoint_files_without_rewriting_them",
                          "concurrent_openers_only_receive_normal_checkpoint_handles",
                          "mvcc_process_waits_for_the_owner_to_close",
+                         "mvcc_owner_exit_releases_lock_and_discards_pending_managed_writes",
+                         "beta_module_uses_the_same_public_database_and_driver_types",
+                         "migrations_reject_active_transactions_and_streaming_cursors",
+                         "immediate_policy_reserves_before_decisions_and_rejects_overrides",
+                         "failed_migration_releases_its_permit_and_leaves_other_databases_available",
+                         "mvcc_verified_restore_reopens_with_checks_and_preserves_source",
+                         "mvcc_restore_is_fail_closed_and_preserves_journals",
+                         "mvcc_restore_rejects_a_native_snapshot_with_orphan_rows",
                          "existing_sessions_pick_up_the_first_foreign_key_at_transaction_start",
                          "transaction_control_cannot_escape_through_sql_or_driver_overrides",
                          "immediate_decisions_reserve_the_writer_before_reading",
@@ -132,7 +145,7 @@ def profile(features, cycles):
                if item.get("executable") and item["target"]["name"] == "qualification")
     result = {"tests": passed, "passed_tests": names, "flags": flags,
               "binary": verify_binary(binary, "bundled" not in features)}
-    for engine in ("sqlite", "turso") if "turso-preview" in features else ("sqlite",):
+    for engine in ("sqlite", "turso") if "mvcc" in features else ("sqlite",):
         print(f"  {engine} with {cycles} kills per recovery phase", flush=True)
         result[engine] = qualify(binary, engine, features, cycles)
     require(result["binary"]["sha256"] == sha256(binary), "binary changed during qualification")
@@ -171,8 +184,8 @@ def main():
     }
     report["profiles"] = {}
     for name, features in [
-        ("default", ["bundled", "turso-preview"]),
-        ("system-turso", ["turso-preview"]),
+        ("default", ["bundled", "mvcc"]),
+        ("system-turso", ["mvcc"]),
         ("system", []),
         ("bundled", ["bundled"]),
     ]:

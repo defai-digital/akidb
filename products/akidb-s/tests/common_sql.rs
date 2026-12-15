@@ -3,16 +3,16 @@ use akidb_s::{
     open,
     rusqlite::{self, types::Value},
 };
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 use akidb_s::{turso, Database};
 use anyhow::{ensure, Context, Result};
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 use futures_executor::block_on;
 use Value::{Blob, Integer as I, Null, Real, Text};
 
 enum Session {
     Sqlite(rusqlite::Connection),
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     Turso(akidb_s::Session),
 }
 
@@ -20,7 +20,7 @@ fn both(test: impl Fn(&Session) -> Result<()>) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let sqlite = open(dir.path().join("stock.sqlite"))?;
     test(&Session::Sqlite(sqlite)).context("SQLite WAL")?;
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     {
         let db = block_on(Database::open(dir.path().join("mvcc.db")))?;
         test(&Session::Turso(block_on(db.connect())?)).context("Turso MVCC")?;
@@ -32,7 +32,7 @@ impl Session {
     fn execute(&self, sql: &str) -> Result<()> {
         match self {
             Self::Sqlite(db) => db.execute_batch(sql).context(sql.to_owned()),
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(db) => block_on(db.execute_batch(sql)).context(sql.to_owned()),
         }
     }
@@ -45,7 +45,7 @@ impl Session {
                 let rows = stmt.query_map([], |row| (0..count).map(|i| row.get(i)).collect())?;
                 Ok(rows.collect::<rusqlite::Result<_>>()?)
             }
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(db) => block_on(async {
                 let mut rows = db.query(sql, ()).await?;
                 let mut result = Vec::new();
@@ -170,7 +170,7 @@ fn commit_rollback_and_nested_savepoints() -> Result<()> {
     let sqlite = Session::Sqlite(open(dir.path().join("stock.sqlite"))?);
     // Explicit savepoints require native SQL. Check each committed result
     // through a separate application session.
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     let (writer, reader) = block_on(async {
         let db = Database::open(dir.path().join("mvcc.db")).await?;
         Ok::<_, anyhow::Error>((
@@ -197,7 +197,7 @@ fn commit_rollback_and_nested_savepoints() -> Result<()> {
         let expected = [vec![I(1), I(19)]];
         sqlite.execute(script)?;
         sqlite.check(query, &expected)?;
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         {
             block_on(writer.execute_batch(script))?;
             reader.check(query, &expected)?;
@@ -318,7 +318,7 @@ fn typed_bindings_reuse_statements_without_truncation_or_sql_injection() -> Resu
                     assert_eq!(stmt.execute(args)?, 1);
                 }
             }
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Session::Turso(c) => block_on(async {
                 let mut stmt = c.prepare_cached(sql).await?;
                 for args in inputs {
@@ -365,6 +365,6 @@ fn strict_tables_and_unique_expression_indexes() -> Result<()> {
     })
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[path = "common_sql/differential.rs"]
 mod differential;

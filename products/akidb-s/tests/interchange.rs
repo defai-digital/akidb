@@ -1,8 +1,8 @@
 use akidb_s::{backup, open, rusqlite};
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 use akidb_s::{Database, Error};
 use anyhow::{ensure, Result};
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 use futures_executor::block_on;
 use std::path::Path;
 
@@ -58,7 +58,7 @@ fn sqlite_backup_rejects_orphans_without_publishing_or_changing_the_source() -> 
     Ok(())
 }
 
-#[cfg(all(feature = "turso-preview", target_os = "linux"))]
+#[cfg(all(feature = "mvcc", target_os = "linux"))]
 #[test]
 fn sqlite_export_to_a_non_utf8_directory_converts_before_copying() -> Result<()> {
     use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
@@ -84,7 +84,7 @@ fn sqlite_export_to_a_non_utf8_directory_converts_before_copying() -> Result<()>
     })
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn mvcc_backup_verifies_references_on_the_snapshot_before_publication() -> Result<()> {
     block_on(async {
@@ -211,7 +211,7 @@ fn sqlite_specific_schemas_remain_usable_and_are_never_partially_imported() -> R
         db.execute(insert, [])?;
         let snap = dir.path().join("saved.sqlite");
         backup(&db, &snap)?;
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         {
             let path = dir.path().join("rejected.db");
             let failure = block_on(Database::import_sqlite(&db, &path)).unwrap_err();
@@ -229,7 +229,7 @@ fn sqlite_specific_schemas_remain_usable_and_are_never_partially_imported() -> R
     Ok(())
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn schema_and_enforcement_survive_import_backup_and_export() -> Result<()> {
     block_on(async {
@@ -290,7 +290,7 @@ fn schema_and_enforcement_survive_import_backup_and_export() -> Result<()> {
     })
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn overflow_pages_and_sparse_rowids_round_trip_across_page_sizes() -> Result<()> {
     for page in [512, 1024, 2048, 4096, 8192, 16384, 32768, 65536] {
@@ -321,10 +321,26 @@ fn overflow_pages_and_sparse_rowids_round_trip_across_page_sizes() -> Result<()>
             )?;
         }
         tx.commit()?;
-        let db = block_on(Database::import_sqlite(&src, dir.path().join("native.db")))?;
+        let sqlite = dir.path().join("backup.sqlite");
+        let restored_sqlite = dir.path().join("restored.sqlite");
+        backup(&src, &sqlite)?;
+        akidb_s::verify_backup(&sqlite)?;
+        akidb_s::restore(&sqlite, &restored_sqlite)?;
+        let input = akidb_s::open_existing(&restored_sqlite)?;
+        assert_eq!(
+            input.query_row("PRAGMA page_size", [], |r| r.get::<_, i32>(0))?,
+            page
+        );
+        let db = block_on(Database::import_sqlite(
+            &input,
+            dir.path().join("native.db"),
+        ))?;
         let copied = dir.path().join("copy.db");
         block_on(db.backup(&copied))?;
-        let restored = block_on(Database::open(copied))?;
+        let destination = dir.path().join("restored.db");
+        block_on(Database::verify_backup(&copied))?;
+        block_on(Database::restore(&copied, &destination))?;
+        let restored = block_on(Database::open_existing(&destination))?;
         let export = dir.path().join("returned.sqlite");
         block_on(restored.export_sqlite(&export))?;
         drop(read_only(&export)?);
@@ -340,7 +356,7 @@ fn overflow_pages_and_sparse_rowids_round_trip_across_page_sizes() -> Result<()>
     Ok(())
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn empty_zero_and_malformed_autoincrement_counters_are_distinct() -> Result<()> {
     block_on(async {
@@ -394,7 +410,7 @@ fn empty_zero_and_malformed_autoincrement_counters_are_distinct() -> Result<()> 
     })
 }
 
-#[cfg(feature = "turso-preview")]
+#[cfg(feature = "mvcc")]
 #[test]
 fn indexed_wal_records_and_deleted_ids_survive_the_complete_exchange() -> Result<()> {
     let count = match std::env::var("AKIDB_S_VOLUME_ROWS") {
@@ -464,4 +480,43 @@ fn indexed_wal_records_and_deleted_ids_survive_the_complete_exchange() -> Result
     original.execute("INSERT INTO returned.Article(title) VALUES('next')", [])?;
     assert_eq!(original.last_insert_rowid(), count + 701);
     Ok(())
+}
+
+#[cfg(feature = "mvcc")]
+#[test]
+fn mvcc_restore_rejects_a_native_snapshot_with_orphan_rows() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let source = Database::open(dir.path().join("source.db")).await?;
+        let raw = source.connect_native().await?;
+        raw.execute_batch(BROKEN_REFERENCES).await?;
+        // Older tools could produce a native backup without this audit.
+        let vacuum = dir.path().join("vacuum.db");
+        let archive = dir.path().join("unverified.db");
+        let dest = dir.path().join("restore.db");
+        let filename = vacuum.to_str().unwrap().replace('"', "\"\"");
+        raw.execute(format!("VACUUM INTO \"{filename}\""), ())
+            .await?;
+        // VACUUM can leave empty journals in its staging directory.
+        for ext in ["db-wal", "db-log"] {
+            let sidecar = vacuum.with_extension(ext);
+            if sidecar.try_exists()? {
+                assert_eq!(sidecar.metadata()?.len(), 0);
+            }
+        }
+        std::fs::copy(&vacuum, &archive)?;
+        let before = std::fs::read(&archive)?;
+        for result in [
+            Database::verify_backup(&archive).await,
+            Database::restore(&archive, &dest).await,
+        ] {
+            assert!(
+                matches!(&result, Err(Error::Verification(detail)) if detail.contains("foreign key")),
+                "{result:?}"
+            );
+        }
+        assert!(!dest.exists());
+        assert_eq!(std::fs::read(&archive)?, before);
+        Ok(())
+    })
 }

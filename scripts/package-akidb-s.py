@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test and package AkiDB-S diagnostics from a clean release checkout."""
+"""Package AkiDB-S source or tested diagnostics from a clean release checkout."""
 
 import argparse
 import hashlib
@@ -27,9 +27,36 @@ TARGETS = {
 
 
 def checksum(path):
-    path.with_name(path.name + ".sha256").write_bytes(
-        f"{sha256(path)}  {path.name}\n".encode()
+    with path.with_name(path.name + ".sha256").open("xb") as output:
+        output.write(f"{sha256(path)}  {path.name}\n".encode())
+
+
+def check_checkout(revision):
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO, text=True).strip()
+    require(head == revision, "release revision changed during qualification")
+    changes = subprocess.check_output(
+        ["git", "status", "--porcelain", "--untracked-files=all", "--",
+         "products/akidb-s", "scripts/package-akidb-s.py", "LICENSE"],
+        cwd=REPO, text=True,
     )
+    require(not changes, f"unexpected release inputs\n{changes}")
+
+
+def package_source(out, stem, revision):
+    source = out / f"{stem}-source.tar.gz"
+    # A subtree archive otherwise uses the wall clock for each member.
+    timestamp = subprocess.check_output(
+        ["git", "show", "-s", "--format=%cI", revision], cwd=REPO, text=True
+    ).strip()
+    archive = subprocess.check_output(
+        ["git", "archive", "--format=tar.gz", f"--mtime={timestamp}",
+         f"--prefix={stem}/", "--add-file=LICENSE", f"{revision}:products/akidb-s"],
+        cwd=REPO,
+    )
+    check_checkout(revision)
+    with source.open("xb") as output:
+        output.write(archive)
+    checksum(source)
 
 
 def check_binary(binary, target):
@@ -38,7 +65,7 @@ def check_binary(binary, target):
         "platform": os_name,
         "architecture": arch,
         "bundled_sqlite": True,
-        "turso_preview": True,
+        "mvcc": True,
         "fullfsync": 0 if os_name == "macos" else None,
     }
     cli = os.environ.get("AKIDB_S_SQLITE3") or shutil.which("sqlite3")
@@ -69,7 +96,7 @@ def check_binary(binary, target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("target", choices=TARGETS)
+    parser.add_argument("target", choices=["source", *TARGETS])
     parser.add_argument("--output", type=Path, default=REPO / "dist")
     args = parser.parse_args()
     out = args.output.resolve()
@@ -82,11 +109,11 @@ def main():
         revision == os.environ.get("GITHUB_SHA", revision),
         "unexpected release revision",
     )
-    subprocess.run(
-        ["git", "diff", "--exit-code", "HEAD", "--", "products/akidb-s", "LICENSE"],
-        cwd=REPO,
-        check=True,
-    )
+    check_checkout(revision)
+    stem = f"akidb-s-{version}"
+    if args.target == "source":
+        package_source(out, stem, revision)
+        return
     build = subprocess.check_output(
         [
             "cargo",
@@ -108,10 +135,10 @@ def main():
     digest = sha256(binary)
     results = check_binary(binary, args.target)
     require(sha256(binary) == digest, "binary changed during qualification")
+    check_checkout(revision)
     results.update(
         commit=revision, version=version, target=args.target, binary_sha256=digest
     )
-    stem = f"akidb-s-{version}"
     kit = out / f"{stem}-{args.target}.zip"
     command = (
         r".\qualification.exe" if args.target == "windows-x64" else "./qualification"
@@ -153,21 +180,7 @@ suite are in the [{stem} source](https://github.com/defai-digital/akidb/tree/{re
         archive.writestr("SHA256SUMS", "".join(sums))
     checksum(kit)
     if args.target == "linux-amd64":
-        source = out / f"{stem}-source.tar.gz"
-        subprocess.run(
-            [
-                "git",
-                "archive",
-                "--format=tar.gz",
-                f"--prefix={stem}/",
-                "--add-file=LICENSE",
-                f"--output={source}",
-                f"{revision}:products/akidb-s",
-            ],
-            cwd=REPO,
-            check=True,
-        )
-        checksum(source)
+        package_source(out, stem, revision)
 
 
 if __name__ == "__main__":

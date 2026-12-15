@@ -12,24 +12,7 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-from qualification import ROOT, require, sha256, source_hash
-
-
-def build(source, work):
-    # Share dependencies, but keep each executable before Cargo replaces it.
-    target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
-    output = subprocess.check_output(
-        ["cargo", "build", "--locked", "--release", "--example", "upgrade_fixture",
-         "--message-format=json-render-diagnostics"],
-        cwd=source, env={**os.environ, "CARGO_TARGET_DIR": str(target)}, timeout=1800,
-    )
-    binary, = (Path(row["executable"]) for row in map(json.loads, output.splitlines())
-               if row.get("executable") and row["target"]["name"] == "upgrade_fixture")
-    probe = work / binary.name
-    shutil.copy2(binary, probe)
-    version = subprocess.check_output([probe, "--version"], text=True, timeout=10).strip()
-    return probe, {"version": version, "executable_sha256": sha256(probe),
-                   "lock_sha256": sha256(source / "Cargo.lock")}
+from qualification import ROOT, build_example, require, sha256, source_hash
 
 
 def inspect_snapshot(path, extra):
@@ -46,7 +29,7 @@ def inspect_snapshot(path, extra):
         require(rows == expected, (path, rows))
 
 
-def exercise(previous, candidate, work, start):
+def exercise(previous, candidate, work, start, restore_tool):
     def run(binary, mode, folder, extra=None):
         result = subprocess.run([binary, mode, folder], cwd=folder, timeout=90)
         require(result.returncode == (73 if mode == "interrupt" else 0),
@@ -67,7 +50,17 @@ def exercise(previous, candidate, work, start):
         destination = live / name
         destination.mkdir()
         for engine in ("wal", "mvcc"):
-            shutil.copyfile(live / f"{name}-{engine}.db", destination / f"{engine}.db")
+            source = live / f"{name}-{engine}.db"
+            target = destination / f"{engine}.db"
+            original = sha256(source)
+            command = [restore_tool, "sqlite" if engine == "wal" else "mvcc", source]
+            subprocess.run(command, check=True, stdout=subprocess.DEVNULL, timeout=90)
+            subprocess.run([*command, target], check=True, stdout=subprocess.DEVNULL, timeout=90)
+            restored = sha256(target)
+            repeated = subprocess.run([*command, target], capture_output=True, timeout=90)
+            require(repeated.returncode == 1, ("expected occupied destination", target))
+            require(sha256(target) == restored and sha256(source) == original,
+                    f"unexpected modification in {name} {engine}")
         return destination
 
     run(candidate, "verify-upgrade", restore("upgrade"), new_row)
@@ -97,14 +90,18 @@ def main():
         for folder in ("src", "tests", "examples"):
             shutil.copytree(args.previous / folder, baseline / folder)
         shutil.copyfile(ROOT / "examples/upgrade_fixture.rs", baseline / "examples/upgrade_fixture.rs")
-        previous, report["previous"] = build(baseline, baseline)
-        candidate, report["candidate"] = build(ROOT, work)
+        previous, report["previous"] = build_example(baseline, baseline, "upgrade_fixture")
+        candidate, report["candidate"] = build_example(ROOT, work, "upgrade_fixture")
+        restore_tool, report["restore_tool"] = build_example(ROOT, work, "restore")
+        require(report["restore_tool"]["version"] == report["candidate"]["version"],
+                "restore tool does not match candidate")
         require(report["previous"]["version"] != report["candidate"]["version"],
                 "supply a different release as the baseline")
         for start in ("seed", "interrupt"):
-            exercise(previous, candidate, work, start)
+            exercise(previous, candidate, work, start, restore_tool)
             report["cases"][start] = {"upgrade": "pass", "reopen": "pass",
-                                      "restore": "pass", "rollback": "pass"}
+                                      "verify_backup": "pass", "restore": "pass",
+                                      "no_clobber": "pass", "rollback": "pass"}
     require(report["source_sha256"] == source_hash(__file__), "source changed during qualification")
     if args.output:
         with args.output.open("x", encoding="utf-8") as file:

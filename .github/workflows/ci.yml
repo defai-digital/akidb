@@ -84,6 +84,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libclang-dev sqlite3 jq
       - run: cargo fmt -- --check
+      - run: python3 -B -m unittest discover -s scripts
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - run: cargo clippy --locked --all-targets --no-default-features --features bundled -- -D warnings
       - run: cargo test --locked --all-features

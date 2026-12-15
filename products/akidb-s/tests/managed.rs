@@ -7,6 +7,29 @@ const PARENT: &str = "CREATE TABLE parent(id INTEGER PRIMARY KEY); INSERT INTO p
 const CHILD: &str = "CREATE TABLE child(owner INTEGER REFERENCES parent(id));";
 
 #[test]
+fn beta_module_uses_the_same_public_database_and_driver_types() -> Result<()> {
+    use akidb_s::turso_preview as legacy;
+
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db: akidb_s::mvcc::Database =
+            legacy::Database::open(dir.path().join("beta.db")).await?;
+        let current: Database = db.clone();
+        let legacy_session: legacy::turso::Result<akidb_s::Session> = db.connect().await;
+        legacy_session?.execute_batch(PARENT).await?;
+        let session = current.connect().await?;
+        let row: turso::Row = session
+            .prepare("SELECT id FROM parent")
+            .await?
+            .query_row(())
+            .await?;
+        assert_eq!(row.get::<i64>(0)?, 1);
+        assert!(legacy::is_contention(&turso::Error::Busy("retry".into())));
+        Ok(())
+    })
+}
+
+#[test]
 fn existing_sessions_pick_up_the_first_foreign_key_at_transaction_start() -> Result<()> {
     block_on(async {
         let dir = tempfile::tempdir()?;
@@ -762,6 +785,154 @@ fn busy_statements_cannot_swallow_the_next_autocommit_write() -> Result<()> {
                 );
             }
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn migrations_reject_active_transactions_and_streaming_cursors() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("policy.db");
+        let db = Database::open(&path).await?;
+        let mut worker = db.connect().await?;
+        worker.execute_batch(PARENT).await?;
+        // A separate open and a prepared DDL statement must share admission.
+        let admin = Database::open(dir.path().join("./policy.db"))
+            .await?
+            .connect()
+            .await?;
+        admin.busy_timeout(Duration::ZERO)?;
+        let mut add_child = admin.prepare(CHILD).await?;
+        let tx = worker.transaction().await?;
+        let result = add_child.execute(()).await;
+        assert!(matches!(result, Err(turso::Error::Busy(_))), "{result:?}");
+        tx.rollback().await?;
+        let mut rows = worker.query("SELECT * FROM parent", ()).await?;
+        assert!(matches!(
+            admin.execute_batch(CHILD).await,
+            Err(turso::Error::Busy(_))
+        ));
+        assert!(rows.next().await?.is_some());
+        assert!(matches!(
+            admin.execute_batch(CHILD).await,
+            Err(turso::Error::Busy(_))
+        ));
+        assert!(rows.next().await?.is_none());
+        add_child.execute(()).await?;
+        drop(rows);
+        assert!(matches!(
+            worker
+                .transaction_with_behavior(TransactionBehavior::Concurrent)
+                .await,
+            Err(turso::Error::Misuse(_))
+        ));
+        // Dropping an unfinished transaction discards its driver connection.
+        let transaction = worker.transaction().await?;
+        drop(transaction);
+        admin.execute("DROP TABLE child", ()).await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn immediate_policy_reserves_before_decisions_and_rejects_overrides() -> Result<()> {
+    use akidb_s::WritePolicy;
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("immediate.db");
+        let db = Database::open(&path)
+            .await?
+            .with_write_policy(WritePolicy::Immediate);
+        let shared = db.clone();
+        let mut other = shared.connect().await?;
+        other.busy_timeout(Duration::ZERO)?;
+        other.execute_batch(PARENT).await?;
+        assert!(matches!(
+            db.connect_native().await,
+            Err(turso::Error::Misuse(_))
+        ));
+        assert!(matches!(
+            other
+                .transaction_with_behavior(TransactionBehavior::Concurrent)
+                .await,
+            Err(turso::Error::Misuse(_))
+        ));
+        // No foreign keys, and the first writer has yet to issue any SQL.
+        db.with_transaction(async |first| {
+            match other.transaction().await {
+                Err(e) => assert!(is_contention(&e), "{e:?}"),
+                Ok(_) => panic!("the second writer acquired a concurrent snapshot"),
+            }
+            for result in [
+                other.execute("INSERT INTO parent VALUES(2)", ()).await,
+                other
+                    .prepare_cached("INSERT INTO parent VALUES(2)")
+                    .await?
+                    .execute(())
+                    .await,
+            ] {
+                assert!(is_contention(&result.unwrap_err()));
+            }
+            let result = other
+                .execute_batch("INSERT INTO parent VALUES(2); DELETE FROM parent;")
+                .await;
+            assert!(is_contention(&result.unwrap_err()));
+            first.execute("INSERT INTO parent VALUES(3)", ()).await?;
+            Ok(())
+        })
+        .await?;
+        db.write_batch([("INSERT INTO parent VALUES(?1)", [4])], 0)
+            .await?;
+        let total = other
+            .prepare("SELECT sum(id) FROM parent")
+            .await?
+            .query_row(())
+            .await?
+            .get::<i64>(0)?;
+        assert_eq!(total, 8);
+
+        // Backups and exports are internal operations and remain available.
+        let native = dir.path().join("backup.db");
+        let stock = dir.path().join("export.sqlite");
+        db.backup(&native).await?;
+        Database::verify_backup(&native).await?;
+        db.export_sqlite(&stock).await?;
+        akidb_s::verify_backup(stock)?;
+
+        // No persistent change of mode on this file.
+        let mut fresh = Database::open_existing(&path).await?.connect().await?;
+        fresh
+            .transaction_with_behavior(TransactionBehavior::Concurrent)
+            .await?
+            .rollback()
+            .await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn failed_migration_releases_its_permit_and_leaves_other_databases_available() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let first = Database::open(dir.path().join("first.db")).await?;
+        let second = Database::open(dir.path().join("second.db")).await?;
+        let mut worker = first.connect().await?;
+        worker.execute_batch(PARENT).await?;
+        let mut rows = worker.query("SELECT * FROM parent", ()).await?;
+        assert!(rows.next().await?.is_some());
+        let admin = first.connect().await?;
+        second.connect().await?.execute_batch(PARENT).await?;
+        assert!(matches!(
+            admin.execute_batch(CHILD).await,
+            Err(turso::Error::Busy(_))
+        ));
+        drop(rows);
+        let malformed = "CREATE TABLE attempted(v); INSERT INTO missing VALUES(1);";
+        assert!(admin.execute_batch(malformed).await.is_err());
+        worker.execute("CREATE TABLE attempted(v)", ()).await?;
+        admin.execute_batch(CHILD).await?;
+        worker.transaction().await?.rollback().await?;
         Ok(())
     })
 }

@@ -7,7 +7,8 @@ introduces **AkiDB-S 0.3.0 Public Beta** with managed Rust sessions,
 transaction guards and foreign key checks on writes and backups.
 It ships SQL diagnostics for Windows, macOS and Linux, the AkiDB-R command
 line tools and the AkiDB-A rollup package. All three share an Apache-2.0
-license.
+license. The [AkiDB-S 1.0.0 source](products/akidb-s/README.md) in this
+checkout has its own [release plan and qualification record](products/akidb-s/GA.md).
 
 [Choose a product](#choose-a-product) · [Try AkiDB-R](#try-akidb-r) · [Try AkiDB-S](#try-akidb-s) · [Releases](https://github.com/defai-digital/akidb/releases) · [Documentation](docs/README.md)
 
@@ -17,7 +18,7 @@ license.
 | --- | --- | --- |
 | [AkiDB-R](products/akidb-r/README.md) | Combines vector, keyword, and bounded graph retrieval for small-to-mid-sized RAG workloads. | [Docker on Linux AMD64](docs/platform/SUPPORT.md#delivery-and-deployment-matrix). Native archives for Apple Silicon and Ubuntu AMD64. |
 | [AkiDB-A](products/akidb-a/README.md) | Generates DuckDB SQL for detail counts, subtotals, and totals in one query. | Single-node Node.js package. The AX BI owner compatibility test passed. Production routing is planned. |
-| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | [0.3.0 Public Beta](products/akidb-s/README.md#platform-coverage) for Windows x64, Apple Silicon and Ubuntu AMD64. |
+| [AkiDB-S](products/akidb-s/README.md) | Embeds transactional SQL in one application process. Choose Turso MVCC for concurrent writers or SQLite WAL for direct file compatibility. | [1.0.0 source](products/akidb-s/GA.md) and [0.3.0 Public Beta downloads](products/akidb-s/README.md#platform-coverage) for Windows x64, Apple Silicon and Ubuntu AMD64. |
 
 ## Try AkiDB-R
 
@@ -39,27 +40,23 @@ the MCP `pack` tool.
 
 ## Try AkiDB-S
 
-**Embed SQL in a Rust app.** Download the [0.3.0 source package](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz)
-and use `akidb-s-0.3.0/` as a Cargo path dependency. The
-[Rust guide](products/akidb-s/README.md#install-and-run) includes examples
-for both engines and [Windows build instructions](products/akidb-s/WINDOWS.md).
+**Embed SQL in a Rust app.** Use `products/akidb-s/` as a Cargo path
+dependency for 1.0.0. The [Rust guide](products/akidb-s/README.md#install-and-run)
+has examples for both engines. The [1.0 support scope](products/akidb-s/GA.md)
+covers one application process with multiple connections on local storage.
 
-**Try the engines without compiling.** Choose a [diagnostics ZIP](products/akidb-s/README.md#platform-coverage)
-for Windows x64, macOS arm64 or Ubuntu AMD64. Verify its checksum and
-follow `RUN.md` to exercise disposable databases and inspect recovery results.
+**Move an existing app to 1.0.** [Rehearse the upgrade](products/akidb-s/README.md#upgrading-from-030)
+on copies. Use `open_existing` for routine startup and `restore` to verify
+and restore a backup to a new path. Managed schema changes exclude active
+operations. For decisions that depend on several rows, configure the shared
+handle with `WritePolicy::Immediate`. Foreign keys serialize managed writers.
+Applications using 0.2.1 should also review the [managed session changes](products/akidb-s/README.md#upgrading-from-021).
 
-**Upgrading from 0.2.1.** The Turso backend now uses
-[managed sessions](products/akidb-s/README.md#upgrading-from-021).
-`connect()` now checks transaction control and selects the write mode
-at each transaction. Backups check foreign keys before publication.
-Back up the database before changing versions. On databases with foreign keys,
-managed writers serialize and immediate checks can scan child tables after
-each write. [Measure this cost](products/akidb-s/QUALIFICATION.md#managed-foreign-keys-in-030)
-with application data.
-
-**Testing the next release.** The [0.4.0-dev.1 source](products/akidb-s/README.md#testing-the-development-build)
-on `main` reduces repeated checks within a transaction and includes a
-two-version upgrade and rollback test. The downloads above contain 0.3.0.
+**Use the published beta.** AkiDB v2.3.0 provides the
+[0.3.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz)
+and [diagnostics ZIPs](products/akidb-s/README.md#platform-coverage) for
+Windows x64, macOS arm64 and Ubuntu AMD64. Verify the matching checksum.
+In a diagnostics ZIP, follow `RUN.md` to test a disposable database.
 
 **Run the engine probes.**
 With Rust, a C compiler, libclang, and the `sqlite3` command available, run

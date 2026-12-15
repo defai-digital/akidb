@@ -1,23 +1,26 @@
 # AkiDB-S
 
-**[0.3.0 Public Beta in AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)** · [0.4.0-dev.1 development build](#testing-the-development-build)
+**1.0.0 Rust source** · [Release plan and support scope](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
 
-Embed transactional SQL in a Rust application. Open multiple connections
-to a local file in one process. No database service or cloud account is required.
+Embed transactional SQL in a Rust application. Run multiple connections
+in one process against private local storage. No server or cloud account
+is required. Use managed Turso MVCC sessions for concurrent writes to
+independent rows. Choose SQLite WAL for native file compatibility.
 
-The 0.3.0 Turso backend introduces [managed sessions](#upgrading-from-021),
-an immediate transaction callback and foreign key checks before commit
-and backup publication. Applications using the [0.2.1 native API](https://github.com/defai-digital/akidb/blob/v2.2.1/products/akidb-s/README.md)
-need a source change. The database formats are unchanged.
+In 1.0, applications can require an existing database at startup, reserve
+the writer for cross-row decisions and restore a verified backup to a new
+path. Managed migrations exclude active operations. Foreign keys still
+serialize managed writers. Measure [validation costs](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
+on your own schema.
 
-Use the beta to evaluate real application workloads and test upgrades.
-Foreign keys serialize managed writers across the database. Immediate
-checks can scan child tables after each write, including writes to unrelated
-tables. [Measure the cost](QUALIFICATION.md#managed-foreign-keys-in-030) before rollout.
+The [AkiDB v2.3.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
+contains **AkiDB-S 0.3.0 Public Beta**. Its downloads and results are
+versioned separately from this 1.0.0 source tree. See [platform coverage](#platform-coverage)
+for the scope of the binaries.
 
-Physical power loss, shared network storage, and simultaneous MVCC access
-from separate processes remain outside the support scope. Keep a verified
-backup of important data.
+Keep verified backups. Physical power interruption, shared storage and
+simultaneous MVCC access by separate processes remain outside the
+qualification scope.
 
 ## Choose a backend
 
@@ -33,22 +36,23 @@ isolation, recovery, and throughput.
 
 ## Install and run
 
-Download the [0.3.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz)
-or use `products/akidb-s/` from [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0).
-Verify the [source checksum](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz.sha256) before extracting the archive.
-Building the default profile requires Rust, a C compiler, and libclang.
-Run `cargo test --locked` in the directory containing the package's
-`Cargo.toml`.
+Build the 1.0.0 source in `products/akidb-s/` with stable Rust, a C
+compiler and libclang. From that directory run `cargo test --locked`.
+The SQL package has its own Cargo workspace. Use a path dependency from
+the application and commit the application's lockfile. The examples
+assume that the app and the `akidb` checkout are sibling directories.
+When using an extracted source archive, point the dependency at its
+directory instead.
 
-The examples use a Cargo path dependency and assume your app and the
-`akidb` checkout are sibling directories. Use the `v2.3.0` tag to build
-the published beta from Git. For the standalone archive,
-use the extracted directory as the path, such as `../akidb-s-0.3.0`.
+For the earlier release, download the [0.3.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz),
+verify its [checksum](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz.sha256)
+and follow the [0.3.0 instructions](https://github.com/defai-digital/akidb/blob/v2.3.0/products/akidb-s/README.md).
 
 ### Platform coverage
 
-The downloads below contain 0.3.0. Historical measurements identify their versions. Run the
-[qualification commands](#qualification) against the checkout you use.
+The table lists the **0.3.0 release**. For 1.0.0, see the
+[verification record and remaining checks](GA.md#platform-evidence) and
+run the [qualification commands](#qualification) on your deployment target.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
@@ -66,10 +70,8 @@ The Windows binary is unsigned. The Apple Silicon binary has an ad hoc
 signature and no Apple notarization. Where local policy limits execution,
 use a source build in an approved development environment.
 
-Additional Ubuntu 24.04.5 checks on the [pre-release code](https://github.com/defai-digital/akidb/commit/038640946ea876642eb082e74a9ecc404d23a21e)
-used an ARM64 virtual machine and an AMD64 machine under QEMU. Each
-passed 51 dual-engine and 22 SQLite-only tests in both debug and release
-builds, plus all four recovery phases per engine. The Linux ZIP targets AMD64.
+The 1.0.0 source targets Ubuntu 24.04 AMD64. Install `build-essential`,
+`clang`, `libclang-dev` and `sqlite3` for the default build and probes.
 
 On Windows, install Rust for MSVC, Visual Studio C++ build tools and a
 Windows SDK. Install libclang for the default build. For SQLite alone,
@@ -78,7 +80,7 @@ Store data and backups in private local directories with appropriate ACLs.
 
 ### Concurrent writes with Turso
 
-The default build keeps the existing `bundled` and `turso-preview` feature names. The example uses
+The default build enables `bundled` and `mvcc`. The example uses
 `futures-executor` to drive the async API. It transfers 15 between two
 accounts, takes a native backup, and reads the exported balance with SQLite.
 
@@ -132,7 +134,7 @@ akidb-s = { path = "../akidb/products/akidb-s", default-features = false, featur
 ```
 
 Run in a fresh directory. The example writes a row and reads it back
-from a standalone backup.
+from a verified restore of a standalone backup.
 
 ```rust
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -141,7 +143,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     db.execute("INSERT INTO notes VALUES (?1)", ["hello"])?;
     akidb_s::backup(&db, "notes-backup.sqlite")?;
 
-    let backup = akidb_s::rusqlite::Connection::open("notes-backup.sqlite")?;
+    akidb_s::restore("notes-backup.sqlite", "notes-restored.sqlite")?;
+    let backup = akidb_s::open_existing("notes-restored.sqlite")?;
     let body: String = backup.query_row("SELECT body FROM notes", [], |row| row.get(0))?;
     assert_eq!(body, "hello");
     Ok(())
@@ -151,25 +154,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ### Build options
 
 Disable both defaults to use the platform SQLite library. Add
-`turso-preview` to use MVCC alongside that library. On macOS, adding
+`mvcc` to use MVCC alongside that library. Applications that selected
+`turso-preview` can keep using it as an alias for `mvcc`. On macOS, adding
 `macos-fullfsync` requests `PRAGMA fullfsync=ON` on both backends. It can
 substantially increase commit latency. The default keeps the engines'
 normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
-## Testing the development build
+## Upgrading from 0.3.0
 
-`0.4.0-dev.1` is an unreleased build on the way to a release candidate.
-It keeps the 0.3.0 public Rust API, feature names, pinned engines and file
-formats. The [managed foreign key measurements](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
-show which transactions benefit from fewer scans. Foreign keys still
-serialize managed writers across the database.
+The pinned engines and file formats are unchanged. `akidb_s::Database`
+and the `akidb_s::turso_preview` module still work. The new module name
+is `akidb_s::mvcc`. The default features are `bundled` and `mvcc`.
+The following changes matter when updating an application.
+
+- Use `open` for provisioning. For routine startup, use `open_existing`
+  or `Database::open_existing`. A missing or empty file is an error.
+- Choose the [writer policy](#transactions-and-isolation) before sharing
+  a handle. Plan a quiet period for DDL. A managed schema change can
+  return `Busy` until other cursors and transactions finish.
+- Call [verify_backup and restore](#migration-and-recovery) on an offline
+  snapshot. Give each destination a fresh filename and keep the original.
+- A transaction can reuse a successful foreign key check across unrelated
+  writes. [Measure the cost](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
+  for the planned batch size and child table sizes.
 
 To rehearse an upgrade, extract a verified [0.3.0 source archive](#install-and-run)
-beside this package. Run the following in the **development** package with
+beside the 1.0.0 package. In the 1.0.0 directory run the following with
 Python 3.9 or later and the Rust build prerequisites.
 
 ```sh
-python3 scripts/qualify-upgrade.py ../akidb-s-0.3.0 --output upgrade-results.json
+python3 -B scripts/qualify-upgrade.py ../akidb-s-0.3.0 --output upgrade-results.json
 ```
 
 The [runner](scripts/qualify-upgrade.py) builds the [same Rust application](examples/upgrade_fixture.rs)
@@ -177,7 +191,9 @@ against each package's lockfile. It uses disposable files and tests both
 engines after clean shutdown and after the old application exits with a
 delete pending. It checks committed rows, rejects an invalid child insert,
 adds a new entry, reopens the databases and restores the new backups.
-It then restores the old backups separately and verifies that the old
+It verifies both generations of backups with the 1.0 restore APIs and
+checks that a second restore preserves an occupied destination.
+It restores the old backups separately and verifies that the old
 application can still write and reopen them. Python's SQLite library checks
 the WAL databases and SQLite exports independently. Use a new receipt
 filename for each run.
@@ -191,7 +207,7 @@ outside this test.
 
 ## Upgrading from 0.2.1
 
-The following changes apply to **0.3.0**. The pinned engines and
+The following changes first appeared in **0.3.0**. The pinned engines and
 database formats are unchanged. Back up the database before upgrading.
 
 | 0.2.1 application code | 0.3.0 application code |
@@ -201,6 +217,8 @@ database formats are unchanged. Back up the database before upgrading.
 | Raw `BEGIN`, `COMMIT` or `ROLLBACK` | Use a guard from `session.transaction().await?` or a database callback. |
 | A statement can keep a driver connection alive after a guard is dropped | Managed statements and cursors borrow the session or guard. Drain or drop the cursor before the next operation. |
 | A native backup can preserve broken references | Both backup APIs reject foreign key violations before publication. Check and repair the source separately. |
+
+## Using managed sessions
 
 Managed sessions accept single SELECT, INSERT, UPDATE and DELETE statements,
 including supported CTEs. Create, alter or drop ordinary schema objects
@@ -236,7 +254,7 @@ control SQL, savepoints, pragma assignments and unsupported statement types,
 including through prepared statements, queries and scripts. Use
 `session.busy_timeout(duration)` to change the timeout.
 
-For trusted engine tools, `db.connect_native().await?` exposes the raw
+For trusted engine tools on an automatic-policy handle, `db.connect_native().await?` exposes the raw
 `turso::Connection`, including savepoints and checkpoint operations.
 It selects the default transaction behavior at connection time. Reconnect
 after schema changes. Native SQL and driver settings can bypass all managed
@@ -249,7 +267,29 @@ it before issuing more SQL on the connection. Use trusted SQL in both APIs.
 
 ## Transactions and isolation
 
-Share a `Database` handle among workers. Open a connection per session.
+Share a `Database` handle among workers and open a session per worker.
+The default `WritePolicy::Automatic` chooses the write mode at each
+transaction. For a cross-row rule such as keeping one worker on duty,
+configure the shared handle before creating any sessions.
+
+```rust
+use akidb_s::{Database, WritePolicy};
+
+async fn open_ledger() -> Result<Database, akidb_s::Error> {
+    let db = Database::open_existing("ledger.db").await?;
+    Ok(db.with_write_policy(WritePolicy::Immediate))
+}
+```
+
+`Immediate` reserves the writer before the first read in a managed
+transaction. It also applies to standalone writes, callbacks and batches.
+It rejects explicit concurrent transactions and `connect_native`. All
+participating writers must use this policy or an immediate transaction.
+Make the decision and the change **inside the same transaction**.
+Standalone reads still use separate snapshots. Independent opens and
+clones or sessions created earlier retain their previous policy. The
+choice is local to the configured handle and does not change the file.
+
 Use trusted local storage, a private directory and one UTF-8 filename
 ending in `.db` for each MVCC database. Supply a new path for creation.
 An existing file, including a zero-byte placeholder, is reserved and must
@@ -314,7 +354,7 @@ errors during the initial WAL transition for up to five seconds.
   Cancellation during the callback discards its session. As with any
   interrupted commit, check durable state before retrying if cancellation
   overlaps the commit itself.
-- Managed transaction guards, `with_transaction` and `write_batch` use
+- Under `Automatic`, managed guards, `with_transaction` and `write_batch` use
   `BEGIN CONCURRENT` on schemas without foreign keys. Writers may commit
   changes to adjacent rows. Conflicts can also
   occur on index entries. Retry the entire decision on a fresh snapshot.
@@ -329,10 +369,16 @@ errors during the initial WAL transition for up to five seconds.
   and standalone writes use `BEGIN IMMEDIATE` for the entire database. An explicit
   `TransactionBehavior::Concurrent` request then fails. Finish all
   outstanding operations before changing the schema and resume traffic
-  only after migrations finish. The schema check and begin are separate
-  operations. Concurrent migrations are unsupported. Only main-schema
-  metadata is cached, keyed by `main.schema_version`. Schema scripts
-  inspect their resulting schema before committing.
+  only after migrations finish. Managed DDL needs exclusive access to
+  the file across handles in the process. Active transactions, streaming
+  cursors and snapshot operations can block it. Conflicting operations
+  return a busy error immediately. A prepared schema statement acquires
+  exclusive access at execution. Drain cursors, finish transactions and
+  retry the migration when the application is idle. This check does not
+  cover native connections. Main-schema metadata is cached by
+  `main.schema_version`. Schema scripts inspect their resulting schema
+  before committing.
+
 - Managed transactions validate every foreign key in `main`, including
   implicit and composite primary keys. A violation rolls back the transaction.
   The first write can scan child tables even for updates to unrelated data.
@@ -350,7 +396,7 @@ deferred references are checked at commit. Use `ON DELETE RESTRICT` when a
 parent with children must not be replaced.
 
 In 0.3.0, immediate references are scanned after every write and again
-at commit. In 0.4.0-dev.1, the same transaction can reuse a successful
+at commit. In 1.0.0, the same transaction can reuse a successful
 check at commit and across subsequent unrelated writes. A parent or child
 write, or any trigger in the main or temporary schema, requires another
 check after the write. Deferred references still get checked at commit.
@@ -360,7 +406,14 @@ Turso 0.8.4 can miss the transient deletion when a replacement recreates
 the same key. The managed API therefore rejects explicit `REPLACE`,
 `INSERT OR REPLACE` and `UPDATE OR REPLACE` on such parents, even if
 the particular row has no children. Use a regular insert or an UPSERT to
-update an existing parent in place.
+update an existing parent in place. An outer replacement can also affect
+an ordinary insert or update inside a trigger. Managed statements reject
+that path when it can replace a restricted parent.
+
+For an explicit parent key backed by a unique index, use the same
+collation as each parent column declares. A different index collation
+alone cannot qualify the parent key, even for byte-identical values.
+Check existing definitions before migrating.
 
 ```sql
 INSERT INTO parent(id, name) VALUES (?1, ?2)
@@ -408,9 +461,34 @@ async fn sign_off(db: &Database, id: i64) -> turso::Result<bool> {
 | Operation | Result |
 | --- | --- |
 | `Database::import_sqlite(&source, "new.db").await?` | Imports a committed snapshot of a `rusqlite::Connection`, including committed WAL pages. Returns a new MVCC handle. |
-| `db.backup("snapshot.db").await?` | Creates a standalone MVCC file. Restore with `Database::open`. |
+| `db.backup("snapshot.db").await?` | Creates a standalone MVCC file. |
 | `db.export_sqlite("exchange.sqlite").await?` | Creates a stock SQLite file. The live MVCC database keeps its format. |
-| `akidb_s::backup(&source, "snapshot.sqlite")?` | Uses the SQLite online backup API. Restore with `akidb_s::open`. |
+| `akidb_s::backup(&source, "snapshot.sqlite")?` | Uses the SQLite online backup API. |
+| `Database::verify_backup("snapshot.db").await?` | Validates a private copy of an offline MVCC backup. |
+| `Database::restore("snapshot.db", "new.db").await?` | Validates the staged copy and publishes it. Open with `Database::open_existing`. |
+| `akidb_s::verify_backup("snapshot.sqlite")?` | Checks SQLite structure and foreign keys on a private copy. |
+| `akidb_s::restore("snapshot.sqlite", "new.sqlite")?` | Restores a standalone SQLite backup. Open with `akidb_s::open_existing`. |
+
+Use a trusted, offline, single-file backup. A live database can depend
+on journals. Make an online backup first. The restore APIs reject links
+to the backup file, any adjacent journals, wrong formats and incomplete
+pages. Use a UTF-8 `.db` name for native backups. The SQLite source must
+be in rollback-journal format. Publication requires an unused destination that has no existing journals
+and cannot serve as the journal of another existing database.
+Keep both directories private and stable throughout the operation.
+Restore validates the staged file itself even after a separate verification.
+A successful check cannot establish that the file is the right backup
+for your application. Check expected identities and balances after reopening.
+
+The [offline tool](examples/restore.rs) verifies a backup with one path,
+or restores it with two. Run only the commands for your engine.
+
+```sh
+cargo run --locked --release --example restore -- sqlite snapshot.sqlite
+cargo run --locked --release --example restore -- sqlite snapshot.sqlite new.sqlite
+cargo run --locked --release --example restore -- mvcc snapshot.db
+cargo run --locked --release --example restore -- mvcc snapshot.db new.db
+```
 
 Finish statements and transactions on the SQLite source before copying.
 SQLite backup and import copy only the `main` database. Temporary tables
@@ -426,7 +504,7 @@ verified, synced and published without overwriting a file. On Unix,
 sync failed. Inspect the published file before retrying. Allow space for
 temporary copies. Storage work can block the executor thread.
 
-In 0.3.0, SQLite snapshots must pass both `integrity_check` and
+SQLite snapshots must pass both `integrity_check` and
 `foreign_key_check`. Turso 0.8.4 does not implement the latter check.
 For an MVCC backup with foreign keys, AkiDB-S converts a private copy of
 the staged backup to SQLite for validation. Allow space for another full
@@ -462,7 +540,7 @@ profile.
 If an application stops during a Turso checkpoint, keep the main file,
 `-log` and `-wal` together. Do not delete a journal, even if it is empty.
 With the application stopped, preserve a copy of the entire directory.
-Reopen the original path with `Database::open` in 0.2.1 or later.
+In 1.0, reopen the original path with `Database::open_existing`.
 
 Turso 0.8.4 can report a missing logical log header if the process stops
 after it empties the logical log but before it clears the WAL. For this
@@ -488,7 +566,7 @@ Turso MVCC and SQLite WAL. SQLite BEGIN CONCURRENT and HC-tree are
 comparison builds only.
 
 This package has its own Cargo workspace and lockfile. Start in
-`products/akidb-s/` or the extracted `akidb-s-0.3.0/` directory with
+`products/akidb-s/` or the extracted source directory with
 `sqlite3` on the search path. Each probe records the stock tool's
 result in JSON. For Turso, the expected
 `stock_sqlite_tool.status` is `failed` on a native file, and
@@ -499,6 +577,9 @@ fields separately from the probe's exit status.
 cargo test --locked
 cargo test --locked --all-features
 cargo test --locked --no-default-features --features bundled
+cargo test --locked --no-default-features --features bundled,turso-preview --test managed
+python3 -B -m unittest discover -s scripts
+python3 -B scripts/qualify-soak.py --seconds 60 --output soak-results.json
 for engine in sqlite turso; do
   cargo run --release --locked --example qualification -- "$engine" probe
   cargo run --release --locked --example qualification -- "$engine" recover committed

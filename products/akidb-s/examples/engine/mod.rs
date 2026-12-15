@@ -8,7 +8,7 @@ pub enum Engine {
     Sqlite,
     Concurrent,
     Hctree,
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     Turso,
 }
 
@@ -18,7 +18,7 @@ impl Engine {
             "sqlite" => Self::Sqlite,
             "begin-concurrent" => Self::Concurrent,
             "hctree" => Self::Hctree,
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             "turso" => Self::Turso,
             _ => bail!("unknown or disabled engine {name}"),
         })
@@ -32,7 +32,7 @@ impl Engine {
     }
 
     pub async fn open(self, path: &Path) -> Result<Database<'_>> {
-        #[cfg(feature = "turso-preview")]
+        #[cfg(feature = "mvcc")]
         if self == Self::Turso {
             return Ok(Database::Turso(akidb_s::Database::open(path).await?));
         }
@@ -42,7 +42,7 @@ impl Engine {
 
 pub enum Database<'a> {
     Sqlite(Engine, &'a Path),
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     Turso(akidb_s::Database),
 }
 
@@ -51,7 +51,7 @@ impl Database<'_> {
         match self {
             Self::Sqlite(Engine::Hctree, _) => bail!("HC-tree does not support online backup"),
             Self::Sqlite(_, path) => Ok(akidb_s::backup(&akidb_s::open(path)?, destination)?),
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(db) => Ok(db.backup(destination).await?),
         }
     }
@@ -77,7 +77,7 @@ impl Database<'_> {
                 db.busy_timeout(Duration::ZERO)?;
                 Ok(Connection::Sqlite(db))
             }
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(database) => {
                 // The diagnostic measures explicit engine transaction modes.
                 let db = database.connect_native().await?;
@@ -90,7 +90,7 @@ impl Database<'_> {
 
 pub enum Connection {
     Sqlite(Sqlite),
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     Turso(turso::Connection),
 }
 
@@ -98,7 +98,7 @@ impl Connection {
     pub async fn turso_version(&self) -> Result<Option<String>> {
         match self {
             Self::Sqlite(_) => Ok(None),
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(_) => Ok(Some(self.text("SELECT turso_version()").await?)),
         }
     }
@@ -109,7 +109,7 @@ impl Connection {
                 db.prepare_cached(sql)?
                     .execute(rusqlite::params_from_iter(args))?;
             }
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(db) => {
                 db.prepare_cached(sql).await?.execute(args.to_vec()).await?;
             }
@@ -122,7 +122,7 @@ impl Connection {
             Self::Sqlite(db) => Ok(db
                 .prepare_cached(sql)?
                 .query_row(rusqlite::params_from_iter(args), |row| row.get(0))?),
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(db) => {
                 let mut statement = db.prepare_cached(sql).await?;
                 Ok(statement.query_row(args.to_vec()).await?.get(0)?)
@@ -133,7 +133,7 @@ impl Connection {
     pub async fn text(&self, sql: &str) -> Result<String> {
         match self {
             Self::Sqlite(db) => Ok(db.query_row(sql, [], |row| row.get(0))?),
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(db) => Ok(db.prepare(sql).await?.query_row(()).await?.get(0)?),
         }
     }
@@ -142,7 +142,7 @@ impl Connection {
         let expected_mode = match engine {
             Engine::Sqlite | Engine::Concurrent => "wal",
             Engine::Hctree => "hctree",
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Engine::Turso => "mvcc",
         };
         if engine != Engine::Hctree {
@@ -157,7 +157,7 @@ impl Connection {
     pub async fn rollback_if_active(&self) -> Result<()> {
         let autocommit = match self {
             Self::Sqlite(db) => db.is_autocommit(),
-            #[cfg(feature = "turso-preview")]
+            #[cfg(feature = "mvcc")]
             Self::Turso(db) => db.is_autocommit()?,
         };
         if !autocommit {
@@ -168,7 +168,7 @@ impl Connection {
 }
 
 pub fn is_contention(error: &anyhow::Error) -> bool {
-    #[cfg(feature = "turso-preview")]
+    #[cfg(feature = "mvcc")]
     if let Some(error) = error.downcast_ref::<turso::Error>() {
         return akidb_s::is_contention(error);
     }
