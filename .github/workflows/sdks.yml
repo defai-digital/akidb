@@ -83,7 +83,7 @@ jobs:
             > "$TMP/server.log" 2>&1 &
           SRV=$!
           trap 'kill "$SRV" 2>/dev/null || true; rm -rf "$TMP"' EXIT
-          for i in $(seq 1 80); do
+          for _ in $(seq 1 80); do
             if nc -z 127.0.0.1 51999 2>/dev/null; then echo "server up"; break; fi
             sleep 0.5
           done
