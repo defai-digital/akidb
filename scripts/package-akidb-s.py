@@ -94,6 +94,28 @@ def check_binary(binary, target):
     return results
 
 
+def verify_kit(kit, target, digest, files):
+    """Run the shipped executable only after validating every archived file."""
+    name = "qualification.exe" if target == "windows-x64" else "qualification"
+    with tempfile.TemporaryDirectory(prefix="AkiDB-S kit ") as temp:
+        with zipfile.ZipFile(kit) as archive:
+            require(
+                sorted(archive.namelist()) == sorted([name, *files]),
+                "unexpected diagnostic ZIP contents",
+            )
+            for file, data in files.items():
+                require(archive.read(file) == data, f"diagnostic ZIP changed {file}")
+            binary = Path(archive.extract(name, temp))
+            require(sha256(binary) == digest, "diagnostic ZIP changed the executable")
+            if target != "windows-x64":
+                # Python's ZIP extractor does not restore Unix executable bits.
+                mode = archive.getinfo(name).external_attr >> 16
+                require(mode & 0o100, "diagnostic ZIP lacks execute permission")
+                binary.chmod(0o700)
+        check_binary(binary, target)
+        print(f"Verified extracted {target} diagnostic {digest}", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", choices=["source", *TARGETS])
@@ -173,11 +195,13 @@ suite are in the [{stem} source](https://github.com/defai-digital/akidb/tree/{re
     sums.extend(
         f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in files.items()
     )
+    files["SHA256SUMS"] = "".join(sums).encode()
     with zipfile.ZipFile(kit, "x", zipfile.ZIP_DEFLATED) as archive:
         archive.write(binary, binary.name)
         for name, data in files.items():
             archive.writestr(name, data)
-        archive.writestr("SHA256SUMS", "".join(sums))
+    verify_kit(kit, args.target, digest, files)
+    check_checkout(revision)
     checksum(kit)
     if args.target == "linux-amd64":
         package_source(out, stem, revision)
