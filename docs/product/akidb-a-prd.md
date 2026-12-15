@@ -1,11 +1,11 @@
 # AkiDB-A product requirements
 
-**Agentic Analytics Engine** · Proposed direction, 15 December 2026
+**Agentic Analytics Engine** · Development status and proposals, 16 December 2026
 
 The [0.1.0 package](../../products/akidb-a/README.md) in
 [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
-is the baseline. This document describes planned behavior. API names,
-performance targets and promotion criteria are proposals pending measurement.
+is the released baseline. Section 2 distinguishes the current source from
+the roadmap. Performance targets and promotion criteria remain proposals.
 
 ## 1. Product outcome
 
@@ -25,17 +25,24 @@ with the existing route before changing what users see.
 
 ## 2. Current package and gaps
 
-The Node.js package exports [`compileCountRollup`](../../products/akidb-a/index.mjs)
+The released Node.js package exports [`compileCountRollup`](../../products/akidb-a/index.mjs)
 with a [TypeScript declaration](../../products/akidb-a/index.d.mts). It
 generates one DuckDB `GROUPING SETS` query over a trusted SELECT. The
 [AX BI test](../../products/akidb-a/test/ax-bi.test.mjs) compares Arrow results
 with separate queries using the existing owner. It checks bindings, integer
 width, actual NULLs, subtotals and an empty total on synthetic data.
 
-The [M0 count baseline](../quality/akidb-a-counts.md) measures this one
-synthetic chart on macOS. Production charts still follow their existing
-route. AkiDB-A does not yet provide a metric catalog, a statistical
-toolkit, automatic source adapters or a managed service.
+The [M0 count baseline](../quality/akidb-a-counts.md) measures one synthetic
+chart on macOS. The [0.2.0-dev.1 source](../development/akidb-a-runs.md)
+implements the first M1 use case. It checks the v1 `agent_runs` schema,
+resolves revisions, computes `run_count` and `success_rate`, and profiles
+one permitted dimension. The [AX BI shadow test](../../products/akidb-a/test/ax-bi-runs.test.mjs)
+compares the candidate with independent queries and switches it off again.
+
+The test uses an immutable synthetic snapshot. Production charts still
+follow their existing route. General metric registration, full A04
+aggregation coverage, automatic source adapters and a managed service
+remain open. The M1 beta gate has not been met.
 
 ## 3. Users and first decisions
 
@@ -61,7 +68,7 @@ general ETL from the first release.
 ## 5. Architecture
 
 The [analytics decision](../adr/0002-agentic-analytics.md) keeps the current
-TypeScript interface and AX BI executor. A proposed SDK accepts named
+TypeScript interface and AX BI executor. The SDK design accepts named
 datasets, metrics, dimensions, periods and limits. The host resolves
 permissions. AkiDB-A validates a typed plan, selects operators and generates
 parameterized SQL. The host runs it through an authorized DuckDB connection.
@@ -99,7 +106,7 @@ separate evaluation criteria and does not block 1.0.
 
 ## 7. Metric and source semantics
 
-The first metric has a proposed, reviewable definition.
+The development SDK implements this first metric definition.
 
 ```yaml
 metric: success_rate
@@ -148,8 +155,9 @@ isolates the bottleneck.
 
 ## 8. Proposed agent interface
 
-Only `compileCountRollup` is available today. The proposed tool names below
-describe capabilities and carry no API compatibility promise.
+The [development API](../../products/akidb-a/index.d.mts) exposes `agentRuns`,
+`analyzeRuns` and `profileRuns` alongside `compileCountRollup`. The broader
+tool names below describe proposed capabilities.
 
 | Purpose | Candidate operations |
 | --- | --- |
@@ -159,8 +167,8 @@ describe capabilities and carry no API compatibility promise.
 | Inspect and control | `explain_plan`, `get_job`, `cancel_job` |
 | Advanced evaluation | `forecast` |
 
-Example request for a future `analyze` call, with an exclusive end date
-and workspace derived from the authenticated caller.
+The development SDK accepts this request through `analyzeRuns(request, host)`.
+The end date is exclusive. The host derives the workspace from the caller.
 
 ```json
 {
@@ -182,8 +190,8 @@ method needs them. Distinguish denied access, unknown metrics, ambiguous
 joins, incomplete inputs, cancellation and exhausted budgets. Never present
 a partial result as complete.
 
-For the ten eligible runs in section 7, the proposed JSON rows would be
-as follows. The full response also carries the schema and provenance.
+For the ten eligible runs in section 7, the JSON rows are shown below.
+The full response also carries the schema and provenance.
 
 ```json
 [

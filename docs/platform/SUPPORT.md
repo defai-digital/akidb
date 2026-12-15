@@ -12,6 +12,13 @@ contain several packages with different version numbers and test coverage.
 | [AkiDB-S 0.3.0 Public Beta](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
+
+The [AkiDB-A development SDK](../development/akidb-a-runs.md) has separate
+Node.js 24 CI checks on macOS 26, Ubuntu 24.04 and Windows Server 2025.
+These checks use DuckDB directly. AX BI owner comparisons and the
+[published baseline](../quality/akidb-a-counts.md) were run locally on
+Apple Silicon. Windows desktop and production AX BI qualification remain open.
+
 For the AkiDB-S 1.0.0 source under qualification, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.

@@ -1,5 +1,8 @@
 // Licensed under the Apache License, Version 2.0.
 
+export { agentRuns, AnalysisError } from './src/contract.mjs';
+export { analyzeRuns, profileRuns } from './src/runs.mjs';
+
 function quoteIdentifier(name) {
   if (typeof name !== 'string' || !name.length || name.includes('\0')) {
     throw new TypeError('dimension names must be nonempty identifiers');

@@ -1,36 +1,75 @@
 # AkiDB-A
 
-**Available in AkiDB v2.3.0** · AkiDB-A 0.1.0 for Node.js and TypeScript
+**Agentic Analytics Engine** · Node.js and TypeScript over upstream DuckDB
 
-AkiDB-A generates SQL for applications that run DuckDB on one host.
-It compiles detail counts, subtotals and totals into one
-DuckDB statement using `GROUPING SETS`. `grouping_id` distinguishes missing
-dimensions on subtotal rows from NULLs already present in the data.
+| Version | API |
+| --- | --- |
+| AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
+| This checkout · 0.2.0-dev.1 | Adds `agentRuns`, `analyzeRuns` and `profileRuns` for versioned run metrics over an authorized snapshot. The API is under development. |
 
-AX BI is the first integration target. It can send the SQL through its
-managed DuckDB read contract. The AX BI compiler supplies the authorized input query and bindings,
-and the existing owner handles execution and Arrow encoding. This package is
-a local integration candidate. AX BI chart routing still uses its existing
-queries.
+An application supplies the DuckDB executor and authorizes each read. The
+first AX BI comparison uses a temporary chart fixture and its managed Arrow
+read path. Production charts still use their existing queries.
 
-**Planned direction** · An **Agentic Analytics Engine** over upstream DuckDB.
-Start with versioned metrics, authorized snapshots and traceable answers.
-The [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
-and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
-describe future tools. The current package exports only `compileCountRollup`.
+## Try the development version
+
+From the repository root with Node.js 24 or later, run the
+[local example](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/examples/agent-runs.mjs)
+against a disposable DuckDB file. No services or credentials are needed.
+
+```sh
+npm --prefix products/akidb-a ci --ignore-scripts
+npm --prefix products/akidb-a run example
+```
+
+One model succeeds once in one run. Another succeeds once in nine runs.
+The combined rate is **20%**. The SDK sums the counts before rounding.
+
+```json
+[
+  {"model_id":"A","grouping_id":"0","success_rate":"1.00000000","run_count":"1"},
+  {"model_id":"B","grouping_id":"0","success_rate":"0.11111111","run_count":"9"},
+  {"model_id":null,"grouping_id":"1","success_rate":"0.20000000","run_count":"10"}
+]
+```
 
 ## Counting agent runs
 
-For a report by outcome, supply an authorized view with one row per run
-at a known cutoff. Filter by workspace, remove duplicate events and apply
-revisions before grouping. A retry is another attempt within the same run.
-Counting every attempt would inflate the run total.
+```js
+import { agentRuns, analyzeRuns, profileRuns } from 'akidb-a';
 
-The host owns the view and its freshness. Keep document citations separate
-from facts used for counting. Joining two citations to one run can count it
-twice. The package has no automatic
-AkiDB-S or AkiDB-R connection. It counts rows. Calculating cost also
-requires metered usage, prices and an attribution policy.
+const input = {
+  dataset: agentRuns.dataset,
+  period: { start: '2026-11-01', end_exclusive: '2026-12-01', timezone: 'UTC' },
+  mode: 'exact', budget: { timeout_ms: 5000, max_rows: 100 },
+};
+const chart = await analyzeRuns({
+  ...input, metrics: ['success_rate', 'run_count'], group_by: ['model_id'], rollup: true,
+}, host);
+const days = await profileRuns({ ...input, field: 'day' }, host);
+```
+
+`host` is trusted application code. Its `authorize(plan, signal, operation)`
+receives a frozen plan for `analyze` or `profile` and returns a grant or
+`null`. The host checks the caller, period, source and policies on each call.
+The grant supplies the workspace, metric and dimension allowlists,
+an identified complete snapshot, budgets and a read-only executor.
+See the [host contract](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md)
+and [TypeScript declarations](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/index.d.mts).
+
+For each run the SDK checks for conflicting revisions, deduplicates repeats,
+then selects its latest state within the cutoff. Only succeeded and failed
+runs completed in the requested UTC period qualify. A retry within a run
+counts once. Real NULL keys and rollups have different `grouping_id` values.
+Counts are strings. The rate is an eight-place decimal string, or `null`
+for an empty population. `profileRuns` returns the frequency table for one
+permitted dimension, missing and distinct counts, and date quartiles for `day`.
+
+Keep citations separate from facts. Two references to one run must leave
+the denominator unchanged. There is no automatic AkiDB-S or AkiDB-R
+connection. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
+and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
+for the remaining work.
 
 ## Usage
 
@@ -51,6 +90,8 @@ const sql = compileCountRollup({
 ```
 
 Pass the existing workspace binding to the DuckDB executor unchanged.
+This function counts rows as supplied. For a count of runs the host must
+prepare one row per run at the reporting cutoff.
 `sourceSql` is a single trusted, already-authorized SELECT without a
 statement terminator. The compiler accepts SQL from the host. Never pass
 agent-supplied SQL through this API. Group keys reference declared projected columns.
@@ -71,6 +112,7 @@ npm ci --ignore-scripts
 npm run test:types
 npm run test:duckdb
 npm run bench
+npm run check:scale
 ```
 
 The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-counts.md)
@@ -79,12 +121,13 @@ both directly and through the AX BI chart owner.
 
 ## AX BI compatibility
 
-From the repository root, use an AX BI checkout whose `ax-services` dependencies and compiled output are
-available. The compatibility test runs the actual owner and compares the
-single query with separate grouping queries against a temporary fixture.
-It checks Arrow integer width, workspace and integer bindings, real NULLs,
-subtotals, and the empty-input total.
+Use a built AX BI checkout with `ax-services` dependencies installed. From
+the AkiDB repository root, run the HTTP contract and chart-owner checks.
+The synthetic shadow comparison uses separate reference queries with
+independent arithmetic. It covers actual NULLs, cancellation, 64-bit
+cutoffs, empty input and switching off the candidate read.
 
 ```bash
 AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run test:ax-bi
+AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run check:scale -- --full --ax-bi
 ```

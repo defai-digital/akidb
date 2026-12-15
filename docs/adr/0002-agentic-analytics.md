@@ -3,8 +3,9 @@
 **Decision** · Retain upstream DuckDB and the existing AX BI execution
 boundary. Develop metric semantics, source adapters, statistical methods
 and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
-defines the proposed work. The only current package API is
-[`compileCountRollup`](../../products/akidb-a/index.d.mts).
+defines the proposed work. The released package exposes `compileCountRollup`.
+The [development SDK](../development/akidb-a-runs.md) adds one immutable
+run catalog, a metric query and a single-dimension profile.
 
 ## Why this boundary matters
 
@@ -14,7 +15,7 @@ the rows again. A single versioned definition must fix what one row means,
 which states qualify and which dimensions can be joined without changing
 the population. A database execution plan alone cannot choose those rules.
 
-## Proposed request path
+## Request path
 
 For the first success-rate chart, compute the number from complete run
 records. Attach permitted citations after counting so a run with two
@@ -43,6 +44,15 @@ flowchart TD
    uncertainty where applicable and authorized evidence references with
    the typed rows. Report changes as contributions or associations unless
    a separately validated causal design supports a stronger claim.
+
+The first implementation fixes the dataset to `main.agent_runs`. The
+host grants one complete snapshot per request. A single statement checks
+revisions and aggregates the eligible population. An owner with a tight
+memory budget may pin that snapshot for several sequential scans,
+partitioned by run ID. Merge exact counts before rounding and discard
+all partial results on any failure. This trades extra scans for less
+working memory. General joins and automatic evidence resolution remain
+future work.
 
 ## Sources and consistency
 

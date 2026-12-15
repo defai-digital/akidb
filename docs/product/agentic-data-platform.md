@@ -25,7 +25,7 @@ without starting the other components.
 | Task and session state | [AkiDB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
 | Knowledge and citations | [AkiDB-R](../../products/akidb-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
 | Long-term memory | The [Memory developer preview](../development/authoritative-memory-preview.md) has a versioned ledger and bounded BM25 recall in one workspace per process. | Opt in explicitly. Memory has separate credentials and retention rules. Its recall path is independent of vector search. |
-| Outcome counts | [AkiDB-A](../../products/akidb-a/README.md) generates DuckDB SQL with grouping sets. | Supply an authorized data set, remove duplicate deliveries, choose the row being counted and run the query. |
+| Outcome counts | [AkiDB-A](../../products/akidb-a/README.md) generates DuckDB count rollups. The [development SDK](../development/akidb-a-runs.md) also resolves run revisions, rates and profiles. | Authorize a complete snapshot at a known cutoff and supply the DuckDB executor. Prepare the grain yourself when using the original raw count API. |
 
 [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
 contains AkiDB-S 0.3.0 Public Beta. The [1.0.0 SQL source](../../products/akidb-s/GA.md)

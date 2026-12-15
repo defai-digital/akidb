@@ -82,7 +82,9 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:types
       - run: npm run test:duckdb
+      - run: npm run example
       - run: npm run bench
+      - run: npm run check:scale
 
   embedded-sql:
     name: Embedded SQL (${{ matrix.os }})

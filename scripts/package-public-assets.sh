@@ -15,7 +15,9 @@ done < <(git ls-files -z -- docs config contracts/fixtures/adoption CONTRIBUTING
 
 for required in docs/development/quickstart.md docs/development/fabric-integration.md \
   contracts/fixtures/adoption/documents/runbook.md CONTRIBUTING.md scripts/qa_adoption.py \
-  products/akidb-r/README.md products/akidb-a/index.mjs products/akidb-a/package.json \
+  products/akidb-r/README.md products/akidb-a/index.mjs products/akidb-a/index.d.mts products/akidb-a/package.json \
+  products/akidb-a/src/contract.mjs products/akidb-a/src/run-query.mjs products/akidb-a/src/runs.mjs \
+  products/akidb-a/package-lock.json products/akidb-a/examples/agent-runs.mjs \
   products/akidb-s/Cargo.toml products/akidb-s/Cargo.lock products/akidb-s/src/lib.rs \
   products/akidb-s/GA.md products/akidb-s/MACOS.md products/akidb-s/WINDOWS.md \
   products/akidb-s/scripts/qualification.py products/akidb-s/scripts/qualify-macos.py \

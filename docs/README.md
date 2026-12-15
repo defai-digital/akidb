@@ -11,6 +11,7 @@ planned unified experience, including task recovery and audit.
 | Return cited knowledge to an agent | [AkiDB-R retrieval](../products/akidb-r/README.md) and [first context pack](development/quickstart.md) |
 | Evaluate a versioned memory ledger | [AkiDB-R Memory developer preview](development/authoritative-memory-preview.md) |
 | Count outcomes over an authorized data set | [AkiDB-A DuckDB rollups](../products/akidb-a/README.md) and [AX BI compatibility](../products/akidb-a/README.md#ax-bi-compatibility) |
+| Report success rates and profile runs from a snapshot | [AkiDB-A development SDK](development/akidb-a-runs.md) and [local example](../products/akidb-a/examples/agent-runs.mjs) |
 
 ## Get started and contribute
 
@@ -55,16 +56,18 @@ AkiDB-S 0.3.0 Public Beta.
 
 ## AkiDB-A analytics
 
-The Node.js package compiles one DuckDB query for detail counts, subtotals
-and totals. The host supplies authorized rows, bindings and execution.
+The released Node.js package compiles one DuckDB query for detail counts,
+subtotals and totals. The [development SDK](development/akidb-a-runs.md)
+also supports versioned rates and exact profiles over run histories.
+The host supplies authorized rows, bindings and execution.
 See [how to count runs](../products/akidb-a/README.md#counting-agent-runs),
 [the AX BI fixture](../products/akidb-a/README.md#ax-bi-compatibility)
 and [the direct DuckDB and AX BI count baseline](quality/akidb-a-counts.md).
 
 The [Agentic Analytics Engine PRD](product/akidb-a-prd.md) covers semantic
 metrics, cross-engine evidence, exploratory statistics, performance and
-typed tools. [ADR-0002](adr/0002-agentic-analytics.md) explains how a
-proposed analysis plan would use the existing DuckDB owner.
+typed tools. [ADR-0002](adr/0002-agentic-analytics.md) explains how the
+analysis plan uses the existing DuckDB owner.
 
 ## Design
 

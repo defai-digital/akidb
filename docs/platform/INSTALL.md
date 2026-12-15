@@ -59,9 +59,11 @@ platform archive or checkout.
 npm install /path/to/akidb/products/akidb-a
 ```
 
-The package generates SQL. Run it through your application's DuckDB
-connection with the authorized source and bindings. See the
-[count example](../../products/akidb-a/README.md#usage).
+The released package generates SQL. Run it through your application's
+DuckDB connection with the authorized source and bindings. See the
+[count example](../../products/akidb-a/README.md#usage). This checkout also
+includes a [development SDK for run metrics](../development/akidb-a-runs.md)
+with a local example that uses the locked test dependencies.
 
 ## Install script
 

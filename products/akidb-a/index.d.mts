@@ -7,3 +7,135 @@ export interface CountRollupOptions {
 
 /** Produce one DuckDB statement. Pass the source bindings through unchanged. */
 export function compileCountRollup(options: CountRollupOptions): string;
+
+export type RunMetric = 'success_rate' | 'run_count';
+export type RunDimension = 'agent_id' | 'model_id' | 'day';
+export type AnalysisErrorCode =
+  | 'INVALID_REQUEST' | 'UNKNOWN_METRIC' | 'UNKNOWN_DIMENSION' | 'ACCESS_DENIED'
+  | 'INCOMPLETE_SOURCE' | 'INVALID_SOURCE' | 'CONFLICTING_REVISION'
+  | 'INVALID_RESULT' | 'LIMIT_EXCEEDED' | 'CANCELLED' | 'TIMEOUT' | 'EXECUTION_FAILED';
+
+export class AnalysisError extends Error {
+  constructor(code: AnalysisErrorCode);
+  readonly code: AnalysisErrorCode;
+}
+
+export interface RunRequest {
+  readonly dataset: 'agent_runs';
+  readonly metrics: readonly RunMetric[];
+  readonly group_by: readonly RunDimension[];
+  /** Include prefix subtotals, a grand total and a grouping_id on each row. */
+  readonly rollup?: boolean;
+  readonly period: Readonly<{ start: string; end_exclusive: string; timezone: 'UTC' }>;
+  readonly mode: 'exact';
+  readonly budget: Readonly<{ max_rows: number; timeout_ms: number }>;
+}
+
+export interface RunGrant {
+  readonly workspace_id: string;
+  /** Optional 1–64 sequential scans of the same pinned immutable snapshot. */
+  readonly run_partitions?: number;
+  readonly snapshot: Readonly<{
+    id: string;
+    cutoff_revision: bigint;
+    observed_at: string;
+    complete: true;
+  }>;
+  readonly metrics: readonly RunMetric[];
+  readonly dimensions: readonly RunDimension[];
+  readonly budget: Readonly<{ max_rows: number; timeout_ms: number; max_bytes: number }>;
+  /** Read the entire result from the authorized main.agent_runs on this snapshot.
+   *  Preserve BIGINT as bigint. Interrupt the read and discard results on abort. */
+  read(sql: string, bindings: (string | bigint)[], signal: AbortSignal):
+    Promise<readonly Record<string, unknown>[]>;
+}
+
+export interface RunHost {
+  readonly signal?: AbortSignal;
+  /** Grant this exact plan, including its period, or deny with null. */
+  authorize(plan: Required<RunRequest>, signal: AbortSignal, operation: 'analyze' | 'profile'):
+    RunGrant | null | Promise<RunGrant | null>;
+}
+
+export interface RunColumn {
+  readonly type: 'VARCHAR' | 'DATE' | 'BIGINT' | 'DECIMAL(9,8)' | 'TIMESTAMP';
+  readonly nullable: boolean;
+}
+
+export interface RunMetricDefinition extends RunColumn {
+  readonly version: 1;
+  readonly unit: 'fraction' | 'runs';
+  readonly aggregation: 'count' | 'ratio_of_sums';
+}
+
+export const agentRuns: {
+  readonly dataset: 'agent_runs';
+  readonly version: 1;
+  readonly columns: Readonly<Record<'workspace_id' | 'run_id' | 'revision' | 'agent_id' |
+    'model_id' | 'completed_at' | 'outcome', RunColumn>>;
+  readonly grain: readonly ['workspace_id', 'run_id'];
+  readonly revision: 'revision';
+  readonly time_field: 'completed_at';
+  readonly timezone: 'UTC';
+  readonly dimensions: readonly RunDimension[];
+  readonly eligible_outcomes: readonly ['succeeded', 'failed'];
+  readonly metrics: {
+    readonly success_rate: RunMetricDefinition & {
+      readonly numerator: 'succeeded_runs';
+      readonly denominator: 'run_count';
+      readonly zero_denominator: null;
+      readonly rounding: 'half_even';
+    };
+    readonly run_count: RunMetricDefinition;
+  };
+};
+
+export interface RunRow {
+  readonly model_id?: string | null;
+  readonly agent_id?: string | null;
+  readonly day?: string | null;
+  readonly grouping_id?: string;
+  readonly run_count?: string;
+  readonly success_rate?: string | null;
+}
+
+export interface RunResult {
+  readonly query_id: string;
+  readonly run_partitions: number;
+  readonly plan: Required<RunRequest>;
+  readonly schema: readonly ((RunColumn & { readonly name: RunDimension | 'grouping_id' })
+    | (RunMetricDefinition & { readonly name: RunMetric }))[];
+  readonly source: Readonly<{
+    dataset: 'agent_runs'; version: 1; snapshot_id: string; cutoff_revision: string;
+    observed_at: string; complete: true;
+  }>;
+  readonly exact: true;
+  readonly cache: 'disabled';
+  readonly warnings: readonly string[];
+  readonly evidence: readonly never[];
+  readonly rows: readonly RunRow[];
+  readonly elapsed_ms: number;
+}
+
+/** Authorize and execute one exact v1 run analysis through a trusted host. */
+export function analyzeRuns(request: RunRequest, host: RunHost): Promise<RunResult>;
+
+export interface RunProfileRequest extends Pick<RunRequest, 'dataset' | 'period' | 'budget' | 'mode'> {
+  readonly field: RunDimension;
+}
+
+export interface RunProfileResult extends RunResult {
+  readonly profile: {
+    readonly field: RunDimension;
+    readonly method: 'exact_frequency_table';
+    readonly sampled: false;
+    readonly run_count: string;
+    readonly missing: string;
+    readonly distinct: string;
+    readonly range: Readonly<{ min: string; max: string }> | null;
+    readonly quantiles: Readonly<{ method: 'nearest_rank'; p25: string; p50: string; p75: string }> | null;
+  };
+}
+
+/** Return an exact frequency table and summary for one permitted run dimension. */
+export function profileRuns(request: RunProfileRequest, host: RunHost): Promise<RunProfileResult>;
