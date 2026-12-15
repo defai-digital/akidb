@@ -77,7 +77,7 @@ separate evaluation criteria and does not block 1.0.
 | A06 | P0 | Enforce workspace, row and column policy, read-only access, timeouts, cancellation and output limits. Return source and metric versions with a redacted plan. |
 | A07 | P0 | Compare one AX BI detail and subtotal chart through the managed owner. Require parity in shadow mode and verify the switch back to the original path. |
 | A08 | P0 | Read an authorized committed S snapshot. Attach bounded R evidence by stable identifiers. Expose separate versions, times and freshness gaps. |
-| A09 | P1 | Reuse compatible results within a storage budget. Miss on a new snapshot, plan, schema, metric or policy. Test deletion and revocation before serving a hit. |
+| A09 | P1 | Reuse compatible results within a storage budget. Vary each [reuse key](../adr/0002-agentic-analytics.md#reuse-invalidation-and-recovery) field individually and require a miss. Test correction, deletion and revoked access even when the query is unchanged. |
 | A10 | P1 | Compare periods and moving averages across time zones, missing intervals, repeated timestamps and zero denominators. |
 | A11 | P1 | Test outlier and change detection against seeded data, including an IQR or MAD baseline and seasonal effects. Report thresholds, sample size and error rates. |
 | A12 | P1 | Attribute changes to dimensions. Reconcile additive contributions. Use a metric-specific method or reject non-additive inputs. Label associations explicitly. |
@@ -102,6 +102,9 @@ numerator: succeeded_runs
 denominator: eligible_runs
 aggregation: ratio_of_sums
 zero_denominator: null
+unit: fraction
+result_type: "DECIMAL(9,8)"
+rounding: half_even
 time_field: completed_at
 timezone: UTC
 dimensions: [agent_id, model_id, day]
@@ -111,6 +114,10 @@ Select the latest permitted state of each run at the snapshot cutoff.
 Deduplicate identical deliveries and reject conflicting revisions. Apply the
 completion period and eligibility rules to that state. Keep attempts separate.
 For each subtotal recompute the ratio from the underlying counts.
+Keep exact integer counts and round the final fraction once, to eight
+decimal places, with ties to even. Encode two wins in ten eligible runs
+as `"0.20000000"` in JSON. The UI can display **20%**. Preserve a zero
+denominator as JSON `null`.
 
 | Test input | Expected observation |
 | --- | --- |
@@ -166,6 +173,20 @@ method needs them. Distinguish denied access, unknown metrics, ambiguous
 joins, incomplete inputs, cancellation and exhausted budgets. Never present
 a partial result as complete.
 
+For the ten eligible runs in section 7, the proposed JSON rows would be
+as follows. The full response also carries the schema and provenance.
+
+```json
+[
+  {"model_id": "A", "success_rate": "1.00000000", "run_count": "1"},
+  {"model_id": "B", "success_rate": "0.11111111", "run_count": "9"}
+]
+```
+
+Run the same request with `"group_by": []` to check the total. Expect
+`{"success_rate": "0.20000000", "run_count": "10"}`. Adding citations
+must leave all three values of `run_count` unchanged.
+
 ## 9. Safety and reliability
 
 - Use registered datasets and typed plans for agents. Keep the existing
@@ -193,7 +214,7 @@ are candidate targets. There are no measured performance claims here.
 | Uncached overhead | On matched queries with a direct baseline of at least 100 ms, target p95 through AkiDB-A at most 1.15 times direct p95. Compare identical SQL, bindings and encoding. Report absolute overhead for shorter queries. |
 | Dashboard | For ten preselected compatible charts, target a 30% reduction in end-to-end time to all results versus separate queries. Report p95, slower cases and incompatible charts. Disclose cache state for each series. |
 | Load | Measure 1, 4, 8 and 16 clients separately. Report p50, p95, p99, queue delay, peak RSS, spill, failures and cancellations. No deadlocks or resource overruns. |
-| Recovery | Interrupt reads, refreshes, publication and cache writes. Only complete versions may be visible. Rebuild and verify totals at the original cutoff. |
+| Recovery | Interrupt reads, refreshes, publication and cache writes. On lost acknowledgement read the active manifest first. Verify the complete visible version against a full rebuild at its own cutoff. Reject partial output. |
 | Statistics | Compare seeded fixtures against independent SQL, Python or R implementations. Report precision, recall and false positives for detection, and forecast error versus baselines. |
 | Release | Verify provenance, S snapshots, R evidence, owner integration and fallback. Run a 24-hour mixed workload per claimed platform without crashes, data contamination or unresolved severe failures. |
 

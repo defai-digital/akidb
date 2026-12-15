@@ -16,6 +16,20 @@ the population. A database execution plan alone cannot choose those rules.
 
 ## Proposed request path
 
+For the first success-rate chart, compute the number from complete run
+records. Attach permitted citations after counting so a run with two
+references still counts once.
+
+```mermaid
+flowchart TD
+    request["Agent or AX BI requests a named metric"] --> host["Host checks access and resource limits"]
+    host --> plan["AkiDB-A validates metric version, grain and joins"]
+    plan -->|SQL and bindings| db["Host executes with DuckDB"]
+    facts["Authorized AkiDB-S snapshot or host dataset"] --> db
+    db -->|Typed totals| result["AkiDB-A returns the result and source versions"]
+    evidence["Authorized AkiDB-R citations"] -.->|Optional evidence by ID| result
+```
+
 1. The host resolves the caller and authorizes a registered dataset,
    permitted metrics, columns, row filters and a resource budget.
 2. AkiDB-A validates a typed request against the versioned catalog. Reject
@@ -46,17 +60,21 @@ No cross-engine transaction is assumed.
 
 ## Reuse, invalidation and recovery
 
-Use one identity for a reusable result that covers the canonical plan,
-parameters, grain, schema, metric and operator versions, source snapshots,
-time zone, cutoff, exactness and effective authorization scope. Recheck
-current grants on every read. Expire derived copies on revocation, deletion
-or correction. Do not use an older result when a required source is missing.
+Identify each reusable result by its canonical plan, parameters, grain,
+schema, metric and operator versions, source snapshots and correction
+revisions, time zone, cutoff, exactness and effective authorization scope.
+Recheck current grants on every read. Expire derived copies on revocation,
+deletion or correction. Do not use an older result when a required source
+is missing.
 
 Only combine compatible queries. Preserve sum and count for a mean and
 both totals for a ratio. Exact distinct counts cannot be added across
 overlapping sets. Limit grouping combinations before planning. Stage and
 validate refreshed outputs, then atomically publish a new local manifest.
-Check cancellation, failed publication and restart against a full rebuild.
+If a publication acknowledgement is lost, read back the active manifest
+before retrying. Preserve the confirmed, complete version. Quarantine an
+ambiguous result and reconcile with its owner. Compare each visible version
+with a full rebuild at its own cutoff after cancellation, failure or restart.
 Treat cached and materialized results as disposable.
 
 ## Adoption and alternatives
