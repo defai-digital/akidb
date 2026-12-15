@@ -38,6 +38,9 @@ implements the first M1 use case. It checks the v1 `agent_runs` schema,
 resolves revisions, computes `run_count` and `success_rate`, and profiles
 one permitted dimension. The [AX BI shadow test](../../products/akidb-a/test/ax-bi-runs.test.mjs)
 compares the candidate with independent queries and switches it off again.
+The [reference suite](../../products/akidb-a/test/reference.test.mjs) runs
+the examples in sections 7 and 8 and checks shuffled run histories against
+Python calculations.
 The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 uses verified S snapshots and bounded R citations through a local host.
 
@@ -117,7 +120,7 @@ source: agent_runs
 grain: [workspace_id, run_id]
 eligible_outcomes: [succeeded, failed]
 numerator: succeeded_runs
-denominator: eligible_runs
+denominator: run_count
 aggregation: ratio_of_sums
 zero_denominator: null
 unit: fraction
@@ -183,7 +186,7 @@ The end date is exclusive. The host derives the workspace from the caller.
 }
 ```
 
-Define `run_count` on the same eligible grain as the denominator. Return
+`run_count` counts eligible runs and is the denominator of `success_rate`. Return
 a schema, Arrow data or bounded JSON, query ID, source manifest, metric
 versions, method, exactness, warnings, elapsed time, cache status and evidence
 references. Use decimal strings with declared scale for decimals and strings

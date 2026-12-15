@@ -141,8 +141,8 @@ See the [package guide](products/akidb-a/README.md) and
 ## Validation
 
 - **AkiDB-R** has [retrieval tests and benchmarks](products/akidb-r/README.md#validation).
-- **AkiDB-A** can be tested with `npm --prefix products/akidb-a test` or the
-  [AX BI owner compatibility check](products/akidb-a/README.md#ax-bi-compatibility).
+- **AkiDB-A** has [unit and independent reference tests](products/akidb-a/README.md#testing)
+  and an [AX BI owner compatibility check](products/akidb-a/README.md#ax-bi-compatibility).
 - **AkiDB-S** uses a [separate Cargo workspace](products/akidb-s/README.md#qualification).
   See the [platform coverage](products/akidb-s/README.md#platform-coverage)
   for Windows, macOS and Linux.

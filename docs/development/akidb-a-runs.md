@@ -143,6 +143,13 @@ This is a correctness check. The [M0 timings](../quality/akidb-a-counts.md)
 measure raw count rollups only. Neither test certifies an entire platform
 or a production dashboard.
 
+For smaller adversarial histories, run `npm run test:reference` in the
+package directory with Python 3 installed. The [independent reference](../../products/akidb-a/test/support/history.py)
+resolves the latest revision in a dictionary, rounds ratios with `Decimal`
+and selects quartiles from individual observations. It checks all grouping
+orders, both metric orders and subsets, eight cutoffs, and profiles of
+each dimension. Set `AX_BI_ROOT` to repeat the checks through AX BI.
+
 ## 5. Check a report across the three components
 
 The [platform example](../../products/akidb-a/examples/platform.mjs) exercises

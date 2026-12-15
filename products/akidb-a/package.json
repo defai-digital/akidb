@@ -17,6 +17,7 @@
     "test": "node --test test/rollup.test.mjs test/runs.test.mjs",
     "test:types": "tsc --noEmit --strict --target es2022 --module nodenext test/api.mts",
     "test:duckdb": "node --test test/duckdb.test.mjs test/run-query.test.mjs",
+    "test:reference": "node --test test/reference.test.mjs",
     "test:ax-bi": "node --test test/ax-bi.test.mjs test/ax-bi-runs.test.mjs",
     "example": "node examples/agent-runs.mjs",
     "example:platform": "node examples/platform.mjs",

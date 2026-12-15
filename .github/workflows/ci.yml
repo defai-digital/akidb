@@ -82,6 +82,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:types
       - run: npm run test:duckdb
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm run test:reference
       - run: npm run example
       - run: npm run bench
       - run: npm run check:scale

@@ -112,9 +112,15 @@ npm test
 npm ci --ignore-scripts
 npm run test:types
 npm run test:duckdb
+npm run test:reference
 npm run bench
 npm run check:scale
 ```
+
+`test:reference` needs Python 3 (standard library only) and the repository
+docs. It checks the published metric definition and examples, then compares
+992 queries and 96 profiles with independent calculations over shuffled
+run histories. Set `AX_BI_ROOT` to check both direct and managed reads.
 
 The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-counts.md)
 compares three individual queries with one combined count at three scales,
@@ -130,5 +136,6 @@ cutoffs, empty input and switching off the candidate read.
 
 ```bash
 AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run test:ax-bi
+AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run test:reference
 AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run check:scale -- --full --ax-bi
 ```
