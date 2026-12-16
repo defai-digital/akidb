@@ -310,7 +310,9 @@ fn serve(
     commands: Receiver<Command>,
     ready: Reply<NativeSession>,
 ) {
-    let mut session = match attempt(|| Ok(block_on(db.connect())?)) {
+    // The session owns the connection. Release the startup handle before
+    // acknowledging readiness so close only needs to drop the session.
+    let mut session = match attempt(move || Ok(block_on(db.connect())?)) {
         Ok(Ok(session)) => session,
         Ok(Err(failure)) => return ready.reject(failure),
         Err(Panicked) => return ready.reject(panicked()),

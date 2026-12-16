@@ -422,12 +422,13 @@ statement cannot recreate a parent key to hide the violation. Ordinary
 deferred references are checked at commit. Use `ON DELETE RESTRICT` when a
 parent with children must not be replaced.
 
-In 0.3.0, immediate references are scanned after every write and again
-at commit. In 1.0.0, the same transaction can reuse a successful
-check at commit and across subsequent unrelated writes. A parent or child
-write, or any trigger in the main or temporary schema, requires another
-check after the write. Deferred references still get checked at commit.
-Results never carry over to the next transaction.
+After the first successful immediate check in a transaction, subsequent
+writes can reuse checks for other tables. With `NO ACTION` or `RESTRICT`
+foreign keys and no main or temporary triggers, a write checks only the
+references involving its target table. Related writes can require a full
+check when a foreign key can modify its child or a trigger can modify
+other tables. Deferred references are checked at commit. Results never
+carry over to the next transaction.
 
 Turso 0.8.4 can miss the transient deletion when a replacement recreates
 the same key. The managed API therefore rejects explicit `REPLACE`,

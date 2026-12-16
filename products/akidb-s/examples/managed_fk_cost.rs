@@ -1,5 +1,6 @@
-//! Measure an unrelated update on a database with one immediate foreign key.
+//! Measure updates next to a large immediate foreign key relation.
 //! Time complete managed transactions, including connection setup and commit.
+//! Pass `--related` to give the updated table its own small FK relation.
 use akidb_s::Database;
 use anyhow::{ensure, Result};
 use futures_executor::block_on;
@@ -9,28 +10,36 @@ use std::time::Instant;
 const TRIALS: usize = 11;
 
 fn main() -> Result<()> {
+    let related = std::env::args().skip(1).any(|arg| arg == "--related");
     block_on(async {
         for indexed in [false, true] {
             for rows in [0, 1_000, 10_000, 50_000] {
-                measure(rows, indexed).await?;
+                measure(rows, indexed, related).await?;
             }
         }
         Ok(())
     })
 }
 
-async fn measure(rows: i64, indexed: bool) -> Result<()> {
+async fn measure(rows: i64, indexed: bool, related: bool) -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = Database::open(dir.path().join("work.db")).await?;
     let setup = db.connect().await?;
     setup
         .execute_batch(
             "CREATE TABLE parent(id INTEGER PRIMARY KEY);
-         CREATE TABLE child(k INTEGER REFERENCES parent(id));
-         CREATE TABLE ticks(v INTEGER NOT NULL);
-         INSERT INTO ticks VALUES(0);",
+                         CREATE TABLE child(k INTEGER REFERENCES parent(id));",
         )
         .await?;
+    let ticks = if related {
+        "CREATE TABLE job(id INTEGER PRIMARY KEY);
+         INSERT INTO job VALUES(1);
+         CREATE TABLE ticks(v INTEGER NOT NULL, job_id INTEGER REFERENCES job(id));
+         INSERT INTO ticks VALUES(0, 1);"
+    } else {
+        "CREATE TABLE ticks(v INTEGER NOT NULL); INSERT INTO ticks VALUES(0);"
+    };
+    setup.execute_batch(ticks).await?;
     if indexed {
         setup
             .execute("CREATE INDEX child_k ON child(k)", ())
@@ -73,6 +82,7 @@ async fn measure(rows: i64, indexed: bool) -> Result<()> {
             json!({
                 "child_rows": rows,
                 "indexed": indexed,
+                "related": related,
                 "updates": updates,
                 "trials": TRIALS,
                 "median_ms": elapsed[TRIALS / 2].as_secs_f64() * 1_000.,

@@ -67,11 +67,16 @@ struct Check {
     immediate: bool,
     restrict_update: bool,
     restrict_delete: bool,
+    modifies_child: bool,
     check_update: bool,
     check_delete: bool,
 }
 
 impl Check {
+    fn touches(&self, table: &str) -> bool {
+        self.child.eq_ignore_ascii_case(table) || self.parent.eq_ignore_ascii_case(table)
+    }
+
     async fn verify(&self, connection: &Connection) -> Result<()> {
         #[cfg(test)]
         self.scans.fetch_add(1, Ordering::Relaxed);
@@ -94,6 +99,7 @@ struct Reference {
     columns: Vec<(String, String)>,
     restrict_delete: bool,
     restrict_update: bool,
+    modifies_child: bool,
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -141,8 +147,12 @@ impl ForeignKeys {
                 let key = references.entry(row.get(0)?).or_default();
                 key.parent = row.get(2)?;
                 key.columns.push((row.get(3)?, row.get(4)?));
-                key.restrict_update = row.get::<String>(5)? == "RESTRICT";
-                key.restrict_delete = row.get::<String>(6)? == "RESTRICT";
+                let update = row.get::<String>(5)?;
+                let delete = row.get::<String>(6)?;
+                key.restrict_update = update == "RESTRICT";
+                key.restrict_delete = delete == "RESTRICT";
+                key.modifies_child = !matches!(update.as_str(), "NO ACTION" | "RESTRICT")
+                    || !matches!(delete.as_str(), "NO ACTION" | "RESTRICT");
             }
             if references.is_empty() {
                 continue;
@@ -167,6 +177,7 @@ impl ForeignKeys {
                     immediate: !deferred,
                     restrict_update: key.restrict_update,
                     restrict_delete: key.restrict_delete,
+                    modifies_child: key.modifies_child,
                     check_update: !deferred || key.restrict_update,
                     check_delete: !deferred || key.restrict_delete,
                 });
@@ -364,20 +375,7 @@ impl ForeignKeys {
         self.checks.iter().any(|c| c.check_update || c.check_delete)
     }
 
-    // Any parent or child write can have indirect effects through cascades
-    // or conflict resolution. A trigger can also reach a related table from
-    // an otherwise unrelated one, including through connection-local TEMP
-    // triggers. Fall back to the complete immediate check in all these cases.
-    async fn independent(&self, connection: &Connection, table: &str) -> Result<bool> {
-        // The driver parser already unquotes identifiers and, like SQLite,
-        // uses ASCII-only case folding for table names.
-        if self
-            .checks
-            .iter()
-            .any(|c| c.child.eq_ignore_ascii_case(table) || c.parent.eq_ignore_ascii_case(table))
-        {
-            return Ok(false);
-        }
+    async fn has_triggers(connection: &Connection) -> Result<bool> {
         let mut triggers = connection
             .prepare_cached(
                 "SELECT 1 FROM main.sqlite_schema WHERE type='trigger'
@@ -386,7 +384,7 @@ impl ForeignKeys {
             .await?
             .query(())
             .await?;
-        Ok(triggers.next().await?.is_none())
+        Ok(triggers.next().await?.is_some())
     }
 
     async fn restrictions(
@@ -444,10 +442,22 @@ impl ForeignKeys {
                     .await?;
             }
         }
-        if valid && main && self.independent(connection, table).await? {
-            return Ok(Vec::new());
-        }
-        let mut checks: Vec<_> = self.checks.iter().filter(|check| check.immediate).collect();
+        // After validating the whole snapshot, a write can only affect
+        // references touching its target unless a trigger or FK action can
+        // write to another table. A table outside all relations cannot start
+        // such an FK action. Inspect TEMP triggers as well as persistent ones.
+        let related_only = if valid && main {
+            let touches_key = self.checks.iter().any(|check| check.touches(table));
+            (!touches_key || self.checks.iter().all(|check| !check.modifies_child))
+                && !Self::has_triggers(connection).await?
+        } else {
+            false
+        };
+        let mut checks: Vec<_> = self
+            .checks
+            .iter()
+            .filter(|check| check.immediate && (!related_only || check.touches(table)))
+            .collect();
         if !main {
             return Ok(checks);
         }
@@ -828,6 +838,51 @@ mod tests {
             .await?;
             assert_eq!(scans(&keys, "child"), 5);
             c.execute("ROLLBACK", ()).await?;
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn related_writes_reuse_other_checks_only_without_indirect_writes() -> anyhow::Result<()> {
+        block_on(async {
+            for extra_schema in [
+                "",
+                "CREATE TRIGGER relay AFTER UPDATE ON parent BEGIN
+                     UPDATE other_parent SET id=id; END;",
+                "CREATE TEMP TRIGGER relay AFTER UPDATE ON main.parent BEGIN
+                     UPDATE other_parent SET id=id; END;",
+                "CREATE TABLE detail(id INTEGER REFERENCES child(row_key) ON UPDATE CASCADE);",
+            ] {
+                let dir = tempfile::tempdir()?;
+                let db = Database::open(dir.path().join("related.db")).await?;
+                let c = db.connect_native().await?;
+                c.execute_batch(
+                    "CREATE TABLE parent(id INTEGER PRIMARY KEY);
+                     CREATE TABLE child(row_key INTEGER PRIMARY KEY, id INTEGER REFERENCES parent(id));
+                     CREATE TABLE other_parent(id INTEGER PRIMARY KEY);
+                     CREATE TABLE other_child(id INTEGER REFERENCES other_parent(id));
+                     INSERT INTO parent VALUES(1);
+                     INSERT INTO child VALUES(1, 1);
+                     INSERT INTO other_parent VALUES(1);
+                     INSERT INTO other_child VALUES(1);",
+                )
+                .await?;
+                if !extra_schema.is_empty() {
+                    c.execute_batch(extra_schema).await?;
+                }
+                let keys = ForeignKeys::read(&c).await?;
+                c.execute("BEGIN IMMEDIATE", ()).await?;
+                let update = "UPDATE main.[PaReNt] SET id=id";
+                for _ in 0..3 {
+                    keys.write(&c, update, async |c| c.execute(update, ()).await)
+                        .await?;
+                }
+                keys.verify(&c).await?;
+                assert_eq!(scans(&keys, "child"), 3, "{extra_schema}");
+                let expected = if extra_schema.is_empty() { 1 } else { 3 };
+                assert_eq!(scans(&keys, "other_child"), expected, "{extra_schema}");
+                c.execute("COMMIT", ()).await?;
+            }
             Ok(())
         })
     }

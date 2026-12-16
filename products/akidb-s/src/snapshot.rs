@@ -118,6 +118,14 @@ pub(crate) fn stage_backup(source: &Path, copy: &Path, versions: [u8; 2]) -> Res
     // should still yield a writable, owner-only restored database.
     let mut output = fs::File::create_new(copy)?;
     output.write_all(&header)?;
+    // On macOS, io::copy between these files uses small userspace reads.
+    // Keep direct file-to-file copy on platforms with a kernel fast path.
+    #[cfg(target_os = "macos")]
+    let copied = io::copy(
+        &mut io::BufReader::with_capacity(128 * 1024, &mut input),
+        &mut output,
+    )?;
+    #[cfg(not(target_os = "macos"))]
     let copied = io::copy(&mut input, &mut output)?;
     if copied + header.len() as u64 != metadata.len()
         || input.metadata()?.modified().ok() != metadata.modified().ok()

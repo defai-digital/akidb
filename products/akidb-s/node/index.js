@@ -433,10 +433,11 @@ class Session {
       }
       const onClose = this._onClose;
       this._onClose = null;
-      if (onClose) {
-        onClose(this);
-      }
       this._closing = callNative(() => this._native.close());
+      if (onClose) {
+        const remove = () => onClose(this);
+        this._closing.then(remove, remove);
+      }
     }
     return this._closing;
   }
@@ -577,6 +578,7 @@ class Database {
     this._bigint = bigint;
     this._closed = false;
     this._sessions = new Set();
+    this._pending = new Set();
   }
 
   get closed() {
@@ -587,6 +589,15 @@ class Database {
     if (this._closed) {
       throw closedError('database is closed');
     }
+  }
+
+  _runOperation(operation) {
+    this._ensureOpen();
+    const pending = callNative(operation);
+    this._pending.add(pending);
+    const finished = () => this._pending.delete(pending);
+    pending.then(finished, finished);
+    return pending;
   }
 
   static async open(filePath, options) {
@@ -632,20 +643,22 @@ class Database {
       busyTimeoutRaw === undefined
         ? undefined
         : validateBusyTimeout(busyTimeoutRaw);
-    this._ensureOpen();
-    const nativeSession = await callNative(() => this._native.connect());
-    if (this._closed) {
-      try {
-        await callNative(() => nativeSession.close());
-      } catch {
-        // The database is already closed.
+    const session = await this._runOperation(async () => {
+      const nativeSession = await this._native.connect();
+      if (this._closed) {
+        try {
+          await nativeSession.close();
+        } catch {
+          // The database is already closed.
+        }
+        throw closedError('database is closed');
       }
-      throw closedError('database is closed');
-    }
-    const session = new Session(nativeSession, bigint, (closed) => {
-      this._sessions.delete(closed);
+      const session = new Session(nativeSession, bigint, (closed) => {
+        this._sessions.delete(closed);
+      });
+      this._sessions.add(session);
+      return session;
     });
-    this._sessions.add(session);
     if (busyTimeoutMs !== undefined) {
       try {
         await session.setBusyTimeout(busyTimeoutMs);
@@ -719,8 +732,7 @@ class Database {
     const opts = normalizeOptions(options);
     const maxRetries = parseMaxRetries(opts);
     const bigint = parseOptionalBoolean(opts, 'bigint', this._bigint);
-    this._ensureOpen();
-    const results = await callNative(() =>
+    const results = await this._runOperation(() =>
       this._native.writeBatch(nativeStatements, maxRetries, bigint),
     );
     return results.map((item) => ({
@@ -733,14 +745,12 @@ class Database {
 
   async backup(destination) {
     const destinationPath = requireString(destination, 'destination');
-    this._ensureOpen();
-    await callNative(() => this._native.backup(destinationPath));
+    await this._runOperation(() => this._native.backup(destinationPath));
   }
 
   async exportSqlite(destination) {
     const destinationPath = requireString(destination, 'destination');
-    this._ensureOpen();
-    await callNative(() => this._native.exportSqlite(destinationPath));
+    await this._runOperation(() => this._native.exportSqlite(destinationPath));
   }
 
   // Every caller waits for the same close, including one that arrives late.
@@ -753,27 +763,22 @@ class Database {
 
   async _close() {
     this._closed = true;
-    const sessions = Array.from(this._sessions);
-    this._sessions.clear();
-    let failure;
-    for (const session of sessions) {
-      try {
-        await session.close();
-      } catch (error) {
-        if (failure === undefined) {
-          failure = error;
-        }
-      }
-    }
+    // Release transactions before waiting for database operations that may
+    // need their writer locks. Start closing every session immediately.
+    const sessions = await Promise.allSettled(
+      Array.from(this._sessions, async (session) => session.close()),
+    );
+    await Promise.allSettled(this._pending);
+    const failure = sessions.find((result) => result.status === 'rejected');
     try {
       await callNative(() => this._native.close());
     } catch (error) {
       if (failure === undefined) {
-        failure = error;
+        throw error;
       }
     }
     if (failure !== undefined) {
-      throw failure;
+      throw failure.reason;
     }
   }
 }

@@ -58,7 +58,7 @@ main().catch((error) => {
 | `db.writeBatch(statements, options?)` | Run parameterized INSERT/UPDATE/DELETE statements atomically. `maxRetries` is an integer 0..255 (default 0). |
 | `db.backup(destination)` | Write a standalone MVCC backup. |
 | `db.exportSqlite(destination)` | Write a stock SQLite snapshot. |
-| `db.close()` | Close every open session, then the handle. Idempotent. |
+| `db.close()` | Close sessions, wait for pending native database operations, and release the handle. Idempotent. |
 | `session.execute(sql, params?)` | Run one write statement; resolves to rows changed. |
 | `session.query(sql, params?, options?)` | Return rows as objects keyed by column name. |
 | `session.queryArrays(sql, params?, options?)` | Return `{ columns, rows }`; use when columns repeat. |
@@ -67,6 +67,11 @@ main().catch((error) => {
 | `session.setBusyTimeout(ms)` | Change the busy timeout for this session. |
 | `session.close()` | Close the session, discarding any active transaction. |
 | `isContention(error)` | True only for `AKIDB_S_CONTENTION`. |
+
+Closing a database rejects new operations and discards active session
+transactions. Previously submitted batches and snapshots settle with their
+own results before the handle closes. A connection still opening releases
+its session and rejects with `AKIDB_S_CLOSED`.
 
 `query` rejects with `AKIDB_S_DUPLICATE_COLUMNS` if two result columns share a
 name; alias the columns or use `queryArrays`. `execute` rejects SELECT and
