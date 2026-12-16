@@ -61,10 +61,10 @@ on the claimed platforms. Hosts supply source adapters and identity.
 Automatic cross-engine synchronization and a managed service remain
 outside the embedded candidate.
 
-Four gaps limit adoption after 1.0. Agents have no ready-made tool server.
-Every registered query validates the full authorized snapshot again. Result
+Four gaps in 1.0 limit adoption. Agents have no ready-made tool server.
+Registered queries validate the full authorized snapshot again. Result
 reuse requires an identical query. A ratio applies one filter to both of its
-components. [A19–A23](#release-11-requirements) propose how to close them.
+components. The [1.1 requirements](#release-11-requirements) address these gaps.
 
 ## 3. Users and first decisions
 
@@ -103,8 +103,8 @@ language binding costs.
 ## 6. Functional requirements
 
 P0 covers the core beta. P1 covers the release candidate. P2 work has
-separate evaluation criteria and does not block 1.0. A19–A23 are proposed
-for 1.1 and do not change the 1.0 candidate.
+separate evaluation criteria and does not block 1.0. A19–A23 apply to the
+1.1 development line.
 
 | ID | Priority | Requirement and acceptance test |
 | --- | --- | --- |
@@ -129,10 +129,11 @@ for 1.1 and do not change the 1.0 candidate.
 
 ### Release 1.1 requirements
 
-**Proposed. None of A19–A23 is implemented.** Start after 1.0 so that the
-[24-hour runs](../development/akidb-a-soak.md) keep a frozen SDK. Deliver in
-the order A20, A19, A22, A21, A23. Each item can ship alone. Existing SDK
-calls, models and results must keep working when a feature is unused.
+A20 is implemented on the 1.1 development line. A19 and A21–A23 are
+proposed. Keep the SDK frozen for each candidate during its
+[24-hour runs](../development/akidb-a-soak.md). Deliver in the order A20,
+A19, A22, A21, A23. Each item can ship alone. Existing SDK calls, models
+and results must keep working when a feature is unused.
 
 | ID | Requirement | Depends on |
 | --- | --- | --- |
@@ -165,31 +166,31 @@ usable without the MCP server or any dependency it needs.
 
 #### A20 · Reusable snapshot checks
 
-Keep successful schema, nullability, grain and relationship checks in the
-[runtime](../development/akidb-a-runtime.md). Require the host's existing
-`reuse` grant. Identify a check by the registered model, workspace, row
-constraints, relationship, snapshot ID, `source_version` and `data_revision`.
-Row constraints belong in the identity because a key can be unique within
-one caller's rows and repeated outside them. Without a runtime or a `reuse`
-grant, validate on every query as today.
+Keep successful schema, nullability, temporal value, grain and relationship
+checks in the [runtime](../development/akidb-a-runtime.md#snapshot-checks).
+Require the host's existing `reuse` grant. Identify a check by the
+registered model, workspace, principal, policy version, row constraints,
+relationship set, snapshot ID, `source_version` and `data_revision`. Row
+constraints belong in the identity because a key can be unique within one
+caller's rows and repeated outside them. Without a runtime or a `reuse`
+grant, validate on every query.
 
 | Test | Pass condition |
 | --- | --- |
 | Same answer | All catalog reference plans return identical results with reuse off, on a first check and on a reused check, through both the direct and AX BI owners. |
 | One check | Two different queries on one identity scan for duplicate keys once. Verify with the generated SQL and runtime counters. |
-| Identity | Changing each identity field individually forces a new check. Two principals share a check only when every field matches. |
+| Identity | Changing each identity field individually forces a new check. Each principal has its own checks. |
 | Failures | Duplicate keys, an invalid lookup or a wrong type fail on every attempt. A failed, cancelled or timed-out check is never stored. |
 | Scoped duplicate | A duplicate outside the caller's row constraints leaves that caller's result unchanged and still fails a caller whose rows include it. |
-| Invalidation | `clear()`, denied access and an incomplete source discard stored checks. An older request in flight cannot restore one. |
+| Invalidation | `clear()`, denied access and an incomplete or invalid source discard stored checks. An older request in flight cannot restore one. |
 | Authorization | `authorize` runs on every request, including those that reuse a check. |
 | Performance | Meet the [1.1 target](#10-proposed-qualification-and-performance-targets) with a checked-in benchmark. |
 
-An exploratory run on 16 December 2026 used one synthetic grouped sum on an
-Apple Silicon Mac with two threads. At one million rows, p50 was 37.6 ms as
-shipped, 9.7 ms without the grain check and 4.8 ms for equivalent SQL. At
-five million rows the figures were 202 ms, 37.8 ms and 22.1 ms. These are
-20 warm samples per case from a script outside the repository. Use them to
-prioritize the work. They are not qualification evidence.
+The [snapshot benchmark](../development/akidb-a-runtime.md#measure-snapshot-check-reuse)
+measures the SDK with result caching disabled against validation on every
+request and equivalent SQL. The benchmark covers the direct DuckDB route.
+Platform qualification and the AX BI owner checks remain part of the
+[1.1 milestone](#11-delivery-milestones).
 
 #### A21 · Pre-aggregations
 

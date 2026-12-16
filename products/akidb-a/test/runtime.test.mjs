@@ -178,7 +178,7 @@ test('vary plan, catalog, operator, SQL and typed parameters independently', asy
       const grant = await guarded.authorize(plan, signal, 'example');
       const access = { workspace: 'test', source, read: grant.read };
       session.prepare(access, plan, grant, 'example', catalog);
-      const rows = await access.read(sql, bindings, signal);
+      const rows = await access.cachedRead(sql, bindings, signal);
       assert.equal(rows[0].exact, 9007199254740993n);
       rows[0].exact = -1n;
       return session.cache;

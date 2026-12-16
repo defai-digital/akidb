@@ -5,7 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { agentRuns, analyze, analyzeRuns, profileDataset, profileRuns, registerDataset } from 'akidb-a';
+import {
+  agentRuns, analyze, analyzeRuns, createAnalyticsRuntime, profileDataset, profileRuns, registerDataset,
+} from 'akidb-a';
 import { definition, permit, tables } from './support/catalog.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 import { host, request, seed, snapshot, table } from './support/runs.mjs';
@@ -127,14 +129,32 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
       let evaluated = 0;
       let returned = 0;
       let frequencies = 0;
+      const runtime = createAnalyticsRuntime();
+      t.after(() => runtime.close());
+      const reuse = {
+        principal_id: 'reference', policy_version: '1', source_version: '1', data_revision: String(seed),
+      };
+      const stable = ({ query_id, elapsed_ms, ...result }) => result;
       for (const [i, check] of [...cases, ...profiles].entries()) {
         const { workspace, plan } = check;
         const label = `${open.name}, seed ${seed}, workspace ${workspace}, case ${i}`;
-        const grant = permit(read, { dataset: model, workspace_id: workspace, metrics: Object.keys(model.metrics) });
+        const checked = [];
+        const ownerRead = (sql, bindings, signal) => {
+          checked.push(/HAVING count\(\*\) > 1/.test(sql));
+          return read(sql, bindings, signal);
+        };
+        const grant = permit(ownerRead, {
+          dataset: model, workspace_id: workspace, metrics: Object.keys(model.metrics), reuse,
+        });
         const input = { dataset: model.dataset, version: model.version, mode: 'exact', ...plan,
           budget: { timeout_ms: 5000, max_rows: plan.top_k?.limit ?? 1000 } };
         const operation = plan.field ? profileDataset : analyze;
         const result = await operation(model, input, grant);
+        runtime.clear();
+        const managed = runtime.host(grant);
+        assert.deepEqual(stable(await operation(model, input, managed)), stable(result), label + ', first check');
+        assert.deepEqual(stable(await operation(model, input, managed)), stable(result), label + ', reused check');
+        assert.deepEqual(checked, [true, true, false], label);
         assert.deepEqual(result.rows, check.expected, label);
         assert.deepEqual(result.warnings, check.warnings, label);
         assert.equal(result.exact, true, label);
@@ -150,8 +170,11 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
           returned += result.rows.length;
         }
       }
+      const counts = runtime.health();
+      assert.equal(counts.snapshot_checks, cases.length + profiles.length);
+      assert.equal(counts.snapshot_checks_reused, cases.length + profiles.length);
       t.diagnostic(`${open.name} catalog seed ${seed} verified ${cases.length} plans (${evaluated} evaluated, ` +
-        `${returned} returned) and ${profiles.length} profiles (${frequencies} frequencies)`);
+        `${returned} returned) and ${profiles.length} profiles (${frequencies} frequencies) in all three check modes`);
     });
   });
 });

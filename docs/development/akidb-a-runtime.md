@@ -1,7 +1,7 @@
 # AkiDB-A host runtime
 
-Use `createAnalyticsRuntime` to share admission limits and optional in-memory
-results across requests served by one trusted application. Registered
+Use `createAnalyticsRuntime` to share admission limits and enable scoped
+reuse across requests served by one trusted application. Registered
 dataset operations (`analyze` and `profileDataset`) and
 [run metrics and profiles](akidb-a-runs.md) also accept the original
 host. They do no result caching by default.
@@ -56,9 +56,11 @@ owner interrupt native work and settle its promise promptly.
 
 ## Authorize reuse
 
-Reuse requires both a positive `cache_bytes` limit and a trusted `reuse`
-object on the current grant. Omit `reuse` for sensitive, mutable or
-unversioned data. Keep identity and policy outside the agent request.
+Reuse requires a trusted `reuse` object on the current grant. Set a positive
+`cache_bytes` limit to store results. Registered dataset queries can reuse
+snapshot checks with `cache_bytes: 0`. Omit `reuse` when the owner cannot
+pin a version with stable data and schema. Keep identity and policy outside
+the agent request.
 The four fields are nonempty strings of up to 1,024 UTF-16 code units.
 Invalid scopes return `ACCESS_DENIED` before SQL. Supply grant metadata as
 plain data and `read` as a function bound to the approved snapshot.
@@ -77,12 +79,18 @@ the same authorized version across all partitions.
 | `data_revision` | Advance on corrections and deletions, even if the snapshot ID and cutoff stay the same. |
 
 After admission the SDK calls `authorize` and checks the fresh grant, source
-completeness and request limits before looking up any cached rows. Each
-read includes the operation, normalized plan, catalog and operator versions,
-workspace, effective grant, complete source metadata, cutoff, SQL and typed
-bindings in its identity. The plan includes order, period, time zone,
-exactness and budgets. Changing a key requires another owner read. Return
+completeness and request limits before consulting either store. Return
 `null` when the principal loses access or a required source is unavailable.
+
+### Result cache
+
+Each cached read includes the operation, normalized plan, catalog and
+operator versions, workspace, effective grant, complete source metadata,
+cutoff and typed bindings in its identity. The run route also keys by SQL
+text. Catalog queries use the same result identity when the SQL changes
+only to omit a verified snapshot check. The plan includes order, period,
+time zone, exactness and budgets. Changing a key requires another owner
+read.
 
 Keys compare text by its exact JavaScript value, including case. A substring
 and an equal literal identify the same principal. Object field order is
@@ -90,9 +98,36 @@ irrelevant, while array positions and the types of query parameters matter.
 For example, `1n`, `1` and `"1"` are distinct bindings. The runtime uses V8
 serialization for the stored row copies and counts their actual byte lengths.
 
-The runtime retires the previous policy, source version or data revision
-for that workspace, dataset and principal when it sees a change. Denied
-access or an incomplete or invalid source clears the runtime cache.
+### Snapshot checks
+
+With the runtime and a `reuse` grant, the first `analyze` or
+`profileDataset` request checks schema, nullability, temporal values,
+grain and relationship cardinality over the applicable authorized rows.
+A complete successful response lets the runtime remember the check.
+Later requests can reuse it across different metrics, dimensions and
+caller filters when their validation identity matches. That identity
+includes the registered model definition, workspace, principal, policy
+version, host row constraints, relationship set, snapshot ID,
+`source_version` and `data_revision`. A query that uses a different
+relationship set checks all relations in its own plan. A key can be
+unique under one set of host row constraints and repeated under another.
+Concurrent first reads can each validate before either has published a check.
+
+On a check hit the SDK sends fresh aggregation SQL when the result cache
+does not supply the rows. It still validates the result and enforces the
+current authorization and output budgets. Every miss runs the normal
+snapshot checks. The runtime holds up to 256 successful check records,
+evicts the least recently used and stores no result rows in these records.
+An owner must supply an identity that keeps all referenced relations,
+including the values returned by any views, stable across requests.
+
+### Invalidation
+
+The runtime retires previous policy, source version or data revision
+state for that workspace, dataset and principal when it sees a change.
+Changing the registered model or approved snapshot also retires the
+previous catalog check identity. Denied access or an incomplete or
+invalid source clears both stores.
 Call `runtime.clear()` on revocation, deletion, correction or owner changes
 to invalidate all scopes immediately, including dormant principals. Notify
 each process separately. Clearing also prevents active reads from putting
@@ -111,8 +146,8 @@ A fresh request can cache a newly approved version as usual.
 
 Every result carries a fresh query ID and elapsed time. `cache` is `hit`
 when every read used a cached copy, `miss` when any enabled read missed,
-or `disabled` when reuse was unavailable. Result validation and output
-limits run again on every hit. Only successful complete requests publish
+or `disabled` when the result cache was unavailable. Result validation and
+output limits run again on every hit. Only successful complete requests publish
 new entries. Failed, cancelled and timed-out requests discard staged reads.
 
 `runtime.health()` reports state, active and queued counts and peaks,
@@ -121,8 +156,14 @@ failed, refused, cancelled and timed-out requests, individual SQL hits and
 misses, capacity evictions, entry count and retained bytes. These counters
 have no workspace IDs, principal IDs, SQL text or parameters.
 
-The cache evicts least recently used reads. The byte limit covers serialized
-rows and key digests. Oversized batches bypass storage. Allow additional
+`snapshot_checks` counts successful eligible owner reads that performed a
+check. `snapshot_checks_reused` counts successful eligible owner reads
+that reused a check. Reading a stored query result increments the result
+cache hit counter. `snapshot_check_entries` is the current number of
+retained checks.
+
+The result cache evicts least recently used reads. The byte limit covers
+serialized rows and key digests. Oversized batches bypass storage. Allow additional
 memory for JavaScript objects, transient serialization, each active
 request's staging area and DuckDB itself. The runtime writes no cache files.
 
@@ -177,6 +218,35 @@ owner read. The next deliberate denial incremented `failed` once, cleared
 the cache and did no SQL. This exercise covers an application package
 change on one DuckDB version. Storage-format migrations and persisted
 refresh state require separate checks.
+
+## Measure snapshot-check reuse
+
+From `products/akidb-a`, run the smoke check or the full direct DuckDB
+comparison. The full run uses one and five million synthetic catalog rows
+and reports latency for validation on every call, reused checks and
+equivalent direct SQL. Query result caching stays off. The driver verifies
+that different queries can reuse a check and still return the same exact
+results as the full-validation path.
+
+```sh
+npm run bench:snapshot-checks
+npm run --silent bench:snapshot-checks -- --full > snapshot-checks.json
+```
+
+The macOS ARM64 run used an Apple M5 Max, DuckDB 2.0.0, two threads, a
+1 GiB engine memory limit and zero spill. It verified 100 measured warm
+comparisons per size over five fresh files. All outputs matched the
+independent results, and each file recorded one successful validation
+before reusing its check.
+
+| Input rows | Validation on every call p95 | Reused check p95 | Direct SQL p95 | p95 reduction |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000,000 | 31.428 ms | 4.707 ms | 3.582 ms | 85.0% |
+| 5,000,000 | 172.149 ms | 14.663 ms | 13.553 ms | 91.5% |
+
+The comparison covers warm reads of a fixed local snapshot. The 1.1
+[qualification criteria](../product/akidb-a-prd.md#10-proposed-qualification-and-performance-targets)
+also call for compatibility, permission and recovery tests.
 
 ## Reproduce the load measurement
 

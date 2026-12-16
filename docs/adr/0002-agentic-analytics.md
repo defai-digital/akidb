@@ -88,6 +88,26 @@ No cross-engine transaction is assumed.
 
 ## Reuse, invalidation and recovery
 
+For the 1.1 catalog path, reuse successful checks of an immutable,
+authorized snapshot. A host opts in on each grant with `reuse`. The first
+matching request checks the declared schema, values, grain and relationships
+over the authorized rows. After a complete successful response the runtime
+can remember that check. Later requests with the same validation identity
+authorize again and send their own filters and aggregates to DuckDB. They
+can omit the integrity scans and let DuckDB push applicable filters into
+the fact scan.
+
+The validation identity covers the registered model definition, workspace,
+principal, policy version, host row constraints, the set of relationships
+used, snapshot ID, source version and data revision. The source version
+must identify the resolved input relations and their execution semantics.
+The owner pins the same approved data for each use of that identity.
+Keep proof entries bounded and in memory. Retire older identities on a
+version change and prevent in-flight requests from publishing a retired
+check. Clear them alongside result cache entries when the runtime clears
+reuse state. Failed, cancelled or timed-out requests publish no checks.
+A check miss runs the normal validation path.
+
 Identify each reusable result by its canonical plan, parameters, grain,
 schema, metric and operator versions, source snapshots and correction
 revisions, time zone, cutoff, exactness and effective authorization scope.

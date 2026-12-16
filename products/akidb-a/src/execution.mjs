@@ -38,11 +38,12 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
     active();
     const access = authorize(plan, grant);
     runtime?.prepare(access, plan, grant, operation, catalog);
-    async function read({ sql, bindings }) {
+    async function read({ sql, bindings, cacheKey }) {
       active();
       let raw;
       try {
-        raw = await access.read(sql, bindings, signal);
+        raw = access.cachedRead ? await access.cachedRead(sql, bindings, signal, cacheKey)
+          : await access.read(sql, bindings, signal);
       } catch (error) {
         active();
         if (error?.code === 'DEADLINE') throw new AnalysisError('TIMEOUT');

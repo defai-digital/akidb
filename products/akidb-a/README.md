@@ -87,6 +87,13 @@ Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
 Check method, warnings and sample counts before interpreting an estimate.
 
+The 1.1 development line lets `analyze` and `profileDataset` reuse
+successful checks on an identified immutable snapshot. Use
+`createAnalyticsRuntime` and include `reuse` in each fresh host grant.
+Snapshot checks can be reused with result caching disabled. See the
+[runtime guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md#snapshot-checks)
+for scope, invalidation and counters.
+
 ## Counting agent runs
 
 ```js
@@ -221,6 +228,7 @@ npm run check:upgrade
 npm run check:soak -- --seconds 15
 npm run bench
 npm run bench:dashboard -- --smoke
+npm run bench:snapshot-checks
 npm run check:scale
 ```
 

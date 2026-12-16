@@ -15,7 +15,8 @@ export function runManaged(host, signal, execute) {
 
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 const reuseFields = ['principal_id', 'policy_version', 'source_version', 'data_revision'];
-const cacheFormat = 2;
+const cacheFormat = 3;
+const maxSnapshotChecks = 256;
 
 function dataField(object, key) {
   const field = Object.getOwnPropertyDescriptor(object, key);
@@ -48,17 +49,17 @@ function digest(value) {
   }
 }
 
-// LRU over serialized rows. Retain a revision only while at least one
-// entry or request refers to it. An older in-flight read cannot repopulate
-// the cache after the host changes a correction or authorization version.
+// The result and snapshot-check LRUs share revision retirement. Retain a
+// revision only while an entry or request still refers to it.
 function cacheStore(budget, stats) {
   const entries = new Map();
+  const snapshotChecks = new Map();
   const revisions = new Map();
   let generation = 0;
   let admission = 0;
   let latestRetired = 0;
   function release(rev) {
-    if (!rev.active && !rev.keys.size && revisions.get(rev.scope) === rev) {
+    if (!rev.active && !rev.keys.size && !rev.checks.size && revisions.get(rev.scope) === rev) {
       // An earlier authorization may still be pending. Keep one ticket
       // instead of retaining a record for every evicted or oversized scope.
       latestRetired = Math.max(latestRetired, rev.latest);
@@ -72,14 +73,24 @@ function cacheStore(budget, stats) {
     rev.keys.delete(key);
     release(rev);
   }
+  function removeCheck(key) {
+    const rev = snapshotChecks.get(key);
+    snapshotChecks.delete(key);
+    rev.checks.delete(key);
+    release(rev);
+  }
+  const current = rev => rev && revisions.get(rev.scope) === rev;
   function acquire(scope, version, ticket) {
     let rev = revisions.get(scope);
     if (rev?.version !== version) {
       // Authorization calls may finish out of order. An earlier request
       // cannot supersede a different version confirmed by a later admission.
       if (ticket < (rev?.latest ?? latestRetired)) return;
-      if (rev) for (const key of rev.keys) remove(key);
-      rev = { scope, version, keys: new Set(), active: 0, latest: ticket };
+      if (rev) {
+        for (const key of rev.keys) remove(key);
+        for (const key of rev.checks) removeCheck(key);
+      }
+      rev = { scope, version, keys: new Set(), checks: new Set(), active: 0, latest: ticket };
       revisions.set(scope, rev);
     }
     rev.latest = Math.max(rev.latest, ticket);
@@ -90,6 +101,7 @@ function cacheStore(budget, stats) {
     generation++;
     revisions.clear();
     entries.clear();
+    snapshotChecks.clear();
     stats.cache_bytes = 0;
   }
   function session(signal) {
@@ -99,7 +111,7 @@ function cacheStore(budget, stats) {
     let size = 0;
     let status = 'disabled';
     let rev;
-    const current = () => rev && revisions.get(rev.scope) === rev;
+    let snapshot;
     function prepare(access, plan, grant, operation, catalog) {
       if (!('reuse' in grant)) return;
       const scope = dataField(grant, 'reuse');
@@ -110,22 +122,39 @@ function cacheStore(budget, stats) {
       } catch {
         throw new AnalysisError('ACCESS_DENIED');
       }
-      if (!budget || start !== generation) return;
+      const canCheckSnapshot = catalog && access.constraints !== undefined;
+      if (start !== generation || (!canCheckSnapshot && !budget)) return;
       check(identifier(access.workspace) && access.source?.complete === true &&
         identifier(access.source.snapshot_id), 'INCOMPLETE_SOURCE');
       const { principal_id, policy_version, source_version, data_revision } = scope;
+      if (canCheckSnapshot) {
+        const checkScope = digest(['snapshot-check', access.workspace, access.source.dataset, principal_id]);
+        const version = digest([catalog, access.source.snapshot_id, policy_version, source_version, data_revision]);
+        const key = digest([checkScope, version, access.constraints.map(digest).sort(),
+          access.relationships.toSorted()]);
+        const checkRev = acquire(checkScope, version, ticket);
+        if (checkRev) {
+          const verified = snapshotChecks.has(key);
+          if (verified) {
+            snapshotChecks.delete(key);
+            snapshotChecks.set(key, checkRev);
+            access.snapshotVerified = true;
+          }
+          snapshot = { rev: checkRev, key, verified };
+        }
+      }
+      if (!budget) return;
       const authorization = Object.fromEntries(Object.getOwnPropertyNames(grant)
         .filter(k => k !== 'read' && k !== 'reuse').map(k => [k, dataField(grant, k)]));
       const identity = digest([cacheFormat, operation, plan, catalog, access.source, access.workspace,
-        access.cutoff, authorization, scope]);
+        access.cutoff, access.constraints, access.relationships, authorization, scope]);
       rev = acquire(digest([access.workspace, access.source.dataset, principal_id]),
         digest([policy_version, source_version, data_revision]), ticket);
       if (!rev) return;
-      const original = access.read;
-      access.read = async (sql, bindings, abort) => {
+      access.cachedRead = async (sql, bindings, abort, cacheKey) => {
         abort.throwIfAborted();
-        const key = digest([identity, sql, bindings]);
-        const cached = current() && entries.get(key);
+        const key = digest([identity, cacheKey === undefined ? ['sql', sql] : ['plan', cacheKey], bindings]);
+        const cached = current(rev) && entries.get(key);
         if (cached) {
           entries.delete(key);
           entries.set(key, cached);
@@ -135,9 +164,9 @@ function cacheStore(budget, stats) {
         }
         status = 'miss';
         stats.misses++;
-        const rows = await original(sql, bindings, abort);
+        const rows = await access.read(sql, bindings, abort);
         abort.throwIfAborted();
-        if (current() && size <= budget) {
+        if (current(rev) && size <= budget) {
           const data = serialize(rows);
           // Count all three hex digests per entry, even if shared.
           const bytes = key.length + rev.scope.length + rev.version.length + data.length;
@@ -153,7 +182,18 @@ function cacheStore(budget, stats) {
       prepare,
       publish() {
         signal.throwIfAborted();
-        if (!current()) return;
+        if (snapshot && status !== 'hit') {
+          if (snapshot.verified) stats.snapshot_checks_reused++;
+          else {
+            stats.snapshot_checks++;
+            if (current(snapshot.rev) && !snapshotChecks.has(snapshot.key)) {
+              if (snapshotChecks.size === maxSnapshotChecks) removeCheck(snapshotChecks.keys().next().value);
+              snapshotChecks.set(snapshot.key, snapshot.rev);
+              snapshot.rev.checks.add(snapshot.key);
+            }
+          }
+        }
+        if (!current(rev)) return;
         for (const [key, entry] of pending) {
           if (entries.has(key)) remove(key);
           while (stats.cache_bytes + entry.bytes > budget) {
@@ -166,13 +206,15 @@ function cacheStore(budget, stats) {
         }
       },
       release() {
-        if (!rev) return;
-        rev.active--;
-        release(rev);
+        for (const held of [rev, snapshot?.rev]) {
+          if (!held) continue;
+          held.active--;
+          release(held);
+        }
       },
     };
   }
-  return { clear, session, count: () => entries.size };
+  return { clear, session, count: () => entries.size, checkCount: () => snapshotChecks.size };
 }
 
 /** Share a bounded admission queue and an optional private cache across SDK calls. */
@@ -184,7 +226,7 @@ export function createAnalyticsRuntime(options = {}) {
   const stats = {
     active: 0, completed: 0, failed: 0, refused: 0, cancelled: 0, timed_out: 0,
     hits: 0, misses: 0, evictions: 0, cache_bytes: 0, queue_wait_ms: 0,
-    peak_active: 0, peak_queued: 0,
+    peak_active: 0, peak_queued: 0, snapshot_checks: 0, snapshot_checks_reused: 0,
   };
   const cache = cacheStore(cache_bytes, stats);
   let state = 'ready';
@@ -227,7 +269,7 @@ export function createAnalyticsRuntime(options = {}) {
           resolve(result);
         } catch (error) {
           // A denied or unavailable snapshot carries no trusted scope for
-          // targeted invalidation. Drop all retained results conservatively.
+          // targeted invalidation. Drop retained results and checks.
           if (error?.code === 'ACCESS_DENIED' || error?.code === 'INCOMPLETE_SOURCE' ||
               error?.code === 'INVALID_SOURCE') cache.clear();
           record(error);
@@ -257,7 +299,8 @@ export function createAnalyticsRuntime(options = {}) {
         signal: { get: () => owner.signal, enumerable: true },
       });
     },
-    health: () => ({ state, queued: queue.size, cache_entries: cache.count(), ...stats }),
+    health: () => ({ state, queued: queue.size, cache_entries: cache.count(),
+      snapshot_check_entries: cache.checkCount(), ...stats }),
     clear: cache.clear,
     close() {
       if (state === 'ready') {

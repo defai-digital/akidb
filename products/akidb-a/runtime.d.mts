@@ -40,6 +40,10 @@ export interface AnalyticsHealth {
   readonly evictions: number;
   readonly cache_entries: number;
   readonly cache_bytes: number;
+  /** Completed owner reads that validated or reused the catalog snapshot check. */
+  readonly snapshot_checks: number;
+  readonly snapshot_checks_reused: number;
+  readonly snapshot_check_entries: number;
 }
 
 export interface AnalyticsRuntime {
@@ -47,7 +51,7 @@ export interface AnalyticsRuntime {
   host<T extends { authorize(...args: never[]): unknown }>(owner: T): T;
   /** Snapshot of process-local counters with no query or caller details. */
   health(): AnalyticsHealth;
-  /** Invalidate cached results and prevent earlier reads from repopulating them. */
+  /** Invalidate results and snapshot checks, including for earlier reads still in flight. */
   clear(): void;
   /** Refuse new work, finish accepted requests, then discard the cache. */
   close(): Promise<void>;

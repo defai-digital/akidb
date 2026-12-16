@@ -22,6 +22,7 @@ function predicate(filter, expression, type, bindings) {
 // Check the shape even on an empty relation. Validate grain over the full
 // authorized snapshot before applying any caller filter or reporting period.
 function sources(model, access, bindings) {
+  const verified = access.snapshotVerified === true;
   const ctes = [];
   const joins = [];
   const checks = [];
@@ -32,40 +33,44 @@ function sources(model, access, bindings) {
     const invalid = [];
     for (const [key, { type, nullable }] of Object.entries(columns)) {
       const field = q(key);
-      types.push(`typeof(first(${field})) = '${type}'`);
+      if (!verified) types.push(`typeof(first(${field})) = '${type}'`);
       if (key === 'workspace_id') continue;
       projection.push(`${field}${binary(type)} AS ${field}`);
-      if (!nullable) invalid.push(field + ' IS NULL');
-      if (type === 'DATE' || type === 'TIMESTAMP') {
-        invalid.push(`NOT isfinite(${field}) OR year(${field}) NOT BETWEEN 1 AND 9999`);
+      if (!verified) {
+        if (!nullable) invalid.push(field + ' IS NULL');
+        if (type === 'DATE' || type === 'TIMESTAMP') {
+          invalid.push(`NOT isfinite(${field}) OR year(${field}) NOT BETWEEN 1 AND 9999`);
+        }
       }
     }
     // Only columns exported by the relation can satisfy the registered
     // schema. DuckDB also resolves an undeclared rowid on a bare table.
     const from = `(SELECT * FROM main.${q(table)})`;
-    checks.push(`(SELECT ${terms(types)} FROM ${from} WHERE false)`);
+    if (!verified) checks.push(`(SELECT ${terms(types)} FROM ${from} WHERE false)`);
     bindings.push(access.workspace);
     const where = ['workspace_id COLLATE "binary" = ?::VARCHAR', ...constraints.map(c =>
       predicate(c, q(c.column), columns[c.column].type, bindings))];
-    ctes.push(`${alias} AS MATERIALIZED (
+    ctes.push(`${alias} AS ${verified ? 'NOT MATERIALIZED' : 'MATERIALIZED'} (
   SELECT ${projection.join(', ')}
   FROM ${from}
   WHERE ${terms(where)}
 )`);
-    checks.push(`NOT EXISTS (SELECT 1 FROM ${alias} WHERE ${invalid.join(' OR ')})`);
+    if (!verified) checks.push(`NOT EXISTS (SELECT 1 FROM ${alias} WHERE ${invalid.join(' OR ')})`);
   }
   relation('facts', model.dataset, model.columns, access.constraints);
   for (const [i, key] of access.relationships.entries()) {
     const r = model.relationships[key];
     const alias = 'lookup' + i;
     relation(alias, r.table, r.columns, []);
-    cardinality.push(unique(alias, q(r.target_key)));
-    if (r.cardinality === 'one_to_one') {
-      cardinality.push(unique('facts', q(r.key), `WHERE ${q(r.key)} IS NOT NULL`));
+    if (!verified) {
+      cardinality.push(unique(alias, q(r.target_key)));
+      if (r.cardinality === 'one_to_one') {
+        cardinality.push(unique('facts', q(r.key), `WHERE ${q(r.key)} IS NOT NULL`));
+      }
     }
     joins.push(`LEFT JOIN ${alias} ON ${column('f', r.key)} = ${column(alias, r.target_key)}`);
   }
-  const grain = unique('facts', model.grain.slice(1).map(q).join(', '));
+  const grain = verified ? 'true' : unique('facts', model.grain.slice(1).map(q).join(', '));
   ctes.push(`integrity AS (
   SELECT ${terms(checks)} AS valid_source,
          ${grain} AS valid_grain,
@@ -171,5 +176,6 @@ FROM integrity${extra}
 LEFT JOIN (SELECT *, count(*) OVER () AS output_rows FROM answers) AS result ON true
 ORDER BY ${order}
 LIMIT ?::BIGINT`;
-  return { sql, bindings };
+  // Full and verified forms produce the same rows for this authorized plan.
+  return { sql, bindings, cacheKey: 'catalog' };
 }
