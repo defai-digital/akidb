@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { anomalyBucketStarts, validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { model, permit, policy } from './support/catalog.mjs';
 
 const goal = {
@@ -170,4 +170,163 @@ test('retain optional document handles only with host permission and keep metric
     ...input.result, claims: [{ ...claim, evidence_ids: ['doc'] }],
   } };
   assert.throws(() => validateAnalysisSession(docsOnly, request), invalid);
+});
+
+const anomalyGoal = {
+  goal: 'discover_anomaly', dataset: 'orders', metric: 'sales', time_dimension: 'day',
+  baseline_period: { start: '2026-11-01', end_exclusive: '2026-11-08' },
+  period: { start: '2026-11-08', end_exclusive: '2026-11-11' },
+};
+const anomalyGrant = { ...grant, dimensions: ['day', 'month', 'region', 'time'] };
+const series = {
+  time_dimension: 'day', bucket: 'day', season_length: 1,
+  baseline_buckets: 7, baseline_missing: 0, assessment_buckets: 3, assessment_missing: 0, assessed: 3,
+  anomalies: [{ period: '2026-11-08', observed: '9007199254740993.10', direction: 'up', score: 5,
+    phase_samples: 7, baseline_median: 3.5, baseline_mad: 0.25 }],
+  changes: [{ start: '2026-11-08', confirmed_at: '2026-11-10', direction: 'up' }],
+  evidence_ids: ['metric', 'assessment'],
+};
+const seriesRecord = {
+  ...published, result: { ...result, claims: [], evidence: [evidence, {
+    ...evidence, evidence_id: 'assessment', query_id: 'q2',
+  }], series },
+};
+
+test('resolve bounded daily or calendar-month scopes for anomaly discovery', () => {
+  const request = validateAnalysisRequest(anomalyGoal, anomalyGrant);
+  assert.deepEqual(request.allowed_dimensions, ['day']);
+  assert.equal(request.bucket, 'day');
+  assert.equal(request.season_length, 1);
+  assert.deepEqual(anomalyBucketStarts(request.period, request.bucket), ['2026-11-08', '2026-11-09', '2026-11-10']);
+  const month = validateAnalysisRequest({ ...anomalyGoal, time_dimension: 'month', season_length: 3,
+    baseline_period: { start: '2023-12-01', end_exclusive: '2024-02-01' },
+    period: { start: '2024-02-01', end_exclusive: '2024-04-01' },
+  }, anomalyGrant);
+  assert.equal(month.bucket, 'month');
+  assert.equal(month.season_length, 3);
+  assert.deepEqual(anomalyBucketStarts(month.period, month.bucket), ['2024-02-01', '2024-03-01']);
+  assert.deepEqual(anomalyBucketStarts({
+    start: '2024-02-28', end_exclusive: '2024-03-02', timezone: 'UTC',
+  }, 'day'), ['2024-02-28', '2024-02-29', '2024-03-01']);
+});
+
+test('reject missing permissions, unsupported buckets and misaligned anomaly windows', () => {
+  const resolve = changes => validateAnalysisRequest({ ...anomalyGoal, ...changes }, anomalyGrant);
+  assert.throws(() => validateAnalysisRequest(anomalyGoal, grant), denied);
+  for (const changes of [
+    { time_dimension: 'time' }, { time_dimension: 'region' }, { time_dimension: 'month' },
+    { season_length: 367 }, { season_length: 0 }, { allowed_dimensions: ['day'] },
+    { period: { ...anomalyGoal.period, start: '2026-11-09' } },
+    { period: { ...anomalyGoal.period, start: '2026-11-07' } },
+  ]) {
+    assert.throws(() => resolve(changes), { code: 'INVALID_REQUEST' });
+  }
+  assert.throws(() => resolve({ baseline_period: { ...anomalyGoal.baseline_period, start: '2024-01-01' } }),
+    { code: 'LIMIT_EXCEEDED' });
+});
+
+test('publish anchored anomaly observations and validate the complete evidence links', () => {
+  const request = validateAnalysisRequest({ ...anomalyGoal, budget: { top_k: 1 } }, anomalyGrant);
+  const session = validateAnalysisSession(seriesRecord, request);
+  assert.deepEqual(session.result.series, series);
+  assert.ok(Object.isFrozen(session.result.series.anomalies[0]));
+  assert.equal(session.result.series.anomalies[0].observed, '9007199254740993.10');
+  for (const mutate of [
+    output => { output.claims = [claim]; },
+    output => { output.series.assessment_missing = 2; },
+    output => { output.series.baseline_buckets = 8; },
+    output => { output.series.anomalies[0].period = '2026-11-11'; },
+    output => { output.series.anomalies[0].phase_samples = 4; },
+    output => { output.series.anomalies[0].phase_samples = 8; },
+    output => { output.series.anomalies[0].score = Infinity; },
+    output => { output.series.anomalies[0].score = -5; },
+    output => { Object.assign(output.series.anomalies[0], { score: -5, direction: 'down' }); },
+    output => { output.series.anomalies[0].baseline_median = Number(series.anomalies[0].observed); },
+    output => { output.series.anomalies[0].observed = '9'.repeat(350); },
+    output => { output.series.anomalies[0].baseline_mad = -0.5; },
+    output => { output.series.anomalies.push({ ...output.series.anomalies[0], period: '2026-11-09' }); },
+    output => { output.series.changes[0].confirmed_at = '2026-11-12'; },
+    output => { output.series.evidence_ids = ['metric']; },
+    output => { output.evidence[1].query_id = output.evidence[0].query_id; },
+    output => { delete output.series; },
+  ]) {
+    const input = structuredClone(seriesRecord);
+    mutate(input.result);
+    assert.throws(() => validateAnalysisSession(input, request), invalid);
+  }
+  const zeroMad = structuredClone(seriesRecord);
+  zeroMad.result.series.anomalies[0].score = null;
+  zeroMad.result.series.anomalies[0].baseline_mad = 0;
+  assert.equal(validateAnalysisSession(zeroMad, request).result.series.anomalies[0].score, null);
+  assert.throws(() => validateAnalysisSession(seriesRecord, validateAnalysisRequest(goal, grant)), invalid);
+});
+
+test('anomaly insufficient-data results retain series metadata only after both reads', () => {
+  const request = validateAnalysisRequest(anomalyGoal, anomalyGrant);
+  const unassessed = {
+    ...seriesRecord, result: { ...seriesRecord.result, outcome: 'insufficient_data', series: {
+      ...series, assessed: 0, assessment_missing: 3, anomalies: [], changes: [],
+    } },
+  };
+  assert.equal(validateAnalysisSession(unassessed, request).result.series.assessed, 0);
+  assert.throws(() => validateAnalysisSession({ ...unassessed, status: 'partial' }, request), invalid);
+  const noReads = { ...seriesRecord, budget_usage: { ...usage, queries: 0, depth: 0 },
+    result: { ...result, outcome: 'insufficient_data', claims: [], evidence: [] } };
+  assert.equal(validateAnalysisSession(noReads, request).result.series, undefined);
+  assert.throws(() => validateAnalysisSession({ ...noReads, budget_usage: usage }, request), invalid);
+});
+
+test('published anomalies in one seasonal phase share the same reference statistics', () => {
+  const request = validateAnalysisRequest({ ...anomalyGoal, budget: { top_k: 2 } }, anomalyGrant);
+  const record = structuredClone(seriesRecord);
+  const anomalies = record.result.series.anomalies;
+  anomalies.push({ ...anomalies[0], period: '2026-11-09' });
+  assert.equal(validateAnalysisSession(record, request).result.series.anomalies.length, 2);
+  for (const [field, value] of [['phase_samples', 6], ['baseline_median', 3], ['baseline_mad', 0.5]]) {
+    const changed = structuredClone(record);
+    changed.result.series.anomalies[1][field] = value;
+    assert.throws(() => validateAnalysisSession(changed, request), invalid);
+  }
+});
+
+test('assessed buckets cannot exceed the supported seasonal reference phases', () => {
+  const seasonal = validateAnalysisRequest({
+    ...anomalyGoal, season_length: 7, baseline_period: { ...anomalyGoal.baseline_period, start: '2026-10-25' },
+  }, anomalyGrant);
+  const input = {
+    ...seriesRecord, result: { ...seriesRecord.result, series: {
+      ...series, baseline_buckets: 14, season_length: 7, anomalies: [], changes: [],
+    } },
+  };
+  assert.throws(() => validateAnalysisSession(input, seasonal), invalid);
+
+  const twoPhases = validateAnalysisRequest({
+    ...anomalyGoal, season_length: 2, baseline_period: { ...anomalyGoal.baseline_period, start: '2026-10-29' },
+  }, anomalyGrant);
+  const incomplete = { ...input, status: 'partial', result: { ...input.result, outcome: 'partial', series: {
+    ...input.result.series, baseline_buckets: 10, baseline_missing: 5, season_length: 2, assessed: 2,
+  } } };
+  assert.equal(validateAnalysisSession(incomplete, twoPhases).result.series.assessed, 2);
+  const implausible = {
+    ...incomplete, status: 'completed', result: { ...incomplete.result, outcome: 'verified', series: {
+      ...incomplete.result.series, assessed: 3,
+    } },
+  };
+  assert.throws(() => validateAnalysisSession(implausible, twoPhases), invalid);
+});
+
+test('published anomaly outcome agrees with the number of assessed buckets', () => {
+  const request = validateAnalysisRequest(anomalyGoal, anomalyGrant);
+  const partial = {
+    ...seriesRecord, status: 'partial', result: { ...seriesRecord.result, outcome: 'partial', series: {
+      ...series, assessed: 2, changes: [],
+    } },
+  };
+  assert.equal(validateAnalysisSession(partial, request).result.outcome, 'partial');
+  assert.throws(() => validateAnalysisSession({
+    ...partial, status: 'completed', result: { ...partial.result, outcome: 'verified' },
+  }, request), invalid);
+  assert.throws(() => validateAnalysisSession({
+    ...partial, result: { ...partial.result, series: { ...series } },
+  }, request), invalid);
 });

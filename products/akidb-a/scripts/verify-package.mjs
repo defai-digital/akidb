@@ -106,7 +106,7 @@ try {
     'runtime.d.mts', 'statistics.d.mts', 'analysis-session.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
     'src/analysis-contracts.d.mts',
     ...['analysis', 'analysis-contracts', 'analysis-session', 'catalog', 'catalog-query', 'contract', 'diagnosis',
-      'diagnosis-execution', 'evidence', 'execution', 'import', 'local',
+      'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'import', 'local',
       'mcp', 'metrics', 'ratio-change', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs', 'runtime',
       'series', 'statistics']
       .map(key => 'src/' + key + '.mjs'),

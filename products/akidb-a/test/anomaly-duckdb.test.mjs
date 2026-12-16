@@ -1,0 +1,279 @@
+// Licensed under the Apache License, Version 2.0.
+
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { registerDataset, startAnalysis } from 'akidb-a';
+import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+
+const required = type => ({ type, nullable: false });
+const model = registerDataset({
+  dataset: 'sales', version: 1, grain: ['workspace_id', 'id'], time_field: 'sold_on',
+  columns: {
+    workspace_id: required('VARCHAR'), id: required('BIGINT'), sold_on: required('DATE'), paid: required('BOOLEAN'),
+    region: required('VARCHAR'), received_on: required('DATE'), amount: { type: 'DECIMAL(24,2)', nullable: true },
+  },
+  dimensions: {
+    day: { column: 'sold_on', bucket: 'day', version: 1 }, month: { column: 'sold_on', bucket: 'month', version: 1 },
+    week: { column: 'sold_on', bucket: 'week', version: 1 }, raw_date: { column: 'sold_on', version: 1 },
+    delivery_day: { column: 'received_on', bucket: 'day', version: 1 }, region: { column: 'region', version: 1 },
+  },
+  metrics: {
+    revenue: { aggregation: 'sum', column: 'amount', unit: 'USD', version: 1 },
+    orders: { aggregation: 'count', unit: 'orders', version: 1 },
+  },
+});
+
+const span = (start, end_exclusive) => ({ start, end_exclusive });
+const daily = {
+  goal: 'discover_anomaly', dataset: model.dataset, metric: 'revenue', time_dimension: 'day',
+  baseline_period: span('2026-01-01', '2026-01-08'), period: span('2026-01-08', '2026-01-17'),
+};
+const dailyBaseline = ['9.75', '10.00', '10.25', '10.50', '9.50', null, '10.00'];
+const dailyAssessment = ['10.00', '20.50', '20.75', '21.00', null, '10.00', '30.25', '10.00', '10.00'];
+
+const monthly = {
+  ...daily, time_dimension: 'month', season_length: 2,
+  baseline_period: span('2025-01-01', '2025-12-01'), period: span('2025-12-01', '2026-07-01'),
+};
+const monthlyBaseline = ['1.00', '100.00', '2.00', '101.00', '3.00', '102.00', '4.00', '103.00', '5.00', '104.00', '6.00'];
+const monthlyAssessment = ['102.00', '103.00', null, '3.00', '102.00', '6.00', '200.00'];
+
+function dateOf(request, index) {
+  const start = new Date(request.baseline_period.start + 'T00:00:00Z');
+  if (request.time_dimension === 'month') {
+    start.setUTCMonth(start.getUTCMonth() + index, 15);
+  } else {
+    start.setUTCDate(start.getUTCDate() + index);
+  }
+  return start.toISOString().slice(0, 10);
+}
+
+function fixture(request, baseline, assessment) {
+  const dates = [...baseline, ...assessment].flatMap((value, index) => {
+    if (value === null) return [];
+    const date = dateOf(request, index);
+    return [`('cedar', ${index + 1}, '${date}', true, 'East', '${date}', ${value})`];
+  });
+  // A different workspace and an excluded row must not alter the first assessment bucket.
+  const excluded = [
+    `('CEDAR', 9998, '${request.period.start}', true, 'Hidden', '${request.period.start}', 100000.00)`,
+    `('cedar', 9999, '${request.period.start}', false, 'Hidden', '${request.period.start}', 100000.00)`,
+  ];
+  return `
+CREATE TABLE sales(workspace_id VARCHAR COLLATE NOCASE, id BIGINT, sold_on DATE,
+  paid BOOLEAN, region VARCHAR, received_on DATE, amount DECIMAL(24,2));
+INSERT INTO sales VALUES ${[...dates, ...excluded].join(',\n')};
+`;
+}
+
+function owner(read, request, overrides = {}, analysis_budget) {
+  return {
+    authorize: () => ({
+      dataset: model, read, workspace_id: 'cedar', metrics: Object.keys(model.metrics), dimensions: ['day', 'month'],
+      profiles: [], constraints: [{ column: 'paid', op: 'eq', value: 'true' }],
+      snapshot: {
+        id: 'sales-anomaly', observed_at: '2026-07-01T00:00:01Z', complete: true,
+        coverage: span(request.baseline_period.start, request.period.end_exclusive),
+      },
+      budget: { max_rows: 100, max_bytes: 65_536, timeout_ms: 5000 }, ...overrides,
+    }),
+    ...(analysis_budget && { analysis_budget }),
+  };
+}
+
+const direct = loadEngine();
+const routes = [['DuckDB', direct, withDirect]];
+if (process.env.AX_BI_ROOT) routes.push(['AX BI chart-v1', loadEngine(true), withOwner]);
+
+const withData = (request, baseline, assessment, fn, engine = direct, connect = withDirect) =>
+  withFixture(engine, fixture(request, baseline, assessment), file => connect(engine, file, fn));
+const withDaily = (fn, engine, connect) => withData(daily, dailyBaseline, dailyAssessment, fn, engine, connect);
+const run = async (request, host) => (await startAnalysis(model, request, host)).result;
+const points = series => series.anomalies.map(item => [item.period, item.observed, item.direction]).toSorted();
+
+for (const [route, engine, connect] of routes) {
+  test(route + ' detects an isolated spike and a sustained shift with gaps and exact decimal text', async () => {
+    await withDaily(async read => {
+      const handle = await startAnalysis(model, daily, owner(read, daily));
+      const session = await handle.result;
+      const result = session.result;
+      const { series } = result;
+      assert.equal(handle.id, session.session_id);
+      assert.equal(handle.getStatus().status, 'partial');
+      assert.equal(session.status, 'partial');
+      assert.equal(result.outcome, 'partial');
+      assert.equal(result.manifest.source.snapshot_id, 'sales-anomaly');
+      assert.deepEqual(result.claims, []);
+      assert.ok(result.warnings.includes('MISSING_OBSERVATIONS'));
+      assert.deepEqual([series.time_dimension, series.bucket, series.season_length], ['day', 'day', 1]);
+      assert.deepEqual([series.baseline_buckets, series.baseline_missing, series.assessment_buckets,
+        series.assessment_missing, series.assessed], [7, 1, 9, 1, 8]);
+      assert.deepEqual(points(series), [
+        ['2026-01-09', '20.50', 'up'], ['2026-01-10', '20.75', 'up'],
+        ['2026-01-11', '21.00', 'up'], ['2026-01-14', '30.25', 'up'],
+      ]);
+      const spike = series.anomalies.find(item => item.period === '2026-01-14');
+      assert.deepEqual([spike.phase_samples, spike.baseline_median, spike.baseline_mad], [6, 10, 0.25]);
+      assert.ok(Math.abs(spike.score - 0.6744897501960817 * 20.25 / 0.25) < 1e-12);
+      assert.deepEqual(series.changes, [{ start: '2026-01-09', confirmed_at: '2026-01-11', direction: 'up' }]);
+      assert.equal(series.evidence_ids.length, 2);
+      const evidence = new Map(result.evidence.map(item => [item.evidence_id, item]));
+      for (const id of series.evidence_ids) {
+        assert.equal(evidence.get(id)?.kind, 'metric');
+        assert.equal(evidence.get(id)?.manifest_ref, result.manifest.manifest_id);
+        assert.match(evidence.get(id)?.query_fingerprint, /^[0-9a-f]{64}$/);
+      }
+      assert.ok(Object.isFrozen(series.anomalies));
+      assert.doesNotMatch(JSON.stringify(session), /\bSELECT\b|workspace_id|constraints|\bpaid\b/);
+    }, engine, connect);
+  });
+}
+
+test('calendar months preserve seasonal phase across an odd baseline and a missing month', async () => {
+  await withData(monthly, monthlyBaseline, monthlyAssessment, async read => {
+    const { result } = await run(monthly, owner(read, monthly));
+    const { series } = result;
+    assert.deepEqual([series.time_dimension, series.bucket, series.season_length], ['month', 'month', 2]);
+    assert.deepEqual(points(series), [['2026-01-01', '103.00', 'up'], ['2026-06-01', '200.00', 'up']]);
+    const ordered = series.anomalies.toSorted((a, b) => a.period.localeCompare(b.period));
+    assert.deepEqual(ordered.map(item => [item.phase_samples, item.baseline_median, item.baseline_mad]),
+      [[6, 3.5, 1.5], [5, 102, 1]]);
+    assert.deepEqual([series.baseline_buckets, series.assessment_buckets, series.assessment_missing,
+      series.assessed], [11, 7, 1, 6]);
+    assert.deepEqual(series.changes, []);
+  });
+});
+
+test('a missing assessment bucket breaks a potential run', async () => {
+  const broken = ['10.00', '20.50', '20.75', null, '21.00', '21.25', '10.00', '10.00', '10.00'];
+  await withData(daily, dailyBaseline, broken, async read => {
+    const { result } = await run(daily, owner(read, daily));
+    assert.equal(result.series.anomalies.length, 4);
+    assert.deepEqual(result.series.changes, []);
+  });
+});
+
+test('reject noncontiguous and misaligned periods, wrong dimensions and raw caller observations', async () => {
+  const beforeSQL = async () => assert.fail('invalid input reached the SQL owner');
+  for (const request of [
+    { ...daily, period: span('2026-01-09', '2026-01-17') },
+    { ...daily, period: span('2026-01-07', '2026-01-17') },
+    { ...daily, period: { ...daily.period, timezone: 'Asia/Tokyo' } },
+    { ...monthly, period: span('2025-12-01', '2026-07-02') },
+    { ...monthly, baseline_period: span('2025-01-02', '2025-12-01') },
+    { ...daily, time_dimension: 'raw_date' }, { ...daily, time_dimension: 'delivery_day' },
+    { ...daily, time_dimension: 'week' }, { ...daily, time_dimension: 'region' },
+    { ...daily, season_length: 0 }, { ...daily, observations: ['10.00'] },
+  ]) {
+    const allowed = owner(beforeSQL, daily, { dimensions: Object.keys(model.dimensions) });
+    await assert.rejects(startAnalysis(model, request, allowed), { code: 'INVALID_REQUEST' });
+  }
+  const denied = owner(beforeSQL, daily, { dimensions: ['month'] });
+  await assert.rejects(startAnalysis(model, daily, denied), { code: 'ACCESS_DENIED' });
+  const tooWide = { ...daily, baseline_period: span('2020-01-01', daily.period.start) };
+  await assert.rejects(startAnalysis(model, tooWide, owner(beforeSQL, daily)), { code: 'LIMIT_EXCEEDED' });
+});
+
+test('absence of whole-period coverage prevents anomaly reads and findings', async () => {
+  const existing = owner(() => assert.fail('no SQL when coverage is unproven'), daily).authorize();
+  const incomplete = { ...existing.snapshot, coverage: span('2026-01-02', daily.period.end_exclusive) };
+  const { coverage, ...unknown } = existing.snapshot;
+  const stale = { ...existing.snapshot, observed_at: '2026-01-16T23:59:59Z' };
+  for (const [snapshot, warning] of [
+    [incomplete, 'OUTSIDE_COVERAGE'], [unknown, 'COVERAGE_UNKNOWN'], [stale, 'SNAPSHOT_BEFORE_ASSESSMENT_END'],
+  ]) {
+    const session = await run(daily, { authorize: () => ({ ...existing, snapshot }) });
+    assert.equal(session.result.outcome, 'insufficient_data');
+    assert.deepEqual(session.result.claims, []);
+    assert.equal(session.result.series?.anomalies.length ?? 0, 0);
+    assert.ok(session.result.warnings.includes(warning));
+  }
+});
+
+test('too few historical samples suppress all findings without concealing calendar gaps', async () => {
+  const sparse = ['9.75', '10.00', '10.25', '10.50', null, null, null];
+  await withData(daily, sparse, dailyAssessment, async read => {
+    const { result } = await run(daily, owner(read, daily));
+    assert.equal(result.outcome, 'insufficient_data');
+    assert.deepEqual(result.claims, []);
+    assert.deepEqual([result.series.baseline_buckets, result.series.baseline_missing, result.series.assessed], [7, 3, 0]);
+    assert.deepEqual(result.series.anomalies, []);
+    assert.deepEqual(result.series.changes, []);
+    assert.ok(result.warnings.includes('INSUFFICIENT_BASELINE'));
+  });
+});
+
+test('refuse scoring when an exact decimal cannot be converted safely', async () => {
+  const unsafe = dailyAssessment.with(6, '9007199254740993.25');
+  await withData(daily, dailyBaseline, unsafe, async read => {
+    const { result } = await run(daily, owner(read, daily));
+    assert.equal(result.outcome, 'insufficient_data');
+    assert.deepEqual(result.claims, []);
+    assert.deepEqual(result.series.anomalies, []);
+    assert.deepEqual(result.series.changes, []);
+    assert.equal(result.series.assessed, 0);
+    assert.ok(result.warnings.includes('UNSAFE_SERIES_VALUE'));
+    assert.doesNotMatch(JSON.stringify(result), /9007199254740993\.25/);
+  });
+});
+
+test('cap the most significant findings and enforce the shared query and row budgets', async () => {
+  await withDaily(async read => {
+    let calls = 0;
+    const counted = (...args) => { calls++; return read(...args); };
+    const capped = await run({ ...daily, budget: { top_k: 2 } }, owner(counted, daily));
+    assert.deepEqual(points(capped.result.series), [['2026-01-11', '21.00', 'up'], ['2026-01-14', '30.25', 'up']]);
+    assert.ok(capped.result.warnings.includes('TOP_K_TRUNCATED'));
+    assert.equal(calls, 2);
+    for (const host of [
+      owner(() => assert.fail('query budget cannot fund both periods'), daily, {}, { max_queries: 1 }),
+      owner(counted, daily, { budget: { max_rows: 3, max_bytes: 65_536, timeout_ms: 5000 } }),
+    ]) {
+      const constrained = await run(daily, host);
+      assert.equal(constrained.status, 'failed');
+      assert.equal(constrained.error, 'LIMIT_EXCEEDED');
+      assert.equal(constrained.result, undefined);
+    }
+  });
+});
+
+test('a result bucket outside the permitted span cannot enter the published series', async () => {
+  await withDaily(async read => {
+    let changed = false;
+    const inconsistent = async (...args) => (await read(...args)).map(row => {
+      if (row.d0 !== daily.baseline_period.start) return row;
+      changed = true;
+      return { ...row, d0: '2025-12-31' };
+    });
+    const rejected = await run(daily, owner(inconsistent, daily));
+    assert.equal(changed, true);
+    assert.equal(rejected.status, 'failed');
+    assert.equal(rejected.error, 'INVALID_RESULT');
+    assert.equal(rejected.result, undefined);
+  });
+});
+
+test('normal observations do not become findings solely because the series was assessed', async () => {
+  const clean = dailyAssessment.map(() => '10.00');
+  await withData(daily, dailyBaseline, clean, async read => {
+    const { result } = await run(daily, owner(read, daily));
+    assert.equal(result.outcome, 'verified');
+    assert.equal(result.series.assessed, clean.length);
+    assert.deepEqual(result.series.anomalies, []);
+    assert.deepEqual(result.series.changes, []);
+    assert.ok(result.warnings.includes('NO_FINDINGS'));
+  });
+});
+
+test('refuse a snapshot change between baseline and assessment', async () => {
+  await withDaily(async read => {
+    let calls = 0;
+    const base = owner((...args) => { calls++; return read(...args); }, daily).authorize();
+    const host = { authorize: () => calls ? { ...base, snapshot: { ...base.snapshot, id: 'changed' } } : base };
+    const rejected = await run(daily, host);
+    assert.equal(rejected.status, 'failed');
+    assert.equal(rejected.error, 'INVALID_SOURCE');
+    assert.equal(rejected.result, undefined);
+    assert.equal(calls, 1);
+  });
+});

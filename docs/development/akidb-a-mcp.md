@@ -39,12 +39,19 @@ user authentication. Do not expose it on a network.
 | `compare_periods` | Each metric in two periods, with exact differences by group |
 | `explain_change` | The change of one `count` or `sum` metric split by dimension, adding up to the total |
 | `diagnose_change` | A bounded analysis of one `count`, `sum` or opted-in `ratio_of_sums`, with ranked contributions and evidence references for each approved dimension |
+| `discover_anomaly` | Profile missing buckets and flag anomalies or sustained shifts for an authorized metric on a UTC day or month series |
 
 To enable `ratio_of_sums` diagnosis, the operator sets
 `"allow_ratio_contributions": true` in the trusted policy JSON. The caller
 selects a metric already on the allowlist. The response includes reconciled
 ratio deltas and evidence references. The query's raw numerator and denominator
 stay inside the SDK.
+
+For `discover_anomaly`, pass `metric`, `time_dimension`, `baseline`, and
+`current`. Both windows must cover whole buckets and meet at the same UTC
+boundary. `season_length` is the number of buckets in one cycle and defaults
+to one. The snapshot must certify both windows. The result links the series
+profile and findings to the two catalog queries.
 
 `compare_periods` subtracts the displayed values. For averages and ratios
 that means values rounded to eight places. Neither comparison tool accepts a

@@ -59,6 +59,12 @@ const tools = freeze([
     budget: object({ max_queries: count(40), timeout_ms: count(120_000), max_depth: count(3), top_k: count(10),
       max_candidate_dimensions: count(5) }),
   }, ['metric', 'allowed_dimensions', 'current', 'previous']),
+  tool('discover_anomaly', 'Find anomalous points and sustained shifts against a fixed UTC baseline. ' +
+    'Use an authorized day or month time dimension and two adjacent periods.', {
+    metric: text, time_dimension: text, current: period, baseline: period, season_length: count(366),
+    budget: object({ max_queries: count(40), timeout_ms: count(120_000), max_depth: count(3), top_k: count(10),
+      max_candidate_dimensions: count(5) }),
+  }, ['metric', 'time_dimension', 'current', 'baseline']),
 ]);
 
 const pick = (source, keys) => Object.fromEntries(
@@ -248,6 +254,16 @@ function operations({ policy, read }, runtime) {
         period: args.current, baseline_period: args.previous, ...pick(args, ['budget']),
       }, runtime.host({ signal, allow_ratio_contributions: policy.allow_ratio_contributions,
         authorize: () => ({ ...policy, read, reuse }) }));
+      return handle.result;
+    },
+    async discover_anomaly(args, signal) {
+      fields(args, ['metric', 'time_dimension', 'current', 'baseline'], ['season_length', 'budget']);
+      const [metric] = allowed.metrics([args.metric]);
+      const [time_dimension] = allowed.dimensions([args.time_dimension]);
+      const handle = await startAnalysis(model, {
+        goal: 'discover_anomaly', dataset: model.dataset, metric, time_dimension,
+        period: args.current, baseline_period: args.baseline, ...pick(args, ['season_length', 'budget']),
+      }, runtime.host({ signal, authorize: () => ({ ...policy, read, reuse }) }));
       return handle.result;
     },
   };

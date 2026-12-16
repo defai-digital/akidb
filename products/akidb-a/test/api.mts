@@ -2,7 +2,7 @@
 
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
-  startAnalysis, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
+  startAnalysis, type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
 
@@ -68,3 +68,15 @@ if (terminal.status === 'completed' || terminal.status === 'partial') {
 }
 // @ts-expect-error A diagnosis requires a baseline period.
 await startAnalysis(sales, { ...diagnosis, baseline_period: undefined }, salesHost);
+
+const discovery = {
+  goal: 'discover_anomaly', dataset: 'orders', metric: 'sales', time_dimension: 'day',
+  period: diagnosis.period, baseline_period: diagnosis.baseline_period, season_length: 7,
+} satisfies AnomalyDiscoveryRequest;
+const discovered = await (await startAnalysis(sales, discovery, salesHost)).result;
+if (discovered.status === 'completed' || discovered.status === 'partial') {
+  const observed: string | undefined = discovered.result.series?.anomalies[0]?.observed;
+  void observed;
+}
+// @ts-expect-error Observations come from the authorized catalog, not the goal.
+await startAnalysis(sales, { ...discovery, observations: [10, 99] }, salesHost);

@@ -35,7 +35,8 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
   }
   active();
   const queryPlan = { dataset: model.dataset, version: model.version, mode: 'exact', metrics: [request.metric] };
-  const initialPlan = { ...queryPlan, group_by: [], filters: [], budget: { max_rows: 1, timeout_ms: 1 } };
+  const initialPlan = { ...queryPlan, group_by: request.goal === 'discover_anomaly' ? [request.time_dimension] : [],
+    filters: [], budget: { max_rows: 1, timeout_ms: 1 } };
   const { identity } = pinnedAccess(model, request, initialPlan, initialGrant);
   const ownerRows = Math.min(10_000, initialGrant.budget.max_rows);
   const ownerTimeout = Math.min(60_000, initialGrant.budget.timeout_ms, timeout_ms);

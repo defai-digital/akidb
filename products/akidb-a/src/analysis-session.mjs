@@ -5,10 +5,11 @@ import { addAbortListener } from 'node:events';
 import { isAnalysisSessionFailure, validateAnalysisRequest, validateAnalysisSession } from './analysis-contracts.mjs';
 import { catalogPlan, requireModel } from './catalog.mjs';
 import { AnalysisError, check, fields, identifier, periodOf, positive } from './contract.mjs';
+import { runAnomalyDiscovery } from './discover-anomaly.mjs';
 import { runDiagnosis } from './diagnosis.mjs';
 import { createDiagnosisExecution } from './diagnosis-execution.mjs';
 
-const plannerVersion = 2;
+const plannerVersion = 3;
 const budgetFields = ['max_queries', 'timeout_ms', 'max_depth', 'top_k', 'max_candidate_dimensions'];
 const activeStates = new Set(['queued', 'running', 'verifying']);
 
@@ -31,16 +32,19 @@ function coverageWarning(grant, timeField, constraints, period, baseline) {
   if (coverage.start > baseline.start || coverage.end_exclusive < period.end_exclusive) return 'OUTSIDE_COVERAGE';
 }
 
-/** Start a bounded diagnosis over the immutable snapshot certified by the host. */
+/** Start a bounded analysis over the immutable snapshot certified by the host. */
 export async function startAnalysis(model, input, host) {
   const started = performance.now();
   requireModel(model);
-  fields(input, ['goal', 'dataset', 'metric', 'period', 'baseline_period', 'allowed_dimensions'],
-    ['budget', 'include_document_evidence']);
-  check(input.goal === 'diagnose_change' && input.dataset === model.dataset && identifier(input.metric));
+  const common = ['goal', 'dataset', 'metric', 'period', 'baseline_period'];
+  fields(input, common, ['allowed_dimensions', 'time_dimension', 'season_length', 'budget', 'include_document_evidence']);
+  const discovery = input.goal === 'discover_anomaly';
+  check((discovery || input.goal === 'diagnose_change') && input.dataset === model.dataset && identifier(input.metric));
+  fields(input, [...common, discovery ? 'time_dimension' : 'allowed_dimensions'],
+    ['budget', discovery ? 'season_length' : 'include_document_evidence']);
   const period = analysisPeriod(input.period);
   const baseline_period = analysisPeriod(input.baseline_period);
-  check(period.start >= baseline_period.end_exclusive);
+  check(discovery ? period.start === baseline_period.end_exclusive : period.start >= baseline_period.end_exclusive);
   check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
   check(!host.signal?.aborted, 'CANCELLED');
   const allowRatio = host.allow_ratio_contributions;
@@ -51,7 +55,7 @@ export async function startAnalysis(model, input, host) {
   if (Object.hasOwn(limits, 'timeout_ms')) check(positive(limits.timeout_ms), 'ACCESS_DENIED');
   const permit = catalogPlan(model, {
     dataset: model.dataset, version: model.version, mode: 'exact', metrics: [input.metric],
-    group_by: [], period, budget: { max_rows: 1, timeout_ms: 1 },
+    group_by: discovery ? [input.time_dimension] : [], period, budget: { max_rows: 1, timeout_ms: 1 },
   });
 
   const controller = new AbortController();
@@ -102,11 +106,16 @@ export async function startAnalysis(model, input, host) {
       budget: { ...limits, timeout_ms: Math.min(bound(limits.timeout_ms), grant.budget.timeout_ms) },
       allow_ratio_contributions: allowRatio,
     });
-    check(request.allowed_dimensions.every(name => {
-      const dimension = model.dimensions[name];
-      return dimension.relationship || dimension.column !== model.time_field;
-    }));
-    const warning = coverageWarning(grant, model.time_field, permitAccess.constraints, period, baseline_period);
+    if (!discovery) {
+      check(request.allowed_dimensions.every(name => {
+        const dimension = model.dimensions[name];
+        return dimension.relationship || dimension.column !== model.time_field;
+      }));
+    }
+    let warning = coverageWarning(grant, model.time_field, permitAccess.constraints, period, baseline_period);
+    if (discovery && !warning && request.snapshot.observed_at.slice(0, 10) < period.end_exclusive) {
+      warning = 'SNAPSHOT_BEFORE_ASSESSMENT_END';
+    }
     const maxBytes = grant.budget.max_bytes;
     arm(request.budget.timeout_ms);
     active();
@@ -120,13 +129,14 @@ export async function startAnalysis(model, input, host) {
       metric: { metric: request.metric, version: request.metric_version },
       plan_fingerprint: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
       planner_version: plannerVersion,
-      operators: [
-        { operator: 'catalog_aggregate', version: 1 },
-        { operator: request.allow_ratio_contributions ? 'symmetric_ratio_change' : 'additive_difference', version: 1 },
-      ],
+      operators: [{ operator: 'catalog_aggregate', version: 1 }, {
+        operator: discovery ? 'seasonal_mad' : request.allow_ratio_contributions ? 'symmetric_ratio_change' : 'additive_difference',
+        version: 1,
+      }],
       replay_unavailable: 'The host has not provided a retained replay source.',
     };
     const execution = createDiagnosisExecution(model, request, host, manifestId, signal, grant);
+    const analyzeGoal = discovery ? runAnomalyDiscovery : runDiagnosis;
     const usage = () => ({ ...execution.usage(), elapsed_ms: performance.now() - started });
     const record = (status, detail) => validateAnalysisSession({
       session_id: id, status, budget_usage: usage(), ...detail,
@@ -136,7 +146,7 @@ export async function startAnalysis(model, input, host) {
       try {
         active();
         state = record('running');
-        const result = await runDiagnosis(model, request, execution.execute, { coverageWarning: warning });
+        const result = await analyzeGoal(model, request, execution.execute, { coverageWarning: warning });
         active();
         state = record('verifying');
         const next = record(result.outcome === 'partial' ? 'partial' : 'completed', { result: { ...result, manifest } });

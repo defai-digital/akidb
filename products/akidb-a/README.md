@@ -111,6 +111,14 @@ eight-place total before the top-k cut. A nonpositive total denominator returns
 insufficient data. A group with missing components, a negative denominator, or
 a nonzero numerator at zero denominator makes that dimension unavailable.
 
+The `discover_anomaly` goal on the same session API profiles and assesses a
+registered metric by UTC day or month. Pass `time_dimension` and adjacent
+baseline and assessment periods. The report counts missing buckets and
+references the authorized queries behind each series assessment. Run
+`npm run example:anomaly` for a local example of a sustained daily shift with
+a missing bucket.
+[Method and limits](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#profile-and-assess-an-authorized-series)
+
 ## New in 1.1.0-rc.1
 
 | Task | Entry point |

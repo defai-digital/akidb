@@ -97,6 +97,21 @@ confirm a run. A gap breaks it. Indexes start at zero in `values`.
 Calibration depends on noise and seasonality. This rule supplies alerts
 and an estimated start, without a probability or an exact change date.
 
+### Profile and assess an authorized series
+
+The SDK `discover_anomaly` goal uses the same fixed historical detector and
+reads one registered `count`, `sum` or `ratio_of_sums` on a UTC day or month
+dimension. `baseline_period` must end at `period.start`. The complete request
+spans at most 1,000 buckets. The snapshot coverage must certify both windows
+and its observation date must reach the end of the assessment period.
+
+The catalog returns exact bucket values. The planner inserts nulls for missing
+buckets before assigning seasonal phases. Every assessed phase needs five
+valid historical readings. The planner preserves observed values as decimal
+strings and refuses values that lose precision when converted for the detector.
+The series report supplies coverage counts and evidence IDs. `top_k` bounds
+each finding list while the assessment counts cover the entire series.
+
 ## Reconcile additive change
 
 ```js
