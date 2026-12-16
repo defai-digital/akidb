@@ -262,6 +262,41 @@ test('a failed, oversized or interrupted build publishes nothing and keeps the p
   }));
 });
 
+test('a cached analytics runtime admits rollup builds and caches subsequent reads', async () => {
+  await withFixture(engine, seed, file => withWriter(engine, file, async writer => {
+    const runtime = createAnalyticsRuntime({ cache_bytes: 256 * 1024 });
+    let rollups;
+    let builds = 0;
+    const owner = runtime.host({
+      authorize(_plan, _signal, operation) {
+        const grant = { ...policy, ...everything, read: writer.execute, reuse };
+        if (operation !== 'build') return { ...grant, rollups };
+        return { ...grant, transaction(work, signal) {
+          assert.equal(runtime.health().active, 1);
+          builds++;
+          return writer.transaction(work, signal);
+        } };
+      },
+    });
+    try {
+      const request = { rollup: 'daily', budget: { max_rows: 1000, timeout_ms: 5000 } };
+      rollups = [await buildRollup(model, request, owner)];
+      assert.deepEqual(await buildRollup(model, request, owner), rollups[0]);
+      assert.equal(builds, 2);
+      assert.equal(runtime.health().cache_entries, 0);
+      const plan = { ...unbounded, group_by: ['region'], metrics: ['sales'] };
+      const first = await analyze(model, plan, owner);
+      const second = await analyze(model, plan, owner);
+      assert.equal(first.acceleration.rollup, 'daily');
+      assert.equal(first.cache, 'miss');
+      assert.equal(second.cache, 'hit');
+      assert.deepEqual(second.rows, first.rows);
+    } finally {
+      await runtime.close();
+    }
+  }));
+});
+
 test('checks are scoped to row policy, retired on change and never kept after a failure', async () => {
   const duplicate = seed + "INSERT INTO orders VALUES ('cedar',4,'A','2026-11-03',1,1,'paid',false);";
   await withFixture(engine, duplicate, file => withWriter(engine, file, async ({ execute }) => {

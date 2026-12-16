@@ -37,7 +37,9 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
     }
     active();
     const access = authorize(plan, grant);
-    runtime?.prepare(access, plan, grant, operation, catalog);
+    // Builds validate and write inside their own transaction. They still use
+    // runtime admission, while result and snapshot reuse apply to reads.
+    if (operation !== 'build') runtime?.prepare(access, plan, grant, operation, catalog);
     async function read({ sql, bindings, meaning }) {
       active();
       let raw;

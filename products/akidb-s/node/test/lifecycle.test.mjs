@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Database, AkidbSError } from '../index.js';
+import { Database, Session, AkidbSError } from '../index.js';
 import { tempDir, dbPath, expectCode } from './support.mjs';
 
 test('a closed session rejects every operation with AKIDB_S_CLOSED', async (t) => {
@@ -180,4 +180,30 @@ test('concurrent close calls all resolve without unhandled rejections', async (t
   } finally {
     process.removeListener('unhandledRejection', onUnhandled);
   }
+});
+
+test('closing the database during session setup rejects the connection', async (t) => {
+  const dir = tempDir(t);
+  const db = await Database.open(dbPath(dir, 'close-during-setup.db'));
+  const setBusyTimeout = Session.prototype.setBusyTimeout;
+  const configured = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  t.mock.method(Session.prototype, 'setBusyTimeout', async function (ms) {
+    try {
+      await setBusyTimeout.call(this, ms);
+    } finally {
+      configured.resolve();
+    }
+    await resume.promise;
+  });
+
+  const connect = db.connect({ busyTimeoutMs: 100 });
+  try {
+    await configured.promise;
+    await db.close();
+  } finally {
+    resume.resolve();
+    await db.close();
+  }
+  await assert.rejects(connect, expectCode('AKIDB_S_CLOSED'));
 });

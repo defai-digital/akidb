@@ -658,6 +658,7 @@ class Database {
         throw error;
       }
     }
+    this._ensureOpen();
     return session;
   }
 
