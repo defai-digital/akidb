@@ -75,6 +75,9 @@ jobs:
         working-directory: products/akidb-a
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Rehearse upgrade and rollback using the pinned v2.3.0 blob.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -86,8 +89,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm run test:reference
+      - run: npm run test:pack
+      - run: npm run check:upgrade
+      - run: npm run check:soak -- --seconds 15
       - run: npm run example
       - run: npm run bench
+      - run: npm run bench:dashboard -- --smoke
       - run: npm run check:scale
 
   embedded-sql:

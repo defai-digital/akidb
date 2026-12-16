@@ -9,7 +9,10 @@ while IFS= read -r -d '' path; do
     exit 1
   fi
   install -d "$staging_dir/$(dirname "$path")"
-  install -m 0644 "$path" "$staging_dir/$path"
+  case "$path" in
+    products/akidb-a/bin/akidb-a.mjs) install -m 0755 "$path" "$staging_dir/$path" ;;
+    *) install -m 0644 "$path" "$staging_dir/$path" ;;
+  esac
 done < <(git ls-files -z -- docs config contracts/fixtures/adoption CONTRIBUTING.md scripts/qa_adoption.py \
   products/akidb-r/README.md products/akidb-a products/akidb-s)
 
@@ -17,7 +20,15 @@ for required in docs/development/quickstart.md docs/development/fabric-integrati
   contracts/fixtures/adoption/documents/runbook.md CONTRIBUTING.md scripts/qa_adoption.py \
   products/akidb-r/README.md products/akidb-a/index.mjs products/akidb-a/index.d.mts products/akidb-a/package.json \
   products/akidb-a/src/contract.mjs products/akidb-a/src/run-query.mjs products/akidb-a/src/runs.mjs \
-  products/akidb-a/package-lock.json products/akidb-a/examples/agent-runs.mjs \
+  products/akidb-a/LICENSE products/akidb-a/bin/akidb-a.mjs products/akidb-a/src/local.mjs \
+  products/akidb-a/src/catalog.mjs products/akidb-a/src/catalog-query.mjs products/akidb-a/src/analysis.mjs \
+  products/akidb-a/src/runtime.mjs products/akidb-a/src/execution.mjs products/akidb-a/src/evidence.mjs \
+  products/akidb-a/src/statistics.mjs products/akidb-a/src/series.mjs \
+  products/akidb-a/src/refresh.mjs products/akidb-a/src/refresh-store.mjs \
+  products/akidb-a/catalog.d.mts products/akidb-a/runtime.d.mts products/akidb-a/statistics.d.mts \
+  products/akidb-a/refresh.d.mts products/akidb-a/evidence.d.mts products/akidb-a/scripts/verify-package.mjs \
+  products/akidb-a/package-lock.json products/akidb-a/examples/agent-runs.mjs products/akidb-a/examples/orders.mjs \
+  products/akidb-a/scripts/qualify-soak.mjs products/akidb-a/bench/soak.mjs \
   products/akidb-a/examples/platform.mjs products/akidb-s/examples/analytics_snapshot.rs \
   products/akidb-s/Cargo.toml products/akidb-s/Cargo.lock products/akidb-s/src/lib.rs \
   products/akidb-s/GA.md products/akidb-s/MACOS.md products/akidb-s/WINDOWS.md \

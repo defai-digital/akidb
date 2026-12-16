@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       sql_version: ${{ steps.identity.outputs.sql_version }}
+      analytics_version: ${{ steps.identity.outputs.analytics_version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,7 +29,9 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           python3 - <<'PY'
+          import json
           import os
+          import re
           import tomllib
           from pathlib import Path
 
@@ -38,8 +41,16 @@ jobs:
           if observed != expected:
               raise SystemExit(f"release tag {observed!r} must equal Cargo version tag {expected!r}")
           sql = tomllib.loads(Path("products/akidb-s/Cargo.toml").read_text())["package"]["version"]
+          # The three components have independent versions within a platform tag.
+          analytics = json.loads(Path("products/akidb-a/package.json").read_text())["version"]
+          lock = json.loads(Path("products/akidb-a/package-lock.json").read_text())
+          if analytics != lock["version"] or analytics != lock["packages"][""]["version"]:
+              raise SystemExit("AkiDB-A version and lockfile must agree")
+          if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?", analytics):
+              raise SystemExit("invalid AkiDB-A package version")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"sql_version={sql}", file=output)
+              print(f"analytics_version={analytics}", file=output)
           PY
           git fetch --no-tags origin main
           git merge-base --is-ancestor "${GITHUB_SHA}" origin/main
@@ -54,6 +65,53 @@ jobs:
       id-token: write
       attestations: write
     uses: ./.github/workflows/akidb-s-packages.yml
+
+  analytics:
+    name: Verify standalone AkiDB-A package
+    needs: [validate]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test and pack the SDK without publishing to a registry
+        working-directory: products/akidb-a
+        env:
+          VERSION: ${{ needs.validate.outputs.analytics_version }}
+        run: |
+          set -euo pipefail
+          # Exercise the dependency-free SDK before installing the CLI peer.
+          npm test
+          npm ci --ignore-scripts
+          npm run test:types
+          npm run test:duckdb
+          npm run test:reference
+          npm run check:upgrade
+          npm run test:pack -- --output dist
+          cd dist
+          stem="akidb-a-${VERSION}"
+          sha256sum --check SHA256SUMS
+          mv SHA256SUMS "$stem.tgz.sha256"
+          mv development.cdx.json "$stem.development.cdx.json"
+          jq --arg sha "$GITHUB_SHA" '. + {commit: $sha}' package-receipt.json > "$stem.receipt.json"
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: products/akidb-a/dist/akidb-a-*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akidb-a-${{ github.sha }}
+          path: products/akidb-a/dist/akidb-a-*
+          if-no-files-found: error
 
   build:
     name: Build (${{ matrix.target }})
@@ -187,7 +245,7 @@ jobs:
 
   release:
     name: Create Release
-    needs: [validate, build, embedded-sql]
+    needs: [validate, build, embedded-sql, analytics]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -198,8 +256,22 @@ jobs:
       - name: Check every archive before publication
         env:
           SQL_VERSION: ${{ needs.validate.outputs.sql_version }}
+          ANALYTICS_VERSION: ${{ needs.validate.outputs.analytics_version }}
         run: |
           set -euo pipefail
+          (
+            cd "akidb-a-${GITHUB_SHA}"
+            stem="akidb-a-${ANALYTICS_VERSION}"
+            sha256sum --check "$stem.tgz.sha256"
+            sha="$(sha256sum "$stem.tgz" | cut -d' ' -f1)"
+            tar -xOzf "$stem.tgz" package/package.json |
+              jq -e --arg v "$ANALYTICS_VERSION" \
+                '.name == "akidb-a" and .version == $v and .bin["akidb-a"] == "bin/akidb-a.mjs"'
+            jq -e --arg tag "$ANALYTICS_VERSION" --arg commit "$GITHUB_SHA" --arg sha "$sha" \
+              '.name == "akidb-a" and .version == $tag and .commit == $commit and .sha256 == $sha
+               and .verified and .peer_free_sdk and .installed_cli and .reproducible' "$stem.receipt.json"
+            jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$stem.development.cdx.json"
+          )
           for name in linux-amd64 macos-arm64; do
             stem="akidb-${name}-${GITHUB_SHA}"
             (cd "$stem" && sha256sum --check "$stem.tar.gz.sha256")
@@ -233,6 +305,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           SQL_VERSION: ${{ needs.validate.outputs.sql_version }}
+          ANALYTICS_VERSION: ${{ needs.validate.outputs.analytics_version }}
         run: |
           set -euo pipefail
           # Prefer GitHub auto notes (commit list) under a stable product header.
@@ -245,7 +318,7 @@ jobs:
           {
             echo "## AkiDB ${TAG}"
             echo
-            echo "AkiDB-R retrieves cited context for agents. AkiDB-A adds DuckDB rollups for AX BI. AkiDB-S embeds transactional SQL in Rust applications with Turso MVCC or SQLite WAL."
+            echo "AkiDB-R retrieves cited context for agents. AkiDB-A analyzes authorized snapshots with DuckDB. AkiDB-S embeds transactional SQL in Rust applications with Turso MVCC or SQLite WAL."
             echo
             sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s"
             assets="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
@@ -267,6 +340,13 @@ jobs:
             for platform in windows-x64 macos-arm64 linux-amd64; do
               echo "| ${platform} | [ZIP](${assets}/${sql}-${platform}.zip) · [SHA-256](${assets}/${sql}-${platform}.zip.sha256) |"
             done
+            echo
+            analytics="akidb-a-${ANALYTICS_VERSION}"
+            echo "### AkiDB-A ${ANALYTICS_VERSION}"
+            echo
+            echo "[Node.js package](${assets}/${analytics}.tgz) · [SHA-256](${assets}/${analytics}.tgz.sha256) · [Verification](${assets}/${analytics}.receipt.json) · [Development SBOM](${assets}/${analytics}.development.cdx.json)"
+            echo
+            echo "Use Node.js 24 or later. See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-a/README.md) for the optional DuckDB peer and qualification status."
             echo
             echo "### AkiDB-R platform archives"
             echo
@@ -312,5 +392,9 @@ jobs:
             akidb-*/akidb-*.tar.gz.sha256
             akidb-s-*/akidb-s-*.zip
             akidb-s-*/akidb-s-*.zip.sha256
+            akidb-a-*/akidb-a-*.tgz
+            akidb-a-*/akidb-a-*.tgz.sha256
+            akidb-a-*/akidb-a-*.receipt.json
+            akidb-a-*/akidb-a-*.development.cdx.json
           fail_on_unmatched_files: true
           make_latest: true
