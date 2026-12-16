@@ -1,0 +1,163 @@
+// Licensed under the Apache License, Version 2.0.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { analyze, profileDataset, registerDataset } from 'akidb-a';
+import { chart, common, definition, model, permit, policy, seed, tables } from './support/catalog.mjs';
+import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+
+const routes = process.env.AX_BI_ROOT ? ['direct', 'owner'] : ['direct'];
+const metrics = ['sales', 'orders', 'per_unit'];
+const empty = { orders: '0', clients: '0', sales: null, paid: null, average: null,
+  lowest: null, highest: null, per_unit: null, units: null, mean_units: null };
+const run = (read, changes = {}, overrides) => analyze(model, { ...chart, ...changes }, permit(read, overrides));
+const profile = (read, field, changes = {}) =>
+  profileDataset(model, { ...common, field, ...changes }, permit(read));
+
+// Independent single-level queries over the authorized facts. Each dimension
+// is expanded separately, so a misplaced bit or confused NULL fails parity.
+async function reference(read, mask) {
+  const region = mask & 2 ? 'NULL::VARCHAR' : 'a.region COLLATE "binary"';
+  const status = mask & 1 ? 'NULL::VARCHAR' : 'o.status COLLATE "binary"';
+  const group = [mask & 2 ? null : '1', mask & 1 ? null : '2'].filter(Boolean).join(',');
+  const sql = `SELECT ${region} AS region, ${status} AS status, '${mask}' AS grouping_id,
+      count(*)::VARCHAR AS orders, sum(o.amount)::VARCHAR AS sales,
+      count(DISTINCT o.account_id COLLATE "binary")::VARCHAR AS clients,
+      sum(CASE WHEN o.status COLLATE "binary"='paid' THEN o.amount END)::VARCHAR AS paid
+    FROM main.orders o LEFT JOIN main.accounts a
+      ON a.workspace_id COLLATE "binary" = o.workspace_id COLLATE "binary"
+      AND a.id COLLATE "binary" = o.account_id COLLATE "binary"
+    WHERE o.workspace_id COLLATE "binary" = ? AND o.visible
+      AND o.placed_at >= ?::TIMESTAMP AND o.placed_at < ?::TIMESTAMP
+    ${group && 'GROUP BY ' + group} ORDER BY 1 NULLS LAST, 2 NULLS LAST`;
+  return read(sql, ['cedar', common.period.start, common.period.end_exclusive]);
+}
+
+for (const route of routes) {
+  const engine = loadEngine(route === 'owner');
+  const open = route === 'owner' ? withOwner : withDirect;
+  const fixture = (sql, fn) => withFixture(engine, sql, file => open(engine, file, fn));
+
+  test(route + ' • exact aggregates and source versions across scoped joins, filters and UTC boundaries', () =>
+    fixture(seed, async read => {
+      const result = await run(read);
+      assert.deepEqual(result.rows, [{
+        orders: '5', clients: '4', sales: '3.00', paid: '-0.70', average: '0.75000000',
+        lowest: '-1.00', highest: '3.70', per_unit: null, units: '0', mean_units: '0.00000000',
+      }]);
+      assert.equal(result.schema.find(c => c.name === 'sales').type, 'DECIMAL(38,2)');
+      assert.equal(result.schema.find(c => c.name === 'average').rounding, 'half_even');
+      assert.equal(result.source.metrics.sales, 3);
+      assert.equal(result.source.snapshot_id, 'nov-7');
+      assert.deepEqual(result.source.relationships, {});
+      const rows = await run(read, { metrics, group_by: ['region'], grouping: 'rollup' });
+      assert.deepEqual(rows.source.relationships, { account: 2 });
+      assert.deepEqual(rows.source.dimensions, { region: 2 });
+      assert.deepEqual(rows.rows, [
+        { region: 'East', grouping_id: '0', sales: '0.20', orders: '1', per_unit: '0.10000000' },
+        { region: 'West', grouping_id: '0', sales: '3.80', orders: '2', per_unit: '3.80000000' },
+        { region: null, grouping_id: '0', sales: '-1.00', orders: '2', per_unit: '0.33333333' },
+        { region: null, grouping_id: '1', sales: '3.00', orders: '5', per_unit: null },
+      ]);
+      const filters = [
+        { dimension: 'region', op: 'eq', value: 'West' }, { dimension: 'quantity', op: 'gte', value: '1' },
+        { dimension: 'price', op: 'lt', value: '0.20' }, { dimension: 'flag', op: 'eq', value: 'true' },
+        { dimension: 'time', op: 'gte', value: '2026-11-01T00:00:00Z' },
+      ];
+      const filtered = await run(read, { filters, metrics, group_by: ['month', 'day', 'time'] });
+      assert.deepEqual(filtered.rows, [{ month: '2026-11-01', day: '2026-11-01',
+        time: '2026-11-01T00:00:00.000000Z', sales: '0.10', orders: '1', per_unit: '0.10000000' }]);
+      assert.equal(JSON.stringify(filtered).includes('West'), false);
+      const query = { ...chart, filters: [{ dimension: 'status', op: 'eq', value: "' OR true --" }] };
+      assert.deepEqual((await run(read, query)).rows, [empty]);
+      assert.deepEqual((await run(read, { ...query, group_by: ['month'] })).rows, []);
+      assert.deepEqual((await run(read, { ...query, group_by: ['month'], grouping: 'cube' })).rows,
+        [{ ...empty, month: null, grouping_id: '1' }]);
+      await assert.rejects(run(read, { group_by: ['region'], budget: { ...chart.budget, max_rows: 2 } }),
+        { code: 'LIMIT_EXCEEDED' });
+    }));
+
+  test(route + ' • detail, rollup and cube match independent binary SQL groups at every level', () =>
+    fixture(seed, async read => {
+      for (const [grouping, levels] of [['rollup', [0, 1, 3]], ['cube', [0, 1, 2, 3]]]) {
+        const rows = [];
+        for (const level of levels) rows.push(...await reference(read, level));
+        const result = await run(read, { group_by: ['region', 'status'],
+          metrics: ['orders', 'sales', 'clients', 'paid'], grouping });
+        assert.deepEqual(result.rows, rows);
+        assert.equal(result.groups_evaluated, rows.length);
+      }
+    }));
+
+  test(route + ' • exact distributions, missing values, discrete quantiles and insufficient data', () =>
+    fixture(seed, async read => {
+      const result = await profile(read, 'price');
+      assert.deepEqual(result.profile, { field: 'price', sampled: false, row_count: '5', missing: '1',
+        distinct: '4', range: { min: '-1.00', max: '3.70' },
+        quantiles: { method: 'nearest_rank', p25: '-1.00', p50: '0.10', p75: '0.20' } });
+      const region = await profile(read, 'region');
+      assert.deepEqual(region.rows, [{ value: 'West', frequency: '2' }, { value: null, frequency: '2' },
+        { value: 'East', frequency: '1' }]);
+      assert.equal(region.profile.quantiles, null);
+      assert.equal((await profile(read, 'time')).profile.range.max, '2026-11-30T23:59:59.999999Z');
+      assert.equal((await profile(read, 'day')).profile.quantiles.p50, '2026-11-15');
+      assert.deepEqual((await profile(read, 'flag')).rows, [{ value: 'true', frequency: '5' }]);
+      const missing = await profile(read, 'price', { filters: [{ dimension: 'price', op: 'is_null' }] });
+      assert.deepEqual(missing.rows, [{ value: null, frequency: '1' }]);
+      assert.deepEqual(missing.warnings, ['ALL_MISSING']);
+      assert.equal(missing.profile.range, null);
+      const none = await profile(read, 'price',
+        { filters: [{ dimension: 'price', op: 'gt', value: '123.00' }] });
+      assert.deepEqual(none.rows, []);
+      assert.equal(none.profile.quantiles, null);
+      assert.deepEqual(none.warnings, ['EMPTY_POPULATION']);
+      await assert.rejects(profile(read, 'price', { budget: { ...chart.budget, max_rows: 4 } }),
+        { code: 'LIMIT_EXCEEDED' });
+    }));
+
+  test(route + ' • large integer sums, half-even fractions, exact top K including ties and NULLs', () =>
+    fixture(tables + `INSERT INTO orders VALUES
+      ('cedar',1,'a','2026-11-01',1.00,9007199254740993,'paid',true),
+      ('cedar',2,'b','2026-11-01',2.00,9007199254740993,'paid',true),
+      ('cedar',3,'c','2026-11-01',1.00,200000000,'paid',true),
+      ('cedar',4,'d','2026-11-01',3.00,-200000000,'paid',true),
+      ('cedar',5,'e','2026-11-01',-1.00,-200000000,'paid',true),
+      ('cedar',6,'f','2026-11-01',NULL,NULL,'paid',true);`, async read => {
+      const filtered = { filters: [{ dimension: 'account', op: 'lte', value: 'b' }] };
+      const result = await run(read, { ...filtered, metrics: ['units', 'mean_units'] });
+      assert.deepEqual(result.rows, [{ units: '18014398509481986', mean_units: '9007199254740993.00000000' }]);
+      const by = { group_by: ['account'], metrics: ['per_unit'] };
+      assert.deepEqual((await run(read, by)).rows.map(row => row.per_unit),
+        ['0.00000000', '0.00000000', '0.00000000', '-0.00000002', '0.00000000', null]);
+      const top = { ...by, top_k: { metric: 'per_unit', limit: 5 }, budget: { ...chart.budget, max_rows: 5 } };
+      const best = await run(read, top);
+      assert.equal(best.groups_evaluated, 6);
+      assert.deepEqual(best.rows.map(row => row.account), ['c', 'e', 'b', 'a', 'd']);
+      await assert.rejects(run(read, top, { budget: { ...policy.budget, max_rows: 5 } }),
+        { code: 'LIMIT_EXCEEDED' });
+      const first = await run(read, { ...top, metrics: ['units'], top_k: { metric: 'units', limit: 1 } });
+      assert.deepEqual(first.rows, [{ account: 'a', units: '9007199254740993' }]);
+    }));
+}
+
+test('validates physical types, visible grain and join cardinality even if filters would hide the defect', async () => {
+  const engine = loadEngine();
+  const input = { ...chart, group_by: ['region'], filters: [{ dimension: 'region', op: 'eq', value: 'East' }] };
+  for (const [sql, code] of [
+    ["INSERT INTO accounts VALUES ('cedar','A','West')", 'INVALID_RELATIONSHIP'],
+    ["INSERT INTO accounts VALUES ('cedar',NULL,'Nowhere')", 'INVALID_SOURCE'],
+    ["INSERT INTO orders VALUES ('cedar',3,'A','2026-12-01',1,1,'paid',true)", 'INVALID_GRAIN'],
+    ["UPDATE orders SET placed_at='infinity' WHERE order_id=4", 'INVALID_SOURCE'],
+    ["UPDATE orders SET order_id=NULL WHERE order_id=4", 'INVALID_SOURCE'],
+    ['DELETE FROM orders; ALTER TABLE orders ALTER amount TYPE DECIMAL(24,3)', 'INVALID_SOURCE'],
+  ]) {
+    await withFixture(engine, seed + sql, file => withDirect(engine, file, async read => {
+      await assert.rejects(run(read, input), { code });
+    }));
+  }
+  const def = structuredClone(definition);
+  def.relationships.account.cardinality = 'one_to_one';
+  const one = registerDataset(def);
+  await withFixture(engine, seed, file => withDirect(engine, file, read =>
+    assert.rejects(analyze(one, input, permit(read, { dataset: one })), { code: 'INVALID_RELATIONSHIP' })));
+});

@@ -1,5 +1,11 @@
 // Licensed under the Apache License, Version 2.0.
 
+export { createAnalyticsRuntime } from './src/runtime.mjs';
+export { registerDataset } from './src/catalog.mjs';
+export { analyze, profileDataset } from './src/analysis.mjs';
+export { verifyRunEvidence } from './src/evidence.mjs';
+export { comparePeriods, detectAnomalies, explainChange, correlate, compareGroups } from './src/statistics.mjs';
+export { openRunMaterialization } from './src/refresh.mjs';
 export { agentRuns, AnalysisError } from './src/contract.mjs';
 export { analyzeRuns, profileRuns } from './src/runs.mjs';
 

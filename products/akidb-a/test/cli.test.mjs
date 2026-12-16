@@ -1,0 +1,186 @@
+// Licensed under the Apache License, Version 2.0.
+
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { analyze } from 'akidb-a';
+import { chart, common, definition, model, permit, policy, seed } from './support/catalog.mjs';
+import { loadEngine, withDirect, withFixture } from './support/duckdb.mjs';
+import metadata from '../package.json' with { type: 'json' };
+
+const executable = fileURLToPath(new URL('../bin/akidb-a.mjs', import.meta.url));
+const engine = loadEngine();
+
+function invoke(args, input = '') {
+  const response = spawnSync(process.execPath, [executable, ...args], {
+    input: typeof input === 'string' || Buffer.isBuffer(input) ? input : JSON.stringify(input),
+    encoding: 'utf8', timeout: 20_000,
+  });
+  assert.ifError(response.error);
+  return response;
+}
+
+function reject(args, request, error) {
+  const result = invoke(args, request);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.deepEqual(JSON.parse(result.stderr), { error });
+}
+
+const hash = async path => createHash('sha256').update(await readFile(path)).digest('hex');
+
+test('runner returns version and named error codes without local paths', () => {
+  assert.equal(invoke(['--version']).stdout.trim(), metadata.version);
+  assert.match(invoke(['--help']).stdout, /analyze\|profile/);
+  reject([], {}, 'INVALID_REQUEST');
+  reject(['--sql', 'SELECT 1'], {}, 'INVALID_REQUEST');
+  reject(['analyze', '--policy', 'nonexistent-policy', '--database', 'not-a-source'], {}, 'INVALID_POLICY');
+});
+
+test('operator-selected snapshot and policy are read-only, bounded and isolated from agent JSON', () =>
+  withFixture(engine, seed, async file => {
+    const directory = dirname(file);
+    const policyFile = join(directory, '授權 policy.json');
+    const config = { ...policy, model: definition };
+    const args = ['--policy', policyFile, '--database', file];
+    const analyze = ['analyze', ...args];
+    const profile = ['profile', ...args];
+    await writeFile(policyFile, JSON.stringify(config));
+    const before = await hash(file);
+    const run = invoke(analyze, { ...chart, group_by: ['region'], grouping: 'rollup' });
+    assert.equal(run.status, 0, run.stderr);
+    const result = JSON.parse(run.stdout);
+    assert.equal(result.rows.at(-1).sales, '3.00');
+    assert.equal(result.rows.at(-1).clients, '4');
+    assert.equal(result.source.snapshot_id, config.snapshot.id);
+    assert.doesNotMatch(run.stdout, /cedar|private|授權/);
+    const describe = { ...common, field: 'price' };
+    assert.equal(JSON.parse(invoke(profile, describe).stdout).profile.quantiles.p50, '0.10');
+    for (const bad of [Buffer.from([0xfe]), '{', '[]', { ...chart, workspace_id: 'private' },
+      { ...chart, database: 'other.duckdb' }, { ...chart, sql: 'SELECT 1' }]) {
+      reject(analyze, bad, 'INVALID_REQUEST');
+    }
+    reject(analyze, ' '.repeat(65_537), 'LIMIT_EXCEEDED');
+    reject(analyze, { ...chart, version: 1 }, 'VERSION_MISMATCH');
+    await writeFile(policyFile, JSON.stringify({ ...config, profiles: [], metrics: ['sales'] }));
+    reject(analyze, chart, 'ACCESS_DENIED');
+    reject(profile, describe, 'ACCESS_DENIED');
+    await writeFile(policyFile, JSON.stringify({ ...config, read: 'bad' }));
+    reject(analyze, chart, 'INVALID_POLICY');
+    await writeFile(policyFile, JSON.stringify({ ...config, budget: { ...config.budget, max_bytes: 20 } }));
+    reject(analyze, chart, 'LIMIT_EXCEEDED');
+    await writeFile(policyFile, JSON.stringify(config));
+    reject(['analyze', '--policy', policyFile, '--database', join(directory, 'absent')], chart, 'INVALID_SOURCE');
+    assert.equal(await hash(file), before);
+    assert.deepEqual((await readdir(directory)).sort(), ['chart.duckdb', '授權 policy.json'].sort());
+  }));
+
+test('the local owner refuses writes, external reads and configuration changes and drains in-flight work', () =>
+  withFixture(engine, seed, async file => {
+    const before = await hash(file);
+    // The database and its own journal files are on DuckDB's allowed paths.
+    const other = join(dirname(file), 'unapproved.csv');
+    await writeFile(other, 'id,name\n1,example\n');
+    await withDirect(engine, file, async read => {
+      for (const sql of ['DELETE FROM orders', 'SET enable_external_access=true',
+        'SET threads=16', 'SET memory_limit=\'1GB\'', 'SET temp_directory=\'tmp\'']) {
+        await assert.rejects(read(sql, []));
+      }
+      await assert.rejects(read('SELECT * FROM read_blob(?)', [other]), /Permission Error/);
+      await assert.rejects(read('SELECT * FROM read_csv_auto(?)', [other]), /Permission Error/);
+      const started = read('SELECT count(*) AS n FROM orders', []);
+      assert.throws(() => read('SELECT 1', []), { code: 'OWNER_BUSY' });
+      assert.equal((await started)[0].n, 10n);
+      const abort = new AbortController();
+      const pending = read('SELECT sum(sqrt(i)) FROM range(10000000) t(i)', [], abort.signal);
+      abort.abort();
+      await assert.rejects(pending);
+    });
+    assert.equal(await hash(file), before);
+  }));
+
+test('an abort during row conversion discards the SDK response and drains before closing', async () => {
+  for (const phase of ['before', 'running', 'converting']) {
+    const controller = new AbortController();
+    const release = Promise.withResolvers();
+    const started = Promise.withResolvers();
+    const events = [];
+    const nativeResult = {
+      async getRowObjects() {
+        if (phase === 'converting') {
+          started.resolve();
+          await release.promise;
+        }
+        return [{ valid_source: true, valid_grain: true, valid_relationships: true,
+          output_rows: 1n, level_id: 0n, m0_0: '1' }];
+      },
+      closeSync: () => events.push('result'),
+    };
+    const connection = {
+      async run() {
+        events.push('run');
+        if (phase === 'running') {
+          started.resolve();
+          await release.promise;
+        }
+        return nativeResult;
+      },
+      interrupt: () => events.push('interrupt'),
+      closeSync: () => events.push('connection'),
+    };
+    const db = { connect: async () => connection, closeSync: () => events.push('database') };
+    const api = { DuckDBInstance: { create: async () => db } };
+    if (phase === 'before') controller.abort();
+    const work = withDirect({ api }, 'approved', read =>
+      analyze(model, { ...chart, metrics: ['orders'] }, { ...permit(read), signal: controller.signal }));
+    if (phase !== 'before') {
+      await started.promise;
+      controller.abort();
+      await new Promise(resolve => setImmediate(resolve));
+      assert.deepEqual(events, ['run', 'interrupt']);
+      release.resolve();
+    }
+    await assert.rejects(work, { code: 'CANCELLED' });
+    assert.deepEqual(events, phase === 'before' ? ['connection', 'database'] :
+      ['run', 'interrupt', 'result', 'connection', 'database']);
+  }
+});
+
+test('real short receipt passes inspection but cannot satisfy the duration gate, even relabeled', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'akidb-a-soak-'));
+  try {
+    const driver = fileURLToPath(new URL('../bench/soak.mjs', import.meta.url));
+    const verifier = fileURLToPath(new URL('../scripts/qualify-soak.mjs', import.meta.url));
+    const trial = spawnSync(process.execPath, [driver, '--seconds', '2'], { encoding: 'utf8', timeout: 30_000 });
+    assert.equal(trial.status, 0, trial.stderr);
+    const path = join(directory, 'receipt.json');
+    const verify = (...args) => spawnSync(process.execPath, [verifier, ...args], { encoding: 'utf8' });
+    await writeFile(path, trial.stdout);
+    const inspection = verify('--inspect', path);
+    assert.equal(inspection.status, 0, inspection.stderr);
+    assert.equal(JSON.parse(inspection.stdout).platform_durations_verified, false);
+    assert.equal(verify(path).status, 1);
+    assert.equal(verify(path, path, path).status, 1);
+    for (const edit of [
+      r => { r.completed_24h = true; r.mode = 'candidate-24h'; r.requested_ms = 86_400_000; },
+      r => { r.after.sdk_sha256 = 'unrelated'; },
+      r => { r.runtime.failed++; },
+      r => { r.counts.rebuild_comparisons--; },
+      r => { r.max_wave_gap_ms = 30_000; },
+    ]) {
+      const report = JSON.parse(trial.stdout);
+      edit(report);
+      await writeFile(path, JSON.stringify(report));
+      const denied = verify('--inspect', path);
+      assert.equal(denied.status, 1);
+      assert.equal(JSON.parse(denied.stderr).error, 'SOAK_VERIFICATION_FAILED');
+    }
+  } finally {
+    await rm(directory, { recursive: true, maxRetries: 3 });
+  }
+});

@@ -1,0 +1,253 @@
+// Licensed under the Apache License, Version 2.0.
+
+import { check, date, fields, items, positive } from './contract.mjs';
+
+// The operators consume small, authorized results, never arbitrary relations.
+// Reject sparse arrays and accessors even when called directly from JS.
+export function list(input, limit = 10_000) {
+  return items(input, limit, 'LIMIT_EXCEEDED');
+}
+
+export function numeric(value) {
+  check(value === null || (Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER));
+  return value;
+}
+
+export function finite(number) {
+  check(Number.isFinite(number), 'INVALID_RESULT');
+  return number === 0 ? 0 : number;
+}
+
+// Accumulate nonoverlapping partial sums, smallest first. A single correction
+// term loses the last small reading when larger errors also cancel each other.
+export function sum(values) {
+  const parts = [];
+  for (let value of values) {
+    let used = 0;
+    for (let part of parts) {
+      if (Math.abs(value) < Math.abs(part)) [value, part] = [part, value];
+      const combined = value + part;
+      const error = part - (combined - value);
+      if (error) parts[used++] = error;
+      value = combined;
+    }
+    parts.length = used;
+    if (value) parts.push(value);
+  }
+  let total = parts.pop() ?? 0;
+  while (parts.length) {
+    const part = parts.pop();
+    const rounded = total + part;
+    const error = part - (rounded - total);
+    total = rounded;
+    if (!error) continue;
+    // At a midpoint a smaller term in the same direction breaks the tie.
+    if (parts.length && Math.sign(parts.at(-1)) === Math.sign(error)) {
+      const neighbor = total + 2 * error;
+      if (neighbor - total === 2 * error) total = neighbor;
+    }
+    break;
+  }
+  return finite(total);
+}
+
+function calendar(timezone) {
+  check(typeof timezone === 'string' && timezone.length <= 80 &&
+    /^(UTC|[A-Za-z_]+\/[A-Za-z_0-9+/-]+)$/.test(timezone));
+  let formatter;
+  try {
+    // Some ICU releases omit era for the ISO calendar even when requested.
+    // Gregorian civil fields preserve the era at the lower year boundary.
+    formatter = new Intl.DateTimeFormat('en-US-u-ca-gregory-nu-latn', {
+      timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit', era: 'short',
+    });
+  } catch {
+    check(false);
+  }
+  const era = formatter.formatToParts(0).find(part => part.type === 'era')?.value;
+  check(era);
+  return ms => {
+    const parts = Object.fromEntries(formatter.formatToParts(ms).map(({ type, value }) => [type, value]));
+    check(parts.era === era && parts.year.length <= 4);
+    return `${parts.year.padStart(4, '0')}-${parts.month}-${parts.day}`;
+  };
+}
+
+function instant(at) {
+  check(typeof at === 'string' && at.length <= 35);
+  const match = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.(\d{1,9}))?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(at);
+  check(match && date(match[1]) && !at.endsWith('-00:00'));
+  const ms = Date.parse(at);
+  check(Number.isFinite(ms));
+  // Distinct sub-millisecond observations can share the same JS Date.
+  const tail = (match[2] ?? '').padEnd(9, '0').slice(3);
+  return { ms, key: ms + '/' + tail };
+}
+
+// Iterate civil labels. A day in the requested zone can have 23 or 25 hours.
+const civilDay = label => Date.parse(label + 'T00:00:00Z') / 86400000;
+const civilMonth = label => Number(label.slice(0, 4)) * 12 + Number(label.slice(5, 7)) - 1;
+
+function dayLabel(index) {
+  return new Date(index * 86400000).toISOString().slice(0, 10);
+}
+
+function monthLabel(index) {
+  return String(Math.floor(index / 12)).padStart(4, '0') + '-' + String(index % 12 + 1).padStart(2, '0') + '-01';
+}
+
+/** Compare calendar buckets and compute trailing averages over complete windows. */
+export function comparePeriods(input) {
+  fields(input, ['start', 'end_exclusive', 'timezone', 'bucket', 'aggregation', 'observations'],
+    ['lag', 'window', 'duplicates']);
+  const { start, end_exclusive, timezone, bucket, aggregation, observations,
+    lag = 1, window = 3, duplicates = 'reject' } = { ...input };
+  check(date(start) && date(end_exclusive) && start < end_exclusive);
+  check(bucket === 'day' || (bucket === 'month' && start.endsWith('-01') && end_exclusive.endsWith('-01')));
+  check(['sum', 'mean', 'ratio_of_sums'].includes(aggregation));
+  check(duplicates === 'reject' || duplicates === 'include');
+  check(lag === 'year' || (positive(lag) && lag <= 10_000));
+  check(positive(window) && window <= 366);
+  const localDate = calendar(timezone);
+  const index = bucket === 'day' ? civilDay : civilMonth;
+  const label = bucket === 'day' ? dayLabel : monthLabel;
+  const first = index(start);
+  const count = index(end_exclusive) - first;
+  check(count <= 10_000, 'LIMIT_EXCEEDED');
+  const buckets = Array.from({ length: count }, () => ({ values: [], weights: [], missing: 0 }));
+  const ratio = aggregation === 'ratio_of_sums';
+  const keys = new Set();
+  let repeated = 0;
+  let missing = 0;
+  for (const row of list(observations)) {
+    fields(row, ratio ? ['at', 'numerator', 'denominator'] : ['at', 'value']);
+    const { ms, key } = instant(row.at);
+    const group = buckets[index(localDate(ms)) - first];
+    check(group);
+    if (keys.has(key)) {
+      check(duplicates === 'include');
+      repeated++;
+    }
+    keys.add(key);
+    const value = numeric(ratio ? row.numerator : row.value);
+    const weight = ratio ? numeric(row.denominator) : 1;
+    if (value === null || weight === null) {
+      group.missing++;
+      missing++;
+      continue;
+    }
+    group.values.push(value);
+    group.weights.push(weight);
+  }
+
+  const warnings = new Set();
+  if (missing) warnings.add('MISSING_OBSERVATIONS');
+  if (repeated) warnings.add('REPEATED_INSTANTS_INCLUDED');
+  const rows = [];
+  const numerators = [];
+  const denominators = [];
+  let available = 0;
+  for (const [i, group] of buckets.entries()) {
+    const period = label(first + i);
+    const n = group.values.length;
+    const numerator = sum(group.values);
+    const denominator = aggregation === 'sum' ? 1 : sum(group.weights);
+    if (!n) warnings.add('MISSING_PERIODS');
+    if (n && !denominator) warnings.add('ZERO_DENOMINATOR');
+    const value = n && denominator ? finite(numerator / denominator) : null;
+    let offset;
+    if (lag === 'year') {
+      const prior = String(Number(period.slice(0, 4)) - 1).padStart(4, '0') + period.slice(4);
+      offset = date(prior) ? index(prior) - first : -1;
+    } else offset = i - lag;
+    const previous = rows[offset]?.value ?? null;
+    const difference = value === null || previous === null ? null : finite(value - previous);
+    if (difference !== null && previous === 0) warnings.add('ZERO_BASELINE');
+    const relative_change = difference === null || previous === 0 ? null : finite(difference / previous);
+
+    // Ratios combine the unrounded totals. Other windows weight each bucket equally.
+    available = value === null ? 0 : available + 1;
+    numerators.push(ratio ? numerator : value);
+    denominators.push(ratio ? denominator : 1);
+    let moving_average = null;
+    if (available >= window) {
+      const weight = sum(denominators.slice(-window));
+      if (weight) moving_average = finite(sum(numerators.slice(-window)) / weight);
+      else warnings.add('ZERO_DENOMINATOR');
+    }
+    rows.push({ period, n, missing: group.missing, value, previous, difference, relative_change, moving_average });
+  }
+  return { version: 1, method: 'calendar_periods', start, end_exclusive, timezone, bucket, aggregation,
+    lag, window, duplicates, repeated, missing, n: observations.length - missing, rows, warnings: [...warnings] };
+}
+
+function median(values) {
+  values.sort((a, b) => a - b);
+  const middle = Math.floor(values.length / 2);
+  if (values.length % 2) return values[middle];
+  const pair = values[middle - 1] + values[middle];
+  const center = pair / 2;
+  check(center * 2 === pair, 'INVALID_RESULT');
+  return center;
+}
+
+/** Compare a series with disjoint, fixed seasonal reference observations. */
+export function detectAnomalies(input) {
+  fields(input, ['baseline', 'values'], [
+    'season_length', 'threshold', 'shift_threshold', 'change_window', 'minimum_deviation',
+  ]);
+  const { season_length = 1, threshold = 3.5, shift_threshold = 2,
+    change_window = 3, minimum_deviation = 0 } = { ...input };
+  check(positive(season_length) && season_length <= 366);
+  check(positive(change_window) && change_window >= 2 && change_window <= 366);
+  check(Number.isFinite(threshold) && threshold > 0 && Number.isFinite(shift_threshold) && shift_threshold > 0);
+  check(Number.isFinite(minimum_deviation) && minimum_deviation >= 0);
+  const baseline = list(input.baseline).map(numeric);
+  const values = list(input.values).map(numeric);
+  const samples = Array.from({ length: season_length }, () => []);
+  for (const [i, value] of baseline.entries()) {
+    if (value !== null) samples[i % season_length].push(value);
+  }
+  const warnings = new Set();
+  const phases = samples.map((sample, phase) => {
+    const n = sample.length;
+    if (n < 5) {
+      warnings.add('INSUFFICIENT_BASELINE');
+      return { phase, n, median: null, mad: null };
+    }
+    const center = median(sample);
+    const mad = median(sample.map(x => Math.abs(x - center)));
+    if (!mad) warnings.add('ZERO_MAD');
+    return { phase, n, median: center, mad };
+  });
+  const anomalies = [];
+  const changes = [];
+  let run = 0;
+  let side = null;
+  let assessed = 0;
+  for (const [index, value] of values.entries()) {
+    const { phase, median, mad } = phases[(baseline.length + index) % season_length];
+    if (value === null || median === null) {
+      run = 0;
+      continue;
+    }
+    assessed++;
+    const delta = value - median;
+    const direction = delta > 0 ? 'up' : 'down';
+    const factor = 0.6744897501960817;
+    const score = mad ? finite(Math.abs(delta) < 2 ** -1022
+      ? delta / mad * factor : factor * delta / mad) : null;
+    const exceeds = limit => Math.abs(delta) > minimum_deviation && (!mad || Math.abs(score) > limit);
+    if (exceeds(threshold)) anomalies.push({ index, phase, direction, score });
+    run = exceeds(shift_threshold) ? (side === direction ? run + 1 : 1) : 0;
+    side = direction;
+    if (run === change_window) changes.push({ start: index - run + 1, confirmed_at: index, direction });
+  }
+  const missing = values.filter(x => x === null).length;
+  const baseline_missing = baseline.filter(x => x === null).length;
+  if (missing || baseline_missing) warnings.add('MISSING_OBSERVATIONS');
+  if (!assessed) warnings.add('NO_ASSESSABLE_OBSERVATIONS');
+  return { version: 1, method: 'seasonal_mad', season_length, threshold, shift_threshold, change_window,
+    minimum_deviation, phases, baseline_missing, missing, n: values.length - missing,
+    assessed, anomalies, changes, warnings: [...warnings] };
+}

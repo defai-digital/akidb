@@ -12,7 +12,7 @@ export function check(condition, code = 'INVALID_REQUEST') {
   if (!condition) throw new AnalysisError(code);
 }
 
-function freeze(value) {
+export function freeze(value) {
   if (typeof value !== 'object' || value === null) return value;
   for (const child of Object.values(value)) freeze(child);
   return Object.freeze(value);
@@ -51,7 +51,7 @@ export const agentRuns = freeze({
 
 // Accept data from a JSON request. Copy known fields before calling any
 // asynchronous host code, so subsequent changes cannot alter the approved plan.
-function fields(value, required, optional = []) {
+export function fields(value, required, optional = []) {
   check(value && typeof value === 'object' &&
     [Object.prototype, null].includes(Object.getPrototypeOf(value)));
   for (const key of Reflect.ownKeys(value)) {
@@ -61,11 +61,22 @@ function fields(value, required, optional = []) {
   check(required.every(key => Object.hasOwn(value, key)));
 }
 
-function names(input, allowed, error) {
-  check(Array.isArray(input) && input.length <= allowed.length);
+export function items(input, limit, error = 'INVALID_REQUEST', invalidItem = 'INVALID_REQUEST') {
+  check(Array.isArray(input));
+  check(input.length <= limit, error);
   const copy = [];
   for (let i = 0; i < input.length; i++) {
-    const item = Object.getOwnPropertyDescriptor(input, i)?.value;
+    const descriptor = Object.getOwnPropertyDescriptor(input, i);
+    check(descriptor && Object.hasOwn(descriptor, 'value'), invalidItem);
+    copy.push(descriptor.value);
+  }
+  check(Reflect.ownKeys(input).length === input.length + 1);
+  return copy;
+}
+
+export function names(input, allowed, error) {
+  const copy = [];
+  for (const item of items(input, allowed.length, 'INVALID_REQUEST', error)) {
     check(allowed.includes(item), error);
     check(!copy.includes(item));
     copy.push(item);
@@ -73,14 +84,14 @@ function names(input, allowed, error) {
   return copy;
 }
 
-function date(value) {
+export function date(value) {
   if (typeof value !== 'string' || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value) ||
       value.startsWith('0000')) return false;
   const time = Date.parse(value + 'T00:00:00Z');
   return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
-const positive = n => Number.isSafeInteger(n) && n > 0;
+export const positive = n => Number.isSafeInteger(n) && n > 0;
 
 export function validate(input) {
   fields(input, ['dataset', 'metrics', 'group_by', 'period', 'mode', 'budget'], ['rollup']);
@@ -91,17 +102,26 @@ export function validate(input) {
   const rollup = Object.hasOwn(input, 'rollup') ? input.rollup : false;
   check(typeof rollup === 'boolean' && (!rollup || group_by.length > 0));
 
-  fields(input.period, ['start', 'end_exclusive', 'timezone']);
-  const { start, end_exclusive, timezone } = input.period;
-  check(date(start) && date(end_exclusive) && start < end_exclusive && timezone === 'UTC');
-  fields(input.budget, ['max_rows', 'timeout_ms']);
-  const { max_rows, timeout_ms } = input.budget;
-  check(positive(max_rows) && positive(timeout_ms));
-  check(max_rows <= 10_000 && timeout_ms <= 60_000, 'LIMIT_EXCEEDED');
+  const period = periodOf(input.period);
   return freeze({
     dataset: input.dataset, metrics, group_by, rollup, mode: input.mode,
-    period: { start, end_exclusive, timezone }, budget: { max_rows, timeout_ms },
+    period, budget: requestBudget(input.budget),
   });
+}
+
+export function periodOf(input) {
+  fields(input, ['start', 'end_exclusive', 'timezone']);
+  const { start, end_exclusive, timezone } = input;
+  check(date(start) && date(end_exclusive) && start < end_exclusive && timezone === 'UTC');
+  return { start, end_exclusive, timezone };
+}
+
+export function requestBudget(input) {
+  fields(input, ['max_rows', 'timeout_ms']);
+  const { max_rows, timeout_ms } = input;
+  check(positive(max_rows) && positive(timeout_ms));
+  check(max_rows <= 10_000 && timeout_ms <= 60_000, 'LIMIT_EXCEEDED');
+  return { max_rows, timeout_ms };
 }
 
 export function profilePlan(input) {
@@ -112,7 +132,7 @@ export function profilePlan(input) {
   });
 }
 
-function identifier(text) {
+export function identifier(text) {
   return typeof text === 'string' && text.length > 0 && text.length <= 1024 &&
     !text.includes('\0') && Buffer.from(text).toString() === text;
 }
@@ -131,8 +151,7 @@ export function permit(plan, grant) {
   const { id, cutoff_revision, observed_at } = snapshot;
   check(identifier(id) && typeof cutoff_revision === 'bigint' && cutoff_revision >= 0n &&
     cutoff_revision <= 9223372036854775807n, 'INVALID_SOURCE');
-  check(typeof observed_at === 'string' && /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?Z$/.test(observed_at) &&
-    date(observed_at.slice(0, 10)), 'INVALID_SOURCE');
+  checkObservation(observed_at);
   const partitions = grant.run_partitions ?? 1;
   check(positive(partitions) && partitions <= 64, 'LIMIT_EXCEEDED');
   return {
@@ -141,4 +160,9 @@ export function permit(plan, grant) {
     source: { dataset: agentRuns.dataset, version: agentRuns.version,
       snapshot_id: id, cutoff_revision: String(cutoff_revision), observed_at, complete: true },
   };
+}
+
+export function checkObservation(observed_at) {
+  check(typeof observed_at === 'string' && /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?Z$/.test(observed_at) &&
+    date(observed_at.slice(0, 10)), 'INVALID_SOURCE');
 }

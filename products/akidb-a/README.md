@@ -1,17 +1,21 @@
 # AkiDB-A
 
-**Agentic Analytics Engine** · Node.js and TypeScript over upstream DuckDB
+**Agentic Analytics Engine** · Node.js 24+ and TypeScript over DuckDB
+
+Ask for a named metric over an authorized snapshot, inspect the definition
+and reproduce the result. Agents submit structured requests. The application
+chooses the source, permission policy and resource limits.
 
 | Version | API |
 | --- | --- |
 | AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
-| This checkout · 0.2.0-dev.1 | Adds `agentRuns`, `analyzeRuns` and `profileRuns` for versioned run metrics over an authorized snapshot. The API is under development. |
+| This checkout · **1.0.0-rc.1** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-rc.md). |
 
-An application supplies the DuckDB executor and authorizes each read. The
-first AX BI comparison uses a temporary chart fixture and its managed Arrow
-read path. Production charts still use their existing queries.
+The candidate keeps the original count API. The SDK accepts a host-supplied
+executor. The CLI opens a local DuckDB snapshot read-only. Production AX BI
+charts still use their existing queries.
 
-## Try the development version
+## Try the release candidate
 
 From the repository root with Node.js 24 or later, run the
 [local example](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/examples/agent-runs.mjs)
@@ -32,6 +36,37 @@ The combined rate is **20%**. The SDK sums the counts before rounding.
   {"model_id":null,"grouping_id":"1","success_rate":"0.20000000","run_count":"10"}
 ]
 ```
+
+## Run a local analysis
+
+From `products/akidb-a` after installing the locked dependencies, use a new
+directory for the example. The operator chooses both file paths. The request
+on stdin cannot change the file, workspace or row policy.
+
+```sh
+node examples/orders.mjs orders-demo
+node bin/akidb-a.mjs analyze --database orders-demo/sales.duckdb --policy orders-demo/policy.json < orders-demo/analyze.json
+node bin/akidb-a.mjs profile --database orders-demo/sales.duckdb --policy orders-demo/policy.json < orders-demo/profile.json
+```
+
+Expect **USD 90.10 across three paid orders**, including one without a
+country. The policy excludes a void order and another workspace. See the
+[catalog and CLI guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-catalog.md)
+for the query format, Windows commands, limits, errors and an application host.
+
+| Task | SDK entry points |
+| --- | --- |
+| Declare grain, types, metrics, joins and time buckets | `registerDataset` |
+| Group, rank, roll up, build a cube or inspect a distribution | `analyze`, `profileDataset` |
+| Resolve run histories before counting outcomes | `agentRuns`, `analyzeRuns`, `profileRuns` |
+| Check current permissions and the bytes behind citations | `verifyRunEvidence` |
+| [Compare periods, detect anomalies, reconcile changes and test associations](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md) | `comparePeriods`, `detectAnomalies`, `explainChange`, `correlate`, `compareGroups` |
+| [Limit concurrency and opt into scoped reuse](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md) | `createAnalyticsRuntime` |
+| [Persist, refresh and rebuild a run chart](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-refresh.md) | `openRunMaterialization` |
+
+Statistics operate on bounded, already authorized arrays. Preserve exact
+amounts and counts as strings. Statistical estimates use floating point.
+Check method, warnings and sample counts before interpreting an estimate.
 
 ## Counting agent runs
 
@@ -72,13 +107,34 @@ shows host-managed snapshots and citation checks. See the [product requirements]
 and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
 for the remaining work.
 
+## Installation
+
+Build and verify a portable package from the source checkout. Use a fresh
+output directory. The check performs two packs, installs the archive offline
+in an isolated client, checks its types and CLI, and writes a checksum,
+verification receipt and development CycloneDX inventory.
+
+```sh
+cd products/akidb-a
+npm ci --ignore-scripts
+npm run test:pack -- --output /path/to/fresh-output
+```
+
+Install the verified tarball from the consuming Node.js application.
+
+```sh
+npm install /path/to/fresh-output/akidb-a-1.0.0-rc.1.tgz
+```
+
+The SDK has no required npm runtime dependencies. For the local runner,
+also install `npm install --save-exact @duckdb/node-api@2.0.0-r.1` and run
+`npx --no-install akidb-a --help`. Use the CLI only with trusted operator
+files. The source package stays private to npm. The candidate is available
+from this checkout, independently of the v2.3.0 release.
+
 ## Usage
 
-Install the package into a Node application from this checkout:
-
-```bash
-npm install /path/to/akidb/products/akidb-a
-```
+Use the original count compiler only from trusted application code.
 
 ```js
 import { compileCountRollup } from 'akidb-a';
@@ -113,14 +169,21 @@ npm ci --ignore-scripts
 npm run test:types
 npm run test:duckdb
 npm run test:reference
+npm run test:pack
+npm run check:upgrade
+npm run check:soak -- --seconds 15
 npm run bench
+npm run bench:dashboard -- --smoke
 npm run check:scale
 ```
 
 `test:reference` needs Python 3 (standard library only) and the repository
-docs. It checks the published metric definition and examples, then compares
-992 queries and 96 profiles with independent calculations over shuffled
-run histories. Set `AX_BI_ROOT` to check both direct and managed reads.
+docs. It checks the published definitions and examples, then compares
+992 run plans, 96 run profiles, 120 catalog plans, 18 catalog profiles and
+statistical estimates to independent calculations. Set `AX_BI_ROOT` to
+check both direct and managed reads. `check:upgrade` needs the Git history
+of v2.3.0. The [soak guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-soak.md)
+distinguishes a smoke check from the 24-hour qualification on each platform.
 
 The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-counts.md)
 compares three individual queries with one combined count at three scales,

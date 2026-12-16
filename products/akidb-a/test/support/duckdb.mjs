@@ -5,12 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-// Match the AX BI chart owner's per-instance limits for direct reads.
-export const limits = {
-  threads: '2', memory_limit: '128MiB', temp_directory: '', max_temp_directory_size: '0B',
-  enable_external_access: 'false', autoload_known_extensions: 'false',
-  autoinstall_known_extensions: 'false', lock_configuration: 'true',
-};
+export { limits, withLocalRead as withDirect } from '../../src/local.mjs';
 
 export function loadEngine(axBi = false) {
   if (axBi && !process.env.AX_BI_ROOT) throw new Error('Set AX_BI_ROOT to a built AX BI checkout');
@@ -45,34 +40,6 @@ export async function withFixture({ api }, initialize, run) {
     return await run(path);
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 3 });
-  }
-}
-
-export async function withDirect({ api }, path, run) {
-  const db = await api.DuckDBInstance.create(path, { ...limits, access_mode: 'READ_ONLY' });
-  try {
-    const connection = await db.connect();
-    try {
-      return await run(async (sql, bindings, signal) => {
-        signal?.throwIfAborted();
-        const interrupt = () => connection.interrupt();
-        signal?.addEventListener('abort', interrupt, { once: true });
-        try {
-          const result = await connection.run(sql, bindings);
-          try {
-            return await result.getRowObjects();
-          } finally {
-            result.closeSync();
-          }
-        } finally {
-          signal?.removeEventListener('abort', interrupt);
-        }
-      });
-    } finally {
-      connection.closeSync();
-    }
-  } finally {
-    db.closeSync();
   }
 }
 

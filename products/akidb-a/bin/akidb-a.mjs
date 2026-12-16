@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// Licensed under the Apache License, Version 2.0.
+
+import { createReadStream } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { parseArgs } from 'node:util';
+import { analyze, profileDataset, registerDataset } from '../index.mjs';
+import { AnalysisError, check, fields, identifier, names, positive, requestBudget } from '../src/contract.mjs';
+import { withLocalRead } from '../src/local.mjs';
+import metadata from '../package.json' with { type: 'json' };
+
+const help = `akidb-a ${metadata.version}
+Usage: akidb-a analyze|profile --database FILE --policy FILE < request.json
+The local operator selects both trusted files. Standard input accepts one JSON plan.
+Install @duckdb/node-api@${metadata.peerDependencies['@duckdb/node-api']} to use this runner.
+`;
+
+async function json(stream, limit, code) {
+  try {
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of stream) {
+      size += chunk.length;
+      check(size <= limit, 'LIMIT_EXCEEDED');
+      chunks.push(chunk);
+    }
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+    return JSON.parse(decoded);
+  } catch (error) {
+    if (error instanceof AnalysisError) throw error;
+    throw new AnalysisError(code);
+  }
+}
+
+function policyFor(input) {
+  try {
+    fields(input, ['model', 'workspace_id', 'metrics', 'dimensions', 'profiles', 'snapshot', 'budget'],
+      ['constraints']);
+    const { model, ...policy } = input;
+    const dataset = registerDataset(model);
+    check(identifier(policy.workspace_id));
+    names(policy.metrics, Object.keys(dataset.metrics));
+    names(policy.dimensions, Object.keys(dataset.dimensions));
+    names(policy.profiles, policy.dimensions);
+    fields(policy.snapshot, ['id', 'observed_at', 'complete']);
+    fields(policy.budget, ['max_rows', 'max_bytes', 'timeout_ms']);
+    const { max_bytes, ...limits } = policy.budget;
+    requestBudget(limits);
+    check(positive(max_bytes) && max_bytes <= 32 * 1024 * 1024);
+    return { ...policy, dataset };
+  } catch {
+    throw new AnalysisError('INVALID_POLICY');
+  }
+}
+
+async function file(path, code) {
+  try {
+    const canonical = await realpath(path);
+    check((await stat(canonical)).isFile(), code);
+    return canonical;
+  } catch {
+    throw new AnalysisError(code);
+  }
+}
+
+function engine() {
+  const require = createRequire(import.meta.url);
+  try {
+    check(require('@duckdb/node-api/package.json').version === metadata.peerDependencies['@duckdb/node-api']);
+    return { api: require('@duckdb/node-api') };
+  } catch {
+    throw new AnalysisError('ENGINE_UNAVAILABLE');
+  }
+}
+
+async function main(args) {
+  if (args.length === 1 && ['--version', '--help'].includes(args[0])) {
+    process.stdout.write(args[0] === '--version' ? metadata.version + '\n' : help);
+    return;
+  }
+  let options;
+  try {
+    options = parseArgs({ args, allowPositionals: true,
+      options: { database: { type: 'string' }, policy: { type: 'string' } } });
+  } catch {
+    throw new AnalysisError('INVALID_REQUEST');
+  }
+  const { positionals, values } = options;
+  check(positionals.length === 1 && ['analyze', 'profile'].includes(positionals[0]));
+  check(values.database && values.policy);
+  const action = positionals[0] === 'profile' ? profileDataset : analyze;
+  const policyPath = await file(values.policy, 'INVALID_POLICY');
+  const policy = policyFor(await json(createReadStream(policyPath), 256 * 1024, 'INVALID_POLICY'));
+  const request = await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');
+  const database = await file(values.database, 'INVALID_SOURCE');
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  process.once('SIGINT', cancel);
+  process.once('SIGTERM', cancel);
+  try {
+    const result = await withLocalRead(engine(), database, read =>
+      action(policy.dataset, request, { signal: controller.signal, authorize: () => ({ ...policy, read }) }));
+    check(!controller.signal.aborted, 'CANCELLED');
+    process.stdout.write(JSON.stringify(result) + '\n');
+  } finally {
+    process.removeListener('SIGINT', cancel);
+    process.removeListener('SIGTERM', cancel);
+  }
+}
+
+try {
+  await main(process.argv.slice(2));
+} catch (error) {
+  const code = error instanceof AnalysisError ? error.code : 'EXECUTION_FAILED';
+  process.stderr.write(JSON.stringify({ error: code }) + '\n');
+  process.exitCode = 1;
+}

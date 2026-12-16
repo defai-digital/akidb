@@ -1,0 +1,72 @@
+// Licensed under the Apache License, Version 2.0.
+
+import { randomUUID } from 'node:crypto';
+import { AnalysisError, check } from './contract.mjs';
+import { runManaged } from './runtime.mjs';
+
+// Admission, authorization, all reads and serialization share the same deadline.
+// The runtime publishes no cached results until the complete response passes.
+export async function executePlan({ start, plan, host, operation, catalog, authorize, compute, publicPlan = plan }) {
+  check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
+  const caller = host.signal;
+  check(!caller?.aborted, 'CANCELLED');
+  const controller = new AbortController();
+  const { signal } = controller;
+  const cancel = () => controller.abort(new AnalysisError('CANCELLED'));
+  const timeout = () => controller.abort(new AnalysisError('TIMEOUT'));
+  const remaining = () => plan.budget.timeout_ms - (performance.now() - start);
+  const active = () => {
+    if (remaining() <= 0) timeout();
+    signal.throwIfAborted();
+  };
+  // A spent budget cannot compete for a queue slot or an owner permit.
+  active();
+  caller?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(timeout, Math.max(1, Math.ceil(remaining())));
+  const stopped = new Promise((_, reject) =>
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  async function execute(runtime) {
+    active();
+    let grant;
+    try {
+      grant = await host.authorize(plan, signal, operation);
+    } catch {
+      active();
+      throw new AnalysisError('ACCESS_DENIED');
+    }
+    active();
+    const access = authorize(plan, grant);
+    runtime?.prepare(access, plan, grant, operation, catalog);
+    async function read({ sql, bindings }) {
+      active();
+      let raw;
+      try {
+        raw = await access.read(sql, bindings, signal);
+      } catch (error) {
+        active();
+        if (error?.code === 'DEADLINE') throw new AnalysisError('TIMEOUT');
+        if (error?.code === 'CANCELLED') throw new AnalysisError('CANCELLED');
+        if (error?.code === 'BUSY') throw new AnalysisError('OWNER_BUSY');
+        if (error?.code === 'CAPACITY') throw new AnalysisError('LIMIT_EXCEEDED');
+        throw new AnalysisError('EXECUTION_FAILED');
+      }
+      active();
+      return raw;
+    }
+    const payload = await compute(access, read);
+    const result = {
+      query_id: randomUUID(), plan: publicPlan, source: access.source,
+      exact: true, cache: runtime?.cache ?? 'disabled', evidence: [], ...payload,
+      elapsed_ms: performance.now() - start,
+    };
+    check(Buffer.byteLength(JSON.stringify(result)) <= access.maxBytes, 'LIMIT_EXCEEDED');
+    active();
+    return result;
+  }
+  try {
+    return await Promise.race([runManaged(host, signal, execute), stopped]);
+  } finally {
+    clearTimeout(timer);
+    caller?.removeEventListener('abort', cancel);
+  }
+}

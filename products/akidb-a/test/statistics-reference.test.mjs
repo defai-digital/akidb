@@ -1,0 +1,109 @@
+// Licensed under the Apache License, Version 2.0.
+
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { compareGroups, comparePeriods, correlate, detectAnomalies, explainChange } from 'akidb-a';
+
+const script = fileURLToPath(new URL('./support/statistics-reference.py', import.meta.url));
+const python = process.platform === 'win32' ? 'python' : 'python3';
+const reference = JSON.parse(execFileSync(python, ['-B', script], { encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 }));
+
+function near(actual, expected, tolerance) {
+  assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance,
+    `${actual} differs from ${expected} by more than ${tolerance}`);
+}
+
+test('UTC instants match independently generated Kathmandu civil intervals and pooled ratios', () => {
+  const { request, rows } = reference.periods;
+  const actual = comparePeriods(request);
+  assert.equal(actual.rows.length, 46);
+  for (const [index, expected] of rows.entries()) {
+    for (const [key, value] of Object.entries(expected)) assert.equal(actual.rows[index][key], value);
+  }
+});
+
+test('seasonal reference includes injected spikes, sustained shifts, missing readings and normal periods', t => {
+  const { seed, request, phases, spikes, transitions, affected, changes } = reference.seasonal;
+  const actual = detectAnomalies(request);
+  assert.deepEqual(actual.phases, phases);
+  assert.deepEqual(actual.anomalies.map(row => row.index), spikes);
+  assert.deepEqual(actual.changes, transitions);
+  assert.equal(actual.assessed, 3925);
+  const truth = new Set(affected);
+  const hits = actual.anomalies.filter(row => truth.has(row.index)).length;
+  const falseAlarms = actual.anomalies.length - hits;
+  const misses = truth.size - hits;
+  assert.deepEqual({ hits, falseAlarms, misses }, { hits: 100, falseAlarms: 2, misses: 1 });
+  assert.equal(actual.changes.length, changes.length);
+  let exactStarts = 0;
+  for (const [i, expected] of changes.entries()) {
+    const found = actual.changes[i];
+    assert.equal(found.direction, expected.direction);
+    if (found.start === expected.start) exactStarts++;
+    assert.ok(found.confirmed_at >= expected.start && found.confirmed_at < expected.start + actual.change_window);
+  }
+  assert.equal(exactStarts, 4);
+  t.diagnostic(JSON.stringify({
+    seed, baseline: request.baseline.length, assessed: actual.assessed, threshold: actual.threshold,
+    shift_threshold: actual.shift_threshold, change_window: actual.change_window,
+    precision: hits / actual.anomalies.length, recall: hits / truth.size,
+    false_positive_rate: falseAlarms / (actual.assessed - truth.size),
+    shifts: changes.length, exact_starts: exactStarts,
+  }));
+});
+
+test('large signed fixed-scale contributions agree exactly with Python Decimal', () => {
+  const { request, difference, contributions } = reference.attribution;
+  const result = explainChange(request);
+  assert.equal(result.n, 360);
+  assert.equal(result.difference, difference);
+  assert.deepEqual(result.contributions.map(row => row.difference), contributions);
+});
+
+test('64 complete-pair coefficients match Python correlations on values and tied ranks', () => {
+  assert.equal(reference.correlations.length, 32);
+  for (const sample of reference.correlations) {
+    for (const method of ['pearson', 'spearman']) {
+      const actual = correlate({ method, x: sample.x, y: sample.y });
+      assert.equal(actual.n, sample.n);
+      assert.equal(actual.missing, sample.x.length - sample.n);
+      near(actual.coefficient, sample[method], 1e-13);
+    }
+  }
+});
+
+test('two-sided Welch tails and simultaneous intervals match independent Student quadrature', () => {
+  let tested = 0;
+  let discoveries = 0;
+  let adjustedAway = 0;
+  for (const { request, contrasts } of reference.comparisons) {
+    const actual = compareGroups(request);
+    assert.equal(actual.family_size, contrasts.length);
+    assert.equal(actual.adjustment, 'bonferroni');
+    assert.equal(actual.method, 'welch_t');
+    assert.equal(actual.alternative, 'two-sided');
+    assert.deepEqual(actual.assumptions, [
+      'independent_samples', 'approximately_normal_group_means', 'ignorable_missingness',
+    ]);
+    for (const [i, expected] of contrasts.entries()) {
+      const contrast = actual.contrasts[i];
+      near(contrast.difference, expected.difference, 1e-13);
+      near(contrast.standard_error, expected.standard_error, 1e-13);
+      near(contrast.degrees_of_freedom, expected.degrees_of_freedom, 1e-10);
+      near(contrast.p_value, expected.p_value, 1e-11);
+      near(contrast.p_adjusted, expected.p_adjusted, 1e-11);
+      near(contrast.confidence_interval[0], expected.confidence_interval[0], 1e-10);
+      near(contrast.confidence_interval[1], expected.confidence_interval[1], 1e-10);
+      const alpha = 1 - request.confidence;
+      assert.equal(contrast.significant, expected.p_adjusted <= alpha);
+      if (contrast.significant) discoveries++;
+      if (!contrast.significant && expected.p_value <= alpha) adjustedAway++;
+      tested++;
+    }
+  }
+  assert.equal(tested, 14);
+  assert.ok(discoveries > 0);
+  assert.ok(adjustedAway > 0);
+});

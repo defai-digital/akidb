@@ -7,8 +7,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { isDeepStrictEqual, parseArgs } from 'node:util';
-import { analyzeRuns } from 'akidb-a';
+import { parseArgs } from 'node:util';
+import { analyzeRuns, verifyRunEvidence } from 'akidb-a';
 import { loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
 import { expected, request, table } from '../test/support/runs.mjs';
 
@@ -49,51 +49,50 @@ async function stage(connection, source) {
 // This application has one known document, a two-reference limit and a
 // single authorized reader. Resolve only after aggregation. Fail closed
 // if this chart requires a reference that is missing, changed or revoked.
-function references(source, bytes, permitted) {
-  if (source.workspace_id !== 'cedar' || !Array.isArray(source.references) ||
-      source.references.length !== 2) throw new Error('wrong scope');
-  const version = digest(bytes);
-  const used = new Set();
-  return source.references.map(ref => {
-    if (!ref || !permitted(ref.document_id, ref.run_id)) throw new Error('access denied');
-    const original = recorded.get(ref.chunk_id);
-    if (!original || used.has(ref.chunk_id)) throw new Error('missing or repeated reference');
-    const { start_offset: start, end_offset: end } = ref;
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-        start < 0 || end <= start || end > bytes.length) throw new Error('invalid byte range');
-    if (!isDeepStrictEqual(ref, original)) throw new Error('changed reference');
-    if (version !== ref.document_version || digest(bytes.subarray(start, end)) !== ref.content_hash) {
-      throw new Error('changed document');
-    }
-    // This fixture records the decision on the only delivery of run 1.
-    const states = source.runs.filter(row => row.run_id === ref.run_id);
-    if (states.length !== 1 || states[0].outcome !== 'succeeded' ||
-        BigInt(states[0].revision) > BigInt(source.cutoff_revision) ||
-        states[0].completed_at < request.period.start || states[0].completed_at >= request.period.end_exclusive) {
-      throw new Error('unconfirmed run');
-    }
-    used.add(ref.chunk_id);
-    return { ...ref };
+function references(source, snapshot, bytes, permitted) {
+  const fact_snapshot_id = snapshot.id;
+  return verifyRunEvidence({ fact_snapshot_id, references: source.references }, {
+    authorize({ references }) {
+      if (source.workspace_id !== 'cedar' || references.length !== 2) return null;
+      return {
+        workspace_id: 'cedar',
+        facts: { snapshot_id: snapshot.id, observed_at: snapshot.observed_at, complete: true },
+        retrieval: { snapshot_id: 'akidb-r/' + digest(JSON.stringify(pack)), observed_at: pack.observed_at },
+        resolve(ref) {
+          if (!permitted(ref.document_id, ref.run_id)) return null;
+          const reference = recorded.get(ref.chunk_id);
+          // The fixture records the decision on the only delivery of run 1.
+          const states = source.runs.filter(row => row.run_id === ref.run_id);
+          if (!reference || states.length !== 1 || states[0].outcome !== 'succeeded' ||
+              BigInt(states[0].revision) > snapshot.cutoff_revision ||
+              states[0].completed_at < request.period.start ||
+              states[0].completed_at >= request.period.end_exclusive) return null;
+          return { reference, document: bytes };
+        },
+      };
+    },
   });
 }
 
 const permitted = (id, run) => id === pack.items[0].document_id && run === '1';
-function checkRejections(source) {
+async function checkRejections(source, snapshot) {
   const [a, b] = source.references;
-  const resolve = refs => references({ ...source, references: refs }, document, permitted);
-  for (const refs of [null, [a], [a, b, a]]) assert.throws(() => resolve(refs), /wrong scope/);
-  assert.throws(() => resolve([a, a]), /repeated reference/);
-  assert.throws(() => resolve([{ ...a, chunk_id: 'unknown' }, b]), /missing/);
-  assert.throws(() => resolve([{ ...a, content_hash: b.content_hash }, b]), /changed reference/);
-  for (const change of [{ start_offset: a.end_offset }, { end_offset: document.length + 1 }, { start_offset: '28' }]) {
-    assert.throws(() => resolve([{ ...a, ...change }, b]), /invalid byte range/);
+  const reject = (change, code, bytes = document, allow = permitted) =>
+    assert.rejects(references({ ...source, ...change }, snapshot, bytes, allow), { code });
+  for (const references of [null, [a, a], [{ ...a, run_id: 1 }, b],
+    [{ ...a, start_offset: '28' }, b], [{ ...a, start_offset: a.end_offset }, b]]) {
+    await reject({ references }, 'INVALID_REQUEST');
   }
-  for (const run_id of ['2', 1]) assert.throws(() => resolve([{ ...a, run_id }, b]), /access denied/);
-  const absent = { ...source, runs: source.runs.filter(row => row.run_id !== '1') };
-  assert.throws(() => references(absent, document, permitted), /unconfirmed run/);
-  assert.throws(() => references(source, document, () => false), /access denied/);
-  assert.throws(() => references(source, Buffer.concat([document, Buffer.from('edit')]), permitted), /changed document/);
-  assert.throws(() => references({ ...source, workspace_id: 'other' }, document, permitted), /wrong scope/);
+  for (const references of [[a], [{ ...a, chunk_id: 'unknown' }, b], [{ ...a, run_id: '2' }, b]]) {
+    await reject({ references }, 'ACCESS_DENIED');
+  }
+  for (const change of [{ content_hash: b.content_hash }, { end_offset: document.length + 1 }]) {
+    await reject({ references: [{ ...a, ...change }, b] }, 'INVALID_SOURCE');
+  }
+  await reject({ runs: source.runs.filter(row => row.run_id !== '1') }, 'ACCESS_DENIED');
+  await reject({}, 'ACCESS_DENIED', document, () => false);
+  await reject({}, 'INVALID_SOURCE', Buffer.concat([document, Buffer.from('edit')]));
+  await reject({ workspace_id: 'other' }, 'ACCESS_DENIED');
 }
 
 const reports = [];
@@ -117,8 +116,8 @@ for (const source of facts) {
       },
     })));
   const baseline = structuredClone(chart.rows);
-  const evidence = references(source, document, permitted);
-  checkRejections(source);
+  const evidence = await references(source, snapshot, document, permitted);
+  await checkRejections(source, snapshot);
   assert.deepEqual(chart.rows, baseline);
   assert.deepEqual(chart.rows, [
     ...expected.map(row => ({ ...row, grouping_id: '0' })),
@@ -126,7 +125,7 @@ for (const source of facts) {
   ]);
   reports.push({
     engine: source.engine, source: chart.source, rows: chart.rows,
-    evidence: { observed_at: pack.observed_at, common_cutoff: false, references: evidence },
+    evidence,
   });
 }
 assert.deepEqual(reports[0].rows, reports[1].rows);

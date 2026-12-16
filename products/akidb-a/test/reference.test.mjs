@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { agentRuns, analyzeRuns, profileRuns } from 'akidb-a';
+import { agentRuns, analyze, analyzeRuns, profileDataset, profileRuns, registerDataset } from 'akidb-a';
+import { definition, permit, tables } from './support/catalog.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 import { host, request, seed, snapshot, table } from './support/runs.mjs';
 
@@ -88,6 +89,69 @@ test('run metrics and profiles match an independent Python reference on shuffled
         assert.deepEqual(result.warnings, check.warnings, label);
       }
       t.diagnostic(`${open.name} verified ${cases.length} plans (${checked} rows) and ${profiles.length} profiles from ${rows.length} deliveries`);
+    });
+  });
+});
+
+test('seeded catalog matches independent Decimal aggregates, exact top K and typed profiles', async t => {
+  const script = fileURLToPath(new URL('./support/catalog-reference.py', import.meta.url));
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  const { seed, accounts, orders, cases, profiles } = JSON.parse(execFileSync(python, ['-B', script], {
+    encoding: 'utf8', maxBuffer: 4 * 1024 * 1024,
+  }));
+  assert.equal(cases.length, 120);
+  assert.equal(profiles.length, 18);
+  const model = registerDataset({
+    ...definition,
+    metrics: {
+      ...definition.metrics,
+      paid_per_unit: { ...definition.metrics.per_unit, filter: definition.metrics.paid.filter },
+      units_per_usd: { version: 1, aggregation: 'ratio_of_sums', unit: 'units/USD',
+        numerator: 'quantity', denominator: 'amount' },
+    },
+  });
+  async function initialize(connection) {
+    (await connection.run(tables)).closeSync();
+    const tuples = accounts.map(() => '(?, ?, ?)').join(', ');
+    (await connection.run('INSERT INTO accounts VALUES ' + tuples, accounts.flat())).closeSync();
+    for (let start = 0; start < orders.length; start += 50) {
+      const batch = orders.slice(start, start + 50);
+      const sql = batch.map(() => '(?, ?::BIGINT, ?, ?::TIMESTAMP, ?::DECIMAL(24,2), ?::BIGINT, ?, ?)').join(', ');
+      const bindings = batch.flatMap(([workspace, id, account, at, price, quantity, status, visible]) =>
+        [workspace, BigInt(id), account, at, price, quantity === null ? null : BigInt(quantity), status, visible]);
+      (await connection.run('INSERT INTO orders VALUES ' + sql, bindings)).closeSync();
+    }
+  }
+  await withFixture(engine, initialize, async file => {
+    for (const open of routes) await open(engine, file, async read => {
+      let evaluated = 0;
+      let returned = 0;
+      let frequencies = 0;
+      for (const [i, check] of [...cases, ...profiles].entries()) {
+        const { workspace, plan } = check;
+        const label = `${open.name}, seed ${seed}, workspace ${workspace}, case ${i}`;
+        const grant = permit(read, { dataset: model, workspace_id: workspace, metrics: Object.keys(model.metrics) });
+        const input = { dataset: model.dataset, version: model.version, mode: 'exact', ...plan,
+          budget: { timeout_ms: 5000, max_rows: plan.top_k?.limit ?? 1000 } };
+        const operation = plan.field ? profileDataset : analyze;
+        const result = await operation(model, input, grant);
+        assert.deepEqual(result.rows, check.expected, label);
+        assert.deepEqual(result.warnings, check.warnings, label);
+        assert.equal(result.exact, true, label);
+        const joined = (plan.group_by ?? [plan.field]).includes('region') ||
+          plan.filters?.some(filter => filter.dimension === 'region');
+        assert.deepEqual(result.source.relationships, joined ? { account: 2 } : {}, label);
+        if (plan.field) {
+          assert.deepEqual(result.profile, check.summary, label);
+          frequencies += result.rows.length;
+        } else {
+          assert.equal(result.groups_evaluated, check.evaluated, label);
+          evaluated += result.groups_evaluated;
+          returned += result.rows.length;
+        }
+      }
+      t.diagnostic(`${open.name} catalog seed ${seed} verified ${cases.length} plans (${evaluated} evaluated, ` +
+        `${returned} returned) and ${profiles.length} profiles (${frequencies} frequencies)`);
     });
   });
 });

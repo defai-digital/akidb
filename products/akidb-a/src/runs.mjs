@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
-import { randomUUID } from 'node:crypto';
-import { agentRuns, AnalysisError, check, permit, profilePlan, validate } from './contract.mjs';
+import { executePlan } from './execution.mjs';
+import { agentRuns, check, permit, profilePlan, validate } from './contract.mjs';
 import { queryRuns } from './run-query.mjs';
 
 // Round the ratio of exact counts once. Floating point would lose precision
@@ -72,7 +72,7 @@ function accumulate(plan, raw, groups) {
   check(hasTotal === (plan.rollup || !dimensions.length), invalid);
 }
 
-function finalize(plan, groups, partitions) {
+export function finalize(plan, groups, partitions) {
   const ordered = Array.from(groups.values());
   // Restore DuckDB's binary order with NULLS LAST after merging batches.
   if (partitions > 1) ordered.sort((a, b) => {
@@ -143,71 +143,21 @@ function profile(field, rows, warnings) {
 async function executeRuns(request, host, operation) {
   const start = performance.now();
   const plan = operation === 'profile' ? profilePlan(request) : validate(request);
-  check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
-  const caller = host.signal;
-  check(!caller?.aborted, 'CANCELLED');
-  const controller = new AbortController();
-  const { signal } = controller;
-  const cancel = () => controller.abort(new AnalysisError('CANCELLED'));
-  const timeout = () => controller.abort(new AnalysisError('TIMEOUT'));
-  const remaining = () => plan.budget.timeout_ms - (performance.now() - start);
-  const active = () => {
-    if (remaining() <= 0) timeout();
-    signal.throwIfAborted();
-  };
-  caller?.addEventListener('abort', cancel, { once: true });
-  const timer = setTimeout(timeout, Math.max(1, Math.ceil(remaining())));
-  const stopped = new Promise((_, reject) =>
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
-  async function execute() {
-    active();
-    let grant;
-    try {
-      grant = await host.authorize(plan, signal, operation);
-    } catch {
-      active();
-      throw new AnalysisError('ACCESS_DENIED');
-    }
-    active();
-    const access = permit(plan, grant);
-    const groups = new Map();
-    for (let part = 0; part < access.partitions; part++) {
-      active();
-      const { sql, bindings } = queryRuns(plan, access, part);
-      let raw;
-      try {
-        raw = await access.read(sql, bindings, signal);
-      } catch (error) {
-        active();
-        if (error?.code === 'DEADLINE') throw new AnalysisError('TIMEOUT');
-        if (error?.code === 'CANCELLED') throw new AnalysisError('CANCELLED');
-        if (error?.code === 'BUSY') throw new AnalysisError('OWNER_BUSY');
-        if (error?.code === 'CAPACITY') throw new AnalysisError('LIMIT_EXCEEDED');
-        throw new AnalysisError('EXECUTION_FAILED');
+  return executePlan({
+    start, plan, host, operation, catalog: agentRuns, authorize: permit,
+    async compute(access, read) {
+      const groups = new Map();
+      for (let part = 0; part < access.partitions; part++) {
+        const raw = await read(queryRuns(plan, access, part));
+        accumulate(plan, raw, groups);
       }
-      active();
-      accumulate(plan, raw, groups);
-    }
-    const rows = finalize(plan, groups, access.partitions);
-    const warnings = [];
-    const summary = operation === 'profile' ? profile(plan.group_by[0], rows, warnings) : null;
-    const result = {
-      query_id: randomUUID(), plan, schema: schema(plan), source: access.source,
-      run_partitions: access.partitions,
-      exact: true, cache: 'disabled', warnings, evidence: [], rows,
-      ...(summary ? { profile: summary } : {}),
-      elapsed_ms: performance.now() - start,
-    };
-    check(Buffer.byteLength(JSON.stringify(result)) <= access.maxBytes, 'LIMIT_EXCEEDED');
-    active();
-    return result;
-  }
-  try {
-    return await Promise.race([execute(), stopped]);
-  } finally {
-    clearTimeout(timer);
-    caller?.removeEventListener('abort', cancel);
-  }
+      const rows = finalize(plan, groups, access.partitions);
+      const warnings = [];
+      const result = { schema: schema(plan), run_partitions: access.partitions, warnings, rows };
+      if (operation === 'profile') result.profile = profile(plan.group_by[0], rows, warnings);
+      return result;
+    },
+  });
 }
 
 /** Analyze the authorized, immutable main.agent_runs snapshot for one request. */

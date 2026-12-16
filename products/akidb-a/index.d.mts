@@ -1,3 +1,9 @@
+export * from './runtime.mjs';
+export * from './catalog.mjs';
+export * from './evidence.mjs';
+export * from './statistics.mjs';
+export * from './refresh.mjs';
+
 export interface CountRollupOptions {
   /** Trusted, authorized SELECT without a statement terminator. */
   sourceSql: string;
@@ -11,6 +17,7 @@ export function compileCountRollup(options: CountRollupOptions): string;
 export type RunMetric = 'success_rate' | 'run_count';
 export type RunDimension = 'agent_id' | 'model_id' | 'day';
 export type AnalysisErrorCode =
+  | 'INVALID_CATALOG' | 'VERSION_MISMATCH' | 'INVALID_GRAIN' | 'INVALID_RELATIONSHIP'
   | 'INVALID_REQUEST' | 'UNKNOWN_METRIC' | 'UNKNOWN_DIMENSION' | 'ACCESS_DENIED'
   | 'INCOMPLETE_SOURCE' | 'INVALID_SOURCE' | 'CONFLICTING_REVISION'
   | 'INVALID_RESULT' | 'LIMIT_EXCEEDED' | 'OWNER_BUSY' | 'CANCELLED' | 'TIMEOUT' | 'EXECUTION_FAILED';
@@ -32,6 +39,7 @@ export interface RunRequest {
 }
 
 export interface RunGrant {
+  readonly reuse?: import('./runtime.mjs').ReuseScope;
   readonly workspace_id: string;
   /** Optional 1–64 sequential scans of the same pinned immutable snapshot. */
   readonly run_partitions?: number;
@@ -110,7 +118,7 @@ export interface RunResult {
     observed_at: string; complete: true;
   }>;
   readonly exact: true;
-  readonly cache: 'disabled';
+  readonly cache: 'disabled' | 'hit' | 'miss';
   readonly warnings: readonly string[];
   readonly evidence: readonly never[];
   readonly rows: readonly RunRow[];
