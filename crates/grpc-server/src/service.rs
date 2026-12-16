@@ -1669,10 +1669,17 @@ where
         let mut graph_expansions = Vec::new();
         let mut graph_expanded_ids = HashSet::<VectorId>::new();
         let mut graph_truncated = false;
+        let mut graph_failed = false;
 
         if planner_trace.graph_enabled {
             if let Some(graph) = &self.graph_index {
-                let mut seen: HashSet<VectorId> = ranked.iter().map(|s| s.id.clone()).collect();
+                let mut rank_positions: HashMap<_, _> = ranked
+                    .iter()
+                    .enumerate()
+                    .map(|(position, item)| (item.id.clone(), position))
+                    .collect();
+                // Keep the winning graph score separate from any stronger base score.
+                let mut contributions = HashMap::<VectorId, (f32, Option<usize>)>::new();
                 let base_result_seeds: Vec<ScoredId> =
                     ranked.iter().take(MAX_GRAPH_SEEDS).cloned().collect();
                 let graph_seed_score = ranked
@@ -1707,26 +1714,50 @@ where
                     .max(graph_max_expanded_nodes);
 
                 for (node_id, seed_id, seed_score) in query_seeds.chain(result_seeds) {
-                    let remaining = graph_max_expanded_nodes - graph_expanded_ids.len();
+                    if graph_truncated && remaining_candidates == 0 {
+                        break;
+                    }
+                    let remaining = graph_max_expanded_nodes - contributions.len();
+                    let best_seed_contribution = (seed_score * GRAPH_HOP_DECAY)
+                        .max(seed_score * GRAPH_HOP_DECAY.powi(i32::from(graph_depth)));
+                    let revisit = |id: &VectorId| {
+                        contributions
+                            .get(id)
+                            .is_some_and(|(score, _)| best_seed_contribution > *score)
+                    };
+                    let can_revisit = contributions
+                        .values()
+                        .any(|(score, _)| best_seed_contribution > *score);
+                    let seek_new = remaining > 0 || !graph_truncated;
+                    if !seek_new && !can_revisit {
+                        continue;
+                    }
                     let graph_request = RelatedChunksRequest::new(node_id.clone())
                         .with_max_depth(graph_depth)
                         .with_per_hop_limit(graph_per_seed_fanout)
                         .with_limit(remaining);
 
                     let eligible = |id: &VectorId| {
-                        !graph_expanded_ids.contains(id)
+                        let relevant = if contributions.contains_key(id) {
+                            revisit(id)
+                        } else {
+                            seek_new
+                        };
+                        relevant
                             && metadata_filter
                                 .as_deref()
                                 .is_none_or(|filter| self.metadata_matches_filter(id, filter))
                     };
-                    let window = match graph.related_chunks_window(
+                    let window = match graph.related_chunks_window_with_revisits(
                         graph_request,
                         req.include_diagnostics,
                         &mut remaining_candidates,
                         &eligible,
+                        can_revisit.then_some(&revisit as &dyn Fn(&VectorId) -> bool),
                     ) {
                         Ok(window) => window,
                         Err(error) => {
+                            graph_failed = true;
                             warn!(seed = %node_id, %error, "graph seed expansion failed");
                             continue;
                         }
@@ -1734,10 +1765,14 @@ where
                     graph_truncated |= window.truncated;
                     for chunk in window.chunks {
                         let id = chunk.vector_id;
-                        graph_expanded_ids.insert(id.clone());
                         let score = seed_score * GRAPH_HOP_DECAY.powi(i32::from(chunk.hop));
-                        if let Some(seed_id) = &seed_id {
-                            graph_expansions.push(GraphExpansionEvidence {
+                        let previous = contributions.get(&id).copied();
+                        // Equal contributions retain the first deterministic path.
+                        if previous.is_some_and(|(best_score, _)| score <= best_score) {
+                            continue;
+                        }
+                        let evidence_index = seed_id.as_ref().map(|seed_id| {
+                            let evidence = GraphExpansionEvidence {
                                 result_id: id.to_string(),
                                 seed_id: seed_id.clone(),
                                 hop: u32::from(chunk.hop),
@@ -1747,22 +1782,26 @@ where
                                     .iter()
                                     .map(Self::graph_edge_evidence)
                                     .collect(),
-                            });
-                        }
-                        if seen.insert(id.clone()) {
+                            };
+                            if let Some(index) = previous.and_then(|(_, index)| index) {
+                                graph_expansions[index] = evidence;
+                                index
+                            } else {
+                                let index = graph_expansions.len();
+                                graph_expansions.push(evidence);
+                                index
+                            }
+                        });
+                        contributions.insert(id.clone(), (score, evidence_index));
+                        if let Some(&position) = rank_positions.get(&id) {
+                            ranked[position].score = ranked[position].score.max(score);
+                        } else {
+                            rank_positions.insert(id.clone(), ranked.len());
                             ranked.push(ScoredId::new(id, score));
-                        } else if let Some(existing) = ranked.iter_mut().find(|item| item.id == id) {
-                            existing.score = existing.score.max(score);
                         }
-                    }
-
-                    if window.truncated
-                        && (remaining_candidates == 0
-                            || graph_expanded_ids.len() == graph_max_expanded_nodes)
-                    {
-                        break;
                     }
                 }
+                graph_expanded_ids.extend(contributions.into_keys());
                 ranked.sort_by(|a, b| {
                     b.score
                         .partial_cmp(&a.score)
@@ -1884,7 +1923,13 @@ where
                 .unwrap_or("auto")
                 .to_string(),
             resolved_mode: Self::retrieval_mode_name(planner_trace.mode).to_string(),
-            planner_reasons: planner_trace.reasons.clone(),
+            planner_reasons: {
+                let mut reasons = planner_trace.reasons;
+                if graph_failed {
+                    reasons.push("graph seed expansion failed".to_owned());
+                }
+                reasons
+            },
             dense_candidates: u32::try_from(dense_candidate_count).unwrap_or(u32::MAX),
             lexical_candidates: u32::try_from(lexical_candidate_count).unwrap_or(u32::MAX),
             filtered_candidates: u32::try_from(filtered_ids.len()).unwrap_or(u32::MAX),
@@ -1933,7 +1978,7 @@ where
             coverage: 1.0,
             latency_us,
             within_slo: latency_us < self.slo_threshold_us,
-            degraded_mode: false,
+            degraded_mode: graph_failed,
             context_pack,
             serving_generation: None,
             context_pack_v1,

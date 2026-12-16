@@ -1,11 +1,11 @@
-//! Exercise point-write recovery against real HNSW and a faulting RocksDB wrapper.
+//! Exercise recovery and degraded graph reads with real HNSW and faulting RocksDB.
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
 use akidb_common::{config::AclConfig, AkiDbError, Result, VectorId};
 use akidb_faiss::{HnswConfig, HnswIndex, VectorIndex};
-use akidb_graph::{GraphIndex, GraphNodeId, NativeGraphIndex};
+use akidb_graph::{EdgeKind, GraphEdge, GraphIndex, GraphNodeId, NativeGraphIndex};
 use akidb_grpc::proto::{
     akidb_server::Akidb, DeleteRequest, DeleteStatus, GetRequest, HealthRequest,
     InsertBatchRequest, InsertRequest, TextSearchRequest, UpdateRequest, Vector,
@@ -27,6 +27,7 @@ struct FaultingStorage {
     failure: AtomicU8,
     fail_projection_write: AtomicBool,
     fail_next_read: AtomicBool,
+    fail_next_scan: AtomicBool,
 }
 
 impl FaultingStorage {
@@ -81,6 +82,9 @@ impl StorageBackend for FaultingStorage {
     }
 
     fn scan_prefix(&self, prefix: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        if self.fail_next_scan.swap(false, Ordering::AcqRel) {
+            return Err(AkiDbError::StorageError("injected scan failure".into()));
+        }
         self.inner.scan_prefix(prefix)
     }
 
@@ -108,6 +112,7 @@ impl Fixture {
             failure: AtomicU8::new(Failure::Disabled as u8),
             fail_projection_write: AtomicBool::new(false),
             fail_next_read: AtomicBool::new(false),
+            fail_next_scan: AtomicBool::new(false),
         });
         let mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
         let index = Arc::new(HnswIndex::new(HnswConfig::new(2)).unwrap());
@@ -560,4 +565,116 @@ async fn sql_rebuild_preserves_the_mirror_if_canonical_loading_fails() {
         ["existing"]
     );
     assert_eq!(fixture.service.rebuild_sql_metadata_index().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn failed_graph_seed_reports_degradation_and_preserves_lexical_hits() {
+    let (fixture, graph) = Fixture::open().with_graph();
+    fixture.seed().await;
+    let mut related = insert_request([0.0, 1.0], "{}", "related text");
+    related.get_mut().id = "related".into();
+    fixture.service.insert(related).await.unwrap();
+    graph
+        .upsert_edge(GraphEdge::new(
+            "existing-to-related",
+            "chunk:existing",
+            "chunk:related",
+            EdgeKind::RelatedTo,
+        ))
+        .unwrap();
+
+    let request = |include_diagnostics| {
+        let mut request = text_request("graph");
+        request.get_mut().top_k = 2;
+        request.get_mut().include_diagnostics = include_diagnostics;
+        request
+    };
+    fixture
+        .storage
+        .fail_next_scan
+        .store(true, Ordering::Release);
+    let degraded = fixture
+        .service
+        .text_search(request(false))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(degraded.degraded_mode);
+    assert!(!degraded.partial);
+    assert_eq!(degraded.coverage, 1.0);
+    assert!(degraded.missing_shards.is_empty());
+    assert_eq!(degraded.candidate_limited, Some(false));
+    assert!(degraded.diagnostics.is_none());
+    assert_eq!(
+        degraded
+            .results
+            .iter()
+            .map(|hit| hit.id.as_str())
+            .collect::<Vec<_>>(),
+        ["existing"]
+    );
+    fixture.assert_ready(true).await;
+
+    let recovered = fixture
+        .service
+        .text_search(request(true))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(!recovered.degraded_mode);
+    assert_eq!(
+        recovered
+            .results
+            .iter()
+            .map(|hit| hit.id.as_str())
+            .collect::<Vec<_>>(),
+        ["existing", "related"]
+    );
+}
+
+#[tokio::test]
+async fn empty_graph_search_distinguishes_a_failed_seed_from_no_matches() {
+    let (fixture, _) = Fixture::open().with_graph();
+    let request = || {
+        let mut request = text_request("graph");
+        request.get_mut().text = "src/absent.rs".into();
+        request.get_mut().include_diagnostics = true;
+        request
+    };
+
+    fixture
+        .storage
+        .fail_next_scan
+        .store(true, Ordering::Release);
+    let failed = fixture
+        .service
+        .text_search(request())
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(failed.results.is_empty());
+    assert!(failed.degraded_mode);
+    assert!(!failed.partial);
+    assert_eq!(failed.candidate_limited, Some(false));
+    let diagnostics = failed.diagnostics.unwrap();
+    assert!(!diagnostics.graph_truncated);
+    assert!(diagnostics
+        .planner_reasons
+        .iter()
+        .any(|reason| reason == "graph seed expansion failed"));
+
+    let no_matches = fixture
+        .service
+        .text_search(request())
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(no_matches.results.is_empty());
+    assert!(!no_matches.degraded_mode);
+    assert!(!no_matches
+        .diagnostics
+        .unwrap()
+        .planner_reasons
+        .iter()
+        .any(|reason| reason == "graph seed expansion failed"));
 }

@@ -1,6 +1,7 @@
 //! Native storage-backed graph index.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BinaryHeap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use akidb_storage::{BatchOperation, StorageBackend};
@@ -16,6 +17,41 @@ use crate::query::{
     collect_related_chunks, GraphIndex, NeighborRequest, PathExistsRequest, RelatedChunksRequest,
     TwoHopRequest,
 };
+
+fn compare_neighbors(a: &GraphNeighbor, b: &GraphNeighbor) -> Ordering {
+    b.edge
+        .weight
+        .partial_cmp(&a.edge.weight)
+        .unwrap_or(Ordering::Equal)
+        .then_with(|| a.node.id.as_str().cmp(b.node.id.as_str()))
+        .then_with(|| a.edge.id.as_str().cmp(b.edge.id.as_str()))
+}
+
+struct RankedNeighbor {
+    order: usize,
+    neighbor: GraphNeighbor,
+}
+
+impl Ord for RankedNeighbor {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare_neighbors(&self.neighbor, &other.neighbor)
+            .then_with(|| self.order.cmp(&other.order))
+    }
+}
+
+impl PartialOrd for RankedNeighbor {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for RankedNeighbor {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for RankedNeighbor {}
 
 /// RocksDB-compatible native graph index.
 pub struct NativeGraphIndex<S: StorageBackend> {
@@ -428,29 +464,48 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
         )?;
         let mut seen_edges = HashSet::new();
         let mut neighbors = Vec::new();
+        let mut top_neighbors = BinaryHeap::new();
+        // A heap limits the retained records and comparisons when the caller
+        // needs a small fraction of the adjacency list. A full page uses the
+        // stable sort directly.
+        let use_heap = request.limit <= edge_refs.len() / 2;
 
-        for (edge_id, direction) in edge_refs {
-            if !seen_edges.insert(edge_id.clone()) {
+        for (order, (edge_id, direction)) in edge_refs.iter().enumerate() {
+            if !seen_edges.insert(edge_id) {
                 continue;
             }
-            if let Some(neighbor) = self.graph_neighbor(&request.node_id, &edge_id, direction)? {
-                if request
-                    .min_weight
-                    .is_none_or(|min_weight| neighbor.edge.weight >= min_weight)
-                {
-                    neighbors.push(neighbor);
+            let Some(neighbor) = self.graph_neighbor(&request.node_id, edge_id, *direction)? else {
+                continue;
+            };
+            if !request
+                .min_weight
+                .is_none_or(|min_weight| neighbor.edge.weight >= min_weight)
+            {
+                continue;
+            }
+
+            if use_heap {
+                let ranked = RankedNeighbor { order, neighbor };
+                if top_neighbors.len() < request.limit {
+                    top_neighbors.push(ranked);
+                } else if let Some(mut worst) = top_neighbors.peek_mut() {
+                    if ranked < *worst {
+                        *worst = ranked;
+                    }
                 }
+            } else {
+                neighbors.push(neighbor);
             }
         }
 
-        neighbors.sort_by(|a, b| {
-            b.edge
-                .weight
-                .partial_cmp(&a.edge.weight)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.node.id.as_str().cmp(b.node.id.as_str()))
-                .then_with(|| a.edge.id.as_str().cmp(b.edge.id.as_str()))
-        });
+        if use_heap {
+            return Ok(top_neighbors
+                .into_sorted_vec()
+                .into_iter()
+                .map(|item| item.neighbor)
+                .collect());
+        }
+        neighbors.sort_by(compare_neighbors);
         neighbors.truncate(request.limit);
         Ok(neighbors)
     }
@@ -1015,6 +1070,102 @@ mod tests {
             .unwrap();
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].node.id, GraphNodeId::from("heavy"));
+    }
+
+    #[test]
+    fn test_high_degree_neighbors_match_the_full_weighted_order() {
+        let (_dir, graph) = index();
+        let mut batch = GraphMutationBatch::new().with_node(node("hub", NodeKind::Entity));
+        for index in 0..256 {
+            let peer = format!("peer:{index:03}");
+            batch = batch
+                .with_node(node(&peer, NodeKind::Entity))
+                .with_edge(edge(
+                    &format!("low:{index:03}"),
+                    "hub",
+                    &peer,
+                    EdgeKind::RelatedTo,
+                    0.1,
+                ));
+        }
+        for (id, from, to, weight) in [
+            ("late-heavy", "hub", "peer:010", 1.0),
+            ("tie-a", "peer:001", "hub", 0.9),
+            ("tie-b", "hub", "peer:001", 0.9),
+            ("earlier-edge-id", "hub", "peer:002", 0.9),
+        ] {
+            batch = batch.with_edge(edge(id, from, to, EdgeKind::RelatedTo, weight));
+        }
+        graph.upsert_batch(batch).unwrap();
+
+        let full = graph
+            .neighbors(NeighborRequest::new("hub").with_limit(260))
+            .unwrap();
+        assert_eq!(
+            full[..4]
+                .iter()
+                .map(|neighbor| neighbor.edge.id.as_str())
+                .collect::<Vec<_>>(),
+            ["late-heavy", "tie-a", "tie-b", "earlier-edge-id"],
+        );
+        assert_eq!(full[1].direction, DirectionOnEdge::Incoming);
+        for limit in [1, 3, 8, 130, 131, 260] {
+            let bounded = graph
+                .neighbors(NeighborRequest::new("hub").with_limit(limit))
+                .unwrap();
+            assert_eq!(
+                bounded
+                    .iter()
+                    .map(|neighbor| (&neighbor.node.id, &neighbor.edge.id, neighbor.direction))
+                    .collect::<Vec<_>>(),
+                full[..limit]
+                    .iter()
+                    .map(|neighbor| (&neighbor.node.id, &neighbor.edge.id, neighbor.direction))
+                    .collect::<Vec<_>>(),
+                "limit {limit}"
+            );
+        }
+
+        let filtered = graph
+            .neighbors(
+                NeighborRequest::new("hub")
+                    .with_min_weight(0.9)
+                    .with_limit(8),
+            )
+            .unwrap();
+        assert_eq!(filtered.len(), 4);
+        assert_eq!(filtered[3].edge.id.as_str(), "earlier-edge-id");
+    }
+
+    #[test]
+    fn test_bounded_neighbors_still_validate_records_below_the_rank_cutoff() {
+        let (_dir, graph) = index();
+        let mut batch = GraphMutationBatch::new().with_node(node("hub", NodeKind::Entity));
+        for (id, weight) in [("first", 1.0), ("last", 0.1)] {
+            batch = batch.with_node(node(id, NodeKind::Entity)).with_edge(edge(
+                id,
+                "hub",
+                id,
+                EdgeKind::RelatedTo,
+                weight,
+            ));
+        }
+        graph.upsert_batch(batch).unwrap();
+        let req = NeighborRequest::new("hub")
+            .with_min_weight(0.9)
+            .with_limit(1);
+
+        let key = keys::node_key(&GraphNodeId::new("last"));
+        graph.storage.delete(&key).unwrap();
+        let remaining = graph.neighbors(req.clone()).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].edge.id.as_str(), "first");
+
+        graph.storage.put(&key, b"invalid graph node").unwrap();
+        assert!(matches!(
+            graph.neighbors(req),
+            Err(GraphError::Serialization(_))
+        ));
     }
 
     #[test]

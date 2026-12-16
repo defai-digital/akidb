@@ -91,8 +91,28 @@ pub trait GraphIndex: Send + Sync {
         remaining_candidates: &mut usize,
         eligible: &dyn Fn(&VectorId) -> bool,
     ) -> GraphResult<RelatedChunksWindow> {
+        self.related_chunks_window_with_revisits(
+            request,
+            include_path,
+            remaining_candidates,
+            eligible,
+            None,
+        )
+    }
+
+    /// Include previously admitted chunks so a later seed can improve their
+    /// evidence. Revisits share the scan budget and do not take new result slots.
+    fn related_chunks_window_with_revisits(
+        &self,
+        request: RelatedChunksRequest,
+        include_path: bool,
+        remaining_candidates: &mut usize,
+        eligible: &dyn Fn(&VectorId) -> bool,
+        revisit: Option<&dyn Fn(&VectorId) -> bool>,
+    ) -> GraphResult<RelatedChunksWindow> {
         let mut chunks = Vec::new();
-        let limit = request.limit;
+        let mut remaining_slots = request.limit;
+        let mut result_limited = false;
         let truncated = walk_related_chunks(
             self,
             request,
@@ -103,22 +123,34 @@ pub trait GraphIndex: Send + Sync {
                     return ControlFlow::Break(());
                 };
                 *remaining_candidates = remaining;
-
-                if eligible(&vector_id) {
-                    if chunks.len() == limit {
-                        return ControlFlow::Break(());
-                    }
-                    chunks.push(RelatedChunkTrace {
-                        vector_id,
-                        via_node: via_node.clone(),
-                        hop,
-                        path_edges: path_edges.to_vec(),
-                    });
+                if !eligible(&vector_id) {
+                    return ControlFlow::Continue(());
                 }
+
+                if !revisit.is_some_and(|revisit| revisit(&vector_id)) {
+                    let Some(remaining) = remaining_slots.checked_sub(1) else {
+                        result_limited = true;
+                        return if revisit.is_some() {
+                            ControlFlow::Continue(())
+                        } else {
+                            ControlFlow::Break(())
+                        };
+                    };
+                    remaining_slots = remaining;
+                }
+                chunks.push(RelatedChunkTrace {
+                    vector_id,
+                    via_node: via_node.clone(),
+                    hop,
+                    path_edges: path_edges.to_vec(),
+                });
                 ControlFlow::Continue(())
             },
         )?;
-        Ok(RelatedChunksWindow { chunks, truncated })
+        Ok(RelatedChunksWindow {
+            chunks,
+            truncated: truncated || result_limited,
+        })
     }
     fn path_exists(&self, request: PathExistsRequest) -> GraphResult<bool>;
     fn stats(&self) -> GraphResult<GraphStats>;
@@ -345,5 +377,58 @@ impl PathExistsRequest {
             edge_kinds: Vec::new(),
             max_depth,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::NativeGraphIndex;
+    use akidb_storage::RocksDbBackend;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_full_result_window_can_revisit_an_admitted_chunk_after_a_rejected_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let graph = NativeGraphIndex::new(Arc::new(RocksDbBackend::open(dir.path()).unwrap()));
+        let mut batch =
+            GraphMutationBatch::new().with_node(GraphNode::new("seed", NodeKind::Entity));
+        for id in ["chunk:a-new", "chunk:z-admitted"] {
+            batch = batch
+                .with_node(GraphNode::new(id, NodeKind::Chunk))
+                .with_edge(GraphEdge::new(id, "seed", id, EdgeKind::RelatedTo));
+        }
+        graph.upsert_batch(batch).unwrap();
+
+        let request = RelatedChunksRequest::new("seed").with_limit(0);
+        let revisit = |id: &VectorId| id.as_str() == "z-admitted";
+        let mut remaining_candidates = 2;
+        let window = graph
+            .related_chunks_window_with_revisits(
+                request.clone(),
+                true,
+                &mut remaining_candidates,
+                &|_| true,
+                Some(&revisit),
+            )
+            .unwrap();
+        assert!(window.truncated);
+        assert_eq!(remaining_candidates, 0);
+        assert_eq!(window.chunks.len(), 1);
+        assert_eq!(window.chunks[0].vector_id.as_str(), "z-admitted");
+        assert_eq!(window.chunks[0].path_edges.len(), 1);
+
+        let mut remaining_candidates = 1;
+        let window = graph
+            .related_chunks_window_with_revisits(
+                request,
+                false,
+                &mut remaining_candidates,
+                &|_| true,
+                Some(&revisit),
+            )
+            .unwrap();
+        assert!(window.truncated);
+        assert!(window.chunks.is_empty());
     }
 }

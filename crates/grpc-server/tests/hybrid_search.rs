@@ -2495,6 +2495,94 @@ async fn graph_hybrid_filters_related_chunks_from_a_ranked_seed() {
 }
 
 #[tokio::test]
+async fn graph_improves_an_admitted_chunk_after_the_expansion_limit_is_full() {
+    let (svc, graph) = setup_with_graph();
+    for (id, metadata) in [
+        ("a-overflow", br#"{"eligible":false}"#.as_slice()),
+        ("winner", br#"{"eligible":true}"#.as_slice()),
+    ] {
+        insert(&svc, id, vec![0.0, 1.0, 0.0], "secondary passage", metadata).await;
+    }
+    for (id, kind) in [
+        ("file:src/indirect.rs", NodeKind::File),
+        ("file:src/direct.rs", NodeKind::File),
+        ("file:src/tied.rs", NodeKind::File),
+        ("entity:bridge", NodeKind::Entity),
+    ] {
+        graph.upsert_node(GraphNode::new(id, kind)).unwrap();
+    }
+    for (id, from, to) in [
+        ("indirect-bridge", "file:src/indirect.rs", "entity:bridge"),
+        ("bridge-winner", "entity:bridge", "chunk:winner"),
+        ("overflow", "file:src/direct.rs", "chunk:a-overflow"),
+        ("direct-winner", "file:src/direct.rs", "chunk:winner"),
+        ("tied-winner", "file:src/tied.rs", "chunk:winner"),
+    ] {
+        graph
+            .upsert_edge(GraphEdge::new(id, from, to, EdgeKind::RelatedTo))
+            .unwrap();
+    }
+
+    let request = |text: &str, include_diagnostics, filter: Vec<u8>| {
+        Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: text.into(),
+            top_k: 2,
+            retrieval_mode: "graph".into(),
+            filter,
+            graph_max_depth: Some(2),
+            graph_max_expanded_nodes: Some(1),
+            include_diagnostics,
+            ..Default::default()
+        })
+    };
+    let query = "src/indirect.rs src/direct.rs src/tied.rs";
+    let prior = svc
+        .text_search(request("src/indirect.rs", true, Vec::new()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(prior.results[0].id, "winner");
+    assert_eq!(prior.diagnostics.unwrap().graph_expansions[0].hop, 2);
+
+    let updated = svc
+        .text_search(request(query, true, Vec::new()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(updated.results.len(), 1);
+    assert_eq!(updated.results[0].id, "winner");
+    assert!(updated.results[0].score > prior.results[0].score);
+    assert_eq!(updated.candidate_limited, Some(true));
+    let diagnostics = updated.diagnostics.unwrap();
+    assert!(diagnostics.graph_truncated);
+    assert_eq!(diagnostics.graph_expanded_nodes, 1);
+    assert_eq!(diagnostics.graph_expansions.len(), 1);
+    let winner = &diagnostics.graph_expansions[0];
+    assert_eq!(winner.seed_id, "file:src/direct.rs");
+    assert_eq!(winner.hop, 1);
+    assert_eq!(winner.score_contribution, updated.results[0].score);
+    assert_eq!(winner.path[0].edge_id, "direct-winner");
+
+    let without_diagnostics = svc
+        .text_search(request(query, false, Vec::new()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(without_diagnostics.results, updated.results);
+    assert_eq!(without_diagnostics.candidate_limited, Some(true));
+
+    let complete = svc
+        .text_search(request(query, true, br#"{"eligible":true}"#.to_vec()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(complete.results, updated.results);
+    assert_eq!(complete.candidate_limited, Some(false));
+    assert!(!complete.diagnostics.unwrap().graph_truncated);
+}
+
+#[tokio::test]
 async fn test_context_pack_v1_preserves_canonical_versioned_citation() {
     let svc = setup();
     insert(
