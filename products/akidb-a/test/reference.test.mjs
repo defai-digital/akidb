@@ -1,13 +1,17 @@
 // Licensed under the Apache License, Version 2.0.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { agentRuns, analyze, analyzeRuns, buildRollup, profileDataset, profileRuns, registerDataset } from 'akidb-a';
-import { definition, permit, tables } from './support/catalog.mjs';
+import { definition, permit, policy, tables } from './support/catalog.mjs';
 import { loadEngine, withDirect, withFixture, withOwner, withWriter } from './support/duckdb.mjs';
+import { executable, withServer } from './support/mcp.mjs';
 import { host, request, seed, snapshot, table } from './support/runs.mjs';
 
 const compareOwner = Boolean(process.env.AX_BI_ROOT);
@@ -107,7 +111,7 @@ const catalogRows = (accounts, orders) => async connection => {
   }
 };
 
-test('seeded catalog matches independent Decimal aggregates, exact top K and typed profiles', async t => {
+function catalogReference() {
   const script = fileURLToPath(new URL('./support/catalog-reference.py', import.meta.url));
   const python = process.platform === 'win32' ? 'python' : 'python3';
   const { seed, accounts, orders, cases, profiles } = JSON.parse(execFileSync(python, ['-B', script], {
@@ -115,7 +119,7 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
   }));
   assert.equal(cases.length, 120);
   assert.equal(profiles.length, 18);
-  const model = registerDataset({
+  const declared = {
     ...definition,
     metrics: {
       ...definition.metrics,
@@ -123,7 +127,12 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
       units_per_usd: { version: 1, aggregation: 'ratio_of_sums', unit: 'units/USD',
         numerator: 'quantity', denominator: 'amount' },
     },
-  });
+  };
+  return { seed, accounts, orders, cases, profiles, declared, model: registerDataset(declared) };
+}
+
+test('seeded catalog matches independent Decimal aggregates, exact top K and typed profiles', async t => {
+  const { seed, accounts, orders, cases, profiles, model } = catalogReference();
   await withFixture(engine, catalogRows(accounts, orders), async file => {
     for (const open of routes) await open(engine, file, async read => {
       let evaluated = 0;
@@ -156,6 +165,47 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
         `${returned} returned) and ${profiles.length} profiles (${frequencies} frequencies)`);
     });
   });
+});
+
+test('the MCP server and the command return the SDK answer for every catalog plan', async t => {
+  const { accounts, orders, cases, profiles, declared, model } = catalogReference();
+  const command = promisify(execFile);
+  await withFixture(engine, catalogRows(accounts, orders), file => withDirect(engine, file, async read => {
+    let compared = 0;
+    let reading;
+    for (const workspace of new Set(cases.map(check => check.workspace))) {
+      const granted = { workspace_id: workspace, metrics: Object.keys(model.metrics) };
+      const path = join(dirname(file), 'policy.json');
+      await writeFile(path, JSON.stringify({ ...policy, ...granted, model: declared }));
+      const plans = [...cases, ...profiles].filter(check => check.workspace === workspace).map(check => check.plan);
+      await withServer(file, path, server => Promise.all(Array.from({ length: 4 }, async () => {
+        for (let plan = plans.pop(); plan; plan = plans.pop()) {
+          const budget = { timeout_ms: 5000, max_rows: plan.top_k?.limit ?? 1000 };
+          const request = { dataset: model.dataset, version: model.version, mode: 'exact', ...plan, budget };
+          const operation = plan.field ? profileDataset : analyze;
+          const expected = await operation(model, request, permit(async (...args) => {
+            while (reading) await reading;
+            reading = read(...args).finally(() => { reading = undefined; });
+            return reading;
+          }, { ...granted, dataset: model }));
+          const { field, ...shared } = plan;
+          const { structuredContent: served } = await (field
+            ? server.call('profile_dimension', { ...shared, dimension: field, budget })
+            : server.call('query_metrics', { ...shared, budget }));
+          const run = command(process.execPath, [executable, field ? 'profile' : 'analyze', '--database', file, '--policy', path]);
+          run.child.stdin.end(JSON.stringify(request));
+          for (const actual of [served, JSON.parse((await run).stdout)]) {
+            for (const key of ['schema', 'rows', 'source', 'warnings', 'profile', 'groups_evaluated']) {
+              assert.deepEqual(actual[key], JSON.parse(JSON.stringify(expected))[key], key + ' ' + JSON.stringify(plan));
+            }
+          }
+          compared++;
+        }
+      })));
+    }
+    assert.equal(compared, cases.length + profiles.length);
+    t.diagnostic(`MCP and command results equal the SDK for ${compared} plans`);
+  }));
 });
 
 test('composite and windowed metrics match an independent exact reference, from facts and from rollups', async t => {

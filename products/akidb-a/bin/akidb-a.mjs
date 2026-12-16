@@ -8,11 +8,14 @@ import { parseArgs } from 'node:util';
 import { analyze, profileDataset, registerDataset } from '../index.mjs';
 import { AnalysisError, check, fields, identifier, names, positive, requestBudget } from '../src/contract.mjs';
 import { withLocalRead } from '../src/local.mjs';
+import { createMcpSession, serveStdio } from '../src/mcp.mjs';
 import metadata from '../package.json' with { type: 'json' };
 
 const help = `akidb-a ${metadata.version}
 Usage: akidb-a analyze|profile --database FILE --policy FILE < request.json
+       akidb-a mcp --database FILE --policy FILE
 The local operator selects both trusted files. Standard input accepts one JSON plan.
+The mcp command serves Model Context Protocol tools over standard input and output.
 Install @duckdb/node-api@${metadata.peerDependencies['@duckdb/node-api']} to use this runner.
 `;
 
@@ -43,7 +46,7 @@ function policyFor(input) {
     names(policy.metrics, Object.keys(dataset.metrics));
     names(policy.dimensions, Object.keys(dataset.dimensions));
     names(policy.profiles, policy.dimensions);
-    fields(policy.snapshot, ['id', 'observed_at', 'complete']);
+    fields(policy.snapshot, ['id', 'observed_at', 'complete'], ['coverage']);
     fields(policy.budget, ['max_rows', 'max_bytes', 'timeout_ms']);
     const { max_bytes, ...limits } = policy.budget;
     requestBudget(limits);
@@ -74,6 +77,26 @@ function engine() {
   }
 }
 
+// A signal or a closed input ends the server. Accepted requests settle first
+// when the input closes and are cancelled by a signal.
+async function serve(options, signal) {
+  const session = createMcpSession(options);
+  const stop = () => {
+    session.close();
+    process.stdin.destroy();
+  };
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    signal.throwIfAborted();
+    await serveStdio(session, process.stdin, process.stdout);
+  } catch (error) {
+    if (!signal.aborted) throw error;
+  } finally {
+    signal.removeEventListener('abort', stop);
+    await session.close();
+  }
+}
+
 async function main(args) {
   if (args.length === 1 && ['--version', '--help'].includes(args[0])) {
     process.stdout.write(args[0] === '--version' ? metadata.version + '\n' : help);
@@ -87,18 +110,24 @@ async function main(args) {
     throw new AnalysisError('INVALID_REQUEST');
   }
   const { positionals, values } = options;
-  check(positionals.length === 1 && ['analyze', 'profile'].includes(positionals[0]));
+  const [command] = positionals;
+  check(positionals.length === 1 && ['analyze', 'profile', 'mcp'].includes(command));
   check(values.database && values.policy);
-  const action = positionals[0] === 'profile' ? profileDataset : analyze;
   const policyPath = await file(values.policy, 'INVALID_POLICY');
   const policy = policyFor(await json(createReadStream(policyPath), 256 * 1024, 'INVALID_POLICY'));
-  const request = await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');
+  const request = command === 'mcp' ? null : await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');
   const database = await file(values.database, 'INVALID_SOURCE');
   const controller = new AbortController();
   const cancel = () => controller.abort();
   process.once('SIGINT', cancel);
   process.once('SIGTERM', cancel);
   try {
+    if (command === 'mcp') {
+      await withLocalRead(engine(), database, read =>
+        serve({ policy, read, version: metadata.version }, controller.signal));
+      return;
+    }
+    const action = command === 'profile' ? profileDataset : analyze;
     const result = await withLocalRead(engine(), database, read =>
       action(policy.dataset, request, { signal: controller.signal, authorize: () => ({ ...policy, read }) }));
     check(!controller.signal.aborted, 'CANCELLED');
