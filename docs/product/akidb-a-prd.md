@@ -2,8 +2,8 @@
 
 **Agentic Analytics Engine** · Release candidate and requirements, 16 December 2026
 
-[AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)
-distributes the [1.0.0-rc.4 SDK and CLI](../../products/akidb-a/README.md)
+[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
+distributes the [1.1.0-rc.1 SDK and CLI](../../products/akidb-a/README.md)
 and a [chart starter](../development/akidb-a-charts.md). Section 2
 describes what the candidate implements. Performance targets and stable
 release criteria remain separate from measured results.
@@ -46,7 +46,7 @@ Python calculations.
 The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 uses verified S snapshots and bounded R citations through a local host.
 
-**1.0.0-rc.4** implements the embedded A01–A15 scope.
+**1.1.0-rc.1** retains the embedded A01–A15 scope.
 The [catalog and CLI](../development/akidb-a-catalog.md) register models,
 validate grain and controlled lookups, aggregate and rank exact measures
 and profile permitted dimensions. [Statistics](../development/akidb-a-statistics.md)
@@ -54,17 +54,15 @@ cover period comparisons, detection, attribution and inference.
 The [runtime](../development/akidb-a-runtime.md) and
 [incremental refresh](../development/akidb-a-refresh.md) are optional.
 
-See the [candidate evidence](../quality/akidb-a-rc.md) for platform and
+See the [candidate evidence](../quality/akidb-a-1.1-rc.md) for platform and
 test boundaries. Production charts still follow their existing route.
 Stable promotion requires [24-hour runs](../development/akidb-a-soak.md)
 on the claimed platforms. Hosts supply source adapters and identity.
 Automatic cross-engine synchronization and a managed service remain
 outside the embedded candidate.
 
-Four gaps limit adoption after 1.0. Agents have no ready-made tool server.
-Every registered query validates the full authorized snapshot again. Result
-reuse requires an identical query. A ratio applies one filter to both of its
-components. [A19–A23](#release-11-requirements) propose how to close them.
+[A19–A23](#release-11-requirements) add composable metrics, snapshot check
+reuse, optional pre-aggregation, a named-metric MCP server and model import.
 
 ## 3. Users and first decisions
 
@@ -458,7 +456,7 @@ measured parity and an exercised rollback before routing user traffic.
 
 ## 15. References
 
-- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.4.1/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
+- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.5.0/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
 - DuckDB [grouping sets](https://duckdb.org/docs/2.0/sql/query_syntax/grouping_sets), [aggregate functions](https://duckdb.org/docs/2.0/sql/functions/aggregates) and [profiling](https://duckdb.org/docs/2.0/dev/profiling)
 - DuckDB [workload tuning](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads) and [execution safeguards](https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview)
 - [dbt Semantic Layer architecture](https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture) for a comparison of shared metric definitions

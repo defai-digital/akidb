@@ -25,11 +25,11 @@ without starting the other components.
 | Task and session state | [AkiDB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
 | Knowledge and citations | [AkiDB-R](../../products/akidb-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
 | Long-term memory | The [Memory developer preview](../development/authoritative-memory-preview.md) has a versioned ledger and bounded BM25 recall in one workspace per process. | Opt in explicitly. Memory has separate credentials and retention rules. Its recall path is independent of vector search. |
-| Metrics and reports | [AkiDB-A](../../products/akidb-a/README.md) generates DuckDB count rollups. The [candidate](../quality/akidb-a-rc.md) also supports registered metrics, run histories, profiles, statistics and evidence checks. | Authorize a complete snapshot, model and budget. Supply the DuckDB executor or use the [local runner](../development/akidb-a-catalog.md). |
+| Metrics and reports | [AkiDB-A](../../products/akidb-a/README.md) generates DuckDB count rollups. The [candidate](../quality/akidb-a-1.1-rc.md) also supports registered metrics, run histories, profiles, statistics and evidence checks. | Authorize a complete snapshot, model and budget. Supply the DuckDB executor or use the [local runner](../development/akidb-a-catalog.md). |
 
-[AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)
-contains the [AkiDB-S 1.0.0 Rust library](../../products/akidb-s/GA.md)
-and the [AkiDB-A 1.0.0-rc.4 SDK and CLI](../../products/akidb-a/README.md).
+[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
+contains the [AkiDB-S 1.0.1 Rust library](../../products/akidb-s/GA.md)
+and the [AkiDB-A 1.1.0-rc.1 SDK and CLI](../../products/akidb-a/README.md).
 The Python and TypeScript clients in `sdks/` target
 AkiDB-R. AX BI has tested the count query through its DuckDB owner. Its
 production chart queries still use their existing route.

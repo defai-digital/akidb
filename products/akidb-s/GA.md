@@ -9,6 +9,9 @@ separate versions.
 
 [AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)
 packages the 1.0.0 Rust API and [native diagnostics](README.md#platform-coverage).
+[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
+ships the 1.0.1 patch with managed immediate batch admission. See the
+[contended writer workload](QUALIFICATION.md#managed-immediate-batches).
 Verify the distribution on each deployment target. The measurements below
 identify the specific builds and platforms tested.
 

@@ -1,0 +1,30 @@
+# AkiDB-A 1.1.0-rc.1 qualification
+
+The [AkiDB v2.5.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
+distributes the AkiDB-A SDK, CLI and chart starter. The release assets include
+checksums, a package receipt with the source commit and SDK digest, and a
+development dependency inventory. Node.js 24 or later is required.
+
+## Changes and evidence
+
+| Change | Evidence |
+| --- | --- |
+| Filtered ratios, derived metrics and time windows | [DuckDB tests](../../products/akidb-a/test/metrics-duckdb.test.mjs) and an [independent Python reference](../../products/akidb-a/test/support/metrics-reference.py) cover decimals, dimensions, missing dates and prior periods. |
+| Reusable snapshot checks | [DuckDB tests](../../products/akidb-a/test/snapshot-checks.test.mjs) cover scope, revisions and failed checks. The [benchmark](akidb-a-acceleration.md) recorded a 67–92% p95 reduction at one and five million facts. |
+| Optional stored rollups | DuckDB tests compare fact and rollup answers. With runtime caching enabled, builds still execute in a host transaction and do not populate the result cache. Rollups missed the one-million-row p95 target and require explicit configuration. |
+| Named-metric MCP server and model import | [MCP tests](../../products/akidb-a/test/mcp.test.mjs) cover structured requests and authorization. [Import tests](../../products/akidb-a/test/import.test.mjs) cover supported dbt and Ossie definitions. Imports produce drafts for review before registration. |
+
+The release workflow verifies the installable package and a fresh chart
+starter. The AkiDB-A CI jobs exercise the direct route on Apple Silicon,
+Ubuntu AMD64 and Windows x64. The separate [AX BI tests](../../products/akidb-a/README.md#ax-bi-compatibility)
+exercise the existing DuckDB owner on controlled snapshots. Production AX BI
+charts continue to use their existing route.
+
+## Stable promotion
+
+This version is a release candidate. Stable promotion requires matching
+[native 24-hour reports](../development/akidb-a-soak.md) for Apple Silicon,
+Ubuntu AMD64 and Windows x64, tied to the candidate's SDK and driver digests.
+The release CI smoke checks are shorter. Review [the release criteria](../product/akidb-a-prd.md#10-proposed-qualification-and-performance-targets)
+and [the previous candidate's rollback procedure](akidb-a-rc.md#promotion-and-rollback)
+before changing an application's route.

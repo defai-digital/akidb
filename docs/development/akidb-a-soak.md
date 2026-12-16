@@ -15,7 +15,7 @@ fixtures, driver and verifier. The smaller chart starter omits these tools.
 
 ```sh
 git rev-parse HEAD
-git archive --format=zip --output=akidb-a-qualification.zip HEAD products/akidb-a docs/development/akidb-a-soak.md docs/product/akidb-a-prd.md docs/quality/akidb-a-rc.md
+git archive --format=zip --output=akidb-a-qualification.zip HEAD products/akidb-a docs/development/akidb-a-soak.md docs/product/akidb-a-prd.md docs/quality/akidb-a-1.1-rc.md
 ```
 
 Check the archive's SHA-256 on each machine against the original. Extract
@@ -36,7 +36,7 @@ node bench/soak.mjs --seconds 10 --progress > smoke.json
 node scripts/qualify-soak.mjs --inspect smoke.json
 ```
 
-Compare `sdk_sha256` with the [candidate receipt](../quality/akidb-a-rc.md#installed-package-and-chart-scope).
+Compare `sdk_sha256` with the [candidate receipt](../quality/akidb-a-1.1-rc.md).
 
 `--seconds` accepts an integer from 1 to 3600. Every such result is
 marked `mode: "smoke"` and `completed_24h: false`. A smoke run checks

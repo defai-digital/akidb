@@ -1,6 +1,6 @@
 # AkiDB-A for agents over MCP
 
-**1.1 development** · `akidb-a mcp` lets an agent ask for named metrics
+**1.1.0-rc.1** · `akidb-a mcp` lets an agent ask for named metrics
 through the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28).
 The agent never writes SQL. The operator chooses the database, the workspace
 and what may be seen.

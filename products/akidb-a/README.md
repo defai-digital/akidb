@@ -10,6 +10,7 @@ chooses the source, permission policy and resource limits.
 | --- | --- |
 | AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
 | [AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1) · **1.0.0-rc.4** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.4.1/docs/quality/akidb-a-rc.md). |
+| [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) · **1.1.0-rc.1** | Composable metrics, reusable snapshot checks, optional rollups, MCP and model import. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/quality/akidb-a-1.1-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only. Production AX BI
@@ -17,9 +18,9 @@ charts still use their existing queries.
 
 ## Try the release candidate
 
-Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4-starter.zip)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4-starter.zip.sha256).
-[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.4.1/docs/development/akidb-a-charts.md#download-a-tested-starter)
+Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1-starter.zip)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1-starter.zip.sha256).
+[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/development/akidb-a-charts.md#download-a-tested-starter)
 the archive to a fresh directory. Use Node.js 24 or later and npm there.
 
 ```sh
@@ -87,9 +88,7 @@ Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
 Check method, warnings and sample counts before interpreting an estimate.
 
-## In development for 1.1
-
-These features are in this source tree and not in the rc.4 download.
+## New in 1.1.0-rc.1
 
 | Task | Entry point |
 | --- | --- |
@@ -140,19 +139,19 @@ for the remaining work.
 
 ## Installation
 
-Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4.tgz)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4.tgz.sha256).
-Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4.receipt.json)
-identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4.development.cdx.json)
+Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.tgz)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.tgz.sha256).
+Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.receipt.json)
+identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.development.cdx.json)
 describes the development dependencies. The same tarball is in the starter.
 
 ```sh
-npm install --ignore-scripts /path/to/akidb-a-1.0.0-rc.4.tgz
+npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.1.tgz
 ```
 
 The SDK has no required npm runtime dependencies. For the local runner,
 also install `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
-Run `npx --no-install akidb-a --version` and check for `1.0.0-rc.4`.
+Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.1`.
 Use the CLI only with trusted operator files. The distribution channel is
 GitHub Releases. The package stays private to npm.
 
@@ -169,20 +168,13 @@ npm ci --ignore-scripts
 npm run test:pack -- --output /path/to/fresh-output
 ```
 
-### Upgrading to rc.4
+### Upgrading from 1.0.0-rc.4
 
 Keep the previous tarball and both npm manifests for rollback. Install
 the new version in a fresh client and compare the same authorized snapshot.
-The SDK API and stored run format are unchanged.
-
-- Recreate the optional analytics runtime when upgrading. The cache now
-  identifies equal text consistently across JavaScript string representations.
-  This lets a newer revision retire all entries for the same workspace,
-  dataset and principal. The cache is in memory and starts empty.
-- Full rebuilds check previously published revisions within the same
-  authorized history. Supply older revisions and deletion records as well
-  as current rows. If an earlier rebuild lost history, recompute from a
-  verified complete source. The SDK cannot reconstruct absent events.
+The SDK retains the existing count and registered-metric APIs. The stored run
+format is unchanged. Recreate the optional in-memory runtime when upgrading.
+Use the same source, policy and permissions when comparing result rows.
 - Declare a real column for every grain key. DuckDB's hidden `rowid`
   no longer stands in for a missing column. An explicit `rowid` still works.
 - Rerun comparisons sensitive to large offsets or cancellation. Window

@@ -17,13 +17,13 @@ them and controls what data each one can see.
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
 | [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. AX BI keeps its existing production route. |
 
-**[AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)**
-ships the AkiDB-R tools, AkiDB-S 1.0.0 Rust source and the first standalone
-**AkiDB-A 1.0.0-rc.4** SDK, CLI and [chart starter](#try-akidb-a).
+**[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)**
+ships the AkiDB-R tools, AkiDB-S 1.0.1 Rust source and the standalone
+**AkiDB-A 1.1.0-rc.1** SDK, CLI and [chart starter](#try-akidb-a).
 The analytics SDK remains a release candidate pending 24-hour tests on
 each supported platform.
 See the [platform matrix](docs/platform/SUPPORT.md),
-[analytics qualification](docs/quality/akidb-a-rc.md) and [SQL release checks](products/akidb-s/GA.md).
+[analytics qualification](docs/quality/akidb-a-1.1-rc.md) and [SQL release checks](products/akidb-s/GA.md).
 
 ### Where the components fit together
 
@@ -64,7 +64,7 @@ the MCP `pack` tool.
 ## Try AkiDB-S
 
 **Embed SQL in a Rust app.** Use `products/akidb-s/` as a Cargo path
-dependency to evaluate 1.0.0. The [Rust guide](products/akidb-s/README.md#install-and-run)
+dependency to evaluate 1.0.1. The [Rust guide](products/akidb-s/README.md#install-and-run)
 has examples for both engines. The [1.0 support scope](products/akidb-s/GA.md)
 covers one application process with multiple connections on local storage.
 
@@ -75,8 +75,8 @@ operations. For decisions that depend on several rows, configure the shared
 handle with `WritePolicy::Immediate`. Foreign keys serialize managed writers.
 Applications using 0.2.1 should also review the [managed session changes](products/akidb-s/README.md#upgrading-from-021).
 
-**Download the SQL package.** AkiDB v2.4.1 provides the
-[1.0.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-source.tar.gz)
+**Download the SQL package.** AkiDB v2.5.0 provides the
+[1.0.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-s-1.0.1-source.tar.gz)
 and [diagnostics ZIPs](products/akidb-s/README.md#platform-coverage) for
 Windows x64, macOS arm64 and Ubuntu AMD64. Verify the matching checksum.
 In a diagnostics ZIP, follow `RUN.md` to test a disposable database.
@@ -101,7 +101,7 @@ before storing application data.
 
 ## Try AkiDB-A
 
-**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4-starter.zip)
+**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1-starter.zip)
 and [verify its SHA-256](docs/development/akidb-a-charts.md#download-a-tested-starter).
 Extract it in a new directory on macOS Apple Silicon, Windows x64 or Linux
 AMD64. With Node.js 24 or later, run these commands inside that directory.

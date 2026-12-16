@@ -318,7 +318,7 @@ jobs:
                and (.sdk_sha256 | test("^[0-9a-f]{64}$"))
                and (.content_sha256 | test("^[0-9a-f]{64}$"))
                and .verified == true and .peer_free_sdk == true
-               and .installed_cli == true and .reproducible == true and .starter_verified == true
+               and .installed_cli == true and .installed_mcp == true and .reproducible == true and .starter_verified == true
                and ($inventory | length == 1) and $inventory[0].bomFormat == "CycloneDX"
                and $inventory[0].metadata.component.name == .name
                and $inventory[0].metadata.component.version == .version
@@ -402,7 +402,7 @@ jobs:
             echo
             echo "Use Node.js 24 or later. Extract the starter in an empty directory, run \`npm ci --ignore-scripts --include=optional\` and then \`npm test\`. Expect USD 90.10 from three paid orders."
             echo
-            echo "See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-a/README.md) and [qualification record](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/quality/akidb-a-rc.md) before deploying this candidate."
+            echo "See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-a/README.md) and [qualification record](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/quality/akidb-a-1.1-rc.md) before deploying this candidate."
             echo
             echo "### AkiDB-R platform archives"
             echo
