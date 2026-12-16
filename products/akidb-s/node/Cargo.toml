@@ -1,0 +1,29 @@
+[package]
+name = "akidb-s-node"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Node.js binding for the AkiDB-S managed MVCC API"
+repository = "https://github.com/defai-digital/akidb"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+macos-fullfsync = ["akidb-s/macos-fullfsync"]
+
+[dependencies]
+akidb-s = { path = ".." }
+futures-executor = "0.3"
+napi = { version = "3.8", default-features = false, features = ["napi6", "dyn-symbols"] }
+napi-derive = "3.5"
+
+[build-dependencies]
+napi-build = "2.3"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

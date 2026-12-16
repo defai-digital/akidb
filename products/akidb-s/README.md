@@ -175,6 +175,13 @@ Disable both defaults to use the platform SQLite library. Add
 substantially increase commit latency. The default keeps the engines'
 normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
+### Node.js binding (preview)
+
+A preview N-API binding exposes the managed MVCC `Database` API to Node.js
+22+ (including Electron) from CommonJS or ESM. It is outside the qualified
+AkiDB-S 1.0 profile. See [node/README.md](node/README.md) for build steps,
+the API, value mapping and limits.
+
 ## Upgrading from 0.3.0
 
 The pinned engines and file formats are unchanged. `akidb_s::Database`

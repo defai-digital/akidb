@@ -1,0 +1,22 @@
+{
+  "name": "akidb-s",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "akidb-s.*.node",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test test/"
+  }
+}
