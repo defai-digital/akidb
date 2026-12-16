@@ -1250,19 +1250,11 @@ fn build_service(
         "Vector index initialized (HNSW mode)"
     );
 
-    let stored_vectors = id_mapping.load_active_vectors()?;
+    let stored_vectors = id_mapping.load_active_vectors_with_mapping_ids()?;
     let snapshot_dir = hnsw_snapshot_dir(Path::new(&rocksdb_path));
-    let payload_fingerprint = durable_vector_fingerprint(
-        &stored_vectors
-            .iter()
-            .map(|stored| DurableVectorRef {
-                external_id: stored.external_id.as_str(),
-                internal_id: stored.internal_id,
-                vector: stored.vector.as_slice(),
-            })
-            .collect::<Vec<_>>(),
-    );
     let reload_hnsw = || -> Result<Arc<HnswIndex>, Box<dyn std::error::Error>> {
+        const REBUILD_ID_BATCH_SIZE: usize = 64;
+
         if !stored_vectors.is_empty() {
             info!(
                 "Reloading {} persisted vectors into HNSW index",
@@ -1270,48 +1262,41 @@ fn build_service(
             );
         }
         let index = Arc::new(HnswIndex::new(hnsw_config.clone())?);
-        let mut assigned = Vec::with_capacity(stored_vectors.len());
-        for (position, stored) in stored_vectors.iter().enumerate() {
+        let mut refs = Vec::with_capacity(stored_vectors.len());
+        let mut changed_ids = Vec::new();
+        for (stored, mapping_id) in &stored_vectors {
             let vector_id = VectorId::new(&stored.external_id);
-            // Both halves of the reload record the same identity: the index maps
-            // external id -> internal id and the payload store must agree. If
-            // only one half were written the store would point at a different
-            // vector, so a later delete would tombstone the wrong one. Fail the
-            // reload instead of serving a divergent index.
             let internal_id = index.insert(&vector_id, &stored.vector).map_err(|error| {
                 format!(
                     "failed to reload persisted vector '{}' into the HNSW index: {error}",
                     stored.external_id
                 )
             })?;
-            id_mapping
-                .upsert_with_vector(&vector_id, internal_id, &stored.vector, &stored.metadata)
-                .map_err(|error| {
-                    format!(
-                        "failed to restore the id mapping for reloaded vector '{}': {error}",
-                        stored.external_id
-                    )
-                })?;
-            assigned.push((position, internal_id.0));
+            refs.push(DurableVectorRef {
+                external_id: stored.external_id.as_str(),
+                internal_id: internal_id.0,
+                vector: stored.vector.as_slice(),
+            });
+            if *mapping_id != internal_id || stored.internal_id != internal_id.0 {
+                changed_ids.push((vector_id, internal_id));
+            }
         }
-        if !assigned.is_empty() {
+        // No queries can reach the replacement index until all assignments
+        // are durable. A partially committed rebuild can retry from RocksDB.
+        for assignments in changed_ids.chunks(REBUILD_ID_BATCH_SIZE) {
+            id_mapping.remap_index_ids(assignments).map_err(|error| {
+                format!(
+                    "failed to restore HNSW ID mappings in batch beginning with '{}': {error}",
+                    assignments[0].0
+                )
+            })?;
+        }
+        if !refs.is_empty() {
             info!(
-                "Reloaded {} persisted vectors into HNSW index",
-                assigned.len()
+                vectors = refs.len(),
+                remapped = changed_ids.len(),
+                "Reloaded persisted vectors into HNSW index"
             );
-        }
-        if assigned.len() == stored_vectors.len() && !assigned.is_empty() {
-            let refs = assigned
-                .iter()
-                .map(|(position, internal_id)| {
-                    let stored = &stored_vectors[*position];
-                    DurableVectorRef {
-                        external_id: stored.external_id.as_str(),
-                        internal_id: *internal_id,
-                        vector: stored.vector.as_slice(),
-                    }
-                })
-                .collect::<Vec<_>>();
             let fingerprint = durable_vector_fingerprint(&refs);
             if let Err(error) = index.save_snapshot(&snapshot_dir, &fingerprint) {
                 warn!(%error, "Failed to persist HNSW snapshot after reload");
@@ -1320,10 +1305,21 @@ fn build_service(
         Ok(index)
     };
     let index = if snapshot_dir.join("manifest.json").is_file() {
+        let payload_fingerprint = durable_vector_fingerprint(
+            &stored_vectors
+                .iter()
+                .map(|(stored, _)| DurableVectorRef {
+                    external_id: stored.external_id.as_str(),
+                    internal_id: stored.internal_id,
+                    vector: stored.vector.as_slice(),
+                })
+                .collect::<Vec<_>>(),
+        );
         match HnswIndex::load_snapshot(&snapshot_dir, &hnsw_config, &payload_fingerprint) {
             Ok(index)
-                if stored_vectors.iter().all(|stored| {
-                    index.external_id_maps_to(&stored.external_id, stored.internal_id)
+                if stored_vectors.iter().all(|(stored, mapping_id)| {
+                    stored.internal_id == mapping_id.0
+                        && index.external_id_maps_to(&stored.external_id, stored.internal_id)
                 }) =>
             {
                 info!(
@@ -1634,6 +1630,32 @@ mod tests {
             saved,
             "reopen must keep the saved graph instead of rebuilding it"
         );
+
+        // A legacy mapping-only update can leave a valid snapshot and payload
+        // agreeing on an ID that point writes would no longer use.
+        let persisted = VectorId::new("persisted");
+        {
+            let storage = Arc::new(RocksDbBackend::open(&rocksdb_path).unwrap());
+            let mapping = IdMapping::new(storage, "default");
+            mapping
+                .update(&persisted, akidb_common::InternalId(7))
+                .unwrap();
+        }
+        let repaired = build_service(&config).expect("repair mismatched durable mapping");
+        assert!(repaired.index_handle().external_id_maps_to("persisted", 0));
+        drop(repaired);
+        {
+            let storage = Arc::new(RocksDbBackend::open(&rocksdb_path).unwrap());
+            let mapping = IdMapping::new(storage, "default");
+            assert_eq!(
+                mapping.get_internal_id(&persisted).unwrap(),
+                Some(akidb_common::InternalId(0))
+            );
+            assert_eq!(
+                mapping.get_vector(&persisted).unwrap().unwrap().internal_id,
+                0
+            );
+        }
 
         let mut corrupt = saved.clone();
         let last = corrupt.len() - 1;

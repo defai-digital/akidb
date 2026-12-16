@@ -59,6 +59,9 @@ top-k call and does not build that pack. `SearchResponse.candidate_limited`
 reports an underfilled, bounded filtered scan for vector and text calls even
 when `pack` is false; returned hits still satisfy the filter. The field is
 presence-tracked so older peers cannot silently claim a complete scan.
+A plain vector search loads response metadata only for the returned page.
+Metadata filtering, grouping, and score thresholds retain the configured
+ANN candidate pool.
 Clients use gRPC, the Python and TypeScript SDKs, or the MCP `pack` tool. A
 terminal UI and JSON operations commands are included for the operator.
 
@@ -71,8 +74,9 @@ the server is reachable beyond the local machine.
 one AkiDB process. This is the primary supported profile. Vectors and metadata
 stay in local RocksDB. On startup, a matching HNSW snapshot is loaded. If the
 snapshot is missing or does not match the stored vectors and index settings,
-the graph is rebuilt from those vectors. The lexical index is rebuilt in memory from the persisted
-records.
+the HNSW graph is rebuilt from those vectors. A rebuild syncs changed internal
+ID assignments in batches and preserves existing source timestamps. The
+lexical index is rebuilt in memory from the persisted records.
 
 **Published generations are optional and off by default.** AX Fabric publishes
 an immutable, checksum-addressed knowledge generation. AkiDB builds a local
@@ -169,6 +173,12 @@ A delete leaves a tombstone until rebuild. Durability on this path is the
 synced RocksDB write. The server write path does not use the WAL primitives
 in the storage crate. A later pack can cite `source_uri`, `document_key`, or
 `file` only when the writer stored one of those fields.
+
+After an index or durable-write failure during a point upsert, the server
+restores the previous ANN entry when it can verify the canonical state.
+An uncertain or failed repair requires a restart before the shard resumes
+serving requests.
+
 
 New vector writes include searchable metadata in the ID mapping, in the same
 synced batch as the vector payload. Existing records remain readable and use

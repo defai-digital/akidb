@@ -32,7 +32,7 @@ pub struct IdMappingEntry {
 }
 
 /// Durable vector payload stored alongside the ID mapping.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredVectorEntry {
     /// External vector ID
     pub external_id: String,
@@ -205,6 +205,11 @@ impl<S: StorageBackend> IdMapping<S> {
     pub fn store_text(&self, external_id: &VectorId, text: &str) -> Result<()> {
         self.storage
             .put(&self.make_text_key(external_id), text.as_bytes())
+    }
+
+    /// Get the original persisted source text for one vector.
+    pub fn get_source_text(&self, external_id: &VectorId) -> Result<Option<Vec<u8>>> {
+        self.storage.get(&self.make_text_key(external_id))
     }
 
     /// Delete the persisted source text for a vector.
@@ -639,6 +644,20 @@ impl<S: StorageBackend> IdMapping<S> {
 
     /// Load all active durable vector payloads for this collection.
     pub fn load_active_vectors(&self) -> Result<Vec<StoredVectorEntry>> {
+        self.collect_active_vectors(|entry, _| entry)
+    }
+
+    /// Load active vector payloads with the internal IDs in their active mappings.
+    pub fn load_active_vectors_with_mapping_ids(
+        &self,
+    ) -> Result<Vec<(StoredVectorEntry, InternalId)>> {
+        self.collect_active_vectors(|entry, mapping_id| (entry, mapping_id))
+    }
+
+    fn collect_active_vectors<T>(
+        &self,
+        mut collect: impl FnMut(StoredVectorEntry, InternalId) -> T,
+    ) -> Result<Vec<T>> {
         let prefix = self.make_collection_prefix(VECTOR_PREFIX);
         let mut vectors = Vec::new();
 
@@ -650,12 +669,61 @@ impl<S: StorageBackend> IdMapping<S> {
             }
 
             let vector_id = VectorId::new(&entry.external_id);
-            if self.get_internal_id(&vector_id)?.is_some() {
-                vectors.push(entry);
+            if let Some(mapping_id) = self.get_internal_id(&vector_id)? {
+                vectors.push(collect(entry, mapping_id));
             }
         }
 
         Ok(vectors)
+    }
+
+    /// Commit a batch of internal ID assignments from a rebuilt index.
+    ///
+    /// The caller must prevent vector writes from the time it reads the
+    /// rebuild inputs until the rebuilt index goes live. Each committed
+    /// batch keeps the mapping and vector payload in agreement, even when
+    /// startup must retry after committing only some of the batches.
+    pub fn remap_index_ids(&self, assignments: &[(VectorId, InternalId)]) -> Result<()> {
+        let mut used_stripes = [false; LOCK_STRIPE_COUNT];
+        for (id, _) in assignments {
+            used_stripes[self.stripe_index(id)] = true;
+        }
+        let _guards: Vec<_> = self
+            .lock_stripes
+            .iter()
+            .zip(used_stripes)
+            .filter(|(_, used)| *used)
+            .map(|(lock, _)| lock.lock())
+            .collect();
+
+        let mut operations = Vec::with_capacity(assignments.len().saturating_mul(2));
+        for (id, internal_id) in assignments {
+            let mut mapping = self
+                .get(id)?
+                .filter(|entry| !entry.deleted)
+                .ok_or_else(|| AkiDbError::VectorNotFound(id.to_string()))?;
+            let mut payload = self
+                .get_vector_including_deleted(id)?
+                .filter(|entry| !entry.deleted)
+                .ok_or_else(|| AkiDbError::VectorNotFound(id.to_string()))?;
+            if mapping.internal_id == internal_id.0 && payload.internal_id == internal_id.0 {
+                continue;
+            }
+            mapping.internal_id = internal_id.0;
+            payload.internal_id = internal_id.0;
+            operations.push(BatchOperation::Put {
+                key: self.make_key(id),
+                value: Self::serialize_mapping_with_metadata(&mapping, &payload.metadata)?,
+            });
+            operations.push(BatchOperation::Put {
+                key: self.make_vector_key(id),
+                value: Self::serialize_vector(&payload)?,
+            });
+        }
+        if !operations.is_empty() {
+            self.storage.write_batch_sync(operations)?;
+        }
+        Ok(())
     }
 
     /// Check if an ID exists (including deleted)
@@ -897,6 +965,77 @@ mod tests {
         let active = mapping.load_active_vectors().unwrap();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].external_id, "vec-1");
+    }
+
+    #[test]
+    fn rebuild_id_remap_preserves_durable_fields_and_rejects_tombstones() {
+        let dir = tempdir().unwrap();
+        let storage = Arc::new(RocksDbBackend::open(dir.path()).unwrap());
+        let mapping = IdMapping::new(storage.clone(), "test_collection");
+        let id = VectorId::new("vector");
+        let deleted = VectorId::new("deleted");
+        let metadata = br#"{"repo":"search"}"#;
+        mapping
+            .upsert_with_vector_and_text(
+                &id,
+                InternalId(7),
+                &[0.1, 0.2],
+                metadata,
+                Some("persisted source text"),
+            )
+            .unwrap();
+        mapping
+            .upsert_with_vector(&deleted, InternalId(8), &[1.0, 0.0], b"{}")
+            .unwrap();
+        mapping.mark_deleted(&deleted).unwrap();
+        let text_key = mapping.make_text_key(&id);
+        let original_text = storage.get(&text_key).unwrap().unwrap();
+
+        let mut entry = mapping.get(&id).unwrap().unwrap();
+        entry.created_at = 11;
+        entry.updated_at = 22;
+        let mut payload = mapping.get_vector(&id).unwrap().unwrap();
+        payload.created_at = 33;
+        payload.updated_at = 44;
+        storage
+            .put(
+                &mapping.make_key(&id),
+                &IdMapping::<RocksDbBackend>::serialize_mapping(&entry).unwrap(),
+            )
+            .unwrap();
+        storage
+            .put(
+                &mapping.make_vector_key(&id),
+                &IdMapping::<RocksDbBackend>::serialize_vector(&payload).unwrap(),
+            )
+            .unwrap();
+
+        assert!(mapping
+            .remap_index_ids(&[
+                (id.clone(), InternalId(0)),
+                (deleted.clone(), InternalId(1))
+            ])
+            .is_err());
+        assert_eq!(mapping.get_internal_id(&id).unwrap(), Some(InternalId(7)));
+        assert_eq!(mapping.get_vector(&id).unwrap().unwrap().internal_id, 7);
+
+        mapping
+            .remap_index_ids(&[(id.clone(), InternalId(0))])
+            .unwrap();
+        let entry = mapping.get(&id).unwrap().unwrap();
+        let payload = mapping.get_vector(&id).unwrap().unwrap();
+        assert_eq!(
+            (entry.internal_id, entry.created_at, entry.updated_at),
+            (0, 11, 22)
+        );
+        assert_eq!(
+            (payload.internal_id, payload.created_at, payload.updated_at),
+            (0, 33, 44)
+        );
+        assert_eq!(payload.vector, [0.1, 0.2]);
+        assert_eq!(mapping.get_active_metadata(&id).unwrap().unwrap(), metadata);
+        assert_eq!(storage.get(&text_key).unwrap().unwrap(), original_text);
+        assert!(mapping.is_deleted(&deleted).unwrap());
     }
 
     #[test]

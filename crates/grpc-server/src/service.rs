@@ -19,7 +19,7 @@ use crate::proto::{
 };
 use akidb_common::config::{AclConfig, FilterMode, FilterSettings};
 use akidb_common::crash_point::crash_point;
-use akidb_common::{AkiDbError, VectorId};
+use akidb_common::{AkiDbError, InternalId, VectorId};
 use akidb_faiss::{SearchParams, VectorIndex};
 use akidb_graph::{
     EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphMutationBatch, GraphNode, GraphNodeId,
@@ -31,7 +31,7 @@ use akidb_retrieval::{
     RerankItem, Reranker, RetrievalMode, ScoredId, TOKEN_COUNTER_CONSERVATIVE_V1,
 };
 use akidb_sql::{MetadataQuery, MetadataSqlIndex, SqlMetadataRecord};
-use akidb_storage::{IdMapping, StorageBackend};
+use akidb_storage::{IdMapping, StorageBackend, StoredVectorEntry};
 use dashmap::DashSet;
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
@@ -76,6 +76,19 @@ fn time_batch_phase<T>(duration: Option<&mut Duration>, work: impl FnOnce() -> T
 struct BuiltContextPack {
     legacy_text: String,
     wire: ContextPackV1,
+}
+
+struct PreviousVector {
+    internal_id: Option<InternalId>,
+    payload: Option<StoredVectorEntry>,
+}
+
+impl PreviousVector {
+    fn metadata(&self) -> Option<&[u8]> {
+        self.payload
+            .as_ref()
+            .map(|payload| payload.metadata.as_slice())
+    }
 }
 
 struct PreparedTextSearch {
@@ -310,7 +323,7 @@ where
             .load(std::sync::atomic::Ordering::Acquire)
         {
             return Err(Status::unavailable(
-                "document projections require restart recovery",
+                "shard projections require restart recovery",
             ));
         }
         Ok(())
@@ -803,30 +816,8 @@ where
                 ))
             })?;
 
-        let old_metadata = self.ensure_insert_does_not_cross_workspace(&vector_id, &ctx)?;
-        // Soft-deleted IDs are not reusable. Check storage *before* touching the
-        // HNSW index so a failed re-insert cannot clear tombstones and briefly
-        // resurrect a deleted vector in search results.
-        if self
-            .id_mapping
-            .is_deleted(&vector_id)
-            .map_err(Self::to_status)?
-        {
-            return Err(Status::failed_precondition(format!(
-                "ID reuse is forbidden for soft-deleted vector: {}",
-                req.id
-            )));
-        }
-        let old_internal_id = self
-            .id_mapping
-            .get_internal_id(&vector_id)
-            .map_err(Self::to_status)?;
-
-        // Insert into index
-        let internal_id = self
-            .index
-            .insert(&vector_id, &vector)
-            .map_err(Self::to_status)?;
+        let previous = self.load_insert_state(&vector_id, &ctx)?;
+        let internal_id = self.insert_vector_for_write(&vector_id, &vector, &previous)?;
         crash_point("insert.after_index_insert");
 
         // Persist ID mapping, vector payload, and source text atomically in
@@ -839,36 +830,11 @@ where
             Some(&req.text),
         );
 
-        if let Err(e) = mapping_result {
-            // The index reuses the existing internal id when the external id
-            // already exists, so on an upsert `internal_id` is the id that was
-            // live before this call. Deleting it here would tombstone a vector
-            // whose previous payload is still active in storage - invisible to
-            // search, still returned by Get, and permanent across restarts.
-            // Leave it indexed and let the caller retry the write.
-            if old_internal_id == Some(internal_id) {
-                warn!(
-                    vector_id = %vector_id,
-                    internal_id = internal_id.0,
-                    error = %e,
-                    "Durable write failed during upsert; the previously indexed vector is left in place"
-                );
-                return Err(Self::to_status(e));
-            }
-            // FIX BUG-HUNT-601: Log rollback failures instead of silently ignoring
-            if let Err(rollback_err) = self.index.delete(internal_id) {
-                tracing::error!(
-                    vector_id = %vector_id,
-                    internal_id = internal_id.0,
-                    original_error = %e,
-                    rollback_error = %rollback_err,
-                    "Failed to rollback index insert after mapping failure - orphan vector may exist"
-                );
-            }
-            return Err(Self::to_status(e));
+        if let Err(error) = mapping_result {
+            return Err(self.failed_vector_upsert(&vector_id, &previous, Some(internal_id), error));
         }
         crash_point("insert.after_durable_write");
-        if let Some(old_id) = old_internal_id.filter(|old_id| *old_id != internal_id) {
+        if let Some(old_id) = previous.internal_id.filter(|old_id| *old_id != internal_id) {
             if let Err(e) = self.index.delete(old_id) {
                 warn!(
                     vector_id = %vector_id,
@@ -885,9 +851,7 @@ where
         // The graph is a derived projection that startup reconciliation repairs,
         // so a projection failure must not fail a write that is already durable
         // and searchable -- nor skip the SQL metadata mirror below.
-        if let Err(e) =
-            self.index_graph_chunk(&vector_id, &stamped_metadata, old_metadata.as_deref())
-        {
+        if let Err(e) = self.index_graph_chunk(&vector_id, &stamped_metadata, previous.metadata()) {
             warn!(
                 vector_id = %vector_id,
                 error = %e,
@@ -930,14 +894,14 @@ where
         let top_k = req.top_k as usize;
         let search_k = self.filtered_search_k(top_k, metadata_filter.is_some());
         // Over-fetch when grouping so each group still has candidates after cut.
-        let fetch_k = if req.group_by.trim().is_empty() {
-            search_k
-        } else {
+        let grouped = !req.group_by.trim().is_empty();
+        let fetch_k = if grouped {
             search_k.saturating_mul(4).max(search_k)
+        } else {
+            search_k
         };
         let params = SearchParams::new(fetch_k).with_optional_nprobe(req.nprobe);
         let params = self.attach_metadata_predicate(params, metadata_filter);
-
         let window = self
             .index
             .search_window(&req.query, &params)
@@ -947,9 +911,17 @@ where
         let latency_us = elapsed.as_micros() as u64;
 
         let scan_limited = window.candidate_limited;
+        // Keep the full ANN exploration policy for recall. A simple page can
+        // omit metadata reads for ranked hits that cannot reach the response.
+        let hydrate_k = if grouped || req.score_threshold.is_some() {
+            window.results.len()
+        } else {
+            top_k
+        };
         let mapped: Vec<SearchResult> = window
             .results
             .into_iter()
+            .take(hydrate_k)
             .map(|r| SearchResult {
                 id: r.id.to_string(),
                 score: r.score,
@@ -1013,8 +985,13 @@ where
             })?;
         let existing_metadata = self.ensure_existing_vector_access(&vector_id, &ctx)?;
         if existing_metadata.is_some() {
-            self.delete_graph_chunk(&vector_id, existing_metadata.as_deref())
-                .map_err(|e| Status::internal(format!("graph deletion failed: {e}")))?;
+            self.delete_graph_chunk(
+                &vector_id,
+                existing_metadata
+                    .as_ref()
+                    .map(|payload| payload.metadata.as_slice()),
+            )
+            .map_err(|e| Status::internal(format!("graph deletion failed: {e}")))?;
         }
 
         // Get internal ID and mark deleted
@@ -1112,11 +1089,9 @@ where
                     req.id
                 ))
             })?;
-        self.ensure_existing_vector_access(&vector_id, &ctx)?;
-
-        // Perform the update operation - lock is held by guard
-        // Guard will release lock automatically when this function returns (or panics)
-        self.do_update_locked(&req.id, &vector_id, &req.vector, &req.metadata)
+        let payload = self.ensure_existing_vector_access(&vector_id, &ctx)?;
+        let previous = self.load_mutation_state(&vector_id, payload)?;
+        self.do_update_locked(&req.id, &vector_id, &req.vector, &req.metadata, &previous)
     }
 
     fn get_inner(&self, request: Request<GetRequest>) -> Result<Response<GetResponse>, Status> {
@@ -1194,6 +1169,10 @@ where
         let mut sql_guards = Vec::new();
 
         for (position, mut vector) in req.vectors.into_iter().enumerate() {
+            if self.ensure_serving().is_err() {
+                failed_ids.push(vector.id);
+                continue;
+            }
             if position % sql_batch_size == 0 && !sql_records.is_empty() {
                 time_batch_phase(timing.as_mut().map(|t| &mut t.sql), || {
                     self.flush_sql_metadata_batch(&sql_records);
@@ -1246,50 +1225,16 @@ where
                 failed_ids.push(vector.id);
                 continue;
             };
-            let old_metadata = match self.ensure_insert_does_not_cross_workspace(&vector_id, &ctx) {
-                Ok(metadata) => metadata,
-                Err(e) => {
-                    warn!(
-                        "Batch insert: ID {} failed workspace ownership check: {}",
-                        vector.id, e
-                    );
+            let previous = match self.load_insert_state(&vector_id, &ctx) {
+                Ok(previous) => previous,
+                Err(error) => {
+                    warn!(vector_id = %vector_id, %error, "Batch insert: failed to load previous vector");
                     failed_ids.push(vector.id);
                     continue;
                 }
             };
-            match self.id_mapping.is_deleted(&vector_id) {
-                Ok(true) => {
-                    warn!(
-                        "Batch insert: ID {} is soft-deleted; reuse is forbidden",
-                        vector.id
-                    );
-                    failed_ids.push(vector.id);
-                    continue;
-                }
-                Ok(false) => {}
-                Err(e) => {
-                    warn!(
-                        "Batch insert: ID {} failed deleted-state lookup: {}",
-                        vector.id, e
-                    );
-                    failed_ids.push(vector.id);
-                    continue;
-                }
-            }
-            let old_internal_id = match self.id_mapping.get_internal_id(&vector_id) {
-                Ok(internal_id) => internal_id,
-                Err(e) => {
-                    warn!(
-                        "Batch insert: ID {} failed internal id lookup: {}",
-                        vector.id, e
-                    );
-                    failed_ids.push(vector.id);
-                    continue;
-                }
-            };
-
             let index_result = time_batch_phase(timing.as_mut().map(|t| &mut t.indexes), || {
-                self.index.insert(&vector_id, &vector.embedding)
+                self.insert_vector_for_write(&vector_id, &vector.embedding, &previous)
             });
             match index_result {
                 Ok(internal_id) => {
@@ -1308,7 +1253,7 @@ where
                             crash_point("insert_batch.after_durable_write");
                             time_batch_phase(timing.as_mut().map(|t| &mut t.indexes), || {
                                 if let Some(old_id) =
-                                    old_internal_id.filter(|old_id| *old_id != internal_id)
+                                    previous.internal_id.filter(|old_id| *old_id != internal_id)
                                 {
                                     if let Err(e) = self.index.delete(old_id) {
                                         warn!(
@@ -1327,7 +1272,7 @@ where
                                 if let Err(e) = self.index_graph_chunk(
                                     &vector_id,
                                     &vector.metadata,
-                                    old_metadata.as_deref(),
+                                    previous.metadata(),
                                 ) {
                                     warn!(
                                         vector_id = %vector.id,
@@ -1358,35 +1303,14 @@ where
                             });
                             inserted_count += 1;
                         }
-                        Err(e) => {
-                            // On an upsert the index reused the pre-existing
-                            // internal id, so a rollback delete would tombstone
-                            // the vector that was live before this call while
-                            // storage still holds its previous payload.
-                            if old_internal_id == Some(internal_id) {
-                                warn!(
-                                    vector_id = %vector.id,
-                                    internal_id = internal_id.0,
-                                    error = %e,
-                                    "Batch insert: durable write failed during upsert; the previously indexed vector is left in place"
-                                );
-                                failed_ids.push(vector.id);
-                                continue;
-                            }
-                            // FIX BUG-046, BUG-HUNT-601: Rollback and log failures
-                            if let Err(rollback_err) = self.index.delete(internal_id) {
-                                tracing::error!(
-                                    vector_id = %vector.id,
-                                    internal_id = internal_id.0,
-                                    original_error = %e,
-                                    rollback_error = %rollback_err,
-                                    "Batch insert: rollback failed after mapping create failure - orphan vector may exist"
-                                );
-                            }
-                            warn!(
-                                "Batch insert: ID {} failed during id_mapping.create: {}",
-                                vector.id, e
+                        Err(error) => {
+                            let status = self.failed_vector_upsert(
+                                &vector_id,
+                                &previous,
+                                Some(internal_id),
+                                error,
                             );
+                            warn!(vector_id = %vector_id, error = %status, "Batch insert: durable write failed");
                             failed_ids.push(vector.id);
                         }
                     }
@@ -2061,22 +1985,18 @@ where
             )
     }
 
-    fn existing_vector_metadata(&self, vector_id: &VectorId) -> Result<Option<Vec<u8>>, Status> {
-        self.id_mapping
-            .get_vector_including_deleted(vector_id)
-            .map_err(Self::to_status)
-            .map(|entry| entry.map(|entry| entry.metadata))
-    }
-
     fn ensure_existing_vector_access(
         &self,
         vector_id: &VectorId,
         ctx: &AuthContext,
-    ) -> Result<Option<Vec<u8>>, Status> {
-        let metadata = self.existing_vector_metadata(vector_id)?;
-        if metadata
-            .as_deref()
-            .is_some_and(|metadata| !self.metadata_in_auth_workspace(metadata, ctx))
+    ) -> Result<Option<StoredVectorEntry>, Status> {
+        let payload = self
+            .id_mapping
+            .get_vector_including_deleted(vector_id)
+            .map_err(Self::to_status)?;
+        if payload
+            .as_ref()
+            .is_some_and(|payload| !self.metadata_in_auth_workspace(&payload.metadata, ctx))
         {
             // Do not disclose whether an id exists in another workspace.
             return Err(Status::not_found(format!(
@@ -2084,25 +2004,145 @@ where
                 vector_id
             )));
         }
-        Ok(metadata)
+        Ok(payload)
     }
 
-    fn ensure_insert_does_not_cross_workspace(
+    fn load_insert_state(
         &self,
         vector_id: &VectorId,
         ctx: &AuthContext,
-    ) -> Result<Option<Vec<u8>>, Status> {
-        let metadata = self.existing_vector_metadata(vector_id)?;
-        if metadata
-            .as_deref()
-            .is_some_and(|metadata| !self.metadata_in_auth_workspace(metadata, ctx))
+    ) -> Result<PreviousVector, Status> {
+        let payload = self
+            .id_mapping
+            .get_vector_including_deleted(vector_id)
+            .map_err(Self::to_status)?;
+        if payload
+            .as_ref()
+            .is_some_and(|payload| !self.metadata_in_auth_workspace(&payload.metadata, ctx))
         {
             return Err(Status::already_exists(format!(
                 "Vector id already exists: {}",
                 vector_id
             )));
         }
-        Ok(metadata)
+        self.load_mutation_state(vector_id, payload)
+    }
+
+    fn load_mutation_state(
+        &self,
+        vector_id: &VectorId,
+        payload: Option<StoredVectorEntry>,
+    ) -> Result<PreviousVector, Status> {
+        let mapping = self.id_mapping.get(vector_id).map_err(Self::to_status)?;
+        // Reject retired IDs before a native upsert can clear their tombstone.
+        if mapping.as_ref().is_some_and(|mapping| mapping.deleted) {
+            return Err(Self::to_status(AkiDbError::IdReuseForbidden(
+                vector_id.to_string(),
+            )));
+        }
+        Ok(PreviousVector {
+            internal_id: mapping.map(|mapping| InternalId(mapping.internal_id)),
+            payload,
+        })
+    }
+
+    fn insert_vector_for_write(
+        &self,
+        vector_id: &VectorId,
+        vector: &[f32],
+        previous: &PreviousVector,
+    ) -> Result<InternalId, Status> {
+        match self.index.insert(vector_id, vector) {
+            Ok(internal_id) => Ok(internal_id),
+            // Native length validation precedes any index mutation.
+            Err(error @ AkiDbError::DimensionMismatch { .. }) => Err(Self::to_status(error)),
+            Err(error) if previous.internal_id.is_some() => {
+                Err(self.failed_vector_upsert(vector_id, previous, None, error))
+            }
+            Err(error) => Err(Self::to_status(error)),
+        }
+    }
+
+    /// Recover the ANN projection while the per-vector mutation lock is held.
+    fn failed_vector_upsert(
+        &self,
+        vector_id: &VectorId,
+        previous: &PreviousVector,
+        inserted_id: Option<InternalId>,
+        error: AkiDbError,
+    ) -> Status {
+        let recovery = (|| {
+            if inserted_id.is_some() {
+                // A write error may leave its outcome uncertain. Check the
+                // canonical payload and source text before restoring the old
+                // projection. A partially visible write requires a rebuild.
+                let durable = self.id_mapping.get_vector_including_deleted(vector_id)?;
+                let active_id = self.id_mapping.get_internal_id(vector_id)?;
+                let text = self.id_mapping.get_source_text(vector_id)?;
+                if durable.as_ref() != previous.payload.as_ref()
+                    || active_id != previous.internal_id
+                    || text.as_deref().filter(|text| !text.is_empty())
+                        != self
+                            .documents
+                            .read()
+                            .get(vector_id)
+                            .map(|text| text.as_bytes())
+                            .filter(|text| !text.is_empty())
+                {
+                    return Err(AkiDbError::StorageError(
+                        "durable vector changed despite the write error".into(),
+                    ));
+                }
+
+                if let Some(new_id) = inserted_id.filter(|id| Some(*id) != previous.internal_id) {
+                    self.index.delete(new_id)?;
+                    if let Some(old_id) = previous.internal_id {
+                        if self.index.internal_id_of(vector_id) != Some(old_id)
+                            || self.index.get_vector(old_id)?.is_none()
+                        {
+                            return Err(AkiDbError::StorageError(
+                                "previous native vector is unavailable".into(),
+                            ));
+                        }
+                    }
+                    return Ok(());
+                }
+            }
+
+            // An in-place upsert replaces the original ANN vector. Restore
+            // its canonical f32 values, including when native insertion
+            // failed after removing the original entry.
+            let payload = previous
+                .payload
+                .as_ref()
+                .filter(|payload| {
+                    !payload.deleted
+                        && Some(InternalId(payload.internal_id)) == previous.internal_id
+                })
+                .ok_or_else(|| {
+                    AkiDbError::StorageError("previous durable vector is unavailable".into())
+                })?;
+            let restored = self.index.insert(vector_id, &payload.vector)?;
+            if Some(restored) != previous.internal_id {
+                return Err(AkiDbError::StorageError(
+                    "restored vector is mapped to a different internal ID".into(),
+                ));
+            }
+            Ok(())
+        })();
+
+        if let Err(recovery_error) = recovery {
+            self.serving_fault
+                .store(true, std::sync::atomic::Ordering::Release);
+            tracing::error!(
+                %vector_id,
+                %error,
+                %recovery_error,
+                "vector upsert recovery failed"
+            );
+            return Status::unavailable("shard projections require restart recovery");
+        }
+        Self::to_status(error)
     }
 
     /// Build metadata filter from request inputs + workspace ACL scope.
@@ -3629,68 +3669,36 @@ where
         vector_id: &VectorId,
         vector: &[f32],
         metadata: &[u8],
+        previous: &PreviousVector,
     ) -> Result<Response<UpdateResponse>, Status> {
         let start = Instant::now();
-
-        // Get old internal ID atomically to reduce TOCTOU window
-        // The mapping lookup returns None if deleted or never existed
-        let old_internal_id = self
-            .id_mapping
-            .get_internal_id(vector_id)
-            .map_err(Self::to_status)?;
-        let old_metadata = self
-            .id_mapping
-            .get_vector(vector_id)
-            .map_err(Self::to_status)?
-            .map(|entry| entry.metadata);
-        let status = if old_internal_id.is_some() {
+        let status = if previous.internal_id.is_some() {
             UpdateStatus::Updated
         } else {
             UpdateStatus::Created
         };
 
-        // Insert new vector first (to minimize data loss window)
-        let new_internal_id = self
-            .index
-            .insert(vector_id, vector)
-            .map_err(Self::to_status)?;
+        let new_internal_id = self.insert_vector_for_write(vector_id, vector, previous)?;
 
         // Persist mapping and vector payload atomically.
-        let mapping_result =
+        if let Err(error) =
             self.id_mapping
-                .upsert_with_vector(vector_id, new_internal_id, vector, metadata);
-
-        if let Err(e) = mapping_result {
-            // Same hazard as the insert path: on an update of an existing id the
-            // index reused that id, so rolling back by deletion would tombstone
-            // the vector that was live before this call.
-            if old_internal_id == Some(new_internal_id) {
-                warn!(
-                    vector_id = %vector_id,
-                    internal_id = new_internal_id.0,
-                    error = %e,
-                    "Durable write failed during update; the previously indexed vector is left in place"
-                );
-                return Err(Self::to_status(e));
-            }
-            // FIX BUG-HUNT-601: Log rollback failures instead of silently ignoring
-            // Previously, rollback failures were discarded with `let _ =`, potentially
-            // leaving orphan vectors in the index with no ID mapping.
-            if let Err(rollback_err) = self.index.delete(new_internal_id) {
-                tracing::error!(
-                    vector_id = %vector_id,
-                    internal_id = new_internal_id.0,
-                    original_error = %e,
-                    rollback_error = %rollback_err,
-                    "Failed to rollback index insert after mapping failure - orphan vector may exist"
-                );
-            }
-            return Err(Self::to_status(e));
+                .upsert_with_vector(vector_id, new_internal_id, vector, metadata)
+        {
+            return Err(self.failed_vector_upsert(
+                vector_id,
+                previous,
+                Some(new_internal_id),
+                error,
+            ));
         }
 
         // Now safe to delete old vector (after mapping updated)
         // FIX BUG-HUNT-601: Log failures when deleting old vector
-        if let Some(old_id) = old_internal_id.filter(|old_id| *old_id != new_internal_id) {
+        if let Some(old_id) = previous
+            .internal_id
+            .filter(|old_id| *old_id != new_internal_id)
+        {
             if let Err(delete_err) = self.index.delete(old_id) {
                 tracing::warn!(
                     vector_id = %vector_id,
@@ -3702,7 +3710,7 @@ where
         }
 
         self.index_sql_metadata(vector_id, new_internal_id.0, metadata);
-        if let Err(e) = self.index_graph_chunk(vector_id, metadata, old_metadata.as_deref()) {
+        if let Err(e) = self.index_graph_chunk(vector_id, metadata, previous.metadata()) {
             warn!(
                 vector_id = %vector_id,
                 error = %e,
@@ -4007,7 +4015,7 @@ where
                 .serving_fault
                 .load(std::sync::atomic::Ordering::Acquire)
             {
-                "Document projections require restart recovery".to_string()
+                "Shard projections require restart recovery".to_string()
             } else if self.index.is_rebuilding() {
                 "Rebuild in progress".to_string()
             } else if !self.index.is_ready() {
