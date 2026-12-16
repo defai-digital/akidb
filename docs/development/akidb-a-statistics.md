@@ -99,7 +99,10 @@ and an estimated start, without a probability or an exact change date.
 
 ### Profile and assess an authorized series
 
-The SDK `discover_anomaly` goal uses the same fixed historical detector and
+![Analysis session. The host authorizes one snapshot. diagnose_change reconciles an additive or allowed ratio change. discover_anomaly scores a UTC series with seasonal MAD and cites the catalog queries.](../images/analysis-workflow.svg)
+
+The SDK `discover_anomaly` goal is in this checkout. It is not in the
+published 1.1.0-rc.1 package. It uses the same fixed historical detector and
 reads one registered `count`, `sum` or `ratio_of_sums` on a UTC day or month
 dimension. `baseline_period` must end at `period.start`. The complete request
 spans at most 1,000 buckets. The snapshot coverage must certify both windows

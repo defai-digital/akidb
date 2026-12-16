@@ -15,6 +15,8 @@ planned unified experience, including task recovery and audit.
 | Define metrics or query an orders snapshot | [Dataset and CLI tutorial](development/akidb-a-catalog.md) |
 | Try an installed chart client and check compatibility | [Chart starter and integration limits](development/akidb-a-charts.md) |
 | Compare periods, detect unusual values or quantify a change | [Statistical methods and limitations](development/akidb-a-statistics.md) |
+| Diagnose a change or score a seasonal series in this checkout | [Analysis session](images/analysis-workflow.svg), [statistics](development/akidb-a-statistics.md#profile-and-assess-an-authorized-series), and [MCP tools](development/akidb-a-mcp.md) |
+| Let an agent query named metrics without SQL | [AkiDB-A MCP server](development/akidb-a-mcp.md) |
 | Use verified knowledge with an outcome report | [Local AkiDB-S, AkiDB-R and AkiDB-A example](development/akidb-a-runs.md#5-check-a-report-across-the-three-components) |
 
 ## Get started and contribute
@@ -37,6 +39,7 @@ includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 | Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/akidb-s/GA.md) |
 | Download a 1.0.1 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
+| Call the managed MVCC API from Node.js 22+ | [Preview binding](../products/akidb-s/README.md#nodejs-binding-preview). Closing the database waits for admitted work. |
 | Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
 | Rehearse an upgrade and restore the previous release's backup | [Upgrading from 0.3.0](../products/akidb-s/README.md#upgrading-from-030) |
 | Measure foreign key checks when batching unrelated updates | [Transaction costs in 0.4.0-dev.1](../products/akidb-s/QUALIFICATION.md#managed-foreign-keys-in-040-dev1) |
@@ -57,13 +60,15 @@ includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 | Immutable single-node generation serving | Opt-in preview | [Immutable Generation Serving](development/generation-serving-preview.md) |
 | PostgreSQL-led full replicas | Three replicas on Ubuntu AMD64, measured at 100,000 vectors of 768 dimensions | [Knowledge serving](architecture/knowledge-serving.md), [qualification](quality/linux-amd64-knowledge-cell-qualification.md) |
 | Multi-shard coordinator | Fans queries out to independent shards. Each shard owns its data. | [Ansible deployment](../deploy/ansible/README.md) |
-| Native GraphRAG | Bounded graph expansion during retrieval | [Native GraphRAG plan](development/native-graphrag-plan.md) |
+| Native GraphRAG | Bounded expansion. The RPC deadline fails the call. Another seed error sets `degraded_mode`. | [Query workflow](images/query-workflow.svg), [plan](development/native-graphrag-plan.md) |
 
 ## AkiDB-A analytics
 
 AkiDB v2.5.0 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
 and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
 **AkiDB-A 1.1.0-rc.1** retains the count compiler shipped in v2.3.0.
+Diagnosis sessions and seasonal discovery are in this checkout and are not
+in that package. See the [analysis session](images/analysis-workflow.svg).
 
 | Topic | Guide |
 | --- | --- |
@@ -72,6 +77,10 @@ and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
 | Interpret estimates and precision | [Statistics](development/akidb-a-statistics.md) |
 | Limit queueing, manage a cache and rehearse rollback | [Runtime](development/akidb-a-runtime.md) |
 | Publish updates and rebuild after a gap | [Incremental refresh](development/akidb-a-refresh.md) |
+| Ask for named metrics over MCP | [MCP server](development/akidb-a-mcp.md) |
+| Import a dbt or Ossie draft | [Semantic import](development/akidb-a-import.md) |
+| Answer from stored totals on a larger table | [Optional rollups](development/akidb-a-rollups.md) |
+| Compare the pinned agentic baseline | [M0 measurements](quality/akidb-a-agentic-m0.md) |
 | Evaluate the release candidate | [Qualification](quality/akidb-a-1.1-rc.md), [duration checks](development/akidb-a-soak.md) |
 | Compare measurements | [Count baseline](quality/akidb-a-counts.md), [uncached overhead](quality/akidb-a-overhead.md), [SF1 and SF10](quality/akidb-a-tpch.md) |
 

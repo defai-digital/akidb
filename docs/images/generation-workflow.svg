@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="980" viewBox="0 0 960 980" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1056" viewBox="0 0 960 1056" role="img">
   <title>AkiDB published generation workflow</title>
-  <desc>AX Fabric publishes a checksum-addressed bundle. Each AkiDB replica verifies it, builds a shadow projection, and switches its local serving pointer after activation. Rollback moves that pointer.</desc>
-  <rect width="960" height="980" fill="#f4f7fb"/>
+  <desc>AX Fabric publishes a checksum-addressed bundle. Each AkiDB replica verifies it, builds or resumes a journaled shadow projection, and switches its local serving pointer after activation. An interrupted build does not move the active pointer. Rollback moves that pointer.</desc>
+  <rect width="960" height="1056" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Published generation workflow</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">Optional, and off by default. AkiDB serves a rebuildable local projection.</text>
 
@@ -22,7 +22,7 @@
   <text x="46" y="269" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">3</text>
   <rect x="76" y="236" width="860" height="56" rx="12" fill="#ffffff" stroke="#d5deea"/>
   <text x="96" y="260" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Each replica builds a shadow projection</text>
-  <text x="96" y="280" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Download, verify size and SHA-256, then build RocksDB, HNSW, BM25, and the graph.</text>
+  <text x="96" y="280" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Verify the bundle, then build or resume RocksDB, HNSW, BM25, and the graph.</text>
 
   <circle cx="46" cy="338" r="16" fill="#0f172a"/>
   <text x="46" y="343" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">4</text>
@@ -42,7 +42,7 @@
   <text x="96" y="482" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Rollback moves the pointer</text>
   <text x="96" y="502" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">The previous verified generation stays intact. The failed one is not edited.</text>
 
-  <rect x="24" y="544" width="912" height="408" rx="16" fill="#ffffff" stroke="#d5deea"/>
+  <rect x="24" y="544" width="912" height="484" rx="16" fill="#ffffff" stroke="#d5deea"/>
   <text x="44" y="580" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">What stays where</text>
   <text x="44" y="612" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">SeaweedFS holds the canonical object. PostgreSQL holds publication order,</text>
   <text x="44" y="636" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">the active pointer, and replica checkpoints. AX Fabric is the publisher.</text>
@@ -55,4 +55,6 @@
   <text x="44" y="852" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">The multi-shard coordinator is a separate capacity path. It fans queries</text>
   <text x="44" y="876" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">out and merges them. It does not replicate shard data or switch generations.</text>
   <text x="44" y="912" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Authoritative Memory stays a separate experimental path and is off by default.</text>
+  <text x="44" y="948" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">An interrupted shadow build resumes from its journal. The active generation</text>
+  <text x="44" y="972" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">keeps serving. The serving-state record is authoritative; the pointer file is a cache.</text>
 </svg>

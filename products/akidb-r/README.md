@@ -112,7 +112,7 @@ That run used MinIO. Current deployments use SeaweedFS.
 Callers reach a single `akidb server` process. That process authenticates the
 request, plans retrieval, and returns either top-k hits or a cited pack.
 
-![AkiDB block diagram. gRPC SDKs, MCP, and operator tools enter one server. The server plans retrieval across an embedding client, CPU HNSW, BM25, and optional SQL, fuses with RRF, expands a bounded graph, and returns ContextPackV1. RocksDB and an HNSW snapshot hold local state.](../../docs/images/system-block.svg)
+![AkiDB block diagram. gRPC SDKs, MCP, and operator tools enter one server. The server plans retrieval across an embedding client, CPU HNSW, BM25, and optional SQL, fuses with RRF, expands a bounded graph inside the RPC deadline, and returns ContextPackV1. RocksDB and an HNSW snapshot hold local state.](../../docs/images/system-block.svg)
 
 Both lifecycles use this core. In the writable profile, vectors and metadata
 stay in RocksDB. Startup loads a persisted HNSW snapshot when it matches the
@@ -131,7 +131,7 @@ interface and can be disabled when clients provide vectors directly.
 `TextSearch` is the agent call. With `pack` set, the same pipeline returns
 `ContextPackV1`. Vector `Search` stays top-k and does not enter this path.
 
-![TextSearch workflow. The server authenticates the caller, plans a mode, recalls with CPU HNSW and BM25, fuses and filters, optionally expands the graph and reranks, then returns top-k or ContextPackV1.](../../docs/images/query-workflow.svg)
+![TextSearch workflow. The server authenticates the caller, plans a mode, recalls with CPU HNSW and BM25, keeps eligible lexical hits before fusion, optionally expands the graph inside the RPC deadline, then returns top-k or ContextPackV1. Deadline expiry fails the call. Another graph seed error sets degraded_mode.](../../docs/images/query-workflow.svg)
 
 The planner selects vector, BM25, hybrid, graph, graph-hybrid, or SQL
 retrieval from explicit request controls and query signals. Dense or hybrid
@@ -141,8 +141,25 @@ build a pack. Metadata and tag filters apply on this path, and packed context
 stays tied to the returned source chunks.
 
 Lexical recall applies workspace and metadata filters before eligible candidates
-enter fusion. Optional reranking and diversity operate on the retrieval
-candidate pool, whose size depends on `top_k`, grouping, and graph expansion.
+enter fusion. The fused list is filtered again. Optional reranking and diversity
+operate on the retrieval candidate pool, whose size depends on `top_k`,
+grouping, and graph expansion.
+
+Graph expansion runs when the planner enables it. The defaults are depth 1
+(maximum 3), 16 neighbors per seed, and 64 expanded nodes. At most 16 query
+seeds and 16 hit seeds are used. Each hop multiplies the seed score by 0.85.
+One candidate budget is shared across seeds. Neighbor ranking reads a node's
+adjacency before keeping a page, so the cap follows edge weight rather than
+edge-id order. If the RPC deadline expires during that walk, the call returns
+deadline exceeded and does not serve a partial graph window. Any other seed
+error is logged, `degraded_mode` is set, and the response keeps the remaining
+seeds. `candidate_limited` is true when a capped scan, including a truncated
+graph walk, leaves fewer hits than `top_k`.
+
+An ungrouped search that does not build a pack loads response metadata only
+for the selected page. A pack or `group_by` still reads the candidate pool
+that those stages need.
+
 Parent context in a pack must also belong to the caller's workspace when
 workspace ACLs are enabled.
 
@@ -167,7 +184,7 @@ is checked against the canonical metadata of each candidate.
 Writable standalone is the default. Clients write vectors and records into
 the process. The document pipeline is a separate, optional way in.
 
-![Write workflow. Direct vector writes and the optional document pipeline both map an external string ID to an internal integer, persist to RocksDB, update in-memory indexes, and reload from a matching HNSW snapshot on startup.](../../docs/images/write-workflow.svg)
+![Write workflow. Direct vector writes and the optional document pipeline both map an external string ID to an internal integer, persist the vector and searchable metadata in one synced RocksDB batch, update in-memory indexes, and reload from a matching HNSW snapshot on startup. An uncertain index repair stops serving until restart.](../../docs/images/write-workflow.svg)
 
 A delete leaves a tombstone until rebuild. Durability on this path is the
 synced RocksDB write. The server write path does not use the WAL primitives
@@ -190,14 +207,17 @@ This is the published-generation profile, not the default server. Canonical
 data, publication, the local retrieval projection, and request routing stay
 separate.
 
-![Published generation workflow. AX Fabric publishes a checksum-addressed bundle to SeaweedFS and a control row to PostgreSQL. Each AkiDB replica verifies the bundle, builds a shadow projection, and serves it after the active pointer moves. Rollback moves that pointer.](../../docs/images/generation-workflow.svg)
+![Published generation workflow. AX Fabric publishes a checksum-addressed bundle to SeaweedFS and a control row to PostgreSQL. Each AkiDB replica verifies the bundle, builds or resumes a journaled shadow projection, and serves it after the active pointer moves. An interrupted build leaves the active generation in place. Rollback moves that pointer.](../../docs/images/generation-workflow.svg)
 
 SeaweedFS remains the canonical object store. PostgreSQL is the publication
 and ordered checkpoint authority. Each AkiDB node keeps an independent,
-rebuildable full copy on local storage. Replicas do not share live RocksDB or
-index files. NATS may later accelerate notifications; it is not the
-correctness authority. The experimental Memory preview is a separate
-single-process path, and it is off by default.
+rebuildable full copy on local storage. A shadow build is journaled under a
+hashed directory and can resume after an interruption. The active generation
+keeps serving until validation evidence, a READY marker, and the serving-state
+record agree. The pointer file is a recoverable cache of that record. Replicas
+do not share live RocksDB or index files. NATS may later accelerate
+notifications; it is not the correctness authority. The experimental Memory
+preview is a separate single-process path, and it is off by default.
 
 The checked-in implementation covers publication, independent
 materialization and checkpoints, quorum activation, bounded GraphRAG
@@ -574,6 +594,11 @@ akidb/
 - The storage crate includes WAL primitives, but the server write path does not
   yet use the configured WAL.
 - The native BM25 index is rebuilt in memory from persisted records.
+- A graph read that passes its RPC deadline fails the call. It does not
+  return a partial graph window. A different seed failure sets
+  `degraded_mode` and keeps the rest of the result.
+- An interrupted generation shadow build resumes from its journal. The
+  active generation keeps serving until the new projection is verified.
 - Linux packaging and knowledge-cell qualification cover AMD64. A cluster
   on Apple Silicon requires its own qualification.
 - Linux ARM64, NVIDIA Thor, and CUDA/GPU-accelerated vector-index paths are

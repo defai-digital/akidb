@@ -1,9 +1,15 @@
 # AkiDB-A for agents over MCP
 
-**1.1.0-rc.1** · `akidb-a mcp` lets an agent ask for named metrics
-through the [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28).
+`akidb-a mcp` lets an agent ask for named metrics through the
+[Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28).
 The agent never writes SQL. The operator chooses the database, the workspace
 and what may be seen.
+
+The published [1.1.0-rc.1](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
+package includes `list_metrics`, `explain_metric`, `query_metrics`,
+`profile_dimension`, `compare_periods`, and `explain_change`.
+`diagnose_change` and `discover_anomaly` are in this checkout and are not
+in that package. See the [analysis session](../images/analysis-workflow.svg).
 
 ## Start a server
 

@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1048" viewBox="0 0 960 1048" role="img">
+  <title>AkiDB-A analysis session</title>
+  <desc>An agent or application asks diagnose_change or discover_anomaly. The trusted host authorizes the plan and certifies one snapshot. The SDK reads a registered metric, reconciles an additive or ratio change, or scores a seasonal series, then returns evidence for the authorized queries.</desc>
+  <rect width="960" height="1048" fill="#f4f7fb"/>
+  <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Analysis session</text>
+  <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">AkiDB-A. The host owns the snapshot, the policy, and the read-only executor.</text>
+
+  <circle cx="46" cy="116" r="16" fill="#0f172a"/>
+  <text x="46" y="121" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">1</text>
+  <rect x="76" y="88" width="860" height="56" rx="12" fill="#ffffff" stroke="#d5deea"/>
+  <text x="96" y="112" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Ask for one goal</text>
+  <text x="96" y="132" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">startAnalysis, or the MCP tools diagnose_change and discover_anomaly.</text>
+
+  <circle cx="46" cy="190" r="16" fill="#1d4ed8"/>
+  <text x="46" y="195" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">2</text>
+  <rect x="76" y="162" width="860" height="56" rx="12" fill="#eff6ff" stroke="#bfdbfe"/>
+  <text x="96" y="186" fill="#1d4ed8" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Host authorizes both windows</text>
+  <text x="96" y="206" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">One snapshot must cover the baseline and the assessment. The caller cannot change the file.</text>
+
+  <circle cx="46" cy="264" r="16" fill="#0f172a"/>
+  <text x="46" y="269" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">3</text>
+  <rect x="76" y="236" width="860" height="56" rx="12" fill="#ffffff" stroke="#d5deea"/>
+  <text x="96" y="260" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Read the registered metric</text>
+  <text x="96" y="280" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Counts and sums stay exact decimal strings. The agent does not write SQL.</text>
+
+  <rect x="24" y="316" width="444" height="248" rx="16" fill="#ffffff" stroke="#d5deea"/>
+  <text x="44" y="348" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">DIAGNOSE CHANGE</text>
+  <text x="44" y="380" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Additive count or sum</text>
+  <text x="44" y="408" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Each dimension is a separate breakdown</text>
+  <text x="44" y="432" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">of the same total. Add within one dimension.</text>
+  <text x="44" y="468" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Ratio of sums, when allowed</text>
+  <text x="44" y="496" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">The host sets allow_ratio_contributions.</text>
+  <text x="44" y="520" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Group components must match the period totals.</text>
+
+  <rect x="492" y="316" width="444" height="248" rx="16" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="512" y="348" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">DISCOVER ANOMALY</text>
+  <text x="512" y="380" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">UTC day or month series</text>
+  <text x="512" y="408" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Missing buckets stay null. The two windows</text>
+  <text x="512" y="432" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">meet at one boundary and cover whole buckets.</text>
+  <text x="512" y="468" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Seasonal MAD</text>
+  <text x="512" y="496" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Each phase uses its own baseline. A phase</text>
+  <text x="512" y="520" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">needs five historical readings before it scores.</text>
+
+  <path d="M246 564 V590" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M714 564 V590" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M246 590 H714" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M480 590 V614" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M474 608 L480 618 L486 608" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+
+  <circle cx="46" cy="662" r="16" fill="#0f172a"/>
+  <text x="46" y="667" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">4</text>
+  <rect x="76" y="634" width="860" height="56" rx="12" fill="#ffffff" stroke="#d5deea"/>
+  <text x="96" y="658" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Reconcile, then rank</text>
+  <text x="96" y="678" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">The full displayed breakdown matches the total before top_k cuts the list.</text>
+
+  <circle cx="46" cy="736" r="16" fill="#0f766e"/>
+  <text x="46" y="741" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">5</text>
+  <rect x="76" y="708" width="860" height="56" rx="12" fill="#f0fdf8" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="96" y="732" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Return evidence, not a cause</text>
+  <text x="96" y="752" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Cite the authorized queries. Raw ratio components stay inside the SDK.</text>
+
+  <rect x="24" y="788" width="912" height="232" rx="16" fill="#ffffff" stroke="#d5deea"/>
+  <text x="44" y="822" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Limits</text>
+  <text x="44" y="854" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">A nonpositive total denominator, a missing component, or a negative denominator</text>
+  <text x="44" y="878" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">makes that ratio dimension unavailable. season_length defaults to 1 and stops at 366.</text>
+  <text x="44" y="914" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">The series spans at most 1,000 buckets. top_k bounds each finding list. The</text>
+  <text x="44" y="938" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">assessment counts still cover the whole series, including missing buckets.</text>
+  <text x="44" y="974" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Cancel stops cooperative reads. A contribution or a score describes the</text>
+  <text x="44" y="998" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">authorized snapshot. It does not establish a cause.</text>
+</svg>

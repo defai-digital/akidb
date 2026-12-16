@@ -90,6 +90,11 @@ Check method, warnings and sample counts before interpreting an estimate.
 
 ## Diagnose an additive change from source
 
+Diagnosis sessions and seasonal discovery are in this checkout. They are
+not in the published 1.1.0-rc.1 tarball or starter ZIP.
+
+![Analysis session. The host authorizes one snapshot. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The result cites the authorized queries.](../../docs/images/analysis-workflow.svg)
+
 Run `npm run example:diagnosis` from `products/akidb-a` with the locked
 DuckDB peer installed. The example compares two sales periods on a disposable
 database and prints independently reconciled contributions by region.

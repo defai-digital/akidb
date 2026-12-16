@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1040" viewBox="0 0 960 1040" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1120" viewBox="0 0 960 1120" role="img">
   <title>AkiDB write workflow</title>
-  <desc>Direct vector writes and the optional document pipeline both map external IDs, persist to RocksDB, update in-memory indexes, and reload from a matching HNSW snapshot on startup.</desc>
-  <rect width="960" height="1040" fill="#f4f7fb"/>
+  <desc>Direct vector writes and the optional document pipeline both map external IDs, persist the vector and searchable metadata in one synced RocksDB batch, update in-memory indexes, and reload from a matching HNSW snapshot on startup. An uncertain index repair stops serving until restart.</desc>
+  <rect width="960" height="1120" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Write workflow</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">Writable standalone. Clients write vectors and records into one process.</text>
 
@@ -30,7 +30,7 @@
   <path d="M480 378 V402" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
   <path d="M474 396 L480 406 L486 396" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
 
-  <rect x="24" y="410" width="912" height="600" rx="18" fill="#ffffff" stroke="#d5deea"/>
+  <rect x="24" y="410" width="912" height="680" rx="18" fill="#ffffff" stroke="#d5deea"/>
   <text x="44" y="446" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">SHARED PERSIST PATH</text>
 
   <circle cx="58" cy="492" r="16" fill="#0f172a"/>
@@ -43,7 +43,7 @@
   <text x="58" y="577" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">2</text>
   <rect x="88" y="544" width="824" height="56" rx="12" fill="#f8fafc" stroke="#e2e8f0"/>
   <text x="108" y="568" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Persist to RocksDB</text>
-  <text x="108" y="588" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Synced vector and metadata writes are the durability path.</text>
+  <text x="108" y="588" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">One synced batch stores the vector and its searchable metadata.</text>
 
   <circle cx="58" cy="652" r="16" fill="#0f172a"/>
   <text x="58" y="657" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">3</text>
@@ -63,4 +63,6 @@
   <text x="44" y="896" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">The server write path does not use the WAL primitives in the storage crate.</text>
   <text x="44" y="932" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Put source_uri, document_key, or file on the record when a later pack</text>
   <text x="44" y="956" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">should cite a source. A chunk ID is not a source URI.</text>
+  <text x="44" y="992" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">If the index update fails, restore the previous ANN entry when the canonical</text>
+  <text x="44" y="1016" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">row still matches. Stop serving until restart when that repair is uncertain.</text>
 </svg>

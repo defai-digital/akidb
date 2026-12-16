@@ -169,6 +169,13 @@ The graph is a generation-scoped retrieval projection:
 - default one-hop traversal, a hard maximum of three, and strict fan-out,
   result, token, workspace, and generation limits.
 
+Traversal also stops at the RPC deadline. Expiry fails that read and does
+not return a partial graph window. A non-deadline seed error is reported as
+degraded mode, and that seed is omitted. Neighbor ranking reads the node's
+adjacency before applying the page limit. An interrupted generation shadow
+build resumes from its journal. The active generation keeps serving, and the
+serving-state record remains authoritative.
+
 AX Fabric remains authoritative for semantic relationships. AkiDB
 does not add Cypher, arbitrary graph transactions, unbounded traversal, or an
 independent canonical graph write API.

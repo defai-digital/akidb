@@ -179,8 +179,10 @@ normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
 A preview N-API binding exposes the managed MVCC `Database` API to Node.js
 22+ (including Electron) from CommonJS or ESM. It is outside the qualified
-AkiDB-S 1.0 profile. See [node/README.md](node/README.md) for build steps,
-the API, value mapping and limits.
+AkiDB-S 1.0 profile. `close()` closes sessions first, waits for admitted
+native work and for a connection that is still opening, then releases the
+handle. See [node/README.md](node/README.md) for build steps, the API, value
+mapping and limits.
 
 ## Upgrading from 0.3.0
 

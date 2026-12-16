@@ -36,6 +36,10 @@ who decides which generation should be built and activated.
 - An object URI must carry `versionId` or use a key containing its SHA-256.
 - Activation and rollback require an explicit expected-active
   compare-and-swap condition.
+- `prepare` creates or resumes one shadow directory from the build journal.
+  An interrupted build does not replace the active generation.
+- The RocksDB serving-state record is authoritative. The pointer file is a
+  recoverable cache of that record.
 - Data-plane insert, update, delete, batch-insert, collection-create, and
   collection-drop RPCs are rejected.
 - Vector, BM25, hybrid, and bounded-graph reads use one immutable runtime and
@@ -107,7 +111,7 @@ qualified cell also binds only to its private WireGuard overlay.
 
 1. AX Fabric writes a deterministic logical NDJSON bundle to immutable S3.
 2. `StageGeneration` sends the exact manifest JSON bytes and their digest.
-3. AkiDB fetches, verifies, builds, seals, and prewarms the shadow generation.
+3. AkiDB fetches, verifies, builds or resumes, seals, and prewarms the shadow generation.
 4. `GetGenerationStatus` reports local active, previous, and staged state.
 5. `ActivateGeneration` atomically swaps reads after an explicit CAS.
 6. `RollbackGeneration` swaps back to the retained prior generation after an

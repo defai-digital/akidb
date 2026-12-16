@@ -132,12 +132,18 @@ The existing shard coordinator does not provide that gateway contract.
 
 Online traversal is deterministic and bounded by:
 
-- a maximum hop count (currently capped at three);
+- a maximum hop count (currently capped at three; the default depth is one);
 - edge/predicate allowlists;
-- per-hop fan-out;
+- per-hop fan-out (default 16) and a default cap of 64 expanded nodes, with one candidate budget shared across seeds;
+- the RPC deadline: expiry fails the call and does not return a partial graph window;
 - result and token budgets;
 - workspace scope;
+- neighbor ranking over the full adjacency list before the page cap;
 - stable ordering and deduplication.
+
+A seed error other than deadline expiry sets `degraded_mode` and omits that
+seed. The rest of the result is kept. The [query diagram](../images/query-workflow.svg)
+shows where this step sits.
 
 Arbitrary Cypher compatibility is not required. A small retrieval-oriented
 query contract is safer and easier to benchmark.
@@ -149,11 +155,15 @@ query
   -> workspace/ACL scope
   -> active generation/checkpoint scope (generation mode)
   -> deterministic intent planner
-  -> vector, BM25, or structured SQL seeds
+  -> vector and BM25 seeds
+       lexical hits are filtered before they enter fusion
+  -> RRF when both lists are present, then the metadata filter again
   -> bounded native graph expansion
-  -> workspace filter at retrieval boundaries
-  -> fusion and optional rerank/MMR
-  -> token-budgeted context pack
+       deadline expiry fails the RPC
+       another seed error sets degraded_mode
+  -> optional rerank and MMR
+  -> score threshold, group_by, and top_k
+  -> token-budgeted context pack when pack is set
   -> source URI + version + span citations
 ```
 

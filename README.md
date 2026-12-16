@@ -15,7 +15,7 @@ them and controls what data each one can see.
 | --- | --- | --- |
 | [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Choose SQLite WAL or Turso MVCC. | Embedded Rust library. One process owns the local database and opens a session per worker. |
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
-| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. AX BI keeps its existing production route. |
+| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. This checkout can also diagnose a change and score a seasonal series. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. AX BI keeps its existing production route. |
 
 **[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)**
 ships the AkiDB-R tools, AkiDB-S 1.0.1 Rust source and the standalone
@@ -24,6 +24,18 @@ The analytics SDK remains a release candidate pending 24-hour tests on
 each supported platform.
 See the [platform matrix](docs/platform/SUPPORT.md),
 [analytics qualification](docs/quality/akidb-a-1.1-rc.md) and [SQL release checks](products/akidb-s/GA.md).
+
+### In this checkout
+
+[v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) is the
+latest tagged release. The downloadable archives and the AkiDB-A 1.1.0-rc.1
+starter do not include the behavior below. Build from this tree to use it.
+
+| Component | Since v2.5.0 |
+| --- | --- |
+| AkiDB-A | Bounded diagnosis sessions, ratio-of-sums contributions when the host allows them, and seasonal anomaly discovery on an authorized UTC day or month series. See the [analysis session](docs/images/analysis-workflow.svg). |
+| AkiDB-R | Graph walks obey the RPC deadline, rank neighbors by weight, and can resume an interrupted generation shadow from its journal. A non-deadline seed error returns the rest of the result with `degraded_mode`. See the [query](docs/images/query-workflow.svg) and [generation](docs/images/generation-workflow.svg) diagrams. |
+| AkiDB-S | Inside one transaction, a later write can reuse a foreign-key check for tables that triggers and foreign-key actions cannot change. The Node.js preview closes sessions and waits for admitted work before it releases the native handle. |
 
 ### Where the components fit together
 
@@ -115,7 +127,7 @@ Expect **USD 90.10 from three paid orders**. The same ZIP includes the
 [installable SDK and CLI](products/akidb-a/README.md#installation).
 This candidate checks run history during full rebuilds, retires cached
 results when a version changes, and preserves small differences between
-large measurements. See the [upgrade notes](products/akidb-a/README.md#upgrading-to-rc4).
+large measurements. See the [upgrade notes from 1.0.0-rc.4](products/akidb-a/README.md#upgrading-from-100-rc4).
 
 **From source**, run the [local example](products/akidb-a/examples/agent-runs.mjs) over a
 temporary database. The two models succeed in 1 of 1 and 1 of 9 runs.
@@ -127,6 +139,17 @@ npm --prefix products/akidb-a ci --ignore-scripts
 npm --prefix products/akidb-a run example
 node products/akidb-a/examples/chart-demo.mjs
 ```
+
+This checkout can also diagnose a sales change and score a seasonal series.
+Those two examples are not in the 1.1.0-rc.1 starter.
+
+```sh
+npm --prefix products/akidb-a run example:diagnosis
+npm --prefix products/akidb-a run example:anomaly
+```
+
+The [analysis session](docs/images/analysis-workflow.svg) shows which work
+the host must authorize.
 
 Use the [local CLI tutorial](docs/development/akidb-a-catalog.md) to
 analyze an orders snapshot with a workspace and row policy. Or
