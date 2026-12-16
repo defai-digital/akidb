@@ -1790,6 +1790,54 @@ async fn test_rebuild_lexical_index_removes_stale_in_memory_text() {
 }
 
 #[tokio::test]
+async fn failed_lexical_rebuild_preserves_the_existing_projection() {
+    use akidb_storage::StorageBackend;
+
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Arc::new(RocksDbBackend::open(dir.path()).unwrap());
+    let mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
+    let index = Arc::new(HnswIndex::new(HnswConfig::new(DIMS)).unwrap());
+    let service = AkiDbService::new(index, mapping.clone(), "test");
+    insert(
+        &service,
+        "a-existing",
+        vec![1.0, 0.0, 0.0],
+        "needle original",
+        b"",
+    )
+    .await;
+    let request = || {
+        Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: "needle".into(),
+            top_k: 1,
+            retrieval_mode: "bm25".into(),
+            pack: true,
+            ..Default::default()
+        })
+    };
+    mapping
+        .store_text(&VectorId::new("a-existing"), "needle replacement")
+        .unwrap();
+    // The invalid row sorts after the existing document, so processing the
+    // valid document cannot publish a partially rebuilt index.
+    let invalid_key = b"txt:4:testz-corrupt";
+    storage.put(invalid_key, &[0xff]).unwrap();
+    assert!(matches!(
+        service.try_rebuild_lexical_index(),
+        Err(akidb_common::AkiDbError::SerializationError(_))
+    ));
+    let preserved = service.text_search(request()).await.unwrap().into_inner();
+    assert_eq!(preserved.results[0].id, "a-existing");
+    assert!(preserved.context_pack.contains("needle original"));
+
+    storage.delete(invalid_key).unwrap();
+    assert_eq!(service.try_rebuild_lexical_index().unwrap(), 1);
+    let rebuilt = service.text_search(request()).await.unwrap().into_inner();
+    assert!(rebuilt.context_pack.contains("needle replacement"));
+}
+
+#[tokio::test]
 async fn test_rebuild_lexical_index_skips_deleted_vectors_with_stale_text() {
     let dir = tempfile::tempdir().unwrap().keep();
     let storage = Arc::new(RocksDbBackend::open(&dir).unwrap());
@@ -2492,6 +2540,94 @@ async fn graph_hybrid_filters_related_chunks_from_a_ranked_seed() {
     assert_eq!(diagnostics.graph_expansions.len(), 1);
     assert_eq!(diagnostics.graph_expansions[0].seed_id, "anchor");
     assert_eq!(diagnostics.graph_expansions[0].result_id, "b-eligible");
+}
+
+#[tokio::test]
+async fn graph_improves_an_admitted_chunk_after_the_expansion_limit_is_full() {
+    let (svc, graph) = setup_with_graph();
+    for (id, metadata) in [
+        ("a-overflow", br#"{"eligible":false}"#.as_slice()),
+        ("winner", br#"{"eligible":true}"#.as_slice()),
+    ] {
+        insert(&svc, id, vec![0.0, 1.0, 0.0], "secondary passage", metadata).await;
+    }
+    for (id, kind) in [
+        ("file:src/indirect.rs", NodeKind::File),
+        ("file:src/direct.rs", NodeKind::File),
+        ("file:src/tied.rs", NodeKind::File),
+        ("entity:bridge", NodeKind::Entity),
+    ] {
+        graph.upsert_node(GraphNode::new(id, kind)).unwrap();
+    }
+    for (id, from, to) in [
+        ("indirect-bridge", "file:src/indirect.rs", "entity:bridge"),
+        ("bridge-winner", "entity:bridge", "chunk:winner"),
+        ("overflow", "file:src/direct.rs", "chunk:a-overflow"),
+        ("direct-winner", "file:src/direct.rs", "chunk:winner"),
+        ("tied-winner", "file:src/tied.rs", "chunk:winner"),
+    ] {
+        graph
+            .upsert_edge(GraphEdge::new(id, from, to, EdgeKind::RelatedTo))
+            .unwrap();
+    }
+
+    let request = |text: &str, include_diagnostics, filter: Vec<u8>| {
+        Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: text.into(),
+            top_k: 2,
+            retrieval_mode: "graph".into(),
+            filter,
+            graph_max_depth: Some(2),
+            graph_max_expanded_nodes: Some(1),
+            include_diagnostics,
+            ..Default::default()
+        })
+    };
+    let query = "src/indirect.rs src/direct.rs src/tied.rs";
+    let prior = svc
+        .text_search(request("src/indirect.rs", true, Vec::new()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(prior.results[0].id, "winner");
+    assert_eq!(prior.diagnostics.unwrap().graph_expansions[0].hop, 2);
+
+    let updated = svc
+        .text_search(request(query, true, Vec::new()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(updated.results.len(), 1);
+    assert_eq!(updated.results[0].id, "winner");
+    assert!(updated.results[0].score > prior.results[0].score);
+    assert_eq!(updated.candidate_limited, Some(true));
+    let diagnostics = updated.diagnostics.unwrap();
+    assert!(diagnostics.graph_truncated);
+    assert_eq!(diagnostics.graph_expanded_nodes, 1);
+    assert_eq!(diagnostics.graph_expansions.len(), 1);
+    let winner = &diagnostics.graph_expansions[0];
+    assert_eq!(winner.seed_id, "file:src/direct.rs");
+    assert_eq!(winner.hop, 1);
+    assert_eq!(winner.score_contribution, updated.results[0].score);
+    assert_eq!(winner.path[0].edge_id, "direct-winner");
+
+    let without_diagnostics = svc
+        .text_search(request(query, false, Vec::new()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(without_diagnostics.results, updated.results);
+    assert_eq!(without_diagnostics.candidate_limited, Some(true));
+
+    let complete = svc
+        .text_search(request(query, true, br#"{"eligible":true}"#.to_vec()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(complete.results, updated.results);
+    assert_eq!(complete.candidate_limited, Some(false));
+    assert!(!complete.diagnostics.unwrap().graph_truncated);
 }
 
 #[tokio::test]

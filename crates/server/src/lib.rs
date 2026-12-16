@@ -1495,13 +1495,14 @@ fn build_service(
         );
     }
 
-    let loaded = service.rebuild_lexical_index();
+    let loaded = service.try_rebuild_lexical_index()?;
     if loaded > 0 {
         info!("Rebuilt lexical index from {} persisted documents", loaded);
     }
 
     service.recover_document_projections()?;
     service.recover_graph_deletes()?;
+    service.recover_graph_refreshes()?;
 
     // Reconcile the derived projections against durable storage so partial
     // failures from a previous run cannot drift permanently.

@@ -2,7 +2,7 @@
 
 use akidb_common::VectorId;
 
-use crate::error::GraphResult;
+use crate::error::{GraphError, GraphResult};
 use crate::model::{
     DeleteNodeResult, Direction, EdgeKind, GraphEdge, GraphEdgeId, GraphMutationBatch,
     GraphNeighbor, GraphNode, GraphNodeId, GraphPath, GraphStats, NodeKind, RelatedChunk,
@@ -10,6 +10,7 @@ use crate::model::{
 };
 use std::collections::{HashSet, VecDeque};
 use std::ops::ControlFlow;
+use std::time::Instant;
 
 pub trait GraphIndex: Send + Sync {
     fn upsert_node(&self, node: GraphNode) -> GraphResult<()>;
@@ -39,6 +40,18 @@ pub trait GraphIndex: Send + Sync {
     fn delete_node(&self, node_id: &GraphNodeId) -> GraphResult<DeleteNodeResult>;
     fn delete_edge(&self, edge_id: &GraphEdgeId) -> GraphResult<bool>;
     fn neighbors(&self, request: NeighborRequest) -> GraphResult<Vec<GraphNeighbor>>;
+
+    /// Return a complete ranked page, or fail if its deadline expires.
+    fn neighbors_until(
+        &self,
+        request: NeighborRequest,
+        deadline: Option<Instant>,
+    ) -> GraphResult<Vec<GraphNeighbor>> {
+        check_read_deadline(deadline)?;
+        let neighbors = self.neighbors(request);
+        check_read_deadline(deadline)?;
+        neighbors
+    }
     fn two_hop(&self, request: TwoHopRequest) -> GraphResult<Vec<GraphPath>>;
     fn related_chunks(
         &self,
@@ -91,35 +104,59 @@ pub trait GraphIndex: Send + Sync {
         remaining_candidates: &mut usize,
         eligible: &dyn Fn(&VectorId) -> bool,
     ) -> GraphResult<RelatedChunksWindow> {
-        let mut chunks = Vec::new();
-        let limit = request.limit;
-        let truncated = walk_related_chunks(
+        self.related_chunks_window_with_revisits(
+            request,
+            include_path,
+            remaining_candidates,
+            eligible,
+            None,
+        )
+    }
+
+    /// Include previously admitted chunks so a later seed can improve their
+    /// evidence. Revisits share the scan budget and do not take new result slots.
+    fn related_chunks_window_with_revisits(
+        &self,
+        request: RelatedChunksRequest,
+        include_path: bool,
+        remaining_candidates: &mut usize,
+        eligible: &dyn Fn(&VectorId) -> bool,
+        revisit: Option<&dyn Fn(&VectorId) -> bool>,
+    ) -> GraphResult<RelatedChunksWindow> {
+        collect_related_chunks_window(
             self,
             request,
             include_path,
-            true,
-            |vector_id, via_node, hop, path_edges| {
-                let Some(remaining) = remaining_candidates.checked_sub(1) else {
-                    return ControlFlow::Break(());
-                };
-                *remaining_candidates = remaining;
-
-                if eligible(&vector_id) {
-                    if chunks.len() == limit {
-                        return ControlFlow::Break(());
-                    }
-                    chunks.push(RelatedChunkTrace {
-                        vector_id,
-                        via_node: via_node.clone(),
-                        hop,
-                        path_edges: path_edges.to_vec(),
-                    });
-                }
-                ControlFlow::Continue(())
-            },
-        )?;
-        Ok(RelatedChunksWindow { chunks, truncated })
+            remaining_candidates,
+            eligible,
+            revisit,
+            None,
+        )
     }
+
+    /// Collect a complete window within the deadline. Expiry returns an error,
+    /// with no partial window.
+    fn related_chunks_window_with_revisits_until(
+        &self,
+        request: RelatedChunksRequest,
+        include_path: bool,
+        remaining_candidates: &mut usize,
+        eligible: &dyn Fn(&VectorId) -> bool,
+        revisit: Option<&dyn Fn(&VectorId) -> bool>,
+        deadline: Option<Instant>,
+    ) -> GraphResult<RelatedChunksWindow> {
+        check_read_deadline(deadline)?;
+        let window = self.related_chunks_window_with_revisits(
+            request,
+            include_path,
+            remaining_candidates,
+            eligible,
+            revisit,
+        );
+        check_read_deadline(deadline)?;
+        window
+    }
+
     fn path_exists(&self, request: PathExistsRequest) -> GraphResult<bool>;
     fn stats(&self) -> GraphResult<GraphStats>;
 }
@@ -129,6 +166,68 @@ pub trait GraphIndex: Send + Sync {
 pub struct RelatedChunksWindow {
     pub chunks: Vec<RelatedChunkTrace>,
     pub truncated: bool,
+}
+
+pub(crate) fn check_read_deadline(deadline: Option<Instant>) -> GraphResult<()> {
+    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+        return Err(GraphError::Unavailable(
+            "graph read deadline exceeded".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn collect_related_chunks_window(
+    graph: &(impl GraphIndex + ?Sized),
+    request: RelatedChunksRequest,
+    include_path: bool,
+    remaining_candidates: &mut usize,
+    eligible: &dyn Fn(&VectorId) -> bool,
+    revisit: Option<&dyn Fn(&VectorId) -> bool>,
+    deadline: Option<Instant>,
+) -> GraphResult<RelatedChunksWindow> {
+    let mut chunks = Vec::new();
+    let mut remaining_slots = request.limit;
+    let mut result_limited = false;
+    let truncated = walk_related_chunks(
+        graph,
+        request,
+        include_path,
+        true,
+        deadline,
+        |vector_id, via_node, hop, path_edges| {
+            let Some(remaining) = remaining_candidates.checked_sub(1) else {
+                return ControlFlow::Break(());
+            };
+            *remaining_candidates = remaining;
+            if !eligible(&vector_id) {
+                return ControlFlow::Continue(());
+            }
+
+            if !revisit.is_some_and(|revisit| revisit(&vector_id)) {
+                let Some(remaining) = remaining_slots.checked_sub(1) else {
+                    result_limited = true;
+                    return if revisit.is_some() {
+                        ControlFlow::Continue(())
+                    } else {
+                        ControlFlow::Break(())
+                    };
+                };
+                remaining_slots = remaining;
+            }
+            chunks.push(RelatedChunkTrace {
+                vector_id,
+                via_node: via_node.clone(),
+                hop,
+                path_edges: path_edges.to_vec(),
+            });
+            ControlFlow::Continue(())
+        },
+    )?;
+    Ok(RelatedChunksWindow {
+        chunks,
+        truncated: truncated || result_limited,
+    })
 }
 
 pub(crate) fn collect_related_chunks(
@@ -146,6 +245,7 @@ pub(crate) fn collect_related_chunks(
         request,
         include_path,
         false,
+        None,
         |vector_id, via_node, hop, path_edges| {
             chunks.push(RelatedChunkTrace {
                 vector_id,
@@ -168,13 +268,15 @@ fn walk_related_chunks(
     request: RelatedChunksRequest,
     include_path: bool,
     report_fanout_limit: bool,
+    deadline: Option<Instant>,
     mut visit: impl FnMut(VectorId, &GraphNodeId, u8, &[GraphEdge]) -> ControlFlow<()>,
 ) -> GraphResult<bool> {
+    check_read_deadline(deadline)?;
     if request.max_depth == 0 {
         return Ok(false);
     }
     if request.max_depth > 3 {
-        return Err(crate::error::GraphError::InvalidRequest(
+        return Err(GraphError::InvalidRequest(
             "related_chunks max_depth is capped at 3".to_string(),
         ));
     }
@@ -188,15 +290,19 @@ fn walk_related_chunks(
     let mut queue = VecDeque::from([(request.node_id.clone(), 0u8, Vec::<GraphEdge>::new())]);
 
     while let Some((node_id, depth, path)) = queue.pop_front() {
-        let neighbors = graph.neighbors(
-            NeighborRequest::new(node_id)
-                .with_direction(Direction::Both)
-                .with_edge_kinds(request.edge_kinds.clone())
-                .with_limit(neighbor_limit),
-        )?;
+        let neighbor_request = NeighborRequest::new(node_id)
+            .with_direction(Direction::Both)
+            .with_edge_kinds(request.edge_kinds.clone())
+            .with_limit(neighbor_limit);
+        let neighbors = if deadline.is_some() {
+            graph.neighbors_until(neighbor_request, deadline)
+        } else {
+            graph.neighbors(neighbor_request)
+        }?;
         // Peek past the fan-out without following an extra edge.
         truncated |= neighbors.len() > request.per_hop_limit;
         for neighbor in neighbors.into_iter().take(request.per_hop_limit) {
+            check_read_deadline(deadline)?;
             let neighbor_id = neighbor.node.id;
             if !request.node_id.is_same_workspace(&neighbor_id) {
                 continue;
@@ -214,6 +320,7 @@ fn walk_related_chunks(
                     && seen_chunks.insert(vector_id.clone())
                     && visit(vector_id, &neighbor_id, hop, &next_path).is_break()
                 {
+                    check_read_deadline(deadline)?;
                     return Ok(true);
                 }
             }
@@ -223,6 +330,7 @@ fn walk_related_chunks(
         }
     }
 
+    check_read_deadline(deadline)?;
     Ok(truncated)
 }
 
@@ -345,5 +453,76 @@ impl PathExistsRequest {
             edge_kinds: Vec::new(),
             max_depth,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::NativeGraphIndex;
+    use akidb_storage::RocksDbBackend;
+    use std::sync::Arc;
+
+    #[test]
+    fn an_expired_window_does_not_consume_candidates() {
+        let dir = tempfile::tempdir().unwrap();
+        let graph = NativeGraphIndex::new(Arc::new(RocksDbBackend::open(dir.path()).unwrap()));
+        let index: &dyn GraphIndex = &graph;
+        let mut remaining_candidates = 2;
+        let result = index.related_chunks_window_with_revisits_until(
+            RelatedChunksRequest::new("seed"),
+            true,
+            &mut remaining_candidates,
+            &|_| panic!("an expired traversal should never check candidate eligibility"),
+            None,
+            Some(Instant::now()),
+        );
+        assert!(matches!(result, Err(GraphError::Unavailable(_))));
+        assert_eq!(remaining_candidates, 2);
+    }
+
+    #[test]
+    fn a_full_result_window_can_revisit_an_admitted_chunk_after_a_rejected_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let graph = NativeGraphIndex::new(Arc::new(RocksDbBackend::open(dir.path()).unwrap()));
+        let mut batch =
+            GraphMutationBatch::new().with_node(GraphNode::new("seed", NodeKind::Entity));
+        for id in ["chunk:a-new", "chunk:z-admitted"] {
+            batch = batch
+                .with_node(GraphNode::new(id, NodeKind::Chunk))
+                .with_edge(GraphEdge::new(id, "seed", id, EdgeKind::RelatedTo));
+        }
+        graph.upsert_batch(batch).unwrap();
+
+        let request = RelatedChunksRequest::new("seed").with_limit(0);
+        let revisit = |id: &VectorId| id.as_str() == "z-admitted";
+        let mut remaining_candidates = 2;
+        let window = graph
+            .related_chunks_window_with_revisits(
+                request.clone(),
+                true,
+                &mut remaining_candidates,
+                &|_| true,
+                Some(&revisit),
+            )
+            .unwrap();
+        assert!(window.truncated);
+        assert_eq!(remaining_candidates, 0);
+        assert_eq!(window.chunks.len(), 1);
+        assert_eq!(window.chunks[0].vector_id.as_str(), "z-admitted");
+        assert_eq!(window.chunks[0].path_edges.len(), 1);
+
+        let mut remaining_candidates = 1;
+        let window = graph
+            .related_chunks_window_with_revisits(
+                request,
+                false,
+                &mut remaining_candidates,
+                &|_| true,
+                Some(&revisit),
+            )
+            .unwrap();
+        assert!(window.truncated);
+        assert!(window.chunks.is_empty());
     }
 }

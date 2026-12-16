@@ -104,6 +104,7 @@ const ID_MAPPING_PREFIX: &[u8] = b"id:";
 const VECTOR_PREFIX: &[u8] = b"vec:";
 const TEXT_PREFIX: &[u8] = b"txt:";
 const GRAPH_DELETE_PREFIX: &[u8] = b"graph-delete:";
+const GRAPH_REFRESH_PREFIX: &[u8] = b"graph-refresh:";
 const MAPPING_METADATA_VERSION: u8 = 1;
 
 fn current_timestamp_ms() -> u64 {
@@ -221,37 +222,34 @@ impl<S: StorageBackend> IdMapping<S> {
     /// Load all persisted (id, text) pairs for this collection, for rebuilding
     /// the in-memory lexical index and document store after a restart.
     pub fn load_all_texts(&self) -> Result<Vec<(VectorId, String)>> {
+        let mut texts = Vec::new();
+        self.visit_texts(|id, text| {
+            texts.push((id, text.to_owned()));
+            Ok(())
+        })?;
+        Ok(texts)
+    }
+
+    /// Visit source texts in key order while their UTF-8 bytes are borrowed
+    /// from the storage iterator.
+    pub fn visit_texts(&self, mut visit: impl FnMut(VectorId, &str) -> Result<()>) -> Result<()> {
         let prefix = self.make_collection_prefix(TEXT_PREFIX);
-        let entries = self.storage.scan_prefix_limited(&prefix, None)?;
-        let mut out = Vec::with_capacity(entries.len());
-        for (key, value) in entries {
-            // The id is the key remainder after the collection prefix (see
-            // make_key_with_prefix: prefix + collection-prefix + id).
-            if key.len() <= prefix.len() {
-                continue;
-            }
-            let id = std::str::from_utf8(&key[prefix.len()..])
-                .map_err(|e| {
-                    AkiDbError::SerializationError(format!(
-                        "Invalid UTF-8 in persisted text vector id: {}",
-                        e
-                    ))
-                })?
-                .to_string();
-            if id.is_empty() {
-                continue;
-            }
-            let text = std::str::from_utf8(&value)
-                .map_err(|e| {
-                    AkiDbError::SerializationError(format!(
-                        "Invalid UTF-8 in persisted text payload for {}: {}",
-                        id, e
-                    ))
-                })?
-                .to_string();
-            out.push((VectorId::new(id), text));
-        }
-        Ok(out)
+        self.storage.visit_prefix(&prefix, |key, value| {
+            let Some(id) = key.get(prefix.len()..).filter(|id| !id.is_empty()) else {
+                return Ok(());
+            };
+            let id = std::str::from_utf8(id).map_err(|error| {
+                AkiDbError::SerializationError(format!(
+                    "Invalid UTF-8 in persisted text vector id: {error}"
+                ))
+            })?;
+            let text = std::str::from_utf8(value).map_err(|error| {
+                AkiDbError::SerializationError(format!(
+                    "Invalid UTF-8 in persisted text payload for {id}: {error}"
+                ))
+            })?;
+            visit(VectorId::new(id), text)
+        })
     }
 
     /// Count durable vector payload entries without loading their values.
@@ -468,6 +466,9 @@ impl<S: StorageBackend> IdMapping<S> {
             key: self.make_text_key(external_id),
         });
         if let Some(node_id) = graph_node_id {
+            operations.push(BatchOperation::Delete {
+                key: self.make_key_with_prefix(GRAPH_REFRESH_PREFIX, external_id),
+            });
             operations.push(BatchOperation::Put {
                 key: self.make_key_with_prefix(GRAPH_DELETE_PREFIX, external_id),
                 value: node_id.as_bytes().to_vec(),
@@ -511,6 +512,37 @@ impl<S: StorageBackend> IdMapping<S> {
             .delete(&self.make_key_with_prefix(GRAPH_DELETE_PREFIX, external_id))
     }
 
+    /// Load graph refreshes interrupted after their vector commit. The stored
+    /// metadata predates the first pending refresh and supports legacy nodes
+    /// whose graph records do not track their owned edges.
+    pub fn pending_graph_refreshes(&self) -> Result<Vec<(VectorId, Vec<u8>)>> {
+        let prefix = self.make_collection_prefix(GRAPH_REFRESH_PREFIX);
+        self.storage
+            .scan_prefix_limited(&prefix, None)?
+            .into_iter()
+            .map(|(key, metadata)| {
+                let suffix = key.strip_prefix(prefix.as_slice()).ok_or_else(|| {
+                    AkiDbError::SerializationError("Invalid pending graph refresh key".into())
+                })?;
+                let external_id = std::str::from_utf8(suffix)
+                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+                Ok((VectorId::new(external_id), metadata))
+            })
+            .collect()
+    }
+
+    /// Load the replay input for a single pending graph refresh.
+    pub fn pending_graph_refresh(&self, external_id: &VectorId) -> Result<Option<Vec<u8>>> {
+        self.storage
+            .get(&self.make_key_with_prefix(GRAPH_REFRESH_PREFIX, external_id))
+    }
+
+    /// Clear the marker after the graph write succeeds on the shared WAL.
+    pub fn finish_graph_refresh(&self, external_id: &VectorId) -> Result<()> {
+        self.storage
+            .delete(&self.make_key_with_prefix(GRAPH_REFRESH_PREFIX, external_id))
+    }
+
     /// Get internal ID for an external ID (returns None if deleted or not found)
     pub fn get_internal_id(&self, external_id: &VectorId) -> Result<Option<InternalId>> {
         match self.get(external_id)? {
@@ -546,6 +578,41 @@ impl<S: StorageBackend> IdMapping<S> {
         metadata: &[u8],
         text: Option<&str>,
     ) -> Result<IdMappingEntry> {
+        self.upsert_vector(external_id, internal_id, vector, metadata, text, None)
+            .map(|(entry, _)| entry)
+    }
+
+    /// Commit the graph refresh marker with the vector. Return the metadata
+    /// from any earlier pending refresh so its legacy edges can be retired.
+    pub fn upsert_with_vector_and_graph_refresh(
+        &self,
+        external_id: &VectorId,
+        internal_id: InternalId,
+        vector: &[f32],
+        metadata: &[u8],
+        text: Option<&str>,
+        previous_metadata: &[u8],
+    ) -> Result<Option<Vec<u8>>> {
+        self.upsert_vector(
+            external_id,
+            internal_id,
+            vector,
+            metadata,
+            text,
+            Some(previous_metadata),
+        )
+        .map(|(_, pending_metadata)| pending_metadata)
+    }
+
+    fn upsert_vector(
+        &self,
+        external_id: &VectorId,
+        internal_id: InternalId,
+        vector: &[f32],
+        metadata: &[u8],
+        text: Option<&str>,
+        graph_previous_metadata: Option<&[u8]>,
+    ) -> Result<(IdMappingEntry, Option<Vec<u8>>)> {
         let stripe_idx = self.stripe_index(external_id);
         let _lock = self.lock_stripes[stripe_idx].lock();
 
@@ -595,9 +662,22 @@ impl<S: StorageBackend> IdMapping<S> {
             }),
             None => {}
         }
+        let pending_metadata = if let Some(previous_metadata) = graph_previous_metadata {
+            let key = self.make_key_with_prefix(GRAPH_REFRESH_PREFIX, external_id);
+            let pending_metadata = self.storage.get(&key)?;
+            if pending_metadata.is_none() {
+                operations.push(BatchOperation::Put {
+                    key,
+                    value: previous_metadata.to_vec(),
+                });
+            }
+            pending_metadata
+        } else {
+            None
+        };
         self.storage.write_batch_sync(operations)?;
 
-        Ok(entry)
+        Ok((entry, pending_metadata))
     }
 
     /// Get only the metadata for an active vector.

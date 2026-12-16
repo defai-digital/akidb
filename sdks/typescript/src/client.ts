@@ -65,6 +65,10 @@ export interface TextSearchResult {
   hits: SearchHit[];
   contextPack: string;
   contextPackV1?: ContextPackV1;
+  /** Retrieval degraded even if the response includes usable hits. */
+  degradedMode?: boolean;
+  /** Undefined when the server does not report candidate-limit status. */
+  candidateLimited?: boolean;
 }
 
 export interface GetResult {
@@ -370,11 +374,15 @@ export class AkiDBClient {
       results?: SearchHit[];
       context_pack?: string;
       context_pack_v1?: ContextPackV1;
+      degraded_mode?: boolean;
+      candidate_limited?: boolean;
     }>(this.raw.TextSearch, request);
     return {
       hits: resp.results ?? [],
       contextPack: resp.context_pack ?? '',
       contextPackV1: resp.context_pack_v1,
+      degradedMode: resp.degraded_mode ?? false,
+      candidateLimited: resp.candidate_limited,
     };
   }
 

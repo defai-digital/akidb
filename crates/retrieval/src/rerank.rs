@@ -45,6 +45,54 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
     finite_score(dot / (na.sqrt() * nb.sqrt()))
 }
 
+fn cosine_norm(embedding: &[f32]) -> f32 {
+    let mut square_sum = 0.0f32;
+    for value in embedding {
+        if !value.is_finite() {
+            return 0.0;
+        }
+        square_sum += value * value;
+    }
+    square_sum.sqrt()
+}
+
+fn mmr_similarity(a: &[f32], a_norm: &mut Option<f32>, b: &[f32], b_norm: &mut Option<f32>) -> f32 {
+    if a.len() != b.len() || *a_norm == Some(0.0) {
+        return 0.0;
+    }
+    let b_norm = *b_norm.get_or_insert_with(|| cosine_norm(b));
+    if b_norm == 0.0 {
+        return 0.0;
+    }
+
+    // Accumulate the candidate's norm alongside its first dot product. Keep
+    // the original f32 accumulation and denominator to preserve result scores.
+    let mut dot = 0.0f32;
+    let norm = if let Some(norm) = *a_norm {
+        for (x, y) in a.iter().zip(b.iter()) {
+            dot += x * y;
+        }
+        norm
+    } else {
+        let mut square_sum = 0.0f32;
+        for (x, y) in a.iter().zip(b.iter()) {
+            if !x.is_finite() {
+                *a_norm = Some(0.0);
+                return 0.0;
+            }
+            dot += x * y;
+            square_sum += x * x;
+        }
+        let norm = square_sum.sqrt();
+        *a_norm = Some(norm);
+        if norm == 0.0 {
+            return 0.0;
+        }
+        norm
+    };
+    finite_score(dot / (norm * b_norm))
+}
+
 /// A candidate for MMR reselection: an id, its base relevance, and its embedding.
 #[derive(Debug, Clone)]
 pub struct MmrItem {
@@ -132,22 +180,44 @@ pub fn mmr(items: &[MmrItem], lambda: f32, top_k: usize) -> Vec<ScoredId> {
         first.id.clone(),
         finite_score(first.relevance),
     ));
+    if top_k == 1 || remaining.is_empty() {
+        return out;
+    }
+    let objective = |item: &MmrItem, max_sim: f32| {
+        lambda * finite_score(item.relevance) - (1.0 - lambda) * max_sim
+    };
+    if let [second] = remaining.as_slice() {
+        // One comparison needs no norm cache.
+        let similarity = cosine_similarity(&second.embedding, &first.embedding);
+        out.push(ScoredId::new(
+            second.id.clone(),
+            objective(second, similarity),
+        ));
+        return out;
+    }
 
     // Only the most recent pick can change a candidate's maximum similarity.
     // Starting below all cosine scores also preserves negative similarities.
     let mut remaining: Vec<_> = remaining
         .into_iter()
-        .map(|item| (item, f32::NEG_INFINITY))
+        .map(|item| (item, None, f32::NEG_INFINITY))
         .collect();
     let mut last_picked = first;
+    let mut last_norm = None;
 
     while out.len() < top_k && !remaining.is_empty() {
         let mut best_idx = 0usize;
         let mut best_score = f32::NEG_INFINITY;
         let mut best_id = remaining[0].0.id.as_str();
-        for (i, (cand, max_sim)) in remaining.iter_mut().enumerate() {
-            *max_sim = max_sim.max(cosine_similarity(&cand.embedding, &last_picked.embedding));
-            let score = lambda * finite_score(cand.relevance) - (1.0 - lambda) * *max_sim;
+        for (i, (cand, norm, max_sim)) in remaining.iter_mut().enumerate() {
+            let similarity = mmr_similarity(
+                &cand.embedding,
+                norm,
+                &last_picked.embedding,
+                &mut last_norm,
+            );
+            *max_sim = max_sim.max(similarity);
+            let score = objective(cand, *max_sim);
             let better = score > best_score || (score == best_score && cand.id.as_str() < best_id);
             if better {
                 best_score = score;
@@ -155,7 +225,7 @@ pub fn mmr(items: &[MmrItem], lambda: f32, top_k: usize) -> Vec<ScoredId> {
                 best_id = cand.id.as_str();
             }
         }
-        last_picked = remaining.swap_remove(best_idx).0;
+        (last_picked, last_norm, _) = remaining.swap_remove(best_idx);
         out.push(ScoredId::new(last_picked.id.clone(), best_score));
     }
 
@@ -267,6 +337,32 @@ mod tests {
     }
 
     #[test]
+    fn test_cached_norms_preserve_cosine_bits() {
+        let embeddings: &[&[f32]] = &[
+            &[],
+            &[1.0],
+            &[0.0, -0.0, 0.0],
+            &[0.7, -0.2, 2.5],
+            &[-0.3, 4.1, -0.6],
+            &[f32::MAX, 0.0, 0.0],
+            &[-1.0, 0.0, 0.0],
+            &[f32::MIN_POSITIVE, 0.0, 0.0],
+            &[f32::NAN, 0.0, 1.0],
+            &[0.0, f32::INFINITY, 1.0],
+        ];
+        for a in embeddings {
+            for b in embeddings {
+                let expected = cosine_similarity(a, b).to_bits();
+                let (mut a_norm, mut b_norm) = (None, None);
+                for _ in 0..2 {
+                    let actual = mmr_similarity(a, &mut a_norm, b, &mut b_norm).to_bits();
+                    assert_eq!(actual, expected, "cosine of {a:?} and {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_mmr_empty_and_zero_topk() {
         assert!(mmr(&[], 0.5, 5).is_empty());
         let items = [MmrItem::new(id("a"), 1.0, vec![1.0, 0.0])];
@@ -352,6 +448,7 @@ mod tests {
 
         assert_eq!(mmr(&items, 0.5, items.len()), expected);
         assert_eq!(mmr(&items, 0.5, 3), expected[..3]);
+        assert_eq!(mmr(&items, 0.5, 1), expected[..1]);
     }
 
     #[test]

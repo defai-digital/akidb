@@ -99,6 +99,7 @@ struct PreparedTextSearch {
     requested_mode: Option<RetrievalMode>,
     planner_trace: PlannerTrace,
     query_vector: Option<Vec<f32>>,
+    deadline: Option<Instant>,
 }
 
 const FILE_REFERENCE_SUFFIXES: &[&str] = &[
@@ -434,8 +435,8 @@ where
     }
 
     /// Set the graph index used for GraphRAG context expansion.
-    /// For mutable shards, graph deletes must share the ID mapping's WAL or
-    /// be durable when the graph acknowledges them.
+    /// For mutable shards, graph projection writes must share the ID mapping's
+    /// WAL or be durable when the graph acknowledges them.
     pub fn with_graph_index(mut self, graph_index: Arc<dyn GraphIndex>) -> Self {
         self.graph_index = Some(graph_index);
         self
@@ -450,34 +451,33 @@ where
         self
     }
 
-    /// Rebuild the in-memory lexical index and document store from persisted
-    /// source text. Call once at startup so hybrid retrieval and context packing
-    /// work after a restart. Returns the number of documents loaded.
+    /// Rebuild the lexical index and document store from persisted source text.
+    /// The existing projections remain usable if a rebuild fails.
     pub fn rebuild_lexical_index(&self) -> usize {
-        let texts = match self.id_mapping.load_all_texts() {
-            Ok(t) => t,
-            Err(e) => {
-                warn!(error = %e, "failed to load persisted text for lexical rebuild");
-                return 0;
+        self.try_rebuild_lexical_index().unwrap_or_else(|error| {
+            warn!(%error, "failed to load persisted text for lexical rebuild");
+            0
+        })
+    }
+
+    /// Build the complete lexical projection before serving requests.
+    pub fn try_rebuild_lexical_index(&self) -> Result<usize, AkiDbError> {
+        let mut lexical = Bm25Index::new();
+        let mut documents = HashMap::new();
+        self.id_mapping.visit_texts(|id, text| {
+            if self.id_mapping.get_internal_id(&id)?.is_some() {
+                lexical.insert(id.clone(), text);
+                documents.insert(id, text.to_owned());
             }
-        };
-        let mut lexical = self.lexical.write();
-        let mut documents = self.documents.write();
-        *lexical = Bm25Index::new();
-        documents.clear();
-        let mut count = 0usize;
-        for (id, text) in texts {
-            match self.id_mapping.get_internal_id(&id) {
-                Ok(Some(_)) => {}
-                Ok(None) => continue,
-                Err(e) => {
-                    warn!(vector_id = %id, error = %e, "skipping source text during lexical rebuild");
-                    continue;
-                }
-            }
-            lexical.insert(id.clone(), &text);
-            documents.insert(id, text);
-            count += 1;
+            Ok(())
+        })?;
+
+        let count = documents.len();
+        {
+            let mut current_lexical = self.lexical.write();
+            let mut current_documents = self.documents.write();
+            *current_lexical = lexical;
+            *current_documents = documents;
         }
         if count > 0 {
             info!(
@@ -485,7 +485,7 @@ where
                 "rebuilt lexical index from persisted text"
             );
         }
-        count
+        Ok(count)
     }
 
     /// Update the in-memory lexical index and document store for an upsert.
@@ -610,6 +610,36 @@ where
             self.id_mapping.finish_graph_delete(&vector_id)?;
         }
         Ok(())
+    }
+
+    /// Replay committed point upserts before serving, even when general
+    /// reconciliation is disabled or the graph and vector counts match.
+    pub fn recover_graph_refreshes(&self) -> Result<(), AkiDbError> {
+        if self.graph_index.is_none() {
+            return Ok(());
+        }
+        for (vector_id, previous_metadata) in self.id_mapping.pending_graph_refreshes()? {
+            let metadata = self.id_mapping.get_active_metadata(&vector_id)?;
+            self.replay_graph_refresh(&vector_id, metadata.as_deref(), &previous_metadata)?;
+        }
+        Ok(())
+    }
+
+    fn replay_graph_refresh(
+        &self,
+        vector_id: &VectorId,
+        metadata: Option<&[u8]>,
+        previous_metadata: &[u8],
+    ) -> Result<(), AkiDbError> {
+        if let Some(metadata) = metadata {
+            self.index_graph_chunk(vector_id, metadata, Some(previous_metadata))
+                .map_err(|error| {
+                    AkiDbError::StorageError(format!(
+                        "failed to replay graph refresh for {vector_id}: {error}"
+                    ))
+                })?;
+        }
+        self.id_mapping.finish_graph_refresh(vector_id)
     }
 
     /// Reconcile durable vector storage against the derived projections
@@ -882,17 +912,19 @@ where
 
         // Persist ID mapping, vector payload, and source text atomically in
         // one synced batch. If this fails, rollback the index insert.
-        let mapping_result = self.id_mapping.upsert_with_vector_and_text(
+        let pending_graph_metadata = match self.persist_point_upsert(
             &vector_id,
             internal_id,
             &vector,
             &stamped_metadata,
             Some(&req.text),
-        );
-
-        if let Err(error) = mapping_result {
-            return Err(self.failed_vector_upsert(&vector_id, &previous, Some(internal_id), error));
-        }
+            previous.metadata(),
+        ) {
+            Ok(pending_metadata) => pending_metadata,
+            Err(error) => {
+                return Err(self.failed_vector_upsert(&vector_id, &previous, Some(internal_id), error));
+            }
+        };
         crash_point("insert.after_durable_write");
         if let Some(old_id) = previous.internal_id.filter(|old_id| *old_id != internal_id) {
             if let Err(e) = self.index.delete(old_id) {
@@ -908,16 +940,11 @@ where
         // Keep BM25, context packing, and persisted source text aligned with
         // upsert semantics. Empty text clears any previous source text.
         self.sync_source_text(&vector_id, &req.text);
-        // The graph is a derived projection that startup reconciliation repairs,
-        // so a projection failure must not fail a write that is already durable
-        // and searchable -- nor skip the SQL metadata mirror below.
-        if let Err(e) = self.index_graph_chunk(&vector_id, &stamped_metadata, previous.metadata()) {
-            warn!(
-                vector_id = %vector_id,
-                error = %e,
-                "Graph projection failed during insert; startup reconciliation will repair it"
-            );
-        }
+        self.project_point_upsert(
+            &vector_id,
+            &stamped_metadata,
+            pending_graph_metadata.as_deref().or(previous.metadata()),
+        );
         self.index_sql_metadata(&vector_id, internal_id.0, &stamped_metadata);
 
         let elapsed = start.elapsed();
@@ -1337,16 +1364,17 @@ where
                 Ok(internal_id) => {
                     let mapping_result =
                         time_batch_phase(timing.as_mut().map(|t| &mut t.rocksdb), || {
-                            self.id_mapping.upsert_with_vector_and_text(
+                            self.persist_point_upsert(
                                 &vector_id,
                                 internal_id,
                                 &vector.embedding,
                                 &vector.metadata,
                                 Some(&vector.text),
+                                previous.metadata(),
                             )
                         });
                     match mapping_result {
-                        Ok(_) => {
+                        Ok(pending_graph_metadata) => {
                             crash_point("insert_batch.after_durable_write");
                             time_batch_phase(timing.as_mut().map(|t| &mut t.indexes), || {
                                 if let Some(old_id) =
@@ -1362,21 +1390,11 @@ where
                                     }
                                 }
                                 self.sync_source_text(&vector_id, &vector.text);
-                                // A graph projection failure leaves the vector
-                                // durable and searchable, so it is a warning, not a
-                                // failed insert: startup reconciliation repairs the
-                                // projection.
-                                if let Err(e) = self.index_graph_chunk(
+                                self.project_point_upsert(
                                     &vector_id,
                                     &vector.metadata,
-                                    previous.metadata(),
-                                ) {
-                                    warn!(
-                                        vector_id = %vector.id,
-                                        error = %e,
-                                        "Batch insert: graph projection failed; startup reconciliation will repair it"
-                                    );
-                                }
+                                    pending_graph_metadata.as_deref().or(previous.metadata()),
+                                );
                             });
                             time_batch_phase(timing.as_mut().map(|t| &mut t.sql), || {
                                 if sql_batch_size > 1 {
@@ -1525,6 +1543,7 @@ where
                 requested_mode,
                 planner_trace,
                 query_vector,
+                deadline: client_timeout.and_then(|timeout| received.checked_add(timeout)),
             })
         })
     }
@@ -1541,6 +1560,7 @@ where
             requested_mode,
             planner_trace,
             query_vector,
+            deadline,
         } = search;
         if matches!(planner_trace.mode, RetrievalMode::StructuredSql) {
             return self.sql_metadata_text_search(&req, start, metadata_filter.as_deref(), &ctx);
@@ -1669,10 +1689,25 @@ where
         let mut graph_expansions = Vec::new();
         let mut graph_expanded_ids = HashSet::<VectorId>::new();
         let mut graph_truncated = false;
+        let mut graph_failed = false;
 
         if planner_trace.graph_enabled {
             if let Some(graph) = &self.graph_index {
-                let mut seen: HashSet<VectorId> = ranked.iter().map(|s| s.id.clone()).collect();
+                let check_graph_deadline = || {
+                    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                        return Err(Status::deadline_exceeded(
+                            "grpc deadline expired during graph retrieval",
+                        ));
+                    }
+                    Ok(())
+                };
+                let mut rank_positions: HashMap<_, _> = ranked
+                    .iter()
+                    .enumerate()
+                    .map(|(position, item)| (item.id.clone(), position))
+                    .collect();
+                // Keep the winning graph score separate from any stronger base score.
+                let mut contributions = HashMap::<VectorId, (f32, Option<usize>)>::new();
                 let base_result_seeds: Vec<ScoredId> =
                     ranked.iter().take(MAX_GRAPH_SEEDS).cloned().collect();
                 let graph_seed_score = ranked
@@ -1707,26 +1742,53 @@ where
                     .max(graph_max_expanded_nodes);
 
                 for (node_id, seed_id, seed_score) in query_seeds.chain(result_seeds) {
-                    let remaining = graph_max_expanded_nodes - graph_expanded_ids.len();
+                    if graph_truncated && remaining_candidates == 0 {
+                        break;
+                    }
+                    let remaining = graph_max_expanded_nodes - contributions.len();
+                    let best_seed_contribution = (seed_score * GRAPH_HOP_DECAY)
+                        .max(seed_score * GRAPH_HOP_DECAY.powi(i32::from(graph_depth)));
+                    let revisit = |id: &VectorId| {
+                        contributions
+                            .get(id)
+                            .is_some_and(|(score, _)| best_seed_contribution > *score)
+                    };
+                    let can_revisit = contributions
+                        .values()
+                        .any(|(score, _)| best_seed_contribution > *score);
+                    let seek_new = remaining > 0 || !graph_truncated;
+                    if !seek_new && !can_revisit {
+                        continue;
+                    }
                     let graph_request = RelatedChunksRequest::new(node_id.clone())
                         .with_max_depth(graph_depth)
                         .with_per_hop_limit(graph_per_seed_fanout)
                         .with_limit(remaining);
 
                     let eligible = |id: &VectorId| {
-                        !graph_expanded_ids.contains(id)
+                        let relevant = if contributions.contains_key(id) {
+                            revisit(id)
+                        } else {
+                            seek_new
+                        };
+                        relevant
                             && metadata_filter
                                 .as_deref()
                                 .is_none_or(|filter| self.metadata_matches_filter(id, filter))
                     };
-                    let window = match graph.related_chunks_window(
+                    let window = graph.related_chunks_window_with_revisits_until(
                         graph_request,
                         req.include_diagnostics,
                         &mut remaining_candidates,
                         &eligible,
-                    ) {
+                        can_revisit.then_some(&revisit as &dyn Fn(&VectorId) -> bool),
+                        deadline,
+                    );
+                    check_graph_deadline()?;
+                    let window = match window {
                         Ok(window) => window,
                         Err(error) => {
+                            graph_failed = true;
                             warn!(seed = %node_id, %error, "graph seed expansion failed");
                             continue;
                         }
@@ -1734,10 +1796,14 @@ where
                     graph_truncated |= window.truncated;
                     for chunk in window.chunks {
                         let id = chunk.vector_id;
-                        graph_expanded_ids.insert(id.clone());
                         let score = seed_score * GRAPH_HOP_DECAY.powi(i32::from(chunk.hop));
-                        if let Some(seed_id) = &seed_id {
-                            graph_expansions.push(GraphExpansionEvidence {
+                        let previous = contributions.get(&id).copied();
+                        // Equal contributions retain the first deterministic path.
+                        if previous.is_some_and(|(best_score, _)| score <= best_score) {
+                            continue;
+                        }
+                        let evidence_index = seed_id.as_ref().map(|seed_id| {
+                            let evidence = GraphExpansionEvidence {
                                 result_id: id.to_string(),
                                 seed_id: seed_id.clone(),
                                 hop: u32::from(chunk.hop),
@@ -1747,28 +1813,33 @@ where
                                     .iter()
                                     .map(Self::graph_edge_evidence)
                                     .collect(),
-                            });
-                        }
-                        if seen.insert(id.clone()) {
+                            };
+                            if let Some(index) = previous.and_then(|(_, index)| index) {
+                                graph_expansions[index] = evidence;
+                                index
+                            } else {
+                                let index = graph_expansions.len();
+                                graph_expansions.push(evidence);
+                                index
+                            }
+                        });
+                        contributions.insert(id.clone(), (score, evidence_index));
+                        if let Some(&position) = rank_positions.get(&id) {
+                            ranked[position].score = ranked[position].score.max(score);
+                        } else {
+                            rank_positions.insert(id.clone(), ranked.len());
                             ranked.push(ScoredId::new(id, score));
-                        } else if let Some(existing) = ranked.iter_mut().find(|item| item.id == id) {
-                            existing.score = existing.score.max(score);
                         }
-                    }
-
-                    if window.truncated
-                        && (remaining_candidates == 0
-                            || graph_expanded_ids.len() == graph_max_expanded_nodes)
-                    {
-                        break;
                     }
                 }
+                graph_expanded_ids.extend(contributions.into_keys());
                 ranked.sort_by(|a, b| {
                     b.score
                         .partial_cmp(&a.score)
                         .unwrap_or(std::cmp::Ordering::Equal)
                         .then_with(|| a.id.as_str().cmp(b.id.as_str()))
                 });
+                check_graph_deadline()?;
             }
         }
 
@@ -1807,49 +1878,60 @@ where
         }
 
         ranked.truncate(pool_cap);
-        let mapped: Vec<SearchResult> = ranked
-            .iter()
-            .map(|s| SearchResult {
-                metadata: self.load_metadata_string(&s.id),
-                id: s.id.to_string(),
-                score: s.score,
-            })
-            .collect();
-        let response_results = self.apply_score_and_group(
-            mapped.clone(),
-            top_k,
-            req.score_threshold,
-            &req.group_by,
-            req.group_size,
-        );
-        // Narrow once after the score/group cut: the flag reports an
-        // underfilled page caused by a capped scan, and every consumer
-        // (context pack and response field) shares this one value.
-        let candidate_limited = (dense_candidate_limited || graph_truncated)
-            && response_results.len() < req.top_k as usize;
-        let response_ids: HashSet<&str> = response_results
-            .iter()
-            .map(|result| result.id.as_str())
-            .collect();
-        let pack_candidates = if req.pack {
-            let candidates: Vec<SearchResult> = mapped
+        let hydrate = |s: ScoredId| SearchResult {
+            metadata: self.load_metadata_string(&s.id),
+            id: s.id.0,
+            score: s.score,
+        };
+        let (response_results, pack_candidates) = if req.pack {
+            let mapped: Vec<_> = ranked.into_iter().map(hydrate).collect();
+            let results = self.apply_score_and_group(
+                mapped.clone(),
+                top_k,
+                req.score_threshold,
+                &req.group_by,
+                req.group_size,
+            );
+            let response_ids: HashSet<&str> = results.iter().map(|r| r.id.as_str()).collect();
+            let candidates = mapped
                 .into_iter()
                 .filter(|result| {
                     response_ids.contains(result.id.as_str())
                         || graph_expanded_ids.contains(&VectorId::new(&result.id))
                 })
                 .collect();
-            self.apply_score_and_group(
+            let pack_candidates = self.apply_score_and_group(
                 candidates,
                 pool_cap,
                 req.score_threshold,
                 &req.group_by,
                 req.group_size,
-            )
+            );
+            (results, pack_candidates)
+        } else if req.group_by.trim().is_empty() {
+            let min_score = req.score_threshold.filter(|score| score.is_finite());
+            let results = ranked
+                .into_iter()
+                .filter(|r| Self::passes_score_threshold(r.score, min_score))
+                .take(top_k)
+                .map(hydrate)
+                .collect();
+            (results, Vec::new())
         } else {
-            Vec::new()
+            let results = self.apply_score_and_group(
+                ranked.into_iter().map(hydrate).collect(),
+                top_k,
+                req.score_threshold,
+                &req.group_by,
+                req.group_size,
+            );
+            (results, Vec::new())
         };
-
+        // Narrow once after the score/group cut: the flag reports an
+        // underfilled page caused by a capped scan, and every consumer
+        // (context pack and response field) shares this one value.
+        let candidate_limited = (dense_candidate_limited || graph_truncated)
+            && response_results.len() < req.top_k as usize;
         // Optionally assemble a source-grounded, citation-bearing context pack
         // (PACK-*). Matched child chunks are expanded to their parent context
         // (CHUNK-003) via the `parent_id` metadata convention, deduped by parent,
@@ -1876,7 +1958,8 @@ where
                 .chain(pack_candidates.iter())
                 .map(|result| result.id.as_str())
                 .collect();
-            graph_expansions.retain(|expansion| diagnostic_ids.contains(expansion.result_id.as_str()));
+            graph_expansions
+                .retain(|expansion| diagnostic_ids.contains(expansion.result_id.as_str()));
         }
         let diagnostics = req.include_diagnostics.then(|| RetrievalDiagnostics {
             requested_mode: requested_mode
@@ -1884,7 +1967,13 @@ where
                 .unwrap_or("auto")
                 .to_string(),
             resolved_mode: Self::retrieval_mode_name(planner_trace.mode).to_string(),
-            planner_reasons: planner_trace.reasons.clone(),
+            planner_reasons: {
+                let mut reasons = planner_trace.reasons;
+                if graph_failed {
+                    reasons.push("graph seed expansion failed".to_owned());
+                }
+                reasons
+            },
             dense_candidates: u32::try_from(dense_candidate_count).unwrap_or(u32::MAX),
             lexical_candidates: u32::try_from(lexical_candidate_count).unwrap_or(u32::MAX),
             filtered_candidates: u32::try_from(filtered_ids.len()).unwrap_or(u32::MAX),
@@ -1933,7 +2022,7 @@ where
             coverage: 1.0,
             latency_us,
             within_slo: latency_us < self.slo_threshold_us,
-            degraded_mode: false,
+            degraded_mode: graph_failed,
             context_pack,
             serving_generation: None,
             context_pack_v1,
@@ -2282,23 +2371,20 @@ where
         group_by: &str,
         group_size: Option<u32>,
     ) -> Vec<SearchResult> {
-        let mut filtered: Vec<SearchResult> = match score_threshold {
-            Some(min) if min.is_finite() => results
-                .into_iter()
-                .filter(|r| r.score.is_finite() && r.score >= min)
-                .collect(),
-            _ => results,
-        };
+        let min_score = score_threshold.filter(|score| score.is_finite());
+        let filtered = results
+            .into_iter()
+            .filter(|r| Self::passes_score_threshold(r.score, min_score));
 
         let key = group_by.trim();
         if key.is_empty() {
-            return filtered.into_iter().take(top_k).collect();
+            return filtered.take(top_k).collect();
         }
 
         let per_group = group_size.unwrap_or(1).max(1) as usize;
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut out = Vec::new();
-        for r in filtered.drain(..) {
+        for r in filtered {
             let group_val = Self::metadata_group_key(&r.metadata, key);
             let n = counts.entry(group_val).or_insert(0);
             if *n < per_group {
@@ -2310,6 +2396,10 @@ where
             }
         }
         out
+    }
+
+    fn passes_score_threshold(score: f32, min_score: Option<f32>) -> bool {
+        min_score.is_none_or(|min| score.is_finite() && score >= min)
     }
 
     fn metadata_group_key(metadata: &str, key: &str) -> String {
@@ -2966,21 +3056,15 @@ where
     }
 
     fn parent_id_from_metadata(metadata: &str) -> Option<String> {
-        if metadata.is_empty() {
-            return None;
-        }
-        serde_json::from_str::<serde_json::Value>(metadata)
-            .ok()
-            .and_then(|m| {
-                m.get("parent_id")
-                    .and_then(|v| v.as_str())
-                    // The convention points at another chunk id, so an empty
-                    // string names nothing. Accepting it would build a
-                    // `VectorId("")` graph node (a debug assertion today, junk
-                    // in release builds).
-                    .filter(|parent_id| !parent_id.is_empty())
-                    .map(String::from)
-            })
+        let metadata = serde_json::from_str::<serde_json::Value>(metadata).ok();
+        Self::parent_id_from_metadata_value(metadata.as_ref()).map(str::to_owned)
+    }
+
+    fn parent_id_from_metadata_value(metadata: Option<&serde_json::Value>) -> Option<&str> {
+        metadata?
+            .get("parent_id")
+            .and_then(|value| value.as_str())
+            .filter(|parent_id| !parent_id.is_empty())
     }
 
     fn scoped_graph_node_id(workspace_id: &str, local_id: String) -> GraphNodeId {
@@ -3158,16 +3242,6 @@ where
 
     fn looks_like_symbol_reference(token: &str) -> bool {
         token.contains("::") || token.ends_with("()")
-    }
-
-    fn related_ids_from_metadata(metadata: &str) -> Vec<String> {
-        if metadata.is_empty() {
-            return Vec::new();
-        }
-        serde_json::from_str::<serde_json::Value>(metadata)
-            .ok()
-            .map(|m| Self::metadata_string_values(Some(&m), "related_ids"))
-            .unwrap_or_default()
     }
 
     fn metadata_string_values(metadata: Option<&serde_json::Value>, key: &str) -> Vec<String> {
@@ -3351,7 +3425,7 @@ where
             }
         }
 
-        if let Some(parent_id) = Self::parent_id_from_metadata(&metadata) {
+        if let Some(parent_id) = Self::parent_id_from_metadata_value(metadata_json.as_ref()) {
             let parent_vector_id = VectorId::new(parent_id);
             let parent_node_id = Self::chunk_node_id(workspace_id, &parent_vector_id);
             batch.nodes.push(
@@ -3401,7 +3475,7 @@ where
             batch.edges.push(child_edge);
         }
 
-        for related_id in Self::related_ids_from_metadata(&metadata) {
+        for related_id in Self::metadata_string_values(metadata_json.as_ref(), "related_ids") {
             let related_vector_id = VectorId::new(related_id);
             let related_node_id = Self::chunk_node_id(workspace_id, &related_vector_id);
             batch.nodes.push(
@@ -3611,7 +3685,7 @@ where
         let chunk_node_id = Self::chunk_node_id(workspace_id, vector_id);
         let mut edge_ids = Vec::new();
 
-        if let Some(parent_id) = Self::parent_id_from_metadata(&metadata) {
+        if let Some(parent_id) = Self::parent_id_from_metadata_value(metadata_json.as_ref()) {
             edge_ids.push(GraphEdgeId::new(Self::scoped_legacy_edge_id(
                 workspace_id,
                 format!("auto:parent_of:{}:{}", parent_id, vector_id.as_str()),
@@ -3622,7 +3696,7 @@ where
             )));
         }
 
-        for related_id in Self::related_ids_from_metadata(&metadata) {
+        for related_id in Self::metadata_string_values(metadata_json.as_ref(), "related_ids") {
             edge_ids.push(GraphEdgeId::new(Self::scoped_legacy_edge_id(
                 workspace_id,
                 format!("auto:related_to:{}:{}", vector_id.as_str(), related_id),
@@ -3719,6 +3793,71 @@ where
         Ok(())
     }
 
+    fn persist_point_upsert(
+        &self,
+        vector_id: &VectorId,
+        internal_id: InternalId,
+        vector: &[f32],
+        metadata: &[u8],
+        text: Option<&str>,
+        previous_metadata: Option<&[u8]>,
+    ) -> Result<Option<Vec<u8>>, AkiDbError> {
+        if self.graph_index.is_some() {
+            // When permissive ACLs allow a move, settle the previous workspace's
+            // pending refresh before committing another move. Otherwise the
+            // oldest marker can refer to a different graph namespace.
+            if !self.acl.enforce_workspace {
+                if let Some(previous_metadata) = previous_metadata {
+                    let previous_workspace =
+                        Self::workspace_id_from_metadata(&String::from_utf8_lossy(previous_metadata));
+                    let new_workspace =
+                        Self::workspace_id_from_metadata(&String::from_utf8_lossy(metadata));
+                    if previous_workspace != new_workspace {
+                        if let Some(pending_metadata) =
+                            self.id_mapping.pending_graph_refresh(vector_id)?
+                        {
+                            self.replay_graph_refresh(
+                                vector_id,
+                                Some(previous_metadata),
+                                &pending_metadata,
+                            )?;
+                        }
+                    }
+                }
+            }
+            self.id_mapping.upsert_with_vector_and_graph_refresh(
+                vector_id,
+                internal_id,
+                vector,
+                metadata,
+                text,
+                previous_metadata.unwrap_or_default(),
+            )
+        } else {
+            self.id_mapping
+                .upsert_with_vector_and_text(vector_id, internal_id, vector, metadata, text)
+                .map(|_| None)
+        }
+    }
+
+    fn project_point_upsert(
+        &self,
+        vector_id: &VectorId,
+        metadata: &[u8],
+        previous_metadata: Option<&[u8]>,
+    ) {
+        if self.graph_index.is_none() {
+            return;
+        }
+        // Preserve durable vector availability. A graph failure keeps the
+        // marker for replay, independently of the other projections.
+        if let Err(error) = self.index_graph_chunk(vector_id, metadata, previous_metadata) {
+            warn!(%vector_id, %error, "graph refresh will be replayed at restart");
+        } else if let Err(error) = self.id_mapping.finish_graph_refresh(vector_id) {
+            warn!(%vector_id, %error, "failed to clear graph refresh marker");
+        }
+    }
+
     /// FIX BUG-052: Internal update implementation called while holding the per-key lock
     fn do_update_locked(
         &self,
@@ -3737,18 +3876,24 @@ where
 
         let new_internal_id = self.insert_vector_for_write(vector_id, vector, previous)?;
 
-        // Persist mapping and vector payload atomically.
-        if let Err(error) =
-            self.id_mapping
-                .upsert_with_vector(vector_id, new_internal_id, vector, metadata)
-        {
-            return Err(self.failed_vector_upsert(
-                vector_id,
-                previous,
-                Some(new_internal_id),
-                error,
-            ));
-        }
+        let pending_graph_metadata = match self.persist_point_upsert(
+            vector_id,
+            new_internal_id,
+            vector,
+            metadata,
+            None,
+            previous.metadata(),
+        ) {
+            Ok(pending_metadata) => pending_metadata,
+            Err(error) => {
+                return Err(self.failed_vector_upsert(
+                    vector_id,
+                    previous,
+                    Some(new_internal_id),
+                    error,
+                ));
+            }
+        };
 
         // Now safe to delete old vector (after mapping updated)
         // FIX BUG-HUNT-601: Log failures when deleting old vector
@@ -3767,13 +3912,11 @@ where
         }
 
         self.index_sql_metadata(vector_id, new_internal_id.0, metadata);
-        if let Err(e) = self.index_graph_chunk(vector_id, metadata, previous.metadata()) {
-            warn!(
-                vector_id = %vector_id,
-                error = %e,
-                "Graph projection failed during update; startup reconciliation will repair it"
-            );
-        }
+        self.project_point_upsert(
+            vector_id,
+            metadata,
+            pending_graph_metadata.as_deref().or(previous.metadata()),
+        );
 
         let elapsed = start.elapsed();
         info!(

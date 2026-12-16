@@ -141,11 +141,17 @@ def context_pack_from_proto(message: pb.ContextPackV1) -> ContextPack:
 
 @dataclass
 class TextSearchResult:
-    """Result of a text/hybrid search: ranked hits plus an optional context pack."""
+    """Ranked text-search hits, optional context, and retrieval status.
+
+    A degraded search may still return hits. A missing candidate-limit status
+    is represented by None for compatibility with older servers.
+    """
 
     hits: list[SearchHit] = field(default_factory=list)
     context_pack: str = ""
     context_pack_v1: Optional[ContextPack] = None
+    degraded_mode: bool = False
+    candidate_limited: Optional[bool] = None
 
     def __iter__(self):
         return iter(self.hits)
@@ -247,6 +253,21 @@ class MemoryTemporal:
 
 def _hits(results) -> list[SearchHit]:
     return [SearchHit(r.id, r.score, r.metadata) for r in results]
+
+
+def _text_search_result(response: pb.SearchResponse) -> TextSearchResult:
+    pack_v1 = None
+    if response.HasField("context_pack_v1") and response.context_pack_v1.schema_version:
+        pack_v1 = context_pack_from_proto(response.context_pack_v1)
+    return TextSearchResult(
+        hits=_hits(response.results),
+        context_pack=response.context_pack,
+        context_pack_v1=pack_v1,
+        degraded_mode=response.degraded_mode,
+        candidate_limited=(
+            response.candidate_limited if response.HasField("candidate_limited") else None
+        ),
+    )
 
 
 class AkiDBClient:
@@ -450,15 +471,7 @@ class AkiDBClient:
             req.tag_filter.CopyFrom(tag_filter)
         if retrieval_mode is not None:
             req.retrieval_mode = retrieval_mode
-        resp = self._invoke(self._stub.TextSearch, req)
-        pack_v1 = None
-        if resp.HasField("context_pack_v1") and resp.context_pack_v1.schema_version:
-            pack_v1 = context_pack_from_proto(resp.context_pack_v1)
-        return TextSearchResult(
-            hits=_hits(resp.results),
-            context_pack=resp.context_pack,
-            context_pack_v1=pack_v1,
-        )
+        return _text_search_result(self._invoke(self._stub.TextSearch, req))
 
     def health(self) -> HealthStatus:
         r = self._invoke(self._stub.Health, pb.HealthRequest())

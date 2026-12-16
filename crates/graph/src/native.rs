@@ -1,8 +1,11 @@
 //! Native storage-backed graph index.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BinaryHeap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
 
+use akidb_common::VectorId;
 use akidb_storage::{BatchOperation, StorageBackend};
 
 use crate::error::{GraphError, GraphResult};
@@ -13,9 +16,44 @@ use crate::model::{
     RelatedChunk, RelatedChunkTrace,
 };
 use crate::query::{
-    collect_related_chunks, GraphIndex, NeighborRequest, PathExistsRequest, RelatedChunksRequest,
-    TwoHopRequest,
+    check_read_deadline, collect_related_chunks, collect_related_chunks_window, GraphIndex,
+    NeighborRequest, PathExistsRequest, RelatedChunksRequest, RelatedChunksWindow, TwoHopRequest,
 };
+
+fn compare_neighbors(a: &GraphNeighbor, b: &GraphNeighbor) -> Ordering {
+    b.edge
+        .weight
+        .partial_cmp(&a.edge.weight)
+        .unwrap_or(Ordering::Equal)
+        .then_with(|| a.node.id.as_str().cmp(b.node.id.as_str()))
+        .then_with(|| a.edge.id.as_str().cmp(b.edge.id.as_str()))
+}
+
+struct RankedNeighbor {
+    order: usize,
+    neighbor: GraphNeighbor,
+}
+
+impl Ord for RankedNeighbor {
+    fn cmp(&self, other: &Self) -> Ordering {
+        compare_neighbors(&self.neighbor, &other.neighbor)
+            .then_with(|| self.order.cmp(&other.order))
+    }
+}
+
+impl PartialOrd for RankedNeighbor {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for RankedNeighbor {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+
+impl Eq for RankedNeighbor {}
 
 /// RocksDB-compatible native graph index.
 pub struct NativeGraphIndex<S: StorageBackend> {
@@ -74,16 +112,38 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
             .is_empty())
     }
 
-    fn edge_refs_for_prefix(
+    fn append_edge_refs(
         &self,
         prefix: &[u8],
-        limit: Option<usize>,
-    ) -> GraphResult<Vec<GraphEdgeId>> {
-        let entries = self.storage.scan_prefix_limited(prefix, limit)?;
-        entries
-            .into_iter()
-            .map(|(_, value)| Self::deserialize::<GraphEdgeId>(&value))
-            .collect()
+        direction: DirectionOnEdge,
+        deadline: Option<Instant>,
+        refs: &mut Vec<(GraphEdgeId, DirectionOnEdge)>,
+    ) -> GraphResult<()> {
+        if deadline.is_none() {
+            for (_, value) in self.storage.scan_prefix_limited(prefix, None)? {
+                refs.push((Self::deserialize(&value)?, direction));
+            }
+            return Ok(());
+        }
+
+        check_read_deadline(deadline)?;
+        let mut first_decode_error = None;
+        let scan = self.storage.visit_prefix(prefix, |_, value| {
+            check_read_deadline(deadline)
+                .map_err(|error| akidb_common::AkiDbError::StorageError(error.to_string()))?;
+            // Keep scanning after a decode error so a backend scan error wins,
+            // as it does when the backend returns the whole prefix first.
+            if first_decode_error.is_none() {
+                match Self::deserialize(value) {
+                    Ok(edge_id) => refs.push((edge_id, direction)),
+                    Err(error) => first_decode_error = Some(error),
+                }
+            }
+            Ok(())
+        });
+        check_read_deadline(deadline)?;
+        scan?;
+        first_decode_error.map_or(Ok(()), Err)
     }
 
     fn edge_refs_for_node(
@@ -91,7 +151,7 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
         node_id: &GraphNodeId,
         direction: Direction,
         kinds: &[EdgeKind],
-        limit: Option<usize>,
+        deadline: Option<Instant>,
     ) -> GraphResult<Vec<(GraphEdgeId, DirectionOnEdge)>> {
         let selected_kinds: Vec<Option<EdgeKind>> = if kinds.is_empty() {
             vec![None]
@@ -102,18 +162,20 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
         let mut refs = Vec::new();
         for kind in selected_kinds {
             if matches!(direction, Direction::Out | Direction::Both) {
-                for edge_id in
-                    self.edge_refs_for_prefix(&keys::adjacency_prefix_out(node_id, kind), limit)?
-                {
-                    refs.push((edge_id, DirectionOnEdge::Outgoing));
-                }
+                self.append_edge_refs(
+                    &keys::adjacency_prefix_out(node_id, kind),
+                    DirectionOnEdge::Outgoing,
+                    deadline,
+                    &mut refs,
+                )?;
             }
             if matches!(direction, Direction::In | Direction::Both) {
-                for edge_id in
-                    self.edge_refs_for_prefix(&keys::adjacency_prefix_in(node_id, kind), limit)?
-                {
-                    refs.push((edge_id, DirectionOnEdge::Incoming));
-                }
+                self.append_edge_refs(
+                    &keys::adjacency_prefix_in(node_id, kind),
+                    DirectionOnEdge::Incoming,
+                    deadline,
+                    &mut refs,
+                )?;
             }
         }
         Ok(refs)
@@ -128,10 +190,8 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
         let Some(edge) = self.get_edge(edge_id)? else {
             return Ok(None);
         };
-        let neighbor_id = match direction {
-            DirectionOnEdge::Outgoing if edge.from == *source => &edge.to,
-            DirectionOnEdge::Incoming if edge.to == *source => &edge.from,
-            _ => return Ok(None),
+        let Some(neighbor_id) = Self::neighbor_id(source, &edge, direction) else {
+            return Ok(None);
         };
         let Some(node) = self.get_node(neighbor_id)? else {
             return Ok(None);
@@ -144,6 +204,93 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
             edge,
             direction,
         }))
+    }
+
+    fn neighbor_id<'a>(
+        source: &GraphNodeId,
+        edge: &'a GraphEdge,
+        direction: DirectionOnEdge,
+    ) -> Option<&'a GraphNodeId> {
+        match direction {
+            DirectionOnEdge::Outgoing if edge.from == *source => Some(&edge.to),
+            DirectionOnEdge::Incoming if edge.to == *source => Some(&edge.from),
+            _ => None,
+        }
+    }
+
+    fn visit_neighbor_batch(
+        &self,
+        source: &GraphNodeId,
+        batch: &[(usize, &(GraphEdgeId, DirectionOnEdge))],
+        deadline: Option<Instant>,
+        visit: &mut impl FnMut(usize, GraphNeighbor),
+    ) -> GraphResult<()> {
+        let edge_keys: Vec<_> = batch
+            .iter()
+            .map(|(_, (edge_id, _))| keys::edge_key(edge_id))
+            .collect();
+        let mut node_keys = Vec::with_capacity(batch.len());
+        check_read_deadline(deadline)?;
+        let edge_values = self.get_neighbor_records(&edge_keys)?;
+        check_read_deadline(deadline)?;
+        let edges: Vec<GraphResult<Option<GraphEdge>>> = edge_values
+            .into_iter()
+            .zip(batch)
+            .map(|(bytes, (_, (_, direction)))| {
+                let Some(bytes) = bytes? else {
+                    return Ok(None);
+                };
+                let edge = Self::deserialize::<GraphEdge>(&bytes)?;
+                let Some(id) = Self::neighbor_id(source, &edge, *direction) else {
+                    return Ok(None);
+                };
+                node_keys.push(keys::node_key(id));
+                Ok(Some(edge))
+            })
+            .collect();
+
+        // Fetch both record types in batches, then handle each edge and its
+        // node together in adjacency order. A later edge error must not hide
+        // an earlier node error.
+        check_read_deadline(deadline)?;
+        let mut nodes = self.get_neighbor_records(&node_keys)?.into_iter();
+        for (edge, (order, (_, direction))) in edges.into_iter().zip(batch) {
+            check_read_deadline(deadline)?;
+            let Some(edge) = edge? else {
+                continue;
+            };
+            let Some(bytes) = nodes.next().transpose()?.flatten() else {
+                continue;
+            };
+            let node = Self::deserialize::<GraphNode>(&bytes)?;
+            if source.is_same_workspace(&node.id) {
+                visit(
+                    *order,
+                    GraphNeighbor {
+                        node,
+                        edge,
+                        direction: *direction,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn get_neighbor_records(
+        &self,
+        keys: &[Vec<u8>],
+    ) -> GraphResult<Vec<akidb_common::Result<Option<Vec<u8>>>>> {
+        let values = self.storage.get_batch(keys);
+        if values.len() != keys.len() {
+            return Err(akidb_common::AkiDbError::StorageError(format!(
+                "graph batch read returned {} slots for {} keys",
+                values.len(),
+                keys.len()
+            ))
+            .into());
+        }
+        Ok(values)
     }
 
     fn direct_related_chunks(
@@ -412,6 +559,15 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
     }
 
     fn neighbors(&self, request: NeighborRequest) -> GraphResult<Vec<GraphNeighbor>> {
+        self.neighbors_until(request, None)
+    }
+
+    fn neighbors_until(
+        &self,
+        request: NeighborRequest,
+        deadline: Option<Instant>,
+    ) -> GraphResult<Vec<GraphNeighbor>> {
+        check_read_deadline(deadline)?;
         if request.limit == 0 {
             return Ok(Vec::new());
         }
@@ -424,34 +580,84 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
             &request.node_id,
             request.direction,
             &request.edge_kinds,
-            None,
+            deadline,
         )?;
         let mut seen_edges = HashSet::new();
         let mut neighbors = Vec::new();
+        let mut top_neighbors = BinaryHeap::new();
+        // A heap limits the retained records and comparisons when the caller
+        // needs a small fraction of the adjacency list. A full page uses the
+        // stable sort directly.
+        let use_heap = request.limit <= edge_refs.len() / 2;
 
-        for (edge_id, direction) in edge_refs {
-            if !seen_edges.insert(edge_id.clone()) {
-                continue;
+        let mut consider = |order, neighbor: GraphNeighbor| {
+            if !request
+                .min_weight
+                .is_none_or(|min_weight| neighbor.edge.weight >= min_weight)
+            {
+                return;
             }
-            if let Some(neighbor) = self.graph_neighbor(&request.node_id, &edge_id, direction)? {
-                if request
-                    .min_weight
-                    .is_none_or(|min_weight| neighbor.edge.weight >= min_weight)
+
+            if use_heap {
+                let ranked = RankedNeighbor { order, neighbor };
+                if top_neighbors.len() < request.limit {
+                    top_neighbors.push(ranked);
+                } else if let Some(mut worst) = top_neighbors.peek_mut() {
+                    if ranked < *worst {
+                        *worst = ranked;
+                    }
+                }
+            } else {
+                neighbors.push(neighbor);
+            }
+        };
+        let mut unique_edges =
+            edge_refs
+                .iter()
+                .enumerate()
+                .filter_map(|(order, record @ (edge_id, _))| {
+                    if let Err(error) = check_read_deadline(deadline) {
+                        return Some(Err(error));
+                    }
+                    seen_edges.insert(edge_id).then_some(Ok((order, record)))
+                });
+
+        let batch_size = self.storage.preferred_get_batch_size().clamp(1, 32);
+        if batch_size > 1 && edge_refs.len() >= batch_size {
+            let mut batch = Vec::with_capacity(batch_size);
+            loop {
+                for entry in unique_edges.by_ref().take(batch_size) {
+                    batch.push(entry?);
+                }
+                if batch.is_empty() {
+                    break;
+                }
+                self.visit_neighbor_batch(&request.node_id, &batch, deadline, &mut consider)?;
+                batch.clear();
+            }
+        } else {
+            for entry in unique_edges {
+                let (order, (edge_id, direction)) = entry?;
+                if let Some(neighbor) =
+                    self.graph_neighbor(&request.node_id, edge_id, *direction)?
                 {
-                    neighbors.push(neighbor);
+                    consider(order, neighbor);
                 }
             }
         }
 
-        neighbors.sort_by(|a, b| {
-            b.edge
-                .weight
-                .partial_cmp(&a.edge.weight)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.node.id.as_str().cmp(b.node.id.as_str()))
-                .then_with(|| a.edge.id.as_str().cmp(b.edge.id.as_str()))
-        });
-        neighbors.truncate(request.limit);
+        check_read_deadline(deadline)?;
+        if use_heap {
+            neighbors = top_neighbors
+                .into_sorted_vec()
+                .into_iter()
+                .map(|item| item.neighbor)
+                .collect();
+        } else {
+            neighbors.sort_by(compare_neighbors);
+            neighbors.truncate(request.limit);
+        }
+        check_read_deadline(deadline)?;
         Ok(neighbors)
     }
 
@@ -554,6 +760,26 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
         collect_related_chunks(self, request, include_path)
     }
 
+    fn related_chunks_window_with_revisits_until(
+        &self,
+        request: RelatedChunksRequest,
+        include_path: bool,
+        remaining_candidates: &mut usize,
+        eligible: &dyn Fn(&VectorId) -> bool,
+        revisit: Option<&dyn Fn(&VectorId) -> bool>,
+        deadline: Option<Instant>,
+    ) -> GraphResult<RelatedChunksWindow> {
+        collect_related_chunks_window(
+            self,
+            request,
+            include_path,
+            remaining_candidates,
+            eligible,
+            revisit,
+            deadline,
+        )
+    }
+
     fn path_exists(&self, request: PathExistsRequest) -> GraphResult<bool> {
         if request.max_depth == 0 {
             return Ok(request.from == request.to);
@@ -603,6 +829,7 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::time::Duration;
 
     use akidb_storage::RocksDbBackend;
     use serde_json::json;
@@ -1015,6 +1242,140 @@ mod tests {
             .unwrap();
         assert_eq!(filtered.len(), 1);
         assert_eq!(filtered[0].node.id, GraphNodeId::from("heavy"));
+    }
+
+    #[test]
+    fn test_high_degree_neighbors_match_the_full_weighted_order() {
+        let (_dir, graph) = index();
+        let mut batch = GraphMutationBatch::new().with_node(node("hub", NodeKind::Entity));
+        for index in 0..256 {
+            let peer = format!("peer:{index:03}");
+            batch = batch
+                .with_node(node(&peer, NodeKind::Entity))
+                .with_edge(edge(
+                    &format!("low:{index:03}"),
+                    "hub",
+                    &peer,
+                    EdgeKind::RelatedTo,
+                    0.1,
+                ));
+        }
+        for (id, from, to, weight) in [
+            ("late-heavy", "hub", "peer:010", 1.0),
+            ("tie-a", "peer:001", "hub", 0.9),
+            ("tie-b", "hub", "peer:001", 0.9),
+            ("earlier-edge-id", "hub", "peer:002", 0.9),
+        ] {
+            batch = batch.with_edge(edge(id, from, to, EdgeKind::RelatedTo, weight));
+        }
+        graph.upsert_batch(batch).unwrap();
+
+        let full = graph
+            .neighbors(NeighborRequest::new("hub").with_limit(260))
+            .unwrap();
+        assert_eq!(
+            full[..4]
+                .iter()
+                .map(|neighbor| neighbor.edge.id.as_str())
+                .collect::<Vec<_>>(),
+            ["late-heavy", "tie-a", "tie-b", "earlier-edge-id"],
+        );
+        assert_eq!(full[1].direction, DirectionOnEdge::Incoming);
+        for deadline in [None, Some(Instant::now() + Duration::from_secs(60))] {
+            for limit in [1, 3, 8, 130, 131, 260] {
+                let bounded = graph
+                    .neighbors_until(NeighborRequest::new("hub").with_limit(limit), deadline)
+                    .unwrap();
+                assert_eq!(
+                    bounded
+                        .iter()
+                        .map(|neighbor| (&neighbor.node.id, &neighbor.edge.id, neighbor.direction))
+                        .collect::<Vec<_>>(),
+                    full[..limit]
+                        .iter()
+                        .map(|neighbor| (&neighbor.node.id, &neighbor.edge.id, neighbor.direction))
+                        .collect::<Vec<_>>(),
+                    "limit {limit}, deadline {deadline:?}"
+                );
+            }
+        }
+
+        let filtered = graph
+            .neighbors(
+                NeighborRequest::new("hub")
+                    .with_min_weight(0.9)
+                    .with_limit(8),
+            )
+            .unwrap();
+        assert_eq!(filtered.len(), 4);
+        assert_eq!(filtered[3].edge.id.as_str(), "earlier-edge-id");
+    }
+
+    #[test]
+    fn test_bounded_neighbors_still_validate_records_below_the_rank_cutoff() {
+        let (_dir, graph) = index();
+        let mut batch = GraphMutationBatch::new().with_node(node("hub", NodeKind::Entity));
+        for (id, weight) in [("first", 1.0), ("last", 0.1)] {
+            batch = batch.with_node(node(id, NodeKind::Entity)).with_edge(edge(
+                id,
+                "hub",
+                id,
+                EdgeKind::RelatedTo,
+                weight,
+            ));
+        }
+        graph.upsert_batch(batch).unwrap();
+        let req = NeighborRequest::new("hub")
+            .with_min_weight(0.9)
+            .with_limit(1);
+
+        let key = keys::node_key(&GraphNodeId::new("last"));
+        graph.storage.delete(&key).unwrap();
+        let remaining = graph.neighbors(req.clone()).unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].edge.id.as_str(), "first");
+
+        graph.storage.put(&key, b"invalid graph node").unwrap();
+        assert!(matches!(
+            graph.neighbors(req),
+            Err(GraphError::Serialization(_))
+        ));
+    }
+
+    #[test]
+    fn test_batched_neighbors_reports_an_earlier_node_error_before_a_later_edge_error() {
+        let (_dir, graph) = index();
+        let mut batch = GraphMutationBatch::new().with_node(node("hub", NodeKind::Entity));
+        for i in 0..64 {
+            let id = format!("peer:{i:02}");
+            batch = batch.with_node(node(&id, NodeKind::Entity)).with_edge(edge(
+                &id,
+                "hub",
+                &id,
+                EdgeKind::RelatedTo,
+                0.1,
+            ));
+        }
+        graph.upsert_batch(batch).unwrap();
+        let earlier_node = GraphNodeId::from("peer:00");
+        graph
+            .storage
+            .put(&keys::node_key(&earlier_node), b"null")
+            .unwrap();
+        graph
+            .storage
+            .put(&keys::edge_key(&GraphEdgeId::from("peer:01")), b"false")
+            .unwrap();
+        let expected_error = graph.get_node(&earlier_node).unwrap_err().to_string();
+        for deadline in [None, Some(Instant::now() + Duration::from_secs(60))] {
+            let result = graph.neighbors_until(
+                NeighborRequest::new("hub")
+                    .with_limit(1)
+                    .with_min_weight(0.9),
+                deadline,
+            );
+            assert_eq!(result.unwrap_err().to_string(), expected_error);
+        }
     }
 
     #[test]
