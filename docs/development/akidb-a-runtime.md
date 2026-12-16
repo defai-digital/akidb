@@ -84,6 +84,12 @@ bindings in its identity. The plan includes order, period, time zone,
 exactness and budgets. Changing a key requires another owner read. Return
 `null` when the principal loses access or a required source is unavailable.
 
+Keys compare text by its exact JavaScript value, including case. A substring
+and an equal literal identify the same principal. Object field order is
+irrelevant, while array positions and the types of query parameters matter.
+For example, `1n`, `1` and `"1"` are distinct bindings. The runtime uses V8
+serialization for the stored row copies and counts their actual byte lengths.
+
 The runtime retires the previous policy, source version or data revision
 for that workspace, dataset and principal when it sees a change. Denied
 access or an incomplete or invalid source clears the runtime cache.

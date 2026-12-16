@@ -15,7 +15,7 @@ export function runManaged(host, signal, execute) {
 
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 const reuseFields = ['principal_id', 'policy_version', 'source_version', 'data_revision'];
-const cacheFormat = 1;
+const cacheFormat = 2;
 
 function dataField(object, key) {
   const field = Object.getOwnPropertyDescriptor(object, key);
@@ -23,23 +23,26 @@ function dataField(object, key) {
   return field.value;
 }
 
-// Serialize typed values to keep a 64-bit binding distinct from a string.
-// Normalize object keys while preserving the requested order of arrays.
+// V8 may encode equal strings differently depending on their backing store.
+// Identity and retirement must depend only on the typed values. Array index
+// names and length preserve order and distinguish holes from undefined.
 function canonical(value) {
-  if (Array.isArray(value)) return value.map(canonical);
-  if (value && typeof value === 'object') {
-    check([Object.prototype, null].includes(Object.getPrototypeOf(value)), 'ACCESS_DENIED');
-    return Object.fromEntries(Object.getOwnPropertyNames(value).sort()
-      .map(k => [k, canonical(dataField(value, k))]));
+  if (value === null) return ['null'];
+  const type = typeof value;
+  if (type === 'object') {
+    const array = Array.isArray(value);
+    check(array || [Object.prototype, null].includes(Object.getPrototypeOf(value)), 'ACCESS_DENIED');
+    const entries = Object.getOwnPropertyNames(value).sort()
+      .map(key => [key, canonical(dataField(value, key))]);
+    return [array ? 'array' : 'object', entries];
   }
-  check(['string', 'bigint', 'number', 'boolean', 'undefined'].includes(typeof value) ||
-    value === null, 'ACCESS_DENIED');
-  return value;
+  check(['string', 'bigint', 'number', 'boolean', 'undefined'].includes(type), 'ACCESS_DENIED');
+  return [type, Object.is(value, -0) ? '-0' : String(value)];
 }
 
 function digest(value) {
   try {
-    return createHash('sha256').update(serialize(canonical(value))).digest('hex');
+    return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
   } catch {
     throw new AnalysisError('ACCESS_DENIED');
   }

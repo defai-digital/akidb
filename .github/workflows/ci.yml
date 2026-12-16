@@ -79,6 +79,13 @@ jobs:
           # Rehearse upgrade and rollback using the pinned v2.3.0 blob.
           fetch-depth: 0
       - uses: actions/setup-node@v4
+        if: matrix.os == 'macos-26'
+        with:
+          node-version: '26'
+      - name: Exercise runtime cache keys and byte budgets under Node.js 26 coverage
+        if: matrix.os == 'macos-26'
+        run: node --test --experimental-test-coverage test/runtime.test.mjs
+      - uses: actions/setup-node@v4
         with:
           node-version: '24'
       - run: npm test

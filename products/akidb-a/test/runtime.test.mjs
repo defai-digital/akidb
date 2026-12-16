@@ -17,6 +17,9 @@ const reuse = {
 };
 const caching = { cache_bytes: 65536 };
 const owner = (runtime, read, grant = {}) => runtime.host(host(read, { reuse, ...grant }));
+// A substring can retain a two-byte backing store even when all its characters are ASCII.
+const literal = 'a-customer-number-1234567890';
+const sliced = ('漢' + literal).slice(1);
 
 test('validate runtime options and require explicit host and grant opt-in', async () => {
   for (const options of [null, [], { max_concurrent: 0 }, { max_queued: -1 }, { max_queued: NaN },
@@ -117,6 +120,29 @@ test('correction, deletion and policy changes retire the previous version at the
   }
 });
 
+test('equal strings share one cache scope and retire prior versions regardless of backing storage', async () => {
+  assert.equal(sliced, literal);
+  for (const key of ['workspace_id', ...Object.keys(reuse)]) {
+    const runtime = createAnalyticsRuntime(caching);
+    let reads = 0;
+    const read = async () => [{ ...answer, runs: BigInt(10 + ++reads) }];
+    async function invoke(value, corrected = false) {
+      const grant = { reuse: { ...reuse } };
+      if (key === 'workspace_id') grant.workspace_id = value;
+      else grant.reuse[key] = value;
+      if (corrected) {
+        const version = key === 'workspace_id' || key === 'principal_id' ? 'data_revision' : key;
+        grant.reuse[version] = '9';
+      }
+      const result = await analyzeRuns(total, owner(runtime, read, grant));
+      return [result.cache, result.rows[0].run_count, runtime.health().cache_entries];
+    }
+    assert.deepEqual([
+      await invoke(literal), await invoke(sliced), await invoke(sliced, true), await invoke(literal),
+    ], [['miss', '11', 1], ['hit', '11', 1], ['miss', '12', 1], ['miss', '13', 1]], key);
+  }
+});
+
 test('profile and analysis reauthorize separately even for an identical query', async () => {
   const runtime = createAnalyticsRuntime(caching);
   const { dataset, period, mode, budget } = request;
@@ -171,11 +197,26 @@ test('vary plan, catalog, operator, SQL and typed parameters independently', asy
     }
   }
   assert.equal(await invoke({ ...base, sql: 'SELECT ? AS count' }), 'miss');
-  for (const bindings of [['1'], [1], [2n]]) assert.equal(await invoke({ ...base, bindings }), 'miss');
+  for (const bindings of [
+    ['1'], [1], [2n], [0n], [0], [-0], [false], [undefined], [null], Array(1), [],
+    [NaN], ['NaN'], [Infinity], [-Infinity], [9007199254740992n], [9007199254740993n],
+  ]) {
+    assert.equal(await invoke({ ...base, bindings }), 'miss');
+    assert.equal(await invoke({ ...base, bindings }), 'hit');
+  }
+  const equivalent = text => ({
+    ...base, plan: { ...base.plan, dimensions: [text] }, bindings: [text],
+    catalog: { ...base.catalog, grain: [text] },
+    source: { ...base.source, snapshot_id: text },
+  });
+  assert.equal(await invoke(equivalent(literal)), 'miss');
+  assert.equal(await invoke(equivalent(sliced)), 'hit');
 });
 
 test('evict least recently used rows by bytes and skip oversized entries', async () => {
-  const read = async () => [answer];
+  // Freeze the array so V8 uses the same representation for the probe and every read.
+  const rows = Object.freeze([answer]);
+  const read = async () => rows;
   const probe = createAnalyticsRuntime(caching);
   await analyzeRuns(total, owner(probe, read));
   const bytes = probe.health().cache_bytes;
@@ -400,18 +441,20 @@ test('an earlier authorization resolving late cannot replace the corrected versi
   const pending = Promise.withResolvers();
   const first = analyzeRuns(total, runtime.host({ authorize: () => pending.promise }));
   const current = owner(runtime, async () => [{ ...answer, runs: 6n }], {
-    reuse: { ...reuse, data_revision: 'corrected' },
+    reuse: { ...reuse, principal_id: sliced, data_revision: 'corrected' },
   });
   assert.equal((await analyzeRuns(total, current)).cache, 'miss');
-  pending.resolve(host(async () => [answer], { reuse }).authorize());
+  pending.resolve(host(async () => [answer], { reuse: { ...reuse, principal_id: literal } }).authorize());
   assert.equal((await first).cache, 'disabled');
+  assert.equal(runtime.health().cache_entries, 1);
   const after = await analyzeRuns(total, current);
   assert.equal(after.cache, 'hit');
   assert.equal(after.rows[0].run_count, '6');
 });
 
 test('a late grant cannot repopulate an older version after its successor leaves the cache', async () => {
-  const read = async () => [answer];
+  const rows = Object.freeze([answer]);
+  const read = async () => rows;
   const probe = createAnalyticsRuntime(caching);
   await analyzeRuns(total, owner(probe, read));
   const bytes = probe.health().cache_bytes;
