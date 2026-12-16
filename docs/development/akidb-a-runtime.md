@@ -63,6 +63,12 @@ The four fields are nonempty strings of up to 1,024 UTF-16 code units.
 Invalid scopes return `ACCESS_DENIED` before SQL. Supply grant metadata as
 plain data and `read` as a function bound to the approved snapshot.
 
+A snapshot ID names the version the host approved. A file path can refer
+to many successive versions, and a cutoff can stay fixed across corrections.
+Keep all reads for a request on one immutable copy or in a transaction that
+provides a stable snapshot. Decline the request if the host cannot guarantee
+the same authorized version across all partitions.
+
 | Field | Host responsibility |
 | --- | --- |
 | `principal_id` | Identify the authenticated caller within the workspace. Keep credentials out of the grant. |
@@ -115,7 +121,12 @@ against an uncached read and resume traffic. A process restart also starts
 with an empty cache. The [runtime integration tests](../../products/akidb-a/test/runtime-duckdb.test.mjs)
 exercise this handoff using a fresh runtime, a burst of 16 submissions and
 same-cutoff corrections and deletions. Run them from `products/akidb-a`
-with a built AX BI checkout to include its read-only chart owner.
+with a built AX BI checkout to include its read-only chart operation.
+
+The AX BI database owner also supports writes. Each chart read has its own
+transaction, so the tests keep the source data unchanged throughout each
+analysis. These checks exercise local compatibility. They do not establish
+that AX BI routes production charts through AkiDB-A.
 
 ```sh
 AX_BI_ROOT="$HOME/code/ax-bi" node --test test/runtime*.test.mjs
@@ -143,7 +154,7 @@ checkout containing that commit and run from `products/akidb-a`. Omit
 AX_BI_ROOT="$HOME/code/ax-bi" node bench/upgrade.mjs --ax-bi > upgrade.json
 ```
 
-The rehearsal reopens the same read-only chart for the old compiler,
+The rehearsal reopens the same unchanged chart file for the old compiler,
 the current SDK and the old compiler again. It verifies the source file
 digest after rollback. The 2026-12-16 macOS ARM64 check against 1.0.0-rc.1
 matched all 3,378 expected output rows from 100,000 synthetic inputs on
@@ -160,21 +171,21 @@ Run the [load driver](../../products/akidb-a/bench/load.mjs) from
 `products/akidb-a` after `npm ci`. Each command writes one JSON document
 to standard output. It includes the machine, engine, SDK and query
 fingerprints, per-trial diagnostics and samples for every client count.
-The AX BI route needs its built chart owner.
+The AX BI route requires a local build of AX BI.
 
 ```sh
 node bench/load.mjs > load-direct.json
 AX_BI_ROOT="$HOME/code/ax-bi" node bench/load.mjs --ax-bi > load-ax-bi.json
 ```
 
-Each route uses a read-only snapshot of 100,000 synthetic runs with unique
+Each route reads a fixed dataset of 100,000 synthetic runs with unique
 run IDs and an 80/20 model split. A single query returns the two model
 groups and a grand total. Every response must match the known counts and
 success rates. Result caching is off. Both routes verify two DuckDB threads,
 a 128 MiB buffer manager limit and disabled spill, extension loading and
-external access. The direct route has one active connection and 15 queue
-slots. The AX BI `chart-v1` owner allows three active reads and 13 queued
-requests. The two capacities answer different deployment questions.
+external access. The driver configures the AkiDB-A runtime for one active
+request and 15 queue slots on the direct route, or three active requests
+and 13 queue slots on the AX BI route. These limits apply to this test.
 
 Each of 1, 4, 8 and 16 clients submits another request as soon as the
 previous result is checked. There are five fresh processes per client

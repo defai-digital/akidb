@@ -17,6 +17,15 @@ test('quotes identifiers and passes the authorized source and bindings through o
 
 test('rejects malformed or duplicate groupings and conflicting output names', () => {
   assert.throws(() => compileCountRollup({ ...plan, sourceSql: 'SELECT 1;' }), TypeError);
+  for (const dimensions of [null, [], Array.from({ length: 64 }, (_, i) => 'd' + i)]) {
+    assert.throws(() => compileCountRollup({ ...plan, dimensions }), RangeError);
+  }
+  for (const name of ['', null, 'x\0y']) {
+    assert.throws(() => compileCountRollup({ ...plan, dimensions: [name], groupingSets: [[name]] }), TypeError);
+  }
+  for (const groupingSets of [null, []]) {
+    assert.throws(() => compileCountRollup({ ...plan, groupingSets }), TypeError);
+  }
   assert.throws(() => compileCountRollup({ ...plan, groupingSets: [['unknown']] }), TypeError);
   assert.throws(() => compileCountRollup({ ...plan, groupingSets: [plan.dimensions, , []] }), TypeError);
   assert.throws(() => compileCountRollup({ ...plan, groupingSets: [plan.dimensions, Array(1)] }), TypeError);

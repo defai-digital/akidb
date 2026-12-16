@@ -42,6 +42,11 @@ using the same candidate and driver. Choose a fresh report file per host.
 node bench/soak.mjs --hours 24 --progress > candidate-soak.json
 ```
 
+Keep standard error separate. Progress and Node.js warnings, including
+the SQLite warning on early Node.js 24 releases, would invalidate the
+JSON report if merged into standard output. To retain both streams,
+append `2> candidate-soak.log` to the command.
+
 Choose exactly one duration. Only `--hours 24` enables candidate mode.
 `--progress` sends aggregate counters to standard error approximately
 once per minute. Standard output is reserved for one JSON object.
@@ -124,7 +129,8 @@ node scripts/qualify-soak.mjs --inspect trial-soak.json
 
 For the duration check supply one full report per native target. The
 verifier checks case-sensitive file hashes, dependency versions, start and
-end times, elapsed durations, resource settings, counters, interruptions
+end times, elapsed durations, resource settings, numeric types, counters,
+whether the recorded wave gaps can cover the elapsed time, interruptions
 and repeated platform identities. It fails with a nonzero status on a
 missing platform or a short run. Use UTF-8 JSON files. On Windows use
 `cmd.exe` for redirection to avoid PowerShell versions that write UTF-16.

@@ -38,7 +38,7 @@ clients, larger payloads and other platforms need separate evidence.
 ## What the comparison measures
 
 The [runner](../../products/akidb-a/bench/overhead.mjs) times the same
-model rollup on a warm read-only connection with one client. The baseline
+model rollup on two warm read paths with one client. The baseline
 starts from trusted query text and bound parameters generated in advance.
 The SDK starts from the typed `analyzeRuns` request. Both prepare and
 execute four sequential partition statements. Both merge exact integer
@@ -54,11 +54,17 @@ HTTP handler, user interface or remote permission service participates.
 
 - On the **direct** path both variants use `getRowObjects()` on the
   [local reader's](../../products/akidb-a/src/local.mjs) retained DuckDB
-  connection.
-- On the **AX BI** path both call `LocalDuckDbOwner.executeRead` under
-  `chart-v1` and include Arrow IPC encoding and decoding. The same
+  read-only connection.
+- On the **AX BI** path both use the read-only chart operation in a
+  local AX BI build and include Arrow IPC encoding and decoding. The same
   installed DuckDB library supplies both paths when `--ax-bi` is set.
   Compare baseline with SDK within each path.
+
+The AX BI database owner also supports writes. Separate chart reads run
+in separate transactions. The runner keeps the input unchanged throughout
+each repetition so all four partitions reflect the same data version.
+The measurements cover local compatibility and SDK overhead. They do
+not establish that AX BI uses AkiDB-A for production charts.
 
 ## Population and checks
 

@@ -109,8 +109,11 @@ explains the snapshot, permissions and exact decimal results.
 ```sh
 npm --prefix products/akidb-a ci --ignore-scripts
 npm --prefix products/akidb-a run example
+node products/akidb-a/examples/chart-demo.mjs
 ```
 
+The [chart starter](docs/development/akidb-a-charts.md) verifies three
+paid orders totaling USD 90.10 and shows how to install a standalone client.
 Use the [local CLI tutorial](docs/development/akidb-a-catalog.md) to
 analyze an orders snapshot with a workspace and row policy. Or
 [install the standalone SDK](products/akidb-a/README.md#installation)

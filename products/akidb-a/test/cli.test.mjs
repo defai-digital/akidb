@@ -39,6 +39,7 @@ test('runner returns version and named error codes without local paths', () => {
   assert.match(invoke(['--help']).stdout, /analyze\|profile/);
   reject([], {}, 'INVALID_REQUEST');
   reject(['--sql', 'SELECT 1'], {}, 'INVALID_REQUEST');
+  reject(['analyze', '--database'], {}, 'INVALID_REQUEST');
   reject(['analyze', '--policy', 'nonexistent-policy', '--database', 'not-a-source'], {}, 'INVALID_POLICY');
 });
 
@@ -76,6 +77,7 @@ test('operator-selected snapshot and policy are read-only, bounded and isolated 
     reject(analyze, chart, 'LIMIT_EXCEEDED');
     await writeFile(policyFile, JSON.stringify(config));
     reject(['analyze', '--policy', policyFile, '--database', join(directory, 'absent')], chart, 'INVALID_SOURCE');
+    reject(['analyze', '--policy', policyFile, '--database', policyFile], chart, 'INVALID_SOURCE');
     assert.equal(await hash(file), before);
     assert.deepEqual((await readdir(directory)).sort(), ['chart.duckdb', '授權 policy.json'].sort());
   }));
@@ -172,6 +174,21 @@ test('real short receipt passes inspection but cannot satisfy the duration gate,
       r => { r.runtime.failed++; },
       r => { r.counts.rebuild_comparisons--; },
       r => { r.max_wave_gap_ms = 30_000; },
+      r => { r.max_wave_gap_ms = true; },
+      r => { r.elapsed_monotonic_ms = String(r.elapsed_monotonic_ms); },
+      r => { r.runtime.cache_bytes = null; },
+      r => { r.peak_store_bytes = -1; },
+      r => { r.capacity.max_queued = 1; },
+      r => { r.wave_ms.p95 = 0; },
+      r => { r.machine.cpu = null; },
+      r => { r.machine.platform = 'win32'; r.machine.os = 'Ubuntu 24.04'; },
+      r => {
+        // Keep the original counters. There cannot be a whole minute of
+        // work with this few waves at the recorded maximum gap.
+        r.requested_ms = r.elapsed_monotonic_ms = r.elapsed_wall_ms = 60_000;
+        r.finished = new Date(Date.parse(r.started) + 60_000).toISOString();
+        r.max_wave_gap_ms = 1000;
+      },
     ]) {
       const report = JSON.parse(trial.stdout);
       edit(report);

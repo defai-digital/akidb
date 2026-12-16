@@ -82,6 +82,7 @@ jobs:
         with:
           node-version: '24'
       - run: npm test
+      - run: node --test test/chart-query.test.mjs
       - run: npm ci --ignore-scripts
       - run: npm run test:types
       - run: npm run test:duckdb
@@ -89,13 +90,19 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm run test:reference
-      - run: npm run test:pack
+      - run: npm run test:pack -- --output dist
       - run: npm run check:upgrade
-      - run: npm run check:soak -- --seconds 15
+      - name: Match the smoke run to the installed SDK
+        shell: bash
+        run: |
+          node bench/soak.mjs --seconds 15 > dist/smoke.json
+          cat dist/smoke.json
+          node scripts/qualify-soak.mjs --inspect dist/smoke.json
+          node -e "require('node:assert/strict').equal(require('./dist/smoke.json').before.sdk_sha256, require('./dist/package-receipt.json').sdk_sha256)"
       - run: npm run example
       - run: npm run bench
       - run: npm run bench:dashboard -- --smoke
-      - run: npm run check:scale
+      - run: npm run check:scale -- --full
 
   embedded-sql:
     name: Embedded SQL (${{ matrix.os }})

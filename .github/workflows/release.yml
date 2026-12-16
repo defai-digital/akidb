@@ -70,6 +70,8 @@ jobs:
     name: Verify standalone AkiDB-A package
     needs: [validate]
     runs-on: ubuntu-24.04
+    outputs:
+      bundle_sha256: ${{ steps.pack.outputs.bundle_sha256 }}
     permissions:
       contents: read
       id-token: write
@@ -85,6 +87,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Test and pack the SDK without publishing to a registry
+        id: pack
         working-directory: products/akidb-a
         env:
           VERSION: ${{ needs.validate.outputs.analytics_version }}
@@ -92,6 +95,7 @@ jobs:
           set -euo pipefail
           # Exercise the dependency-free SDK before installing the CLI peer.
           npm test
+          node --test test/chart-query.test.mjs
           npm ci --ignore-scripts
           npm run test:types
           npm run test:duckdb
@@ -104,6 +108,11 @@ jobs:
           mv SHA256SUMS "$stem.tgz.sha256"
           mv development.cdx.json "$stem.development.cdx.json"
           jq --arg sha "$GITHUB_SHA" '. + {commit: $sha}' package-receipt.json > "$stem.receipt.json"
+          # Bind the exact four tested artifacts to this job independently
+          # of the receipt inside the download.
+          bundle="$(sha256sum "$stem.tgz" "$stem.tgz.sha256" "$stem.receipt.json" \
+            "$stem.development.cdx.json" | sha256sum | cut -d' ' -f1)"
+          echo "bundle_sha256=$bundle" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: products/akidb-a/dist/akidb-a-*
@@ -257,20 +266,38 @@ jobs:
         env:
           SQL_VERSION: ${{ needs.validate.outputs.sql_version }}
           ANALYTICS_VERSION: ${{ needs.validate.outputs.analytics_version }}
+          ANALYTICS_BUNDLE_SHA256: ${{ needs.analytics.outputs.bundle_sha256 }}
         run: |
           set -euo pipefail
           (
             cd "akidb-a-${GITHUB_SHA}"
             stem="akidb-a-${ANALYTICS_VERSION}"
+            files=(akidb-a-*)
+            test "${#files[@]}" -eq 4
+            bundle="$(sha256sum "$stem.tgz" "$stem.tgz.sha256" "$stem.receipt.json" \
+              "$stem.development.cdx.json" | sha256sum | cut -d' ' -f1)"
+            test "$bundle" = "$ANALYTICS_BUNDLE_SHA256"
             sha256sum --check "$stem.tgz.sha256"
             sha="$(sha256sum "$stem.tgz" | cut -d' ' -f1)"
+            integrity="sha512-$(openssl dgst -sha512 -binary "$stem.tgz" | openssl base64 -A)"
+            bytes="$(wc -c < "$stem.tgz")"
             tar -xOzf "$stem.tgz" package/package.json |
               jq -e --arg v "$ANALYTICS_VERSION" \
                 '.name == "akidb-a" and .version == $v and .bin["akidb-a"] == "bin/akidb-a.mjs"'
-            jq -e --arg tag "$ANALYTICS_VERSION" --arg commit "$GITHUB_SHA" --arg sha "$sha" \
-              '.name == "akidb-a" and .version == $tag and .commit == $commit and .sha256 == $sha
-               and .verified and .peer_free_sdk and .installed_cli and .reproducible' "$stem.receipt.json"
-            jq -e '.bomFormat == "CycloneDX" and (.components | length > 0)' "$stem.development.cdx.json"
+            jq -e --arg v "$ANALYTICS_VERSION" --arg commit "$GITHUB_SHA" --arg sha "$sha" \
+              --arg file "$stem.tgz" --arg sri "$integrity" --argjson bytes "$bytes" \
+              --slurpfile inventory "$stem.development.cdx.json" \
+              '.name == "akidb-a" and .version == $v and .commit == $commit and .sha256 == $sha
+               and .filename == $file and .integrity == $sri and .size == $bytes
+               and (.node | test("^v[0-9]+[.][0-9]+[.][0-9]+$") and (.[1:] | split(".")[0] | tonumber >= 24))
+               and (.sdk_sha256 | test("^[0-9a-f]{64}$"))
+               and (.content_sha256 | test("^[0-9a-f]{64}$"))
+               and .verified == true and .peer_free_sdk == true
+               and .installed_cli == true and .reproducible == true and .starter_verified == true
+               and ($inventory | length == 1) and $inventory[0].bomFormat == "CycloneDX"
+               and $inventory[0].metadata.component.name == .name
+               and $inventory[0].metadata.component.version == .version
+               and .components > 0 and .components == ($inventory[0].components | length)' "$stem.receipt.json"
           )
           for name in linux-amd64 macos-arm64; do
             stem="akidb-${name}-${GITHUB_SHA}"

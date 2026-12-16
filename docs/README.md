@@ -13,6 +13,7 @@ planned unified experience, including task recovery and audit.
 | Count outcomes over an authorized data set | [AkiDB-A DuckDB rollups](../products/akidb-a/README.md) and [AX BI compatibility](../products/akidb-a/README.md#ax-bi-compatibility) |
 | Report success rates and profile runs from a snapshot | [AkiDB-A run SDK](development/akidb-a-runs.md) and [local example](../products/akidb-a/examples/agent-runs.mjs) |
 | Define metrics or query an orders snapshot | [Dataset and CLI tutorial](development/akidb-a-catalog.md) |
+| Try an installed chart client and check compatibility | [Chart starter and integration limits](development/akidb-a-charts.md) |
 | Compare periods, detect unusual values or quantify a change | [Statistical methods and limitations](development/akidb-a-statistics.md) |
 | Use verified knowledge with an outcome report | [Local AkiDB-S, AkiDB-R and AkiDB-A example](development/akidb-a-runs.md#5-check-a-report-across-the-three-components) |
 

@@ -339,6 +339,7 @@ test('cancellation, timeout, busy ownership and source errors release locks and 
   await rejects(chart.read(), 'OWNER_BUSY');
   await rejects(contender.refresh(), 'OWNER_BUSY');
   assert.throws(() => chart.clear(), { code: 'OWNER_BUSY' });
+  assert.throws(() => contender.clear(), { code: 'OWNER_BUSY' });
   cancel.abort(new Error('private'));
   await rejects(pending, 'CANCELLED');
   assert.equal(signal.aborted, true);

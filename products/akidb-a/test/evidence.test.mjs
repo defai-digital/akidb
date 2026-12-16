@@ -271,6 +271,10 @@ test('denies missing authorization, incomplete facts and malformed source observ
     !error.message.includes('credential'));
 
   const cases = [
+    [{ authorize: () => ({ get workspace_id() { throw new Error('secret grant'); } }) }, 'INVALID_SOURCE'],
+    [{ resolve: () => new Proxy({}, {
+      getPrototypeOf() { throw new Error('secret document'); },
+    }) }, 'INVALID_SOURCE'],
     [{ authorize: () => null }, 'ACCESS_DENIED'],
     [{ authorize: () => { throw new Error('token=secret'); } }, 'ACCESS_DENIED'],
     [{ grant: { resolve: undefined } }, 'ACCESS_DENIED'],

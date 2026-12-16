@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { analyze, profileDataset, registerDataset } from 'akidb-a';
+import { planChart } from '../examples/chart-query.mjs';
 import { chart, common, definition, model, permit, policy, seed, tables } from './support/catalog.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
@@ -37,6 +38,27 @@ for (const route of routes) {
   const engine = loadEngine(route === 'owner');
   const open = route === 'owner' ? withOwner : withDirect;
   const fixture = (sql, fn) => withFixture(engine, sql, file => open(engine, file, fn));
+
+  test(route + ' • chart plans preserve ascending order, authorized filters, totals and strict limits', () =>
+    fixture(seed, async read => {
+      const query = {
+        columns: ['region'], metrics: ['sales', 'orders'], orderby: [['region', true]],
+        filters: [{ col: 'status', op: '==', val: 'paid' }],
+      };
+      const execute = changes => analyze(model, planChart(model, { ...query, ...changes }, common.budget), permit(read));
+      const result = await execute({ row_limit: 3 });
+      assert.deepEqual(result.rows, [
+        { region: 'East', sales: '0.20', orders: '1' },
+        { region: 'West', sales: '0.10', orders: '1' },
+        { region: null, sales: '44.01', orders: '4' },
+      ]);
+      assert.equal(result.plan.grouping, 'detail');
+      assert.deepEqual(result.plan.filters, [{ dimension: 'status', op: 'eq' }]);
+      assert.deepEqual((await execute({ columns: [], orderby: [] })).rows, [{ sales: '44.31', orders: '6' }]);
+      await assert.rejects(execute({ row_limit: 2 }), { code: 'LIMIT_EXCEEDED' });
+      assert.deepEqual((await execute({ filters: [{ col: 'region', op: 'IS NULL' }] })).rows,
+        [{ region: null, sales: '44.01', orders: '5' }]);
+    }));
 
   test(route + ' • exact aggregates and source versions across scoped joins, filters and UTC boundaries', () =>
     fixture(seed, async read => {

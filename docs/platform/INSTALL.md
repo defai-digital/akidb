@@ -59,13 +59,18 @@ platform archive or checkout.
 npm install /path/to/akidb/products/akidb-a
 ```
 
-The v2.3.0 package generates SQL. Run it through the application's DuckDB
-connection with authorized bindings. See the [count example](../../products/akidb-a/README.md#usage).
+Both native v2.3.0 archives contain the installable AkiDB-A 0.1.0
+directory. That release has no standalone AkiDB-A tarball. Its only
+export, `compileCountRollup`, generates SQL. Run it through the
+application's DuckDB connection with authorized bindings. See the
+[count example](../../products/akidb-a/README.md#usage).
 
 To evaluate **1.0.0-rc.1**, use Node.js 24 or later with the
 [standalone package instructions](../../products/akidb-a/README.md#installation).
-The checkout builds an installable `.tgz` and checksum. A host supplying
-its own read executor needs no native npm dependency from AkiDB-A. For
+The checkout builds an installable `.tgz`, checksum and a
+[example project](../development/akidb-a-charts.md).
+A host supplying its own read executor needs no native npm dependency
+from AkiDB-A. For
 the [local CLI](../development/akidb-a-catalog.md), install the pinned
 `@duckdb/node-api@2.0.0-r.1` peer. Use only trusted, local snapshots.
 

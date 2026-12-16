@@ -8,6 +8,11 @@ contains the earlier 0.1.0 compiler. No stable 1.0 declaration accompanies
 this candidate. A completed native 24-hour run is required on every
 claimed platform. AX BI continues to use its existing production route.
 
+To try the candidate, follow the [installed chart example](../development/akidb-a-charts.md#try-it-as-an-installed-client).
+It verifies the packaged CLI against a new DuckDB snapshot. The SDK and
+the separate example planner accept different inputs. A successful example
+does not establish coverage of an application's saved charts.
+
 ## What passed locally
 
 | Area | Evidence and boundaries |
@@ -35,7 +40,7 @@ TPC-H Q1 against direct SQL. These tests use synthetic inputs.
 | --- | --- | --- |
 | Apple Silicon, macOS 26+ | Apple M5 Max on macOS 27.2.1, Node.js 24.24.0, Python 3.12, direct DuckDB 2.0.0 and AX BI Arrow 21.2.0. | Native 24-hour run, application-specific production rollout. |
 | Windows x64 | Windows 11 Pro build 26300, Node.js 26.5.1, Python 3.12.10, direct DuckDB 2.0.0. The Windows run identified a missing calendar era in ICU 78.3. The corrected Gregorian conversion passed the repeated period and reference tests. | Native 24-hour run and any application-specific owner. |
-| Ubuntu 24.04 AMD64 | The [CI matrix](../../.github/workflows/ci.yml) targets Ubuntu, Windows Server 2025 and macOS 26 with Node.js 24. | Native 24-hour run and any application-specific owner. |
+| Ubuntu 24.04 AMD64 | The [SDK checks](https://github.com/defai-digital/akidb/actions/runs/49723793804) passed on hosted Ubuntu, Windows Server 2025 and macOS 26 with Node.js 24. | Native 24-hour run and any application-specific owner. |
 
 The CI jobs check the standalone package and exercise the embedded read
 path. Only the local Apple Silicon tests use a built AX BI checkout.
@@ -44,6 +49,29 @@ compares two independent packs on one host. Platform-specific npm archives
 may have different byte hashes. Verify the checksum of the artifact being
 installed. The SDK source and driver hashes identify the candidate for the
 [duration gate](../development/akidb-a-soak.md).
+
+### Installed package and chart scope
+
+The macOS checks also ran with Node.js 24.0.0. Installation checks cover
+the SDK without a native peer, the CLI with the pinned DuckDB peer and
+a standalone starter with its own lockfile. This candidate has 25 installed
+files and 16 public exports. The package receipt identifies the following
+inputs, independent of the tarball compression.
+
+| SHA-256 input | Digest |
+| --- | --- |
+| Installed file manifest (`content_sha256`) | `59ddc0441cae9a27dbf926f97e188b41a47230cd8b120337b5c279cecded1f0b` |
+| SDK files and source lock (`sdk_sha256`) | `bcd3c17e314ce8e35a3fc9ffb75c247128cd29ee1a3de0e2d4ec37f5f1bf56ae` |
+
+The [example planner tests](../../products/akidb-a/test/chart-query.test.mjs)
+check an allowlist of named dimensions, metrics, comparisons and sort
+orders. The [DuckDB tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)
+check execution and permission handling. A local comparison of 80 synthetic
+requests through the AX BI chart compiler and the candidate matched all 184
+returned rows, including 12 requests with empty results. That comparison
+uses one controlled snapshot and a compatible set of definitions. It
+excludes production request coverage, post-processing, HTTP responses and
+the rendered chart. Keep unsupported requests on the authorized host route.
 
 ## Dashboard comparison
 
@@ -85,10 +113,12 @@ AkiDB-R CLI. Set `AX_BI_ROOT` only when a built AX BI checkout is available.
 cd products/akidb-a
 npm test
 npm ci --ignore-scripts
+node --test test/chart-query.test.mjs
 npm run test:types
 npm run test:duckdb
 npm run test:reference
 npm run test:pack -- --output /path/to/fresh-output
+node examples/chart-demo.mjs
 npm run check:upgrade
 npm run check:scale -- --full
 npm run bench:dashboard

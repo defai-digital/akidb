@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,8 +26,59 @@ const npm = (cwd, ...args) => execFileSync(process.execPath, [cli, ...args, '--o
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const scratch = await mkdtemp(join(tmpdir(), 'akidb-a package '));
 const consumer = join(scratch, 'isolated');
-const bin = join(consumer, 'node_modules', metadata.name, metadata.bin['akidb-a']);
+const installed = join(consumer, 'node_modules', metadata.name);
+const bin = join(installed, metadata.bin['akidb-a']);
 const save = (path, value) => writeFile(path, JSON.stringify(value) + '\n');
+
+// Exercise the exact files a developer receives. The package lock starts
+// from the checkout so npm can resolve every platform binding offline.
+async function verifyStarter(archive, packed) {
+  const starter = join(scratch, 'starter');
+  await mkdir(starter);
+  const examples = ['orders.mjs', 'chart-query.mjs', 'chart-demo.mjs'];
+  for (const name of [...examples, 'README.md']) {
+    await copyFile(join(root, 'examples', name), join(starter, name));
+  }
+  for (const name of ['package-lock.json', 'LICENSE']) {
+    await copyFile(join(root, name), join(starter, name));
+  }
+  await copyFile(archive, join(starter, packed.filename));
+  await save(join(starter, 'package.json'), {
+    name: 'akidb-a-starter', private: true, version: metadata.version, type: 'module',
+    engines: metadata.engines, scripts: { test: 'node chart-demo.mjs' },
+    dependencies: { 'akidb-a': 'file:' + packed.filename, ...metadata.peerDependencies },
+  });
+  npm(starter, 'install', '--package-lock-only');
+  const { packages } = JSON.parse(await readFile(join(starter, 'package-lock.json')));
+  assert.equal(packages['node_modules/akidb-a'].integrity, packed.integrity);
+  npm(starter, 'ci');
+  const result = JSON.parse(execFileSync(process.execPath, ['chart-demo.mjs'], {
+    cwd: starter, env, encoding: 'utf8', timeout: 30_000,
+  }));
+  assert.deepEqual(result.total, { sales: '90.10', paid_orders: '3' });
+  assert.equal(result.raw_query, 'rejected');
+  const files = [...examples, 'README.md', 'LICENSE', 'package-lock.json', 'package.json', packed.filename];
+  return async output => {
+    const target = join(output, 'starter');
+    await mkdir(target);
+    for (const name of files) await copyFile(join(starter, name), join(target, name));
+  };
+}
+
+// Compare installed bytes, independent of compression, archive modes and
+// timestamps. Bind the same SDK files and source lock as the soak driver.
+async function compareContents(paths) {
+  const files = [];
+  for (const path of paths) {
+    const expected = hash(await readFile(join(root, path)));
+    assert.equal(hash(await readFile(join(installed, path))), expected, path);
+    files.push([path, expected]);
+  }
+  const sdk = files.filter(([path]) => path !== 'README.md' && path !== 'LICENSE');
+  sdk.push(['package-lock.json', hash(await readFile(join(root, 'package-lock.json')))]);
+  sdk.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  return { content_sha256: hash(JSON.stringify(files)), sdk_sha256: hash(JSON.stringify(sdk)) };
+}
 
 try {
   await mkdir(consumer);
@@ -35,7 +86,8 @@ try {
   const artifact = join(consumer, packed.filename);
   const digest = hash(await readFile(artifact));
   assert.equal(packed.version, metadata.version);
-  assert.deepEqual(packed.files.map(file => file.path).sort(), [
+  const paths = packed.files.map(file => file.path).sort();
+  assert.deepEqual(paths, [
     'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'refresh.d.mts', 'runtime.d.mts',
     'statistics.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
     ...['analysis', 'catalog', 'catalog-query', 'contract', 'evidence', 'execution', 'local',
@@ -49,11 +101,18 @@ try {
   // Stage 1. The installed SDK and all public types work without native dependencies.
   await save(join(consumer, 'package.json'), { name: 'client', private: true, type: 'module' });
   npm(consumer, 'install', './' + packed.filename, '--save-exact');
+  const fingerprints = await compareContents(paths);
   const shim = process.platform === 'win32'
     ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', 'node_modules\\.bin\\akidb-a.cmd --version']]
     : ['./node_modules/.bin/akidb-a', ['--version']];
   assert.equal(execFileSync(...shim, { cwd: consumer, env, encoding: 'utf8' }).trim(), metadata.version);
   const node = (...args) => execFileSync(process.execPath, args, { cwd: consumer, env, encoding: 'utf8' });
+  const resolvePeer = () => node('--input-type=commonjs', '--eval', `
+    const cli = require('node:module').createRequire(process.argv[1]);
+    try { console.log(cli.resolve('@duckdb/node-api/package.json')); }
+    catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
+  `, bin).trim();
+  assert.equal(resolvePeer(), '', 'The standalone client must start without an ambient DuckDB peer');
   assert.equal(node(bin, '--version').trim(), metadata.version);
   const exports = JSON.parse(node('--input-type=module', '--eval',
     "import * as sdk from 'akidb-a'; console.log(JSON.stringify(Object.keys(sdk).sort()))"));
@@ -80,11 +139,13 @@ try {
       name: 'qualification-host', private: true, devDependencies: metadata.devDependencies,
     });
     npm(scratch, 'ci', '--include=dev');
+    assert.equal(resolvePeer(), await realpath(join(scratch, 'node_modules/@duckdb/node-api/package.json')));
     const cli = invoke();
     assert.equal(cli.status, 0, cli.stderr);
     assert.equal(JSON.parse(cli.stdout).rows[0].sales, '3.00');
   });
 
+  const writeStarter = await verifyStarter(artifact, packed);
   const bom = JSON.parse(npm(root, 'sbom', '--package-lock-only', '--sbom-format=cyclonedx'));
   for (const component of bom.components) {
     assert.ok(component.licenses?.length);
@@ -93,13 +154,14 @@ try {
     }
   }
   const report = { name: packed.name, version: packed.version, node: process.version, os: process.platform,
-    arch: process.arch, sha256: digest, integrity: packed.integrity, filename: packed.filename,
+    arch: process.arch, sha256: digest, ...fingerprints, integrity: packed.integrity, filename: packed.filename,
     size: packed.size, files: packed.files.length, exports, components: bom.components.length,
-    reproducible: true, peer_free_sdk: true, installed_cli: true, verified: true };
+    reproducible: true, peer_free_sdk: true, installed_cli: true, starter_verified: true, verified: true };
   if (values.output) {
     const output = resolve(values.output);
     await mkdir(output, { recursive: true });
     await copyFile(artifact, join(output, packed.filename), constants.COPYFILE_EXCL);
+    await writeStarter(output);
     await save(join(output, 'package-receipt.json'), report);
     await save(join(output, 'development.cdx.json'), bom);
     await writeFile(join(output, 'SHA256SUMS'), digest + '  ' + packed.filename + '\n');

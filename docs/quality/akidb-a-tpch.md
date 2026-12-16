@@ -1,8 +1,10 @@
 # AkiDB-A line-item chart qualification
 
-On 2026-12-16 both the direct DuckDB route and AX BI’s read-only
-`chart-v1` owner matched the reference SQL at SF1 and SF10. Each comparison
-covered four groups, one count and four exact decimal sums per group.
+On 2026-12-16 AkiDB-A matched the reference SQL at SF1 and SF10 using
+both direct DuckDB reads and the read-only chart operation in a local
+AX BI build. Each comparison covered four groups, one count and four
+exact decimal sums per group. The test checks compatibility and makes
+no claim about production use in AX BI.
 This internal correctness check uses a chart derived from TPC-H Q1.
 It carries no TPC certification or performance claim.
 
@@ -19,9 +21,13 @@ including tax. This chart omits Q1’s averages.
 An offline preparation step writes these inputs to a separate DuckDB
 database. It assigns each order to `hash(order_id) % (32 × SF)` and sorts
 by segment so DuckDB can skip unrelated row groups. The generator closes
-before either application opens the immutable chart file. Each host
-authorizes a separate `analyze` call per segment with a typed equality
-constraint. The registered grain is workspace, order ID and line number.
+before either read route opens the chart file. The AX BI database owner
+can also write, and each chart read runs in its own transaction. The
+driver keeps the staged data unchanged across all segment reads so every
+request sees the same version.
+
+Each host authorizes a separate `analyze` call per segment with a typed
+equality constraint. The registered grain is workspace, order ID and line number.
 An order always stays within a single segment. The driver combines only
 additive measures, using integers at fixed decimal scales of 2, 2, 4 and 6.
 It checks every resulting value against the original unpartitioned SQL.
