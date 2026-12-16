@@ -1,0 +1,78 @@
+models:
+  - name: days
+    time_spine: {standard_granularity_column: date_day}
+    columns: [{name: date_day, granularity: day}]
+semantic_models:
+  - name: orders
+    description: One row per order
+    model: ref('orders')
+    defaults: {agg_time_dimension: ordered_at}
+    entities:
+      - {name: order, type: primary, expr: order_id}
+      - {name: customer, type: foreign, expr: customer_id}
+    dimensions:
+      - {name: ordered_at, type: time, type_params: {time_granularity: day}}
+      - {name: order_status, type: categorical, expr: status, description: Payment state}
+      - {name: big, type: categorical, expr: amount > 100}
+    measures:
+      - {name: revenue, agg: sum, expr: amount, description: Order amount}
+      - {name: orders, agg: count, expr: order_id}
+      - {name: order_rows, agg: sum, expr: 1}
+      - {name: buyers, agg: count_distinct, expr: customer_id}
+      - {name: quantity, agg: sum}
+      - {name: mean_amount, agg: average, expr: amount}
+      - {name: least, agg: min, expr: amount}
+      - {name: most, agg: max, expr: amount}
+      - {name: med, agg: median, expr: amount}
+      - {name: unused, agg: sum, expr: amount}
+  - name: customers
+    model: ref('customers')
+    entities:
+      - {name: customer, type: primary, expr: id}
+    dimensions:
+      - {name: region, type: categorical}
+metrics:
+  - {name: revenue, label: Revenue, type: simple, description: All order revenue, type_params: {measure: revenue}}
+  - {name: order_count, label: Orders, type: simple, type_params: {measure: orders}}
+  - {name: buyers, label: Buyers, type: simple, type_params: {measure: buyers}}
+  - {name: units, label: Units, type: simple, type_params: {measure: quantity}}
+  - {name: mean_amount, label: Mean, type: simple, type_params: {measure: mean_amount}}
+  - {name: least, label: Least, type: simple, type_params: {measure: least}}
+  - {name: most, label: Most, type: simple, type_params: {measure: most}}
+  - {name: median_amount, label: Median, type: simple, type_params: {measure: med}}
+  - {name: rows_by_one, label: Rows, type: simple, type_params: {measure: order_rows}}
+  - {name: filled, label: Filled, type: simple, type_params: {measure: {name: revenue, fill_nulls_with: 0, join_to_timespine: true}}}
+  - name: paid_revenue
+    label: Paid
+    type: simple
+    type_params: {measure: revenue}
+    filter: "{{ Dimension('order__order_status') }} = 'paid'"
+  - name: regional
+    label: Regional
+    type: simple
+    type_params: {measure: revenue}
+    filter: "{{ Dimension('customer__region') }} = 'r1'"
+  - {name: paid_share, label: Share, type: ratio, type_params: {numerator: paid_revenue, denominator: revenue}}
+  - name: open_share
+    label: Open
+    type: ratio
+    type_params:
+      numerator: {name: order_count, alias: open_orders, filter: "{{ Dimension('order__order_status') }} = 'it''s open'"}
+      denominator: order_count
+  - {name: revenue_per_order, label: RPO, type: derived, type_params: {expr: revenue / order_count, metrics: [revenue, order_count]}}
+  - name: net
+    label: Net
+    type: derived
+    type_params: {expr: "revenue - paid", metrics: [revenue, {name: paid_revenue, alias: paid}]}
+  - name: revenue_change
+    label: Change
+    type: derived
+    type_params: {expr: "revenue - last_year", metrics: [revenue, {name: revenue, offset_window: 1 year, alias: last_year}]}
+  - name: revenue_weekly
+    label: Weekly change
+    type: derived
+    type_params: {expr: "revenue - last_week", metrics: [revenue, {name: revenue, offset_window: 7 days, alias: last_week}]}
+  - {name: percent, label: Percent, type: derived, type_params: {expr: "100 * paid_share", metrics: [paid_share]}}
+  - {name: revenue_mtd, label: MTD, type: cumulative, type_params: {measure: revenue, cumulative_type_params: {grain_to_date: month}}}
+  - {name: revenue_7d, label: 7D, type: cumulative, type_params: {measure: revenue, cumulative_type_params: {window: 7 days}}}
+  - {name: revenue_all, label: All, type: cumulative, type_params: {measure: revenue}}

@@ -1,5 +1,6 @@
 export * from './runtime.mjs';
 export * from './catalog.mjs';
+export * from './import.mjs';
 export * from './evidence.mjs';
 export * from './statistics.mjs';
 export * from './refresh.mjs';

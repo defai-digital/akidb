@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
-import { analyze, profileDataset, registerDataset } from '../index.mjs';
+import { analyze, importSemanticModel, profileDataset, registerDataset } from '../index.mjs';
 import { AnalysisError, check, fields, identifier, names, positive, requestBudget } from '../src/contract.mjs';
 import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession, serveStdio } from '../src/mcp.mjs';
@@ -14,8 +14,10 @@ import metadata from '../package.json' with { type: 'json' };
 const help = `akidb-a ${metadata.version}
 Usage: akidb-a analyze|profile --database FILE --policy FILE < request.json
        akidb-a mcp --database FILE --policy FILE
+       akidb-a import --input FILE --context FILE [--allow-partial]
 The local operator selects both trusted files. Standard input accepts one JSON plan.
 The mcp command serves Model Context Protocol tools over standard input and output.
+The import command turns an Ossie document or a dbt semantic manifest into drafts to review.
 Install @duckdb/node-api@${metadata.peerDependencies['@duckdb/node-api']} to use this runner.
 `;
 
@@ -77,6 +79,15 @@ function engine() {
   }
 }
 
+/** Print the drafts and the report. Fail unless everything was converted or accepted. */
+async function convert({ input, context, 'allow-partial': partial }) {
+  const read = async (path, limit, code) => json(createReadStream(await file(path, code)), limit, code);
+  const document = await read(input, 16 * 1024 * 1024, 'INVALID_DEFINITION');
+  const result = importSemanticModel(document, await read(context, 1024 * 1024, 'INVALID_CONTEXT'));
+  process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+  check(result.complete || partial, 'INCOMPLETE_IMPORT');
+}
+
 // A signal or a closed input ends the server. Accepted requests settle first
 // when the input closes and are cancelled by a signal.
 async function serve(options, signal) {
@@ -105,14 +116,19 @@ async function main(args) {
   let options;
   try {
     options = parseArgs({ args, allowPositionals: true,
-      options: { database: { type: 'string' }, policy: { type: 'string' } } });
+      options: { database: { type: 'string' }, policy: { type: 'string' }, input: { type: 'string' },
+        context: { type: 'string' }, 'allow-partial': { type: 'boolean' } } });
   } catch {
     throw new AnalysisError('INVALID_REQUEST');
   }
   const { positionals, values } = options;
   const [command] = positionals;
-  check(positionals.length === 1 && ['analyze', 'profile', 'mcp'].includes(command));
-  check(values.database && values.policy);
+  check(positionals.length === 1 && ['analyze', 'profile', 'mcp', 'import'].includes(command));
+  const importing = command === 'import';
+  const given = Object.keys(values).filter(key => key !== 'allow-partial');
+  check(importing || !values['allow-partial']);
+  check(given.length === 2 && (importing ? values.input && values.context : values.database && values.policy));
+  if (importing) return convert(values);
   const policyPath = await file(values.policy, 'INVALID_POLICY');
   const policy = policyFor(await json(createReadStream(policyPath), 256 * 1024, 'INVALID_POLICY'));
   const request = command === 'mcp' ? null : await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');

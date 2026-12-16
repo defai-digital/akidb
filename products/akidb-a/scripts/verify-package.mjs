@@ -102,10 +102,10 @@ try {
   assert.equal(packed.version, metadata.version);
   const paths = packed.files.map(file => file.path).sort();
   assert.deepEqual(paths, [
-    'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'refresh.d.mts', 'runtime.d.mts',
-    'statistics.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
-    ...['analysis', 'catalog', 'catalog-query', 'contract', 'evidence', 'execution', 'local',
-      'refresh', 'refresh-store', 'run-query', 'runs', 'runtime', 'series', 'statistics']
+    'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'import.d.mts', 'refresh.d.mts',
+    'runtime.d.mts', 'statistics.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
+    ...['analysis', 'catalog', 'catalog-query', 'contract', 'evidence', 'execution', 'import', 'local',
+      'mcp', 'metrics', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs', 'runtime', 'series', 'statistics']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
   const [second] = JSON.parse(npm(root, 'pack', '--json', '--pack-destination', scratch));
@@ -130,9 +130,9 @@ try {
   assert.equal(node(bin, '--version').trim(), metadata.version);
   const exports = JSON.parse(node('--input-type=module', '--eval',
     "import * as sdk from 'akidb-a'; console.log(JSON.stringify(Object.keys(sdk).sort()))"));
-  assert.deepEqual(exports, ['AnalysisError', 'agentRuns', 'analyze', 'analyzeRuns', 'compareGroups',
+  assert.deepEqual(exports, ['AnalysisError', 'agentRuns', 'analyze', 'analyzeRuns', 'buildRollup', 'compareGroups',
     'comparePeriods', 'compileCountRollup', 'correlate', 'createAnalyticsRuntime', 'detectAnomalies',
-    'explainChange', 'openRunMaterialization', 'profileDataset', 'profileRuns', 'registerDataset',
+    'explainChange', 'importSemanticModel', 'openRunMaterialization', 'profileDataset', 'profileRuns', 'registerDataset',
     'verifyRunEvidence'].sort());
   const declarations = (await readdir(join(root, 'test'))).filter(file => file.endsWith('.mts'));
   for (const file of declarations) await copyFile(join(root, 'test', file), join(consumer, file));
@@ -161,6 +161,12 @@ try {
     const cli = invoke();
     assert.equal(cli.status, 0, cli.stderr);
     assert.equal(JSON.parse(cli.stdout).rows[0].sales, '3.00');
+    const call = { name: 'query_metrics', arguments: { metrics: ['sales'],
+      period: { start: '2026-11-01', end_exclusive: '2026-12-01' } } };
+    const mcp = spawnSync(process.execPath, [bin, 'mcp', ...args.slice(2)], { cwd: consumer, env, encoding: 'utf8',
+      input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: call }) + '\n', timeout: 20_000 });
+    assert.equal(mcp.status, 0, mcp.stderr);
+    assert.equal(JSON.parse(mcp.stdout).result.structuredContent.rows[0].sales, '3.00');
   });
 
   const bom = JSON.parse(npm(root, 'sbom', '--package-lock-only', '--sbom-format=cyclonedx'));
@@ -173,7 +179,7 @@ try {
   const report = { name: packed.name, version: packed.version, node: process.version, os: process.platform,
     arch: process.arch, sha256: digest, ...fingerprints, integrity: packed.integrity, filename: packed.filename,
     size: packed.size, files: packed.files.length, exports, components: bom.components.length,
-    reproducible: true, peer_free_sdk: true, installed_cli: true, starter_verified: true, verified: true };
+    reproducible: true, peer_free_sdk: true, installed_cli: true, installed_mcp: true, starter_verified: true, verified: true };
   if (values.output !== undefined) {
     assert.ok(values.output.trim(), 'Choose an empty output directory');
     const output = resolve(values.output);
