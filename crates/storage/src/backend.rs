@@ -13,6 +13,15 @@ pub trait StorageBackend: Send + Sync {
     /// Get a value by key
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>>;
 
+    /// Read a value without requiring an owned copy of its bytes.
+    fn with_value<T>(&self, key: &[u8], read: impl FnOnce(Option<&[u8]>) -> Result<T>) -> Result<T>
+    where
+        Self: Sized,
+    {
+        let value = self.get(key)?;
+        read(value.as_deref())
+    }
+
     /// Put a key-value pair
     fn put(&self, key: &[u8], value: &[u8]) -> Result<()>;
 
@@ -154,6 +163,18 @@ impl StorageBackend for RocksDbBackend {
         self.db
             .get(key)
             .map_err(|e| AkiDbError::StorageError(format!("RocksDB get error: {}", e)))
+    }
+
+    fn with_value<T>(
+        &self,
+        key: &[u8],
+        read: impl FnOnce(Option<&[u8]>) -> Result<T>,
+    ) -> Result<T> {
+        let value = self
+            .db
+            .get_pinned(key)
+            .map_err(|e| AkiDbError::StorageError(format!("RocksDB get error: {}", e)))?;
+        read(value.as_deref())
     }
 
     fn put(&self, key: &[u8], value: &[u8]) -> Result<()> {

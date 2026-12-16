@@ -127,6 +127,16 @@ impl AdmissionController {
     /// The returned guard must be held until the synchronous work finishes so
     /// the permit tracks the actual work lifetime, not a timeout boundary.
     pub async fn acquire(&self, class: AdmissionClass) -> Result<AdmissionGuard, Status> {
+        self.acquire_before(class, Instant::now(), None).await
+    }
+
+    pub(crate) async fn acquire_before(
+        &self,
+        class: AdmissionClass,
+        received: Instant,
+        client_timeout: Option<Duration>,
+    ) -> Result<AdmissionGuard, Status> {
+        let remaining = remaining_before_deadline(received, client_timeout)?;
         if !self.enabled {
             return Ok(AdmissionGuard { inner: None });
         }
@@ -137,12 +147,13 @@ impl AdmissionController {
                 .try_acquire_owned()
                 .map_err(|_| reject(class))?
         } else {
-            match tokio::time::timeout(self.acquire_timeout, semaphore.clone().acquire_owned())
-                .await
-            {
+            let wait =
+                remaining.map_or(self.acquire_timeout, |time| time.min(self.acquire_timeout));
+            match tokio::time::timeout(wait, semaphore.clone().acquire_owned()).await {
                 Ok(Ok(permit)) => permit,
-                // The semaphores are never closed; treat a closed error as a
-                // defensive rejection rather than panicking.
+                Err(_) if remaining.is_some_and(|time| time <= self.acquire_timeout) => {
+                    return Err(deadline_exceeded());
+                }
                 Ok(Err(_)) | Err(_) => return Err(reject(class)),
             }
         };
@@ -243,13 +254,25 @@ pub fn client_timeout(metadata: &tonic::metadata::MetadataMap) -> Option<Duratio
 /// passed. The check never rejects a request that could still make its
 /// deadline — it only under-detects expiration that happened in transit.
 pub fn check_deadline(received: Instant, timeout: Option<Duration>) -> Result<(), Status> {
-    match timeout {
-        Some(timeout) if received.elapsed() >= timeout => Err(Status::new(
-            Code::DeadlineExceeded,
-            "grpc deadline expired before expensive work could start",
-        )),
-        _ => Ok(()),
-    }
+    remaining_before_deadline(received, timeout).map(|_| ())
+}
+
+pub(crate) fn remaining_before_deadline(
+    received: Instant,
+    timeout: Option<Duration>,
+) -> Result<Option<Duration>, Status> {
+    timeout
+        .map(|timeout| {
+            timeout
+                .checked_sub(received.elapsed())
+                .filter(|remaining| !remaining.is_zero())
+                .ok_or_else(deadline_exceeded)
+        })
+        .transpose()
+}
+
+pub(crate) fn deadline_exceeded() -> Status {
+    Status::deadline_exceeded("grpc deadline expired before expensive work could start")
 }
 
 #[cfg(test)]
@@ -346,6 +369,31 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code(), Code::ResourceExhausted);
+    }
+
+    #[tokio::test]
+    async fn client_deadline_bounds_wait_for_admission() {
+        let controller = AdmissionController::new(&AdmissionConfig {
+            enabled: true,
+            search_permits: 1,
+            mutation_permits: 1,
+            acquire_timeout_ms: 5_000,
+        });
+        let held = controller.acquire(AdmissionClass::Search).await.unwrap();
+        let error = tokio::time::timeout(
+            Duration::from_secs(1),
+            controller.acquire_before(
+                AdmissionClass::Search,
+                Instant::now(),
+                Some(Duration::from_millis(20)),
+            ),
+        )
+        .await
+        .expect("the client deadline must end the wait")
+        .unwrap_err();
+        assert_eq!(error.code(), Code::DeadlineExceeded);
+        drop(held);
+        assert!(controller.acquire(AdmissionClass::Search).await.is_ok());
     }
 
     #[test]

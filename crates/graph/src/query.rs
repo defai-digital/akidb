@@ -48,7 +48,7 @@ pub trait GraphIndex: Send + Sync {
         request: RelatedChunksRequest,
     ) -> GraphResult<Vec<RelatedChunk>> {
         Ok(self
-            .related_chunks_with_trace(request)?
+            .related_chunks_with_optional_trace(request, false)?
             .into_iter()
             .map(|trace| RelatedChunk {
                 vector_id: trace.vector_id,
@@ -62,61 +62,89 @@ pub trait GraphIndex: Send + Sync {
         &self,
         request: RelatedChunksRequest,
     ) -> GraphResult<Vec<RelatedChunkTrace>> {
-        if request.limit == 0 || request.max_depth == 0 {
-            return Ok(Vec::new());
-        }
-        if request.max_depth > 3 {
-            return Err(crate::error::GraphError::InvalidRequest(
-                "related_chunks max_depth is capped at 3".to_string(),
-            ));
-        }
-
-        let mut chunks = Vec::new();
-        let mut seen_chunks = HashSet::new();
-        let mut visited = HashSet::from([request.node_id.clone()]);
-        let mut queue = VecDeque::from([(request.node_id.clone(), 0u8, Vec::<GraphEdge>::new())]);
-
-        while let Some((node_id, depth, path)) = queue.pop_front() {
-            if depth >= request.max_depth {
-                continue;
-            }
-            let neighbors = self.neighbors(
-                NeighborRequest::new(node_id)
-                    .with_direction(Direction::Both)
-                    .with_edge_kinds(request.edge_kinds.clone())
-                    .with_limit(request.per_hop_limit),
-            )?;
-            for neighbor in neighbors {
-                let neighbor_id = neighbor.node.id;
-                if !request.node_id.is_same_workspace(&neighbor_id) {
-                    continue;
-                }
-                let mut next_path = path.clone();
-                next_path.push(neighbor.edge);
-                let hop = depth.saturating_add(1);
-                if let Some(vector_id) = neighbor_id.as_chunk_vector_id() {
-                    if neighbor_id != request.node_id && seen_chunks.insert(vector_id.clone()) {
-                        chunks.push(RelatedChunkTrace {
-                            vector_id,
-                            via_node: neighbor_id.clone(),
-                            hop,
-                            path_edges: next_path.clone(),
-                        });
-                        if chunks.len() >= request.limit {
-                            return Ok(chunks);
-                        }
-                    }
-                }
-                if depth + 1 < request.max_depth && visited.insert(neighbor_id.clone()) {
-                    queue.push_back((neighbor_id, depth + 1, next_path));
-                }
+        collect_related_chunks(self, request, true)
+    }
+    /// Traverse a bounded neighborhood and include the hop count for every
+    /// reachable chunk. The paths are empty when `include_path` is false.
+    fn related_chunks_with_optional_trace(
+        &self,
+        request: RelatedChunksRequest,
+        include_path: bool,
+    ) -> GraphResult<Vec<RelatedChunkTrace>> {
+        let mut chunks = self.related_chunks_with_trace(request)?;
+        if !include_path {
+            for chunk in &mut chunks {
+                chunk.path_edges = Vec::new();
             }
         }
-
         Ok(chunks)
     }
     fn path_exists(&self, request: PathExistsRequest) -> GraphResult<bool>;
     fn stats(&self) -> GraphResult<GraphStats>;
+}
+
+pub(crate) fn collect_related_chunks(
+    graph: &(impl GraphIndex + ?Sized),
+    request: RelatedChunksRequest,
+    include_path: bool,
+) -> GraphResult<Vec<RelatedChunkTrace>> {
+    if request.limit == 0 || request.max_depth == 0 {
+        return Ok(Vec::new());
+    }
+    if request.max_depth > 3 {
+        return Err(crate::error::GraphError::InvalidRequest(
+            "related_chunks max_depth is capped at 3".to_string(),
+        ));
+    }
+
+    let mut chunks = Vec::new();
+    let mut seen_chunks = HashSet::new();
+    let mut visited = HashSet::from([request.node_id.clone()]);
+    let mut queue = VecDeque::from([(request.node_id.clone(), 0u8, Vec::<GraphEdge>::new())]);
+
+    while let Some((node_id, depth, path)) = queue.pop_front() {
+        if depth >= request.max_depth {
+            continue;
+        }
+        let neighbors = graph.neighbors(
+            NeighborRequest::new(node_id)
+                .with_direction(Direction::Both)
+                .with_edge_kinds(request.edge_kinds.clone())
+                .with_limit(request.per_hop_limit),
+        )?;
+        for neighbor in neighbors {
+            let neighbor_id = neighbor.node.id;
+            if !request.node_id.is_same_workspace(&neighbor_id) {
+                continue;
+            }
+            let next_path = if include_path {
+                let mut next_path = path.clone();
+                next_path.push(neighbor.edge);
+                next_path
+            } else {
+                Vec::new()
+            };
+            let hop = depth + 1;
+            if let Some(vector_id) = neighbor_id.as_chunk_vector_id() {
+                if neighbor_id != request.node_id && seen_chunks.insert(vector_id.clone()) {
+                    chunks.push(RelatedChunkTrace {
+                        vector_id,
+                        via_node: neighbor_id.clone(),
+                        hop,
+                        path_edges: next_path.clone(),
+                    });
+                    if chunks.len() >= request.limit {
+                        return Ok(chunks);
+                    }
+                }
+            }
+            if hop < request.max_depth && visited.insert(neighbor_id.clone()) {
+                queue.push_back((neighbor_id, hop, next_path));
+            }
+        }
+    }
+
+    Ok(chunks)
 }
 
 #[derive(Debug, Clone)]

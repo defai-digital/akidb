@@ -1460,6 +1460,7 @@ fn build_service(
     }
 
     service.recover_document_projections()?;
+    service.recover_graph_deletes()?;
 
     // Reconcile the derived projections against durable storage so partial
     // failures from a previous run cannot drift permanently.

@@ -1,15 +1,17 @@
-//! Exercise point-upsert recovery against real HNSW and a faulting RocksDB wrapper.
+//! Exercise point-write recovery against real HNSW and a faulting RocksDB wrapper.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::Arc;
 
-use akidb_common::{AkiDbError, Result, VectorId};
+use akidb_common::{config::AclConfig, AkiDbError, Result, VectorId};
 use akidb_faiss::{HnswConfig, HnswIndex, VectorIndex};
+use akidb_graph::{GraphIndex, GraphNodeId, NativeGraphIndex};
 use akidb_grpc::proto::{
-    akidb_server::Akidb, GetRequest, HealthRequest, InsertBatchRequest, InsertRequest,
-    TextSearchRequest, UpdateRequest, Vector,
+    akidb_server::Akidb, DeleteRequest, DeleteStatus, GetRequest, HealthRequest,
+    InsertBatchRequest, InsertRequest, TextSearchRequest, UpdateRequest, Vector,
 };
 use akidb_grpc::AkiDbService;
+use akidb_sql::{MetadataQuery, MetadataSqlIndex, SqliteMetadataIndex};
 use akidb_storage::{BatchOperation, IdMapping, RocksDbBackend, StorageBackend};
 use tonic::{Code, Request};
 
@@ -23,6 +25,8 @@ enum Failure {
 struct FaultingStorage {
     inner: RocksDbBackend,
     failure: AtomicU8,
+    fail_projection_write: AtomicBool,
+    fail_next_read: AtomicBool,
 }
 
 impl FaultingStorage {
@@ -33,6 +37,9 @@ impl FaultingStorage {
 
 impl StorageBackend for FaultingStorage {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        if self.fail_next_read.swap(false, Ordering::AcqRel) {
+            return Err(AkiDbError::StorageError("injected read failure".into()));
+        }
         self.inner.get(key)
     }
 
@@ -49,6 +56,11 @@ impl StorageBackend for FaultingStorage {
     }
 
     fn write_batch(&self, operations: Vec<BatchOperation>) -> Result<()> {
+        if self.fail_projection_write.swap(false, Ordering::AcqRel) {
+            return Err(AkiDbError::StorageError(
+                "injected projection write failure".into(),
+            ));
+        }
         self.inner.write_batch(operations)
     }
 
@@ -87,10 +99,15 @@ struct Fixture {
 
 impl Fixture {
     fn open() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        Self::open_dir(tempfile::tempdir().unwrap())
+    }
+
+    fn open_dir(dir: tempfile::TempDir) -> Self {
         let storage = Arc::new(FaultingStorage {
             inner: RocksDbBackend::open(dir.path()).unwrap(),
             failure: AtomicU8::new(Failure::Disabled as u8),
+            fail_projection_write: AtomicBool::new(false),
+            fail_next_read: AtomicBool::new(false),
         });
         let mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
         let index = Arc::new(HnswIndex::new(HnswConfig::new(2)).unwrap());
@@ -102,6 +119,25 @@ impl Fixture {
             mapping,
             _dir: dir,
         }
+    }
+
+    fn with_graph(mut self) -> (Self, Arc<NativeGraphIndex<FaultingStorage>>) {
+        let graph = Arc::new(NativeGraphIndex::new(self.storage.clone()));
+        self.service = self.service.with_graph_index(graph.clone());
+        (self, graph)
+    }
+
+    fn open_with_unscoped_sql() -> (Self, Arc<SqliteMetadataIndex>) {
+        let mut fixture = Self::open();
+        let sql = Arc::new(SqliteMetadataIndex::in_memory().unwrap());
+        fixture.service = fixture
+            .service
+            .with_acl(AclConfig {
+                enforce_workspace: false,
+                ..Default::default()
+            })
+            .with_metadata_sql_index(sql.clone());
+        (fixture, sql)
     }
 
     async fn seed(&self) {
@@ -141,6 +177,23 @@ fn get_request() -> Request<GetRequest> {
     Request::new(GetRequest {
         collection: "test".into(),
         id: "existing".into(),
+    })
+}
+
+fn delete_request() -> Request<DeleteRequest> {
+    Request::new(DeleteRequest {
+        collection: "test".into(),
+        id: "existing".into(),
+    })
+}
+
+fn text_request(retrieval_mode: &str) -> Request<TextSearchRequest> {
+    Request::new(TextSearchRequest {
+        collection: "test".into(),
+        text: "original".into(),
+        top_k: 1,
+        retrieval_mode: retrieval_mode.into(),
+        ..Default::default()
     })
 }
 
@@ -222,13 +275,7 @@ async fn failed_upserts_preserve_the_durable_and_indexed_vector() {
 
         let result = fixture
             .service
-            .text_search(Request::new(TextSearchRequest {
-                collection: "test".into(),
-                text: "original".into(),
-                top_k: 1,
-                retrieval_mode: "bm25".into(),
-                ..Default::default()
-            }))
+            .text_search(text_request("bm25"))
             .await
             .unwrap()
             .into_inner();
@@ -316,4 +363,184 @@ async fn failed_upsert_cannot_hide_preexisting_native_drift() {
     assert_eq!(status.code(), Code::Unavailable);
     assert_eq!(fixture.mapping.get_internal_id(&id).unwrap(), Some(prior));
     fixture.assert_ready(false).await;
+}
+
+#[tokio::test]
+async fn precommit_delete_failure_preserves_ann_lexical_and_graph_visibility() {
+    let (fixture, graph) = Fixture::open().with_graph();
+    fixture.seed().await;
+    let id = VectorId::new("existing");
+    let graph_id = GraphNodeId::new("chunk:existing");
+    let internal = fixture.mapping.get_internal_id(&id).unwrap().unwrap();
+    assert!(graph.get_node(&graph_id).unwrap().is_some());
+
+    fixture.storage.reject_next(Failure::BeforeWrite);
+    let error = fixture.service.delete(delete_request()).await.unwrap_err();
+    assert_eq!(error.code(), Code::Internal);
+    fixture.assert_ready(true).await;
+    assert!(fixture.mapping.pending_graph_deletes().unwrap().is_empty());
+    assert_eq!(
+        fixture.mapping.get_internal_id(&id).unwrap(),
+        Some(internal)
+    );
+    assert_eq!(
+        fixture.index.get_vector(internal).unwrap(),
+        Some(vec![1.0, 0.0])
+    );
+    assert_eq!(
+        fixture.mapping.get_source_text(&id).unwrap().unwrap(),
+        b"original"
+    );
+    assert!(graph.get_node(&graph_id).unwrap().is_some());
+    let hits = fixture
+        .service
+        .text_search(text_request("bm25"))
+        .await
+        .unwrap()
+        .into_inner()
+        .results;
+    assert_eq!(hits[0].id, "existing");
+
+    let retry = fixture
+        .service
+        .delete(delete_request())
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(retry.status, DeleteStatus::Deleted as i32);
+    assert!(graph.get_node(&graph_id).unwrap().is_none());
+    assert!(fixture.mapping.pending_graph_deletes().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn postcommit_delete_failure_blocks_serving_until_targeted_startup_replay() {
+    let (fixture, graph) = Fixture::open().with_graph();
+    fixture.seed().await;
+    fixture.storage.reject_next(Failure::AfterWrite);
+
+    let error = fixture.service.delete(delete_request()).await.unwrap_err();
+    assert_eq!(error.code(), Code::Unavailable);
+    fixture.assert_ready(false).await;
+    let id = VectorId::new("existing");
+    let graph_id = GraphNodeId::new("chunk:existing");
+    assert!(fixture.mapping.is_deleted(&id).unwrap());
+    assert!(fixture.mapping.get_source_text(&id).unwrap().is_none());
+    assert!(graph.get_node(&graph_id).unwrap().is_some());
+    assert_eq!(
+        fixture.service.get(get_request()).await.unwrap_err().code(),
+        Code::Unavailable
+    );
+
+    let Fixture {
+        service,
+        storage,
+        index,
+        mapping,
+        _dir: dir,
+    } = fixture;
+    drop((service, storage, index, mapping, graph));
+    let (recovered, graph) = Fixture::open_dir(dir).with_graph();
+
+    // An unrelated missing chunk offsets the stale chunk in the node count.
+    let survivor = VectorId::new("survivor");
+    let internal_id = recovered.index.insert(&survivor, &[0.0, 1.0]).unwrap();
+    recovered
+        .mapping
+        .upsert_with_vector(&survivor, internal_id, &[0.0, 1.0], b"{}")
+        .unwrap();
+    let counts = recovered.service.reconcile_projections(false);
+    assert_eq!(counts.durable_vectors, 1);
+    assert_eq!(counts.graph_chunk_nodes, counts.durable_vectors);
+    assert_eq!(recovered.service.rebuild_lexical_index(), 0);
+    recovered.service.recover_graph_deletes().unwrap();
+    assert!(graph.get_node(&graph_id).unwrap().is_none());
+    assert!(recovered
+        .mapping
+        .pending_graph_deletes()
+        .unwrap()
+        .is_empty());
+
+    // The second replay has no pending graph deletion and never reads its node.
+    recovered
+        .storage
+        .fail_next_read
+        .store(true, Ordering::Release);
+    recovered.service.recover_graph_deletes().unwrap();
+    assert!(recovered
+        .storage
+        .fail_next_read
+        .swap(false, Ordering::AcqRel));
+
+    let retry = recovered
+        .service
+        .delete(delete_request())
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(retry.status, DeleteStatus::AlreadyDeleted as i32);
+}
+
+#[tokio::test]
+async fn graph_delete_failure_after_commit_blocks_serving() {
+    let (fixture, graph) = Fixture::open().with_graph();
+    fixture.seed().await;
+    fixture
+        .storage
+        .fail_projection_write
+        .store(true, Ordering::Release);
+
+    let error = fixture.service.delete(delete_request()).await.unwrap_err();
+    assert_eq!(error.code(), Code::Unavailable);
+    fixture.assert_ready(false).await;
+    assert!(fixture
+        .mapping
+        .is_deleted(&VectorId::new("existing"))
+        .unwrap());
+    assert!(graph
+        .get_node(&GraphNodeId::new("chunk:existing"))
+        .unwrap()
+        .is_some());
+    assert_eq!(fixture.mapping.pending_graph_deletes().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn unfiltered_sql_search_excludes_a_tombstoned_mirror_row() {
+    let (fixture, sql) = Fixture::open_with_unscoped_sql();
+    fixture.seed().await;
+
+    // Simulate a canonical delete whose optional SQL mirror cleanup failed.
+    let id = VectorId::new("existing");
+    assert!(fixture.mapping.mark_deleted(&id).unwrap().is_some());
+    assert_eq!(
+        sql.query_ids(&MetadataQuery::new("test")).unwrap(),
+        ["existing"]
+    );
+
+    let response = fixture
+        .service
+        .text_search(text_request("structured_sql"))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(response.results.is_empty());
+    assert_eq!(response.candidate_limited, Some(true));
+    fixture.assert_ready(true).await;
+}
+
+#[tokio::test]
+async fn unfiltered_sql_search_reports_canonical_read_errors() {
+    let (fixture, _) = Fixture::open_with_unscoped_sql();
+    fixture.seed().await;
+    fixture
+        .storage
+        .fail_next_read
+        .store(true, Ordering::Release);
+
+    let error = fixture
+        .service
+        .text_search(text_request("structured_sql"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), Code::Internal);
+    fixture.assert_ready(true).await;
 }

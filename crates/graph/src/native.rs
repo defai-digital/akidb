@@ -10,9 +10,12 @@ use crate::keys;
 use crate::model::{
     DeleteNodeResult, Direction, DirectionOnEdge, EdgeKind, GraphEdge, GraphEdgeId,
     GraphMutationBatch, GraphNeighbor, GraphNode, GraphNodeId, GraphPath, GraphStats, NodeKind,
-    RelatedChunk,
+    RelatedChunk, RelatedChunkTrace,
 };
-use crate::query::{GraphIndex, NeighborRequest, PathExistsRequest, TwoHopRequest};
+use crate::query::{
+    collect_related_chunks, GraphIndex, NeighborRequest, PathExistsRequest, RelatedChunksRequest,
+    TwoHopRequest,
+};
 
 /// RocksDB-compatible native graph index.
 pub struct NativeGraphIndex<S: StorageBackend> {
@@ -535,6 +538,14 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
         Ok(chunks)
     }
 
+    fn related_chunks_with_optional_trace(
+        &self,
+        request: RelatedChunksRequest,
+        include_path: bool,
+    ) -> GraphResult<Vec<RelatedChunkTrace>> {
+        collect_related_chunks(self, request, include_path)
+    }
+
     fn path_exists(&self, request: PathExistsRequest) -> GraphResult<bool> {
         if request.max_depth == 0 {
             return Ok(request.from == request.to);
@@ -591,7 +602,6 @@ mod tests {
 
     use super::*;
     use crate::model::NodeKind;
-    use crate::query::RelatedChunksRequest;
 
     fn index() -> (tempfile::TempDir, NativeGraphIndex<RocksDbBackend>) {
         let dir = tempdir().unwrap();
@@ -814,6 +824,65 @@ mod tests {
             .unwrap();
         assert_eq!(related.len(), 1);
         assert_eq!(related[0].vector_id.as_str(), "evidence");
+    }
+
+    #[test]
+    fn test_related_chunks_optional_paths_match_traced_order_and_hops() {
+        let (_dir, graph) = index();
+        let scoped = |id| GraphNodeId::scoped("workspace-a", id);
+        let mut batch = GraphMutationBatch::new();
+        for (id, kind) in [
+            ("chunk:seed", NodeKind::Chunk),
+            ("chunk:direct", NodeKind::Chunk),
+            ("chunk:terminal", NodeKind::Chunk),
+            ("entity:preferred", NodeKind::Entity),
+            ("entity:alternate", NodeKind::Entity),
+        ] {
+            batch = batch.with_node(GraphNode::new(scoped(id), kind));
+        }
+        for (id, from, to, weight) in [
+            ("direct", "chunk:seed", "chunk:direct", 1.0),
+            ("preferred", "chunk:seed", "entity:preferred", 0.8),
+            ("alternate", "chunk:seed", "entity:alternate", 0.5),
+            ("evidence", "entity:preferred", "chunk:terminal", 1.0),
+            ("other-evidence", "entity:alternate", "chunk:terminal", 1.0),
+        ] {
+            batch = batch.with_edge(
+                GraphEdge::new(id, scoped(from), scoped(to), EdgeKind::RelatedTo)
+                    .with_weight(weight),
+            );
+        }
+        graph.upsert_batch(batch).unwrap();
+
+        let request = RelatedChunksRequest::new(scoped("chunk:seed"))
+            .with_max_depth(3)
+            .with_per_hop_limit(3);
+        let traced = graph
+            .related_chunks_with_optional_trace(request.clone(), true)
+            .unwrap();
+        let without_paths = graph
+            .related_chunks_with_optional_trace(request, false)
+            .unwrap();
+        assert_eq!(traced.len(), 2);
+        assert_eq!(without_paths.len(), traced.len());
+        for (traced, untraced) in traced.iter().zip(&without_paths) {
+            assert_eq!(untraced.vector_id, traced.vector_id);
+            assert_eq!(untraced.via_node, traced.via_node);
+            assert_eq!(untraced.hop, traced.hop);
+            assert!(untraced.path_edges.is_empty());
+        }
+        assert_eq!(traced[0].vector_id.as_str(), "direct");
+        assert_eq!(traced[0].hop, 1);
+        assert_eq!(traced[1].vector_id.as_str(), "terminal");
+        assert_eq!(traced[1].hop, 2);
+        assert_eq!(
+            traced[1]
+                .path_edges
+                .iter()
+                .map(|edge| edge.id.as_str())
+                .collect::<Vec<_>>(),
+            ["preferred", "evidence"]
+        );
     }
 
     #[test]

@@ -312,8 +312,10 @@ where
         exclusive: bool,
         work: impl FnOnce(&Self) -> Result<T, Status>,
     ) -> Result<T, Status> {
-        admission::check_deadline(received, client_timeout)?;
-        let _guard = self.admission.acquire(class).await?;
+        let _guard = self
+            .admission
+            .acquire_before(class, received, client_timeout)
+            .await?;
         self.run_serving(received, client_timeout, exclusive, work)
     }
 
@@ -337,6 +339,7 @@ where
         work: impl FnOnce(&Self) -> Result<T, Status>,
     ) -> Result<T, Status> {
         admission::run_blocking(|| {
+            let remaining = admission::remaining_before_deadline(received, client_timeout)?;
             let _write =
                 if exclusive {
                     Some(self.serving_gate.try_write().ok_or_else(|| {
@@ -347,6 +350,12 @@ where
                 };
             let _read = if exclusive {
                 None
+            } else if let Some(remaining) = remaining {
+                Some(
+                    self.serving_gate
+                        .try_read_for(remaining)
+                        .ok_or_else(admission::deadline_exceeded)?,
+                )
             } else {
                 Some(self.serving_gate.read())
             };
@@ -416,6 +425,8 @@ where
     }
 
     /// Set the graph index used for GraphRAG context expansion.
+    /// For mutable shards, graph deletes must share the ID mapping's WAL or
+    /// be durable when the graph acknowledges them.
     pub fn with_graph_index(mut self, graph_index: Arc<dyn GraphIndex>) -> Self {
         self.graph_index = Some(graph_index);
         self
@@ -560,6 +571,24 @@ where
             );
         }
         Ok(stored_vectors.len())
+    }
+
+    /// Replay committed point deletes before serving, regardless of the
+    /// optional count-based reconciliation setting.
+    pub fn recover_graph_deletes(&self) -> Result<(), AkiDbError> {
+        let Some(graph) = &self.graph_index else {
+            return Ok(());
+        };
+        for (vector_id, node_id) in self.id_mapping.pending_graph_deletes()? {
+            let node_id = GraphNodeId::new(node_id);
+            graph.delete_node(&node_id).map_err(|error| {
+                AkiDbError::StorageError(format!(
+                    "failed to replay graph delete for {node_id}: {error}"
+                ))
+            })?;
+            self.id_mapping.finish_graph_delete(&vector_id)?;
+        }
+        Ok(())
     }
 
     /// Reconcile durable vector storage against the derived projections
@@ -983,33 +1012,59 @@ where
                     req.id
                 ))
             })?;
-        let existing_metadata = self.ensure_existing_vector_access(&vector_id, &ctx)?;
-        if existing_metadata.is_some() {
-            self.delete_graph_chunk(
-                &vector_id,
-                existing_metadata
-                    .as_ref()
-                    .map(|payload| payload.metadata.as_slice()),
-            )
-            .map_err(|e| Status::internal(format!("graph deletion failed: {e}")))?;
-        }
+        let existing = if self.acl.enforce_workspace || self.graph_index.is_some() {
+            self.ensure_existing_vector_access(&vector_id, &ctx)?
+        } else {
+            None
+        };
+        let graph_delete = self
+            .graph_index
+            .as_ref()
+            .zip(existing.as_ref().filter(|payload| !payload.deleted))
+            .map(|(graph, payload)| {
+                let metadata = String::from_utf8_lossy(&payload.metadata);
+                let workspace_id = Self::workspace_id_from_metadata(&metadata);
+                (graph, Self::chunk_node_id(&workspace_id, &vector_id))
+            });
 
-        // Get internal ID and mark deleted
-        let status = match self
+        // Commit the tombstone and source-text removal before changing any
+        // projection. A failed sync can still leave the tombstone visible.
+        let node_id = graph_delete.as_ref().map(|(_, id)| id.as_str());
+        let deleted = match self
             .id_mapping
-            .mark_deleted(&vector_id)
-            .map_err(Self::to_status)?
+            .mark_deleted_with_graph_cleanup(&vector_id, node_id)
         {
+            Ok(deleted) => deleted,
+            Err(error) => {
+                match self.id_mapping.is_deleted(&vector_id) {
+                    Ok(false) => return Err(Self::to_status(error)),
+                    Ok(true) => {}
+                    Err(read_error) => {
+                        tracing::error!(%vector_id, %read_error, "failed to verify durable tombstone");
+                    }
+                }
+                return Err(self.failed_vector_delete(&vector_id, "canonical tombstone", error));
+            }
+        };
+        let status = match deleted {
             Some(internal_id) => {
                 crash_point("delete.after_durable_write");
-                // Mark in tombstone
-                self.index.delete(internal_id).map_err(Self::to_status)?;
-                // Keep the lexical index and document store in sync. The
-                // persisted source text was already removed inside the synced
-                // mark_deleted batch.
-                self.lexical.write().remove(&vector_id);
-                self.documents.write().remove(&vector_id);
+                self.index.delete(internal_id).map_err(|error| {
+                    self.failed_vector_delete(&vector_id, "ANN projection", error)
+                })?;
+                self.sync_source_text(&vector_id, "");
                 self.delete_sql_metadata(&vector_id);
+                if let Some((graph, node_id)) = graph_delete {
+                    graph.delete_node(&node_id).map_err(|error| {
+                        self.failed_vector_delete(&vector_id, "graph projection", error)
+                    })?;
+                    // The mutable server's graph shares the canonical RocksDB
+                    // WAL. If the later marker removal survives a crash, the
+                    // earlier graph removal survives too.
+                    if let Err(error) = self.id_mapping.finish_graph_delete(&vector_id) {
+                        warn!(%vector_id, %error, "graph delete marker will be replayed at restart");
+                    }
+                }
                 DeleteStatus::Deleted
             }
             None => {
@@ -1025,7 +1080,6 @@ where
                 }
             }
         };
-
         let elapsed = start.elapsed();
         info!(
             "Delete {} completed in {:?} with status {:?}",
@@ -1038,6 +1092,18 @@ where
             status: status as i32,
             visibility: "immediate".to_string(),
         }))
+    }
+
+    fn failed_vector_delete(
+        &self,
+        vector_id: &VectorId,
+        phase: &'static str,
+        error: impl std::fmt::Display,
+    ) -> Status {
+        self.serving_fault
+            .store(true, std::sync::atomic::Ordering::Release);
+        tracing::error!(%vector_id, phase, %error, "vector delete requires restart recovery");
+        Status::unavailable("shard projections require restart recovery")
     }
 
     fn update_inner(
@@ -1364,8 +1430,10 @@ where
         received: Instant,
         client_timeout: Option<Duration>,
     ) -> Result<Response<SearchResponse>, Status> {
-        admission::check_deadline(received, client_timeout)?;
-        let _guard = self.admission.acquire(AdmissionClass::Search).await?;
+        let _guard = self
+            .admission
+            .acquire_before(AdmissionClass::Search, received, client_timeout)
+            .await?;
         admission::check_deadline(received, client_timeout)?;
         self.ensure_serving()?;
         let start = Instant::now();
@@ -1601,7 +1669,9 @@ where
                         .with_max_depth(graph_depth)
                         .with_per_hop_limit(graph_per_seed_fanout)
                         .with_limit(remaining);
-                    match graph.related_chunks_with_trace(graph_request) {
+                    match graph
+                        .related_chunks_with_optional_trace(graph_request, req.include_diagnostics)
+                    {
                         Ok(chunks) => {
                             for chunk in chunks {
                                 let id = chunk.vector_id;
@@ -1659,7 +1729,9 @@ where
                         .with_max_depth(graph_depth)
                         .with_per_hop_limit(graph_per_seed_fanout)
                         .with_limit(remaining);
-                    match graph.related_chunks_with_trace(graph_request) {
+                    match graph
+                        .related_chunks_with_optional_trace(graph_request, req.include_diagnostics)
+                    {
                         Ok(chunks) => {
                             for chunk in chunks {
                                 let id = chunk.vector_id;
@@ -1812,12 +1884,14 @@ where
             .map(|pack| pack.legacy_text.clone())
             .unwrap_or_default();
         let context_pack_v1 = built_context_pack.map(|pack| pack.wire);
-        let diagnostic_ids: HashSet<&str> = response_results
-            .iter()
-            .chain(pack_candidates.iter())
-            .map(|result| result.id.as_str())
-            .collect();
-        graph_expansions.retain(|expansion| diagnostic_ids.contains(expansion.result_id.as_str()));
+        if !graph_expansions.is_empty() {
+            let diagnostic_ids: HashSet<&str> = response_results
+                .iter()
+                .chain(pack_candidates.iter())
+                .map(|result| result.id.as_str())
+                .collect();
+            graph_expansions.retain(|expansion| diagnostic_ids.contains(expansion.result_id.as_str()));
+        }
         let diagnostics = req.include_diagnostics.then(|| RetrievalDiagnostics {
             requested_mode: requested_mode
                 .map(Self::retrieval_mode_name)
@@ -2165,20 +2239,13 @@ where
         if let Some(metadata_filter) = metadata_filter {
             let id_mapping = self.id_mapping.clone();
             params = params.with_filter(Arc::new(move |id: &VectorId| {
-                match id_mapping.get_active_metadata(id) {
-                    Ok(Some(metadata)) => {
-                        let meta = if metadata.is_empty() {
-                            serde_json::Value::Null
-                        } else {
-                            match serde_json::from_slice(&metadata) {
-                                Ok(meta) => meta,
-                                Err(_) => return false,
-                            }
-                        };
-                        metadata_filter.matches(&meta)
-                    }
-                    _ => false,
-                }
+                id_mapping
+                    .with_active_metadata(id, |metadata| {
+                        metadata
+                            .and_then(Self::decode_metadata)
+                            .is_some_and(|meta| metadata_filter.matches(&meta))
+                    })
+                    .unwrap_or(false)
             }));
             params = params
                 .with_filter_rejection_cache(true)
@@ -2345,8 +2412,10 @@ where
     }
 
     fn load_metadata_value(&self, id: &VectorId) -> Option<serde_json::Value> {
-        let metadata = self.id_mapping.get_active_metadata(id).ok().flatten()?;
-        Self::decode_metadata(&metadata)
+        self.id_mapping
+            .with_active_metadata(id, |metadata| metadata.and_then(Self::decode_metadata))
+            .ok()
+            .flatten()
     }
 
     fn decode_metadata(metadata: &[u8]) -> Option<serde_json::Value> {
@@ -2803,35 +2872,37 @@ where
             )),
             other => Status::internal(format!("SQL metadata retrieval failed: {other}")),
         })?;
-        let candidate_cap_reached = needs_post_filter && ids.len() == sql_limit;
+        let sql_limit_reached = ids.len() == sql_limit;
 
-        let results: Vec<SearchResult> = ids
-            .into_iter()
-            .filter_map(|id| {
-                let metadata = self
-                    .id_mapping
-                    .get_active_metadata(&VectorId::new(&id))
-                    .ok()
-                    .flatten();
-                if let Some(filter) = scoped_filter {
-                    let value = Self::decode_metadata(metadata.as_deref()?)?;
-                    if !filter.matches(&value) {
-                        return None;
-                    }
+        let mut results = Vec::with_capacity(ids.len().min(req.top_k as usize));
+        for id in ids {
+            let Some(metadata) = self
+                .id_mapping
+                .get_active_metadata(&VectorId::new(&id))
+                .map_err(Self::to_status)?
+            else {
+                continue;
+            };
+            if let Some(filter) = scoped_filter {
+                let Some(value) = Self::decode_metadata(&metadata) else {
+                    continue;
+                };
+                if !filter.matches(&value) {
+                    continue;
                 }
-                // The response carries the same metadata that passed the
-                // authoritative check, even if the record changes afterward.
-                Some(SearchResult {
-                    id,
-                    score: 1.0,
-                    metadata: metadata
-                        .and_then(|data| String::from_utf8(data).ok())
-                        .unwrap_or_default(),
-                })
-            })
-            .take(req.top_k as usize)
-            .collect();
-        let candidate_limited = candidate_cap_reached && results.len() < req.top_k as usize;
+            }
+            // Return the same metadata snapshot that passed the canonical check.
+            results.push(SearchResult {
+                id,
+                score: 1.0,
+                metadata: String::from_utf8(metadata).unwrap_or_default(),
+            });
+            if results.len() == req.top_k as usize {
+                break;
+            }
+        }
+        let candidate_limited = sql_limit_reached && results.len() < req.top_k as usize;
+        let partial = candidate_limited || (needs_post_filter && sql_limit_reached);
         let built_context_pack = if req.pack {
             Some(self.build_context_pack(
                 &results,
@@ -2852,9 +2923,9 @@ where
 
         Ok(Response::new(SearchResponse {
             results,
-            partial: candidate_cap_reached,
+            partial,
             missing_shards: vec![],
-            coverage: if candidate_cap_reached { 0.0 } else { 1.0 },
+            coverage: if partial { 0.0 } else { 1.0 },
             latency_us,
             within_slo: latency_us < self.slo_threshold_us,
             degraded_mode: false,
@@ -4430,6 +4501,34 @@ mod tests {
             .unwrap()
             .is_some());
         assert!(service.mutation_locks.is_empty());
+    }
+
+    #[test]
+    fn client_deadline_bounds_wait_for_the_serving_gate() {
+        let (service, _dir) = test_service();
+        let replacement = service.serving_gate.write();
+        let (send, receive) = std::sync::mpsc::channel::<Result<(), Status>>();
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let result = service.run_serving(
+                    Instant::now(),
+                    Some(Duration::from_millis(20)),
+                    false,
+                    |_| panic!("expired request reached index work"),
+                );
+                send.send(result).unwrap();
+            });
+            let result = receive.recv_timeout(Duration::from_secs(1));
+            drop(replacement);
+            assert_eq!(
+                result
+                    .expect("the read must end while replacement holds the gate")
+                    .unwrap_err()
+                    .code(),
+                Code::DeadlineExceeded
+            );
+        });
     }
 
     #[test]

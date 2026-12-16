@@ -103,6 +103,7 @@ impl IdMappingEntry {
 const ID_MAPPING_PREFIX: &[u8] = b"id:";
 const VECTOR_PREFIX: &[u8] = b"vec:";
 const TEXT_PREFIX: &[u8] = b"txt:";
+const GRAPH_DELETE_PREFIX: &[u8] = b"graph-delete:";
 const MAPPING_METADATA_VERSION: u8 = 1;
 
 fn current_timestamp_ms() -> u64 {
@@ -414,6 +415,15 @@ impl<S: StorageBackend> IdMapping<S> {
     /// The stripe lock ensures that concurrent deletes/updates for the same
     /// external_id are serialized.
     pub fn mark_deleted(&self, external_id: &VectorId) -> Result<Option<InternalId>> {
+        self.mark_deleted_with_graph_cleanup(external_id, None)
+    }
+
+    /// Record pending graph cleanup in the synced tombstone batch.
+    pub fn mark_deleted_with_graph_cleanup(
+        &self,
+        external_id: &VectorId,
+        graph_node_id: Option<&str>,
+    ) -> Result<Option<InternalId>> {
         // FIX BUG-HUNT-001: Acquire stripe lock to prevent TOCTOU race
         let stripe_idx = self.stripe_index(external_id);
         let _lock = self.lock_stripes[stripe_idx].lock();
@@ -457,6 +467,12 @@ impl<S: StorageBackend> IdMapping<S> {
         operations.push(BatchOperation::Delete {
             key: self.make_text_key(external_id),
         });
+        if let Some(node_id) = graph_node_id {
+            operations.push(BatchOperation::Put {
+                key: self.make_key_with_prefix(GRAPH_DELETE_PREFIX, external_id),
+                value: node_id.as_bytes().to_vec(),
+            });
+        }
 
         // Durable vector mutations use a synced batch so deletes survive power loss
         // at the same durability level as the memory ledger path.
@@ -468,6 +484,31 @@ impl<S: StorageBackend> IdMapping<S> {
         );
 
         Ok(Some(InternalId(internal_id)))
+    }
+
+    /// Load graph removals interrupted after the point-delete commit.
+    pub fn pending_graph_deletes(&self) -> Result<Vec<(VectorId, String)>> {
+        let prefix = self.make_collection_prefix(GRAPH_DELETE_PREFIX);
+        self.storage
+            .scan_prefix_limited(&prefix, None)?
+            .into_iter()
+            .map(|(key, value)| {
+                let suffix = key.strip_prefix(prefix.as_slice()).ok_or_else(|| {
+                    AkiDbError::SerializationError("Invalid pending graph delete key".into())
+                })?;
+                let external_id = std::str::from_utf8(suffix)
+                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+                let node_id = String::from_utf8(value)
+                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+                Ok((VectorId::new(external_id), node_id))
+            })
+            .collect()
+    }
+
+    /// Clear a graph delete marker after the graph removal succeeds.
+    pub fn finish_graph_delete(&self, external_id: &VectorId) -> Result<()> {
+        self.storage
+            .delete(&self.make_key_with_prefix(GRAPH_DELETE_PREFIX, external_id))
     }
 
     /// Get internal ID for an external ID (returns None if deleted or not found)
@@ -565,42 +606,56 @@ impl<S: StorageBackend> IdMapping<S> {
     /// payload. Older mappings without the metadata trailer use the original
     /// vector record. A tombstone takes precedence in either format.
     pub fn get_active_metadata(&self, external_id: &VectorId) -> Result<Option<Vec<u8>>> {
-        let Some(mut value) = self.storage.get(&self.make_key(external_id))? else {
-            return Ok(None);
-        };
-        let mut reader = Cursor::new(value.as_slice());
-        let mapping: IdMappingEntry = bincode::deserialize_from(&mut reader)
-            .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
-        if mapping.deleted {
-            return Ok(None);
+        self.with_active_metadata(external_id, |metadata| metadata.map(<[u8]>::to_vec))
+    }
+
+    /// Read active metadata directly from the mapping record when available.
+    pub fn with_active_metadata<T>(
+        &self,
+        external_id: &VectorId,
+        read: impl Fn(Option<&[u8]>) -> T,
+    ) -> Result<T> {
+        let result = self
+            .storage
+            .with_value(&self.make_key(external_id), |value| {
+                let Some(value) = value else {
+                    return Ok(Some(read(None)));
+                };
+                let mut reader = Cursor::new(value);
+                let mapping: IdMappingEntry = bincode::deserialize_from(&mut reader)
+                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+                if mapping.deleted {
+                    return Ok(Some(read(None)));
+                }
+
+                match value[reader.position() as usize..].split_first() {
+                    None => Ok(None),
+                    Some((&MAPPING_METADATA_VERSION, bytes)) => {
+                        let Some((length, metadata)) = bytes.split_first_chunk::<8>() else {
+                            return Err(AkiDbError::SerializationError(
+                                "Truncated ID mapping metadata length".into(),
+                            ));
+                        };
+                        if u64::from_le_bytes(*length) != metadata.len() as u64 {
+                            return Err(AkiDbError::SerializationError(
+                                "Invalid ID mapping metadata length".into(),
+                            ));
+                        }
+                        Ok(Some(read(Some(metadata))))
+                    }
+                    Some((&version, _)) => Err(AkiDbError::SerializationError(format!(
+                        "Unknown ID mapping metadata version {version}"
+                    ))),
+                }
+            })?;
+        if let Some(result) = result {
+            return Ok(result);
         }
 
-        match value[reader.position() as usize..].split_first() {
-            None => Ok(self
-                .get_vector_including_deleted(external_id)?
-                .filter(|entry| !entry.deleted)
-                .map(|entry| entry.metadata)),
-            Some((&MAPPING_METADATA_VERSION, bytes)) => {
-                let Some((length, metadata)) = bytes.split_first_chunk::<8>() else {
-                    return Err(AkiDbError::SerializationError(
-                        "Truncated ID mapping metadata length".into(),
-                    ));
-                };
-                if u64::from_le_bytes(*length) != metadata.len() as u64 {
-                    return Err(AkiDbError::SerializationError(
-                        "Invalid ID mapping metadata length".into(),
-                    ));
-                }
-                let len = metadata.len();
-                let start = value.len() - len;
-                value.copy_within(start.., 0);
-                value.truncate(len);
-                Ok(Some(value))
-            }
-            Some((&version, _)) => Err(AkiDbError::SerializationError(format!(
-                "Unknown ID mapping metadata version {version}"
-            ))),
-        }
+        let legacy = self
+            .get_vector_including_deleted(external_id)?
+            .filter(|entry| !entry.deleted);
+        Ok(read(legacy.as_ref().map(|entry| entry.metadata.as_slice())))
     }
 
     /// Get a durable vector payload for an active external ID.
@@ -1046,6 +1101,9 @@ mod tests {
         let key = mapping.make_key(&id);
         let old_metadata = br#"{"workspace_id":"legacy"}"#;
 
+        assert!(!mapping
+            .with_active_metadata(&id, |metadata| metadata.is_some())
+            .unwrap());
         let entry = IdMappingEntry::new(42);
         storage
             .put(&key, &bincode::serialize(&entry).unwrap())
@@ -1062,6 +1120,21 @@ mod tests {
             mapping.get_active_metadata(&id).unwrap().as_deref(),
             Some(old_metadata.as_slice())
         );
+        assert!(mapping
+            .with_active_metadata(&id, |metadata| metadata == Some(old_metadata.as_slice()))
+            .unwrap());
+
+        let mut deleted_vector = old_vector;
+        deleted_vector.mark_deleted();
+        storage
+            .put(
+                &mapping.make_vector_key(&id),
+                &bincode::serialize(&deleted_vector).unwrap(),
+            )
+            .unwrap();
+        assert!(!mapping
+            .with_active_metadata(&id, |metadata| metadata.is_some())
+            .unwrap());
 
         mapping
             .upsert_with_vector(&id, InternalId(42), &[0.3, 0.4], &[])
@@ -1071,6 +1144,9 @@ mod tests {
         assert_eq!(legacy_reader.internal_id, 42);
         assert!(!legacy_reader.deleted);
         assert_eq!(mapping.get_active_metadata(&id).unwrap(), Some(Vec::new()));
+        assert!(mapping
+            .with_active_metadata(&id, |metadata| metadata == Some(&[]))
+            .unwrap());
 
         // A mapping-only write or older writer can drop the metadata trailer.
         // The current payload remains readable through the original lookup.
@@ -1078,6 +1154,9 @@ mod tests {
         assert_eq!(mapping.get_active_metadata(&id).unwrap(), Some(Vec::new()));
         mapping.mark_deleted(&id).unwrap();
         assert_eq!(mapping.get_active_metadata(&id).unwrap(), None);
+        assert!(!mapping
+            .with_active_metadata(&id, |metadata| metadata.is_some())
+            .unwrap());
     }
 
     #[test]
@@ -1090,13 +1169,19 @@ mod tests {
             .unwrap();
         let key = mapping.make_key(&id);
         let original = IdMapping::<RocksDbBackend>::serialize_mapping(&entry).unwrap();
-        for mut trailer in [vec![255], vec![MAPPING_METADATA_VERSION, 42]] {
+        let mut wrong_length = vec![MAPPING_METADATA_VERSION];
+        wrong_length.extend_from_slice(&1u64.to_le_bytes());
+        for mut trailer in [vec![255], vec![MAPPING_METADATA_VERSION, 42], wrong_length] {
             let mut value = original.clone();
             value.append(&mut trailer);
             storage.put(&key, &value).unwrap();
             assert!(matches!(
                 mapping.get_active_metadata(&id),
                 Err(AkiDbError::SerializationError(_))
+            ));
+            assert!(matches!(
+                mapping.with_active_metadata(&id, |_| panic!("accepted malformed metadata")),
+                Err::<(), _>(AkiDbError::SerializationError(_))
             ));
         }
     }

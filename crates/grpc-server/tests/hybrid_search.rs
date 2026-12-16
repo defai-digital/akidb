@@ -2257,7 +2257,7 @@ async fn test_graph_depth_defaults_to_one_and_explicit_two_hops_returns_evidence
             .unwrap();
     }
 
-    let request = |graph_max_depth| {
+    let request = |graph_max_depth, include_diagnostics| {
         Request::new(TextSearchRequest {
             collection: "test".into(),
             text: "needle".into(),
@@ -2280,12 +2280,12 @@ async fn test_graph_depth_defaults_to_one_and_explicit_two_hops_returns_evidence
             graph_max_depth,
             graph_per_seed_fanout: Some(8),
             graph_max_expanded_nodes: Some(8),
-            include_diagnostics: true,
+            include_diagnostics,
         })
     };
 
     let one_hop = svc
-        .text_search(request(None))
+        .text_search(request(None, true))
         .await
         .expect("one-hop graph search failed")
         .into_inner();
@@ -2300,11 +2300,19 @@ async fn test_graph_depth_defaults_to_one_and_explicit_two_hops_returns_evidence
     );
 
     let two_hop = svc
-        .text_search(request(Some(2)))
+        .text_search(request(Some(2), true))
         .await
         .expect("two-hop graph search failed")
         .into_inner();
     assert!(two_hop.results.iter().any(|result| result.id == "terminal"));
+
+    let without_diagnostics = svc
+        .text_search(request(Some(2), false))
+        .await
+        .expect("two-hop graph search without diagnostics failed")
+        .into_inner();
+    assert!(without_diagnostics.diagnostics.is_none());
+    assert_eq!(without_diagnostics.results, two_hop.results);
     let diagnostics = two_hop.diagnostics.expect("diagnostics required");
     assert_eq!(diagnostics.graph_depth, 2);
     assert_eq!(diagnostics.graph_max_expanded_nodes, 8);
