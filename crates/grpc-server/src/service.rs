@@ -922,7 +922,12 @@ where
         ) {
             Ok(pending_metadata) => pending_metadata,
             Err(error) => {
-                return Err(self.failed_vector_upsert(&vector_id, &previous, Some(internal_id), error));
+                return Err(self.failed_vector_upsert(
+                    &vector_id,
+                    &previous,
+                    Some(internal_id),
+                    error,
+                ));
             }
         };
         crash_point("insert.after_durable_write");
@@ -3808,8 +3813,9 @@ where
             // oldest marker can refer to a different graph namespace.
             if !self.acl.enforce_workspace {
                 if let Some(previous_metadata) = previous_metadata {
-                    let previous_workspace =
-                        Self::workspace_id_from_metadata(&String::from_utf8_lossy(previous_metadata));
+                    let previous_workspace = Self::workspace_id_from_metadata(
+                        &String::from_utf8_lossy(previous_metadata),
+                    );
                     let new_workspace =
                         Self::workspace_id_from_metadata(&String::from_utf8_lossy(metadata));
                     if previous_workspace != new_workspace {
