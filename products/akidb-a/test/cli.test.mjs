@@ -36,10 +36,12 @@ const hash = async path => createHash('sha256').update(await readFile(path)).dig
 
 test('runner returns version and named error codes without local paths', () => {
   assert.equal(invoke(['--version']).stdout.trim(), metadata.version);
-  assert.match(invoke(['--help']).stdout, /analyze\|profile/);
+  assert.match(invoke(['--help']).stdout, /analyze\|profile[\s\S]*akidb-a mcp/);
   reject([], {}, 'INVALID_REQUEST');
   reject(['--sql', 'SELECT 1'], {}, 'INVALID_REQUEST');
   reject(['analyze', '--database'], {}, 'INVALID_REQUEST');
+  reject(['mcp'], {}, 'INVALID_REQUEST');
+  reject(['mcp', '--policy', 'nonexistent-policy', '--database', 'not-a-source'], {}, 'INVALID_POLICY');
   reject(['analyze', '--policy', 'nonexistent-policy', '--database', 'not-a-source'], {}, 'INVALID_POLICY');
 });
 

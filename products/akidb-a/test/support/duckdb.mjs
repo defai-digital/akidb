@@ -54,3 +54,30 @@ export async function withOwner({ LocalDuckDbOwner, tableFromIPC }, path, run) {
     await owner.close();
   }
 }
+
+// A host-side transaction for rollup builds. Nothing is visible before commit.
+export async function withWriter({ api }, path, run) {
+  const database = await api.DuckDBInstance.create(path, { threads: '1' });
+  const connection = await database.connect();
+  const execute = async (sql, bindings = []) => {
+    const result = await connection.run(sql, bindings);
+    try { return await result.getRowObjects(); } finally { result.closeSync(); }
+  };
+  async function transaction(work) {
+    await execute('BEGIN');
+    try {
+      const value = await work(execute);
+      await execute('COMMIT');
+      return value;
+    } catch (error) {
+      await execute('ROLLBACK');
+      throw error;
+    }
+  }
+  try {
+    return await run({ execute, transaction });
+  } finally {
+    connection.closeSync();
+    database.closeSync();
+  }
+}

@@ -15,7 +15,12 @@ export interface Relationship {
   readonly target_key: string;
   readonly columns: Readonly<Record<string, DatasetColumn>>;
 }
-export interface DimensionDefinition {
+/** Operator-reviewed text for people and agents. It never affects a plan or a permission. */
+export interface Annotations {
+  readonly description?: string;
+  readonly synonyms?: readonly string[];
+}
+export interface DimensionDefinition extends Annotations {
   readonly version: number;
   readonly column: string;
   readonly relationship?: string;
@@ -26,15 +31,42 @@ type Predicate =
   | { readonly op: 'is_null' | 'not_null'; readonly value?: never };
 export type ColumnPredicate = Predicate & { readonly column: string };
 export type DimensionPredicate = Predicate & { readonly dimension: string };
-export type MetricDefinition = {
+export interface MetricReference {
+  readonly metric: string;
+  /** Must equal the registered version of that metric. */
+  readonly version: number;
+}
+export type MetricExpression = MetricReference | {
+  readonly op: 'add' | 'subtract' | 'multiply' | 'divide';
+  readonly left: MetricExpression;
+  readonly right: MetricExpression;
+};
+export type RatioPart = { readonly filter?: ColumnPredicate } & (
+  | { readonly aggregation: 'count' }
+  | { readonly aggregation: 'sum'; readonly column: string }
+);
+export type MetricDefinition = Annotations & {
   readonly version: number;
   readonly unit: string;
-  readonly filter?: ColumnPredicate;
-} & (
+} & ({ readonly filter?: ColumnPredicate } & (
   | { readonly aggregation: 'count' }
   | { readonly aggregation: 'count_distinct' | 'sum' | 'avg' | 'min' | 'max'; readonly column: string }
   | { readonly aggregation: 'ratio_of_sums'; readonly numerator: string; readonly denominator: string }
+)
+  | { readonly aggregation: 'ratio'; readonly numerator: RatioPart; readonly denominator: RatioPart }
+  /** Exact arithmetic over unrounded inputs, rounded once. */
+  | { readonly aggregation: 'derived'; readonly expression: MetricExpression }
+  /** Recomputed from the facts of whole buckets. Needs one bucketed time key and an aligned period. */
+  | { readonly aggregation: 'cumulative'; readonly base: MetricReference;
+      readonly window: Readonly<{ to_date: 'month' | 'quarter' | 'year' }> | Readonly<{ trailing: number }> }
+  | { readonly aggregation: 'prior_period'; readonly base: MetricReference;
+      readonly offset: Readonly<{ unit: 'bucket' | 'year'; count: number }> }
 );
+export interface RollupDefinition {
+  readonly version: number;
+  readonly dimensions: readonly string[];
+  readonly metrics: readonly string[];
+}
 export interface DatasetDefinition {
   readonly dataset: string;
   readonly version: number;
@@ -44,6 +76,7 @@ export interface DatasetDefinition {
   readonly dimensions: Readonly<Record<string, DimensionDefinition>>;
   readonly metrics: Readonly<Record<string, MetricDefinition>>;
   readonly relationships?: Readonly<Record<string, Relationship>>;
+  readonly rollups?: Readonly<Record<string, RollupDefinition>>;
 }
 
 declare const registration: unique symbol;
@@ -78,13 +111,17 @@ export interface DatasetGrant {
   /** Must be the registration object supplied to the SDK. */
   readonly dataset: RegisteredDataset;
   readonly workspace_id: string;
-  readonly snapshot: Readonly<{ id: string; observed_at: string; complete: true }>;
+  readonly snapshot: Readonly<{ id: string; observed_at: string; complete: true;
+    /** Days the host certifies as loaded. Windows and prior periods outside it carry a warning. */
+    coverage?: Readonly<{ start: string; end_exclusive: string }> }>;
   readonly dimensions: readonly string[];
   readonly metrics: readonly string[];
   readonly profiles: readonly string[];
   readonly constraints?: readonly ColumnPredicate[];
   readonly budget: Readonly<{ max_rows: number; timeout_ms: number; max_bytes: number }>;
   readonly reuse?: import('./runtime.mjs').ReuseScope;
+  /** Receipts for rollups that this caller may use. Requires `reuse`. */
+  readonly rollups?: readonly RollupReceipt[];
   /** Scoped, read-only DuckDB execution. Preserve BIGINT as bigint and drain interruptions. */
   read(sql: string, bindings: (string | bigint)[], signal: AbortSignal):
     Promise<readonly Record<string, unknown>[]>;
@@ -127,6 +164,9 @@ export interface DatasetResult<T extends DatasetRequest> {
 }
 export interface AnalysisResult extends DatasetResult<AnalysisRequest> {
   readonly method: 'exact_aggregation';
+  /** Present when the grant lists rollups. Facts answer whenever no rollup qualifies. */
+  readonly acceleration?: Readonly<{ rollup: string; version: number }>
+    | Readonly<{ rollup: null; reason: 'NOT_BUILT' | 'NO_MATCH' | 'STALE' | 'UNAVAILABLE' }>;
   readonly groups_evaluated: number;
   readonly rows: readonly Readonly<Record<string, string | null>>[];
 }
@@ -146,3 +186,33 @@ export function analyze(model: RegisteredDataset, request: AnalysisRequest,
 /** Return all frequencies and an exact profile, or fail if the result exceeds the budget. */
 export function profileDataset(model: RegisteredDataset, request: DatasetProfileRequest,
   host: DatasetHost): Promise<DatasetProfileResult>;
+
+/** Plain data returned after a build commits. Keep it with the host's snapshot record. */
+export interface RollupReceipt {
+  readonly rollup: string;
+  readonly version: number;
+  readonly id: string;
+  readonly rows: number;
+  readonly shared: boolean;
+}
+export interface RollupBuildRequest {
+  readonly rollup: string;
+  readonly budget: Readonly<{ max_rows: number; timeout_ms: number }>;
+  /** Serve every principal with the same workspace, constraints and policy version. Defaults to false. */
+  readonly shared?: boolean;
+  /** Older builds to drop in the same transaction. */
+  readonly replaces?: readonly RollupReceipt[];
+}
+export interface RollupGrant extends DatasetGrant {
+  readonly reuse: import('./runtime.mjs').ReuseScope;
+  /** Commit when the callback resolves and roll back when it rejects or the signal aborts. */
+  transaction<T>(work: (execute: DatasetGrant['read']) => Promise<T>, signal: AbortSignal): Promise<T>;
+}
+export interface RollupHost {
+  readonly signal?: AbortSignal;
+  authorize(plan: Readonly<{ dataset: string; version: number; rollup: string; shared: boolean }>,
+    signal: AbortSignal, operation: 'build'): RollupGrant | null | Promise<RollupGrant | null>;
+}
+/** Build one declared rollup from the authorized facts. */
+export function buildRollup(model: RegisteredDataset, request: RollupBuildRequest,
+  host: RollupHost): Promise<RollupReceipt>;

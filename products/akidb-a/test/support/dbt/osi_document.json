@@ -1,0 +1,512 @@
+{
+ "version": "0.1.1",
+ "dialects": [
+  "ANSI_SQL"
+ ],
+ "semantic_model": [
+  {
+   "name": "semantic_model",
+   "datasets": [
+    {
+     "name": "orders",
+     "source": "\"shop\".\"main\".\"orders\"",
+     "primary_key": [
+      "order_id"
+     ],
+     "description": "One row per order",
+     "fields": [
+      {
+       "name": "order",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "order_id"
+         }
+        ]
+       }
+      },
+      {
+       "name": "customer",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "customer_id"
+         }
+        ]
+       }
+      },
+      {
+       "name": "ordered_at",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "ordered_at"
+         }
+        ]
+       },
+       "dimension": {
+        "is_time": true
+       }
+      },
+      {
+       "name": "order_status",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "status"
+         }
+        ]
+       },
+       "dimension": {
+        "is_time": false
+       },
+       "description": "Payment state"
+      },
+      {
+       "name": "big",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "amount > 100"
+         }
+        ]
+       },
+       "dimension": {
+        "is_time": false
+       }
+      },
+      {
+       "name": "revenue",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "amount"
+         }
+        ]
+       },
+       "description": "Order amount"
+      },
+      {
+       "name": "orders",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "CASE WHEN order_id IS NOT NULL THEN 1 ELSE 0 END"
+         }
+        ]
+       }
+      },
+      {
+       "name": "order_rows",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "1"
+         }
+        ]
+       }
+      },
+      {
+       "name": "buyers",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "customer_id"
+         }
+        ]
+       }
+      },
+      {
+       "name": "quantity",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "quantity"
+         }
+        ]
+       }
+      },
+      {
+       "name": "mean_amount",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "amount"
+         }
+        ]
+       }
+      },
+      {
+       "name": "least",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "amount"
+         }
+        ]
+       }
+      },
+      {
+       "name": "most",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "amount"
+         }
+        ]
+       }
+      },
+      {
+       "name": "med",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "amount"
+         }
+        ]
+       }
+      },
+      {
+       "name": "unused",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "amount"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "customers",
+     "source": "\"shop\".\"main\".\"customers\"",
+     "primary_key": [
+      "id"
+     ],
+     "fields": [
+      {
+       "name": "customer",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "id"
+         }
+        ]
+       }
+      },
+      {
+       "name": "region",
+       "expression": {
+        "dialects": [
+         {
+          "dialect": "ANSI_SQL",
+          "expression": "region"
+         }
+        ]
+       },
+       "dimension": {
+        "is_time": false
+       }
+      }
+     ]
+    }
+   ],
+   "relationships": [
+    {
+     "name": "orders__customers__customer",
+     "from": "orders",
+     "to": "customers",
+     "from_columns": [
+      "customer_id"
+     ],
+     "to_columns": [
+      "id"
+     ]
+    }
+   ],
+   "metrics": [
+    {
+     "name": "revenue",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount)"
+       }
+      ]
+     },
+     "description": "All order revenue"
+    },
+    {
+     "name": "order_count",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(CASE WHEN orders.order_id IS NOT NULL THEN 1 ELSE 0 END)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "buyers",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "COUNT(DISTINCT orders.customer_id)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "units",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.quantity)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "mean_amount",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "AVG(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "least",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "MIN(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "most",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "MAX(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "median_amount",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "rows_by_one",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(1)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "filled",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "paid_revenue",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(CASE WHEN order__order_status = 'paid' THEN orders.amount END)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "regional",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(CASE WHEN customer__region = 'r1' THEN orders.amount END)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "paid_share",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "(SUM(CASE WHEN order__order_status = 'paid' THEN orders.amount END)) / (SUM(orders.amount))"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "open_share",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "(SUM(CASE WHEN order__order_status = 'it''s open' THEN CASE WHEN orders.order_id IS NOT NULL THEN 1 ELSE 0 END END)) / (SUM(CASE WHEN orders.order_id IS NOT NULL THEN 1 ELSE 0 END))"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "revenue_per_order",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount) / SUM(CASE WHEN orders.order_id IS NOT NULL THEN 1 ELSE 0 END)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "net",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount) - SUM(CASE WHEN order__order_status = 'paid' THEN orders.amount END)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "revenue_change",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount) - SUM(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "revenue_weekly",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount) - SUM(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "percent",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "100 * ((SUM(CASE WHEN order__order_status = 'paid' THEN orders.amount END)) / (SUM(orders.amount)))"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "revenue_mtd",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "revenue_7d",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    },
+    {
+     "name": "revenue_all",
+     "expression": {
+      "dialects": [
+       {
+        "dialect": "ANSI_SQL",
+        "expression": "SUM(orders.amount)"
+       }
+      ]
+     },
+     "description": ""
+    }
+   ]
+  }
+ ]
+}

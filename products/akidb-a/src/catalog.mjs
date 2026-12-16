@@ -4,6 +4,7 @@ import {
   AnalysisError, check, checkObservation, date, fields, freeze, identifier, items, names,
   periodOf, positive, requestBudget,
 } from './contract.mjs';
+import { compileMetrics, compiledMetric, compositeOf, windowOf } from './metrics.mjs';
 
 const registered = new WeakSet();
 const reserved = ['constructor', 'prototype', '__proto__', 'grouping_id', 'workspace_id'];
@@ -60,8 +61,33 @@ function relationshipOf(columns, input) {
   return { table, version, cardinality, key, target_key, columns: target };
 }
 
+// Operator text for people and agents. Policy never depends on it.
+function annotations(input) {
+  const result = {};
+  if (has(input, 'description')) {
+    check(identifier(input.description) && input.description.trim());
+    result.description = input.description;
+  }
+  if (has(input, 'synonyms')) {
+    result.synonyms = items(input.synonyms, 8);
+    check(result.synonyms.every(text => identifier(text) && text.trim() && text.length <= 64));
+  }
+  return result;
+}
+
+function unambiguous(definitions) {
+  const seen = new Set();
+  for (const [key, { synonyms = [] }] of Object.entries(definitions)) {
+    for (const text of [key, ...synonyms]) {
+      const folded = text.normalize('NFKC').trim().toLowerCase();
+      check(!seen.has(folded));
+      seen.add(folded);
+    }
+  }
+}
+
 function dimensionOf(columns, relationships, input) {
-  fields(input, ['column', 'version'], ['relationship', 'bucket']);
+  fields(input, ['column', 'version'], ['relationship', 'bucket', 'description', 'synonyms']);
   check(positive(input.version));
   if (has(input, 'relationship')) {
     check(has(relationships, input.relationship));
@@ -76,7 +102,7 @@ function dimensionOf(columns, relationships, input) {
   if (has(input, 'relationship')) result.relationship = input.relationship;
   if (has(input, 'bucket')) result.bucket = input.bucket;
   if (column.unit) result.unit = column.unit;
-  return result;
+  return { ...result, ...annotations(input) };
 }
 
 // JSON numbers never pass through doubles en route to integral/decimal SQL columns.
@@ -115,11 +141,24 @@ function predicate(input, property, allowed) {
   return { [property]: key, op, value: input.value };
 }
 
+function ratioPart(columns, input) {
+  fields(input, ['aggregation'], ['column', 'filter']);
+  const { aggregation } = input;
+  check(['count', 'sum'].includes(aggregation) && (aggregation === 'sum') === has(input, 'column'));
+  if (aggregation === 'sum') check(numeric(columnOf(columns, input.column).type));
+  return { aggregation, ...(aggregation === 'sum' && { column: input.column }),
+    ...(has(input, 'filter') && { filter: predicate(input.filter, 'column', columns) }) };
+}
+
 function metricOf(columns, input) {
-  fields(input, ['version', 'aggregation', 'unit'], ['filter', 'column', 'numerator', 'denominator']);
+  fields(input, ['version', 'aggregation', 'unit'], ['filter', 'column', 'numerator', 'denominator',
+    'expression', 'base', 'window', 'offset', 'description', 'synonyms']);
   const { version, aggregation, unit } = input;
   check(positive(version) && identifier(unit));
-  const result = { version, aggregation, unit };
+  const result = { version, aggregation, unit, ...annotations(input) };
+  const composite = compositeOf(input, part => ratioPart(columns, part));
+  if (composite) return { ...result, ...composite };
+  check(['expression', 'base', 'window', 'offset'].every(key => !has(input, key)));
   if (has(input, 'filter')) result.filter = predicate(input.filter, 'column', columns);
   if (aggregation === 'ratio_of_sums') {
     check(!has(input, 'column'));
@@ -140,11 +179,25 @@ function metricOf(columns, input) {
   return result;
 }
 
+// Windowed metrics combine ordinary cells at query time and store nothing new.
+function rollupOf(model, input) {
+  fields(input, ['version', 'dimensions', 'metrics']);
+  check(positive(input.version));
+  const dimensions = names(input.dimensions, Object.keys(model.dimensions));
+  const metrics = names(input.metrics, Object.keys(model.metrics));
+  check(dimensions.length && dimensions.length <= 8 && metrics.length);
+  return { version: input.version, dimensions, metrics };
+}
+
+export function requireModel(model) {
+  check(registered.has(model), 'INVALID_CATALOG');
+}
+
 /** Compile the host's data-only model into an immutable registration. */
 export function registerDataset(input) {
   try {
     fields(input, ['dataset', 'version', 'columns', 'grain', 'metrics', 'dimensions'],
-      ['time_field', 'relationships']);
+      ['time_field', 'relationships', 'rollups']);
     const dataset = name(input.dataset);
     const { version } = input;
     check(positive(version));
@@ -155,15 +208,19 @@ export function registerDataset(input) {
     const relationships = has(input, 'relationships')
       ? dictionary(input.relationships, 8, v => relationshipOf(columns, v)) : {};
     const dimensions = dictionary(input.dimensions, 32, v => dimensionOf(columns, relationships, v));
-    const metrics = dictionary(input.metrics, 32, v => metricOf(columns, v));
+    const metrics = dictionary(input.metrics, 64, v => metricOf(columns, v));
     const measureNames = Object.keys(metrics);
     check(measureNames.length && measureNames.every(key => !has(dimensions, key)));
+    unambiguous(dimensions);
+    unambiguous(metrics);
     const model = { dataset, version, columns, grain, relationships, dimensions, metrics };
     if (has(input, 'time_field')) {
       check(temporal(columnOf(columns, input.time_field).type));
       model.time_field = input.time_field;
     }
+    if (has(input, 'rollups')) model.rollups = dictionary(input.rollups, 8, v => rollupOf(model, v));
     freeze(model);
+    compileMetrics(model);
     registered.add(model);
     return model;
   } catch {
@@ -174,7 +231,7 @@ export function registerDataset(input) {
 const withoutValues = ({ dimension, op }) => ({ dimension, op });
 
 export function catalogPlan(model, input, profile) {
-  check(registered.has(model), 'INVALID_CATALOG');
+  requireModel(model);
   fields(input, ['dataset', 'version', 'mode', 'budget', ...(profile ? ['field'] : ['metrics', 'group_by'])],
     ['filters', 'period', ...(profile ? [] : ['grouping', 'top_k'])]);
   check(input.dataset === model.dataset && input.mode === 'exact');
@@ -207,11 +264,12 @@ export function catalogPlan(model, input, profile) {
       plan.top_k = { metric, limit };
     }
   }
+  const window = profile ? undefined : windowOf(model, plan);
   // Bind this permit check to the exact validated pair. A host cannot
   // substitute a newer registration between planning and authorization.
   return {
     plan: freeze(plan), publicPlan: freeze({ ...plan, filters: plan.filters.map(withoutValues) }),
-    authorize: (_, grant) => authorizeDataset(model, plan, grant),
+    authorize: (_, grant) => authorizeDataset(model, plan, grant, window),
   };
 }
 
@@ -219,7 +277,23 @@ function usedDimensions(plan) {
   return [...new Set([...(plan.group_by ?? [plan.field]), ...plan.filters.map(f => f.dimension)])];
 }
 
-function authorizeDataset(model, plan, grant) {
+// The host certifies which days a snapshot covers. Facts alone cannot show
+// whether an early bucket was empty or never loaded.
+function coverageWarnings(model, plan, snapshot, constraints, window) {
+  if (!window) return [];
+  const { coverage } = snapshot;
+  if (coverage === undefined || constraints.some(c => c.column === model.time_field)) return ['COVERAGE_UNKNOWN'];
+  let covered;
+  try {
+    covered = periodOf({ ...coverage, timezone: 'UTC' });
+  } catch {
+    throw new AnalysisError('INVALID_SOURCE');
+  }
+  return window.lookback < covered.start || plan.period.end_exclusive > covered.end_exclusive
+    ? ['OUTSIDE_COVERAGE'] : [];
+}
+
+export function authorizeDataset(model, plan, grant, window) {
   const denied = 'ACCESS_DENIED';
   check(grant?.dataset === model && identifier(grant.workspace_id) && typeof grant.read === 'function', denied);
   const permits = (list, column) => Array.isArray(list) && list.includes(column);
@@ -244,12 +318,20 @@ function authorizeDataset(model, plan, grant) {
   const relationships = [...new Set(usedDimensions(plan).map(key =>
     model.dimensions[key].relationship).filter(Boolean))];
   const versions = (list, dictionary) => Object.fromEntries(list.map(k => [k, dictionary[k].version]));
+  // A composite needs its own permit only. Name just the inputs this caller may see.
+  const metrics = plan.metrics ?? [];
+  const inputs = [...new Set(metrics.flatMap(key => compiledMetric(model, key).inputs))]
+    .filter(key => !metrics.includes(key));
+  const visible = inputs.filter(key => permits(grant.metrics, key));
+  const warnings = coverageWarnings(model, plan, grant.snapshot, constraints, window);
+  if (visible.length < inputs.length) warnings.push('RESTRICTED_INPUTS');
   return {
     workspace: grant.workspace_id, read: grant.read.bind(grant), maxBytes: limits.max_bytes,
-    constraints, relationships, maxGroups: Math.min(10_000, limits.max_rows),
+    constraints, relationships, parts: ['facts', ...relationships.map(key => 'relationship ' + key)],
+    window, warnings, maxGroups: Math.min(10_000, limits.max_rows),
     source: { dataset: model.dataset, version: model.version, snapshot_id: id, observed_at, complete: true,
       relationships: versions(relationships, model.relationships),
       dimensions: versions(usedDimensions(plan), model.dimensions),
-      metrics: versions(plan.metrics ?? [], model.metrics) },
+      metrics: versions([...metrics, ...visible], model.metrics) },
   };
 }

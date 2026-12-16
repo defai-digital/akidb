@@ -1,6 +1,6 @@
 # AkiDB-A datasets, metrics and local queries
 
-**1.0.0-rc.4** · Use a registered model for facts that already have one
+**1.0.0-rc.4, with 1.1 additions marked** · Use a registered model for facts that already have one
 row per key. For histories that still contain corrections and retries,
 use the [run catalog](akidb-a-runs.md) or resolve the complete history
 in the host first. Both routes require an authorized, immutable snapshot.
@@ -128,7 +128,7 @@ snapshot IDs. Never use credentials as metadata.
   additionally requires unique non-null keys on the fact side. The planner
   joins only used relationships and rejects fan-out before returning rows.
   It never infers join paths from column names.
-- Declare at most eight relationships, 32 dimensions and 32 metrics.
+- Declare at most eight relationships, 32 dimensions and 64 metrics.
   Every metric includes a unit. Registered expressions are data, with no
   raw SQL, custom functions or file readers. A metric may include one fixed
   predicate on a fact column.
@@ -164,6 +164,8 @@ const regional = registerDataset({
 | `sum`, `min`, `max` | One exact numeric column, ignore NULL | Integer or decimal string, NULL when empty |
 | `avg` | Exact sum divided by non-null count | Eight fractional digits or NULL |
 | `ratio_of_sums` | Divide the sums of `numerator` and `denominator`, ignoring NULL independently | Eight fractional digits, NULL when either sum is missing or the divisor is zero |
+
+Version 1.1 adds [metrics built from other metrics](#build-metrics-from-other-metrics-11).
 
 Compute subtotals from the underlying facts. Division uses exact signed
 integers with a single round to nearest, ties to even. Read the unit, type
@@ -202,6 +204,68 @@ requested metric, grouping key and filter dimension. A profile additionally
 requires its field in `profiles`. It returns all value frequencies, missing
 and distinct counts and the non-null range. Numeric and temporal quartiles
 use discrete nearest rank. Empty and all-missing populations carry warnings.
+
+## Build metrics from other metrics (1.1)
+
+Four more aggregations cover filtered ratios, arithmetic, running totals and
+earlier periods. They are data like the others, with no SQL text. Refer to
+another metric by name and exact version. Registration fails when a
+referenced version changes, so a new `sales` cannot silently alter a margin.
+
+```js
+const metrics = {
+  orders: { version: 1, aggregation: 'count', unit: 'orders' },
+  sales: { version: 1, aggregation: 'sum', column: 'amount', unit: 'USD' },
+  paid_share: { version: 1, aggregation: 'ratio', unit: 'fraction',
+    numerator: { aggregation: 'count', filter: { column: 'status', op: 'eq', value: 'paid' } },
+    denominator: { aggregation: 'count' } },
+  order_value: { version: 1, aggregation: 'derived', unit: 'USD/order', expression: {
+    op: 'divide', left: { metric: 'sales', version: 1 }, right: { metric: 'orders', version: 1 } } },
+  month_sales: { version: 1, aggregation: 'cumulative', unit: 'USD',
+    base: { metric: 'sales', version: 1 }, window: { to_date: 'month' } },
+  last_year: { version: 1, aggregation: 'prior_period', unit: 'USD',
+    base: { metric: 'sales', version: 1 }, offset: { unit: 'year', count: 1 } },
+};
+```
+
+| Aggregation | Meaning |
+| --- | --- |
+| `ratio` | Divide two `count` or `sum` parts. Each part has its own optional filter. |
+| `derived` | `add`, `subtract`, `multiply` or `divide` other metrics. Added and subtracted metrics share one unit. |
+| `cumulative` | Recompute the base over a window that ends with the current bucket: `to_date` a `month`, `quarter` or `year`, or `trailing` 2 to 366 buckets. |
+| `prior_period` | The base `count` buckets or years earlier. |
+
+The SDK reads exact totals, calculates with fractions and rounds once to
+eight places. A `cumulative` or `prior_period` metric keeps the type of its
+base. A missing operand or a zero divisor gives NULL. A window recomputes
+the metric from its facts. A trailing distinct count therefore counts each
+customer once, and a trailing ratio divides two totals.
+
+A request for a `cumulative` or `prior_period` metric has three rules. Set a
+`period` of whole buckets. Group by exactly one bucketed dimension on the
+time field, plus any others. Use `detail` grouping. The answer has one row
+for every bucket and every group seen in the facts it read, including empty
+ones. Filters on the time field are refused, because they would hide the
+earlier facts. Weeks cannot be combined with `to_date` or a year offset.
+29 February has no counterpart in a common year and gives NULL, for counts too.
+
+An earlier period can lie before the loaded data. Declare the loaded days in
+the grant as `snapshot.coverage: { start, end_exclusive }`. A result that
+needs other days carries `OUTSIDE_COVERAGE`. Without a declaration, or with a
+row constraint on the time field, it carries `COVERAGE_UNKNOWN`.
+
+A grant for a composite metric does not grant its inputs. The result names
+the versions of the inputs the caller may see. If others contributed, the
+warning `RESTRICTED_INPUTS` says so without naming them.
+
+Metrics and dimensions accept a `description` of up to 1,024 UTF-16 code
+units and up to eight `synonyms` of 64. Two metrics cannot share a synonym,
+and neither can two dimensions. The text helps people and
+[agents](akidb-a-mcp.md) choose a metric. It never changes a plan.
+
+Declare [rollups](akidb-a-rollups.md) to answer repeated questions from
+stored totals. To start from existing definitions,
+[import them](akidb-a-import.md).
 
 ## Operate within limits
 

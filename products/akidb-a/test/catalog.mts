@@ -1,8 +1,8 @@
 // Licensed under the Apache License, Version 2.0.
 
 import {
-  analyze, profileDataset, registerDataset, verifyRunEvidence, createAnalyticsRuntime,
-  type AnalysisRequest, type DatasetDefinition, type DatasetHost,
+  analyze, buildRollup, importSemanticModel, profileDataset, registerDataset, verifyRunEvidence, createAnalyticsRuntime,
+  type AnalysisRequest, type DatasetDefinition, type RollupHost, type DatasetHost,
   type EvidenceHost, type EvidenceRequest,
 } from 'akidb-a';
 
@@ -48,3 +48,33 @@ const drift: string = checked.gap_ns;
 await verifyRunEvidence({ ...proof, common_cutoff: true }, verifier);
 // @ts-expect-error No document text or bytes reach the caller.
 const document = checked.references[0].document;
+
+const composite = {
+  ...model, time_field: 'placed_at',
+  columns: { ...model.columns, placed_at: { type: 'DATE', nullable: false } },
+  dimensions: { day: { version: 1, column: 'placed_at', bucket: 'day', description: 'Order day' } },
+  metrics: {
+    ...model.metrics,
+    share: { version: 1, aggregation: 'ratio', unit: 'fraction', numerator: { aggregation: 'sum', column: 'amount' },
+      denominator: { aggregation: 'count' }, synonyms: ['rate'] },
+    prior: { version: 1, aggregation: 'prior_period', unit: 'USD', base: { metric: 'sales', version: 1 },
+      offset: { unit: 'bucket', count: 1 } },
+    month: { version: 1, aggregation: 'cumulative', unit: 'USD', base: { metric: 'sales', version: 1 },
+      window: { to_date: 'month' } },
+    change: { version: 1, aggregation: 'derived', unit: 'USD', expression: { op: 'subtract',
+      left: { metric: 'sales', version: 1 }, right: { metric: 'prior', version: 1 } } },
+  },
+  rollups: { daily: { version: 1, dimensions: ['day'], metrics: ['sales'] } },
+} as const satisfies DatasetDefinition;
+// @ts-expect-error A window is either to-date or trailing.
+({ version: 1, aggregation: 'cumulative', unit: 'USD', base: { metric: 'sales', version: 1 }, window: {} }) satisfies
+  DatasetDefinition['metrics'][string];
+declare const builder: RollupHost;
+const receipt = await buildRollup(registerDataset(composite), { rollup: 'daily',
+  budget: { max_rows: 1000, timeout_ms: 1000 } }, builder);
+const stored: number = receipt.rows;
+const accelerated = result.acceleration;
+if (accelerated?.rollup === null) accelerated.reason satisfies string;
+// @ts-expect-error Reads that only serve queries cannot build.
+await buildRollup(dataset, { rollup: 'daily', budget: { max_rows: 1, timeout_ms: 1 } }, host);
+const drafts: readonly DatasetDefinition[] = importSemanticModel(JSON.parse('{}'), { datasets: {}, metrics: {} }).drafts;

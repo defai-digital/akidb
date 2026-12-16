@@ -56,7 +56,7 @@ owner interrupt native work and settle its promise promptly.
 
 ## Authorize reuse
 
-Reuse requires both a positive `cache_bytes` limit and a trusted `reuse`
+Result reuse requires both a positive `cache_bytes` limit and a trusted `reuse`
 object on the current grant. Omit `reuse` for sensitive, mutable or
 unversioned data. Keep identity and policy outside the agent request.
 The four fields are nonempty strings of up to 1,024 UTF-16 code units.
@@ -106,6 +106,32 @@ its approved snapshot. It cannot put that version back in the cache.
 The runtime keeps one admission counter for retired versions, so an
 overlapping request for a different, untracked scope may also skip reuse.
 A fresh request can cache a newly approved version as usual.
+
+## Reuse snapshot checks (1.1)
+
+`analyze` and `profileDataset` validate types, required values, unique keys
+and lookups over all authorized rows. On large tables this costs more than
+the question itself. A runtime remembers what passed when the grant has a
+`reuse` scope. It needs no `cache_bytes`, because it stores no rows.
+
+A check counts for one workspace, dataset, principal, policy version and set
+of row constraints, and for one model, snapshot ID, source version and data
+revision. The facts and each lookup are remembered separately. Two callers
+with different row constraints never share a check, because a key can be
+unique among one caller's rows and repeated among another's.
+
+The runtime keeps the newest version of at most 256 scopes. It records a
+check only after the whole request succeeds. A failed, cancelled or timed-out
+request records nothing. `runtime.clear()`, a denied request and an invalid or
+incomplete source discard every check. `authorize` still runs each time.
+
+A reused check trusts the identifiers in the grant. If the facts change under
+the same identifiers, the runtime cannot notice. Advance `data_revision` on
+every change, or omit `reuse`.
+
+`runtime.health()` reports `checks`, the parts validated, and
+`checks_reused`, the parts accepted from an earlier request. See the
+[measurements](../quality/akidb-a-acceleration.md).
 
 ## Monitor and drain
 
