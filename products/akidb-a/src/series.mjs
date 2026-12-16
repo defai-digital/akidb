@@ -20,7 +20,7 @@ export function finite(number) {
 
 // Accumulate nonoverlapping partial sums, smallest first. A single correction
 // term loses the last small reading when larger errors also cancel each other.
-export function sum(values) {
+function partials(values) {
   const parts = [];
   for (let value of values) {
     let used = 0;
@@ -34,6 +34,11 @@ export function sum(values) {
     parts.length = used;
     if (value) parts.push(value);
   }
+  return parts;
+}
+
+export function sum(values) {
+  const parts = partials(values);
   let total = parts.pop() ?? 0;
   while (parts.length) {
     const part = parts.pop();
@@ -49,6 +54,53 @@ export function sum(values) {
     break;
   }
   return finite(total);
+}
+
+// Multiply each weight as a sum of powers of two. This preserves the low
+// bits of each product until the two group totals have cancelled.
+function scaledParts(parts, weights) {
+  const terms = [];
+  for (const weight of weights) {
+    let n = Math.abs(weight);
+    let unit = Math.sign(weight);
+    while (!Number.isInteger(n)) {
+      n *= 2;
+      unit /= 2;
+    }
+    for (; n; n = Math.floor(n / 2), unit *= 2) {
+      if (n % 2 === 0) continue;
+      for (const part of parts) {
+        const term = part * unit;
+        if (term / unit !== part) return null;
+        terms.push(term);
+      }
+    }
+  }
+  return terms;
+}
+
+const negate = x => -x;
+
+// Compare a/b with c/d before rounding either quotient. Equal divisors
+// need no product. For subnormal products that lose bits, divide first.
+export function quotientDifference(a, b, c, d) {
+  const left = sum(b);
+  const right = sum(d);
+  if (left === right && !sum(b.concat(d.map(negate)))) return finite(sum(a.concat(c.map(negate))) / left);
+  const denominator = left * right;
+  const ad = scaledParts(a, d);
+  const bc = scaledParts(c, b);
+  if (!ad || !bc || Math.abs(denominator) < 2 ** -1022) return finite(sum(a) / left - sum(c) / right);
+  return finite(sum(ad.concat(bc.map(negate))) / denominator);
+}
+
+// Keep the residual of a nonempty sample's mean. Subtracting the mean from
+// each large observation before summing can round away the correction.
+export function meanParts(values) {
+  const parts = partials(values);
+  const mean = sum(parts) / values.length;
+  const remainder = sum(parts.concat(scaledParts([mean], [-values.length]))) / values.length;
+  return { mean, remainder, parts };
 }
 
 function calendar(timezone) {
@@ -137,21 +189,25 @@ export function comparePeriods(input) {
       continue;
     }
     group.values.push(value);
-    group.weights.push(weight);
+    if (ratio) group.weights.push(weight);
   }
 
   const warnings = new Set();
   if (missing) warnings.add('MISSING_OBSERVATIONS');
   if (repeated) warnings.add('REPEATED_INSTANTS_INCLUDED');
   const rows = [];
+  const starts = [];
   const numerators = [];
   const denominators = [];
   let available = 0;
   for (const [i, group] of buckets.entries()) {
     const period = label(first + i);
     const n = group.values.length;
-    const numerator = sum(group.values);
-    const denominator = aggregation === 'sum' ? 1 : sum(group.weights);
+    const average = aggregation === 'mean' && n ? meanParts(group.values) : null;
+    group.parts = average?.parts ?? partials(group.values);
+    group.divisor = ratio ? partials(group.weights) : [average ? n : 1];
+    const numerator = average ? average.mean + average.remainder : sum(group.parts);
+    const denominator = ratio ? sum(group.divisor) : 1;
     if (!n) warnings.add('MISSING_PERIODS');
     if (n && !denominator) warnings.add('ZERO_DENOMINATOR');
     const value = n && denominator ? finite(numerator / denominator) : null;
@@ -161,18 +217,23 @@ export function comparePeriods(input) {
       offset = date(prior) ? index(prior) - first : -1;
     } else offset = i - lag;
     const previous = rows[offset]?.value ?? null;
-    const difference = value === null || previous === null ? null : finite(value - previous);
+    const difference = value === null || previous === null ? null :
+      quotientDifference(group.parts, group.divisor, buckets[offset].parts, buckets[offset].divisor);
     if (difference !== null && previous === 0) warnings.add('ZERO_BASELINE');
     const relative_change = difference === null || previous === 0 ? null : finite(difference / previous);
 
-    // Ratios combine the unrounded totals. Other windows weight each bucket equally.
+    // Pool components before rounding. A later bucket can cancel a large
+    // subtotal and expose a small term that the displayed value cannot retain.
     available = value === null ? 0 : available + 1;
-    numerators.push(ratio ? numerator : value);
-    denominators.push(ratio ? denominator : 1);
+    starts.push(numerators.length);
+    if (average) numerators.push(average.mean, average.remainder);
+    else numerators.push(...group.values);
+    if (ratio) denominators.push(...group.weights);
     let moving_average = null;
     if (available >= window) {
-      const weight = sum(denominators.slice(-window));
-      if (weight) moving_average = finite(sum(numerators.slice(-window)) / weight);
+      const from = starts.at(-window);
+      const weight = ratio ? sum(denominators.slice(from)) : window;
+      if (weight) moving_average = finite(sum(numerators.slice(from)) / weight);
       else warnings.add('ZERO_DENOMINATOR');
     }
     rows.push({ period, n, missing: group.missing, value, previous, difference, relative_change, moving_average });
@@ -184,11 +245,13 @@ export function comparePeriods(input) {
 function median(values) {
   values.sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
-  if (values.length % 2) return values[middle];
+  if (values.length % 2) return { center: values[middle], remainder: 0 };
   const pair = values[middle - 1] + values[middle];
   const center = pair / 2;
   check(center * 2 === pair, 'INVALID_RESULT');
-  return center;
+  // Two exact readings can have a midpoint between adjacent doubles.
+  const remainder = sum([values[middle - 1], values[middle], -pair]) / 2;
+  return { center, remainder };
 }
 
 /** Compare a series with disjoint, fixed seasonal reference observations. */
@@ -209,14 +272,16 @@ export function detectAnomalies(input) {
     if (value !== null) samples[i % season_length].push(value);
   }
   const warnings = new Set();
+  const remainders = [];
   const phases = samples.map((sample, phase) => {
     const n = sample.length;
     if (n < 5) {
       warnings.add('INSUFFICIENT_BASELINE');
       return { phase, n, median: null, mad: null };
     }
-    const center = median(sample);
-    const mad = median(sample.map(x => Math.abs(x - center)));
+    const { center, remainder } = median(sample);
+    remainders[phase] = remainder;
+    const { center: mad } = median(sample.map(x => Math.abs(x - center - remainder)));
     if (!mad) warnings.add('ZERO_MAD');
     return { phase, n, median: center, mad };
   });
@@ -232,7 +297,7 @@ export function detectAnomalies(input) {
       continue;
     }
     assessed++;
-    const delta = value - median;
+    const delta = value - median - remainders[phase];
     const direction = delta > 0 ? 'up' : 'down';
     const factor = 0.6744897501960817;
     const score = mad ? finite(Math.abs(delta) < 2 ** -1022

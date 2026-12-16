@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { check, fields, identifier } from './contract.mjs';
-import { finite, list, numeric, sum } from './series.mjs';
+import { finite, list, meanParts, numeric, quotientDifference, sum } from './series.mjs';
 
 export { comparePeriods, detectAnomalies } from './series.mjs';
 
@@ -73,10 +73,8 @@ function ranks(values) {
 
 // A second centering step preserves variation near a large common offset.
 function centered(values) {
-  const mean = sum(values) / values.length;
-  const offsets = values.map(x => x - mean);
-  const remainder = sum(offsets) / values.length;
-  return { mean, remainder, deviations: offsets.map(x => x - remainder) };
+  const { mean, remainder, parts } = meanParts(values);
+  return { mean, remainder, parts, deviations: values.map(x => x - mean - remainder) };
 }
 
 function standardized(values) {
@@ -191,14 +189,14 @@ function criticalValue(tail, risk) {
 }
 
 function contrast(a, b, family, alpha) {
-  const difference = a.n && b.n ? sum([a.mean, -b.mean, a.remainder, -b.remainder]) : null;
+  const difference = a.n && b.n ? quotientDifference(a.parts, [a.n], b.parts, [b.n]) : null;
   const unavailable = warning => ({
     left: a.name, right: b.name, difference, standard_error: null, degrees_of_freedom: null,
     p_value: null, p_adjusted: null, confidence_interval: null, significant: null, warning,
   });
   if (a.n < 2 || b.n < 2) return unavailable('INSUFFICIENT_SAMPLE');
   const se = Math.hypot(a.se, b.se);
-  if (!se) return unavailable('ZERO_STANDARD_ERROR');
+  if (!se) return unavailable(a.underflow || b.underflow ? 'NUMERIC_RANGE' : 'ZERO_STANDARD_ERROR');
   if (se < 2 ** -1022) return unavailable('NUMERIC_RANGE');
   const statistic = difference / se;
   if (!Number.isFinite(statistic)) return unavailable('NUMERIC_RANGE');
@@ -234,9 +232,10 @@ export function compareGroups(input) {
     const missing = group.values.length - n;
     if (missing) warnings.add('MISSING_OBSERVATIONS');
     if (!n) return { name, n, missing, mean: null };
-    const { mean, remainder, deviations } = centered(values);
-    const se = n > 1 ? Math.hypot(...deviations) / Math.sqrt(n * (n - 1)) : null;
-    return { name, n, missing, mean, remainder, se };
+    const { mean, remainder, parts, deviations } = centered(values);
+    const norm = Math.hypot(...deviations);
+    const se = n > 1 ? norm / Math.sqrt(n * (n - 1)) : null;
+    return { name, n, missing, mean, remainder, parts, se, underflow: se === 0 && norm > 0 };
   });
   check(groups.length >= 2);
   // Count every planned comparison even if one sample proves unusable.

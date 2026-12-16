@@ -3,6 +3,7 @@
 
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, localcontext
+from fractions import Fraction
 from itertools import combinations, groupby
 from math import atan, cos, exp, lgamma, pi, sqrt
 import json
@@ -29,7 +30,7 @@ def periods():
         cells.append((a, b))
         value = a / b if b else None
         old = rows[i - 7]["value"] if i >= 7 else None
-        delta = value - old if None not in (value, old) else None
+        delta = float(Fraction(a, b) - Fraction(*cells[i - 7])) if None not in (value, old) else None
         relative = delta / old if delta is not None and old else None
         window = cells[-4:]
         average = None

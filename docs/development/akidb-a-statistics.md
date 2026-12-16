@@ -17,6 +17,14 @@ when halving a median's middle pair would lose subnormal precision.
 Keep [exact run metrics](akidb-a-runs.md) in their original decimal strings
 when exactness matters. `explainChange` accepts decimal strings directly.
 
+Period and Welch differences retain small terms until the subtraction.
+Two displayed means can therefore be equal while the reported difference
+is nonzero. For example, adding the same offset of 2⁵² to the samples
+`[0, 0, 1]` and `[0, 1, 1]` preserves a period change of about one third.
+Relative change uses the displayed baseline. If multiplication would lose
+bits in a subnormal ratio, the difference falls back to subtracting the
+two quotients. Results near the floating-point limits may lose precision.
+
 Each input array allows up to 10,000 entries unless a narrower limit applies.
 Invalid input throws `AnalysisError`. Inspect `warnings`, null estimates and
 the reported sample counts before using a result.
@@ -148,6 +156,9 @@ Provide 2–16 uniquely named groups with at most 10,000 entries combined.
 Each group's missing readings are counted and omitted. Contrasts with
 fewer than two usable values on either side, zero combined standard error
 or insufficient numerical range suppress inference.
+If a nonconstant sample's combined standard error rounds to zero, the
+contrast reports `NUMERIC_RANGE`. Constant samples with zero combined
+standard error report `ZERO_STANDARD_ERROR`.
 
 Each contrast estimates left mean minus right mean. Confidence defaults to
 0.95 and permits 0.5–0.9999. For `m` planned pairs including unavailable ones,

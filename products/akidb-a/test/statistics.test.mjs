@@ -100,6 +100,49 @@ test('ratios use pooled numerators and denominators and guard zero baselines and
   assert.deepEqual(result.warnings, ['MISSING_OBSERVATIONS', 'ZERO_BASELINE', 'ZERO_DENOMINATOR']);
 });
 
+test('trailing windows preserve partial sums across calendar boundaries', () => {
+  const large = 2 ** 52;
+  const range = { ...day, window: 2, end_exclusive: '2024-03-11' };
+  const times = ['2024-03-09T12:00:00Z', '2024-03-09T13:00:00Z', '2024-03-10T12:00:00Z'];
+  // The first subtotal rounds to large. The quarter is still significant
+  // when the next day cancels the large component.
+  for (const inverse of [false, true]) {
+    const observations = [large, 0.25, -large].map((x, i) =>
+      ({ at: times[i], numerator: inverse ? 1 : x, denominator: inverse ? x : 1 }));
+    const answer = comparePeriods({ ...range, aggregation: 'ratio_of_sums', observations });
+    assert.equal(answer.rows[1].moving_average, inverse ? 12 : 1 / 12);
+    assert.deepEqual(answer.warnings, []);
+  }
+  for (const aggregation of ['sum', 'mean']) {
+    const divisor = aggregation === 'mean' ? 2 : 1;
+    const observations = [large, 0.25, -large / divisor].map((x, i) => reading(times[i], x));
+    const answer = comparePeriods({ ...range, aggregation, observations });
+    assert.equal(answer.rows[1].moving_average, 0.25 / divisor / 2);
+  }
+});
+
+test('period changes subtract unrounded sums, means and ratios across a gap', () => {
+  const m = 2 ** 52;
+  for (const [aggregation, a, b, expected] of [
+    ['mean', [m, m, m + 1], [m, m + 1, m + 1], 1 / 3],
+    ['mean', [m, m + 1], [m, m, m + 1], -1 / 6],
+    ['sum', [m, 0.25], [m], -0.25],
+    ['ratio_of_sums', [[m, 1], [0.25, 1]], [[m, 2]], -0.125],
+    ['ratio_of_sums', [[m, 0.5], [0.25, 1]], [[m / 2, 0.75]], -1 / 6],
+    ['ratio_of_sums', [[m, m], [0, 0.25]], [[m, m]], 0.25 / m],
+    ['ratio_of_sums', [[1e-320, 1e-320]], [[4e-320, 2e-320]], 1],
+  ]) {
+    const observations = [a, b].flatMap((values, i) => values.map((x, j) => {
+      const at = (i ? '2024-03-11' : '2024-03-09') + 'T12:00:0' + j + 'Z';
+      return Array.isArray(x) ? { at, numerator: x[0], denominator: x[1] } : reading(at, x);
+    }));
+    const { rows } = comparePeriods({ ...day, aggregation, observations, lag: 2 });
+    assert.equal(rows[2].previous, rows[0].value);
+    assert.equal(rows[2].difference, expected);
+    assert.equal(rows[2].relative_change, expected / rows[0].value);
+  }
+});
+
 test('invalid ranges, implicit offsets, unknown zones and out-of-period data fail closed', () => {
   for (const key of [
     { timezone: 'Invalid/Zone' }, { timezone: '+02:00' }, { bucket: 'month' }, { lag: 0 },
@@ -155,6 +198,19 @@ test('seasonal phase follows the full baseline and a null breaks a directional r
   assert.deepEqual(result.changes, [{ start: 3, confirmed_at: 5, direction: 'down' }]);
   assert.deepEqual(result.warnings, ['MISSING_OBSERVATIONS']);
   assert.deepEqual(detectAnomalies({ baseline, values: values.slice(0, 5), season_length: 2 }).changes, []);
+});
+
+test('a half-unit seasonal median at a large offset does not create alerts or change points', () => {
+  for (const sign of [-1, 1]) {
+    const shift = x => sign * (2 ** 52 + x);
+    const baseline = [0, 0, 0, 1, 1, 1].map(shift);
+    const values = [3, 3, 3, 4].map(shift);
+    const answer = detectAnomalies({ baseline, values, shift_threshold: 3.5 });
+    assert.deepEqual(answer.changes, []);
+    assert.deepEqual(answer.anomalies.map(a => a.index), [3]);
+    assert.equal(answer.phases[0].mad, 0.5);
+    assert.equal(answer.anomalies[0].score, sign * 7 * 0.6744897501960817);
+  }
 });
 
 test('MAD zero uses a strict original-unit floor and sparse training suspends detection', () => {
@@ -249,6 +305,23 @@ test('unusable contrasts preserve the planned Bonferroni family and suppress inf
   rejects(() => compareGroups({ design, groups, confidence: 1 }));
 });
 
+test('Welch means survive cancellation without losing differences at a large common offset', () => {
+  const m = Number.MAX_SAFE_INTEGER;
+  const groups = [group('a', [m, -m, 1]), group('b', [0, 0, 1]), group('c', [m - 1, m]), group('d', [m, m])];
+  const result = compareGroups({ design, groups });
+  assert.equal(result.groups[0].mean, 1 / 3);
+  assert.equal(result.contrasts[0].difference, 0);
+  assert.equal(result.contrasts.at(-1).difference, -0.5);
+  assert.equal(result.contrasts.at(-1).standard_error, 0.5);
+});
+
+test('Welch differences retain small contributions even when both means round to one third', () => {
+  const tiny = 2 ** -120;
+  const groups = [group('x', [1, 0, tiny]), group('y', [1, 1, 0, 0, 0, 0])];
+  const result = compareGroups({ design, groups });
+  assert.equal(result.contrasts[0].difference, tiny / 3);
+});
+
 test('most extreme supported family interval agrees with the analytic Cauchy quantile', () => {
   const groups = [group('x', [0, 2]), ...Array.from({ length: 15 }, (_, i) => group(String(i), [1, 1]))];
   const result = compareGroups({ design, groups, confidence: 0.9999 });
@@ -262,6 +335,8 @@ test('most extreme supported family interval agrees with the analytic Cauchy qua
 test('Welch reports numeric range limits and warns on underflow instead of implying certainty', () => {
   const tiny = compareGroups({ design, groups: [group('x', [1e-315, 2e-315]), group('y', [2, 2])] });
   assert.equal(tiny.contrasts[0].warning, 'NUMERIC_RANGE');
+  const rounded = compareGroups({ design, groups: [group('x', [Number.MIN_VALUE, 0, 0]), group('y', [0, 0])] });
+  assert.equal(rounded.contrasts[0].warning, 'NUMERIC_RANGE');
   const values = Array.from({ length: 200 }, (_, i) => i);
   const huge = compareGroups({ design, groups: [group('x', values), group('y', values.map(x => x + 1e12))] });
   assert.equal(huge.contrasts[0].p_value, 0);
