@@ -51,10 +51,16 @@ async function verifyStarter(archive, packed) {
   npm(starter, 'install', '--package-lock-only');
   const { packages } = JSON.parse(await readFile(join(starter, 'package-lock.json')));
   assert.equal(packages['node_modules/akidb-a'].integrity, packed.integrity);
-  npm(starter, 'ci');
-  const result = JSON.parse(execFileSync(process.execPath, ['chart-demo.mjs'], {
-    cwd: starter, env, encoding: 'utf8', timeout: 30_000,
-  }));
+  // npm can report success even when it skipped the native binding.
+  // Exercise both installs before the parent supplies its own DuckDB.
+  const options = { cwd: starter, env, encoding: 'utf8', timeout: 30_000 };
+  npm(starter, 'ci', '--omit=optional', '--include=prod');
+  const missing = spawnSync(process.execPath, ['chart-demo.mjs'], options);
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, '');
+  assert.match(missing.stderr, /DuckDB.*--include=optional/);
+  npm(starter, 'ci', '--include=optional');
+  const result = JSON.parse(execFileSync(process.execPath, ['chart-demo.mjs'], options));
   assert.deepEqual(result.total, { sales: '90.10', paid_orders: '3' });
   assert.equal(result.raw_query, 'rejected');
   const files = [...examples, 'README.md', 'LICENSE', 'package-lock.json', 'package.json', packed.filename];
@@ -124,6 +130,7 @@ try {
   for (const file of declarations) await copyFile(join(root, 'test', file), join(consumer, file));
   node(join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit', '--strict',
     '--target', 'es2022', '--module', 'nodenext', ...declarations);
+  const writeStarter = await verifyStarter(artifact, packed);
   await save(join(consumer, 'policy.json'), { ...policy, model: definition });
   await withFixture(loadEngine(), seed, async file => {
     const args = [bin, 'analyze', '--database', file, '--policy', 'policy.json'];
@@ -138,7 +145,7 @@ try {
     await save(join(scratch, 'package.json'), {
       name: 'qualification-host', private: true, devDependencies: metadata.devDependencies,
     });
-    npm(scratch, 'ci', '--include=dev');
+    npm(scratch, 'ci', '--include=dev', '--include=optional');
     // Windows may preserve an 8.3 TEMP prefix in the module resolver.
     // Compare both canonical paths so a different peer still fails.
     const expectedPeer = join(scratch, 'node_modules/@duckdb/node-api/package.json');
@@ -148,7 +155,6 @@ try {
     assert.equal(JSON.parse(cli.stdout).rows[0].sales, '3.00');
   });
 
-  const writeStarter = await verifyStarter(artifact, packed);
   const bom = JSON.parse(npm(root, 'sbom', '--package-lock-only', '--sbom-format=cyclonedx'));
   for (const component of bom.components) {
     assert.ok(component.licenses?.length);

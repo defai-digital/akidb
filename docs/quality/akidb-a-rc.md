@@ -84,6 +84,13 @@ inputs, independent of the tarball compression.
 | Installed file manifest (`content_sha256`) | `ec64f5ae8a011d7a060c572276013bc40d53f82a71479725d0b788e544695975` |
 | SDK files and source lock (`sdk_sha256`) | `bd819f8b7da2bc2d0fb107abd120cbdb8573f05ce83f5fa6e3f8f2bff3655861` |
 
+The [packaging check](../../products/akidb-a/scripts/verify-package.mjs)
+runs the starter in isolation before a parent project installs DuckDB.
+It first confirms that an omitted native binding produces installation
+guidance. It then reinstalls with optional packages enabled and checks the
+paid order total. See the [offline rehearsal](../development/akidb-a-charts.md#check-an-offline-installation)
+and [isolated qualification instructions](../development/akidb-a-soak.md#prepare-an-isolated-copy).
+
 The [example planner tests](../../products/akidb-a/test/chart-query.test.mjs)
 check an allowlist of named dimensions, metrics, comparisons and sort
 orders. The [DuckDB tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)

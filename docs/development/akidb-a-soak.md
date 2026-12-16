@@ -6,14 +6,37 @@ local Node SDK, read-only DuckDB route and private
 temporary synthetic data. It needs no credentials, remote services,
 AX BI installation or network access during execution.
 
-## Run a smoke check
+## Prepare an isolated copy
 
-Use a checkout with Node.js 24 or later and the locked development
-dependencies installed. Run from `products/akidb-a`.
+Keep development work separate from the files under measurement. From
+the repository root at the selected commit, record the full commit ID and
+create a new archive. The archive contains the source, lockfile, test
+fixtures, driver and verifier. The smaller chart starter omits these tools.
 
 ```sh
-node bench/soak.mjs --seconds 10 --progress
+git rev-parse HEAD
+git archive --format=zip --output=akidb-a-qualification.zip HEAD products/akidb-a docs/development/akidb-a-soak.md docs/product/akidb-a-prd.md docs/quality/akidb-a-rc.md
 ```
+
+Check the archive's SHA-256 on each machine against the original. Extract
+into a new directory outside other Node projects. In `products/akidb-a`
+run `npm ci --ignore-scripts --include=dev --include=optional` on each
+target with Node.js 24 or later. This step needs registry access or the
+correct cached packages for the host. Never copy an installed native
+binding between platforms.
+
+## Run a smoke check
+
+From `products/akidb-a`, confirm the driver and verifier can run before
+reserving a machine for a full day. Use a new filename for each run.
+On Windows use Command Prompt for these redirections.
+
+```sh
+node bench/soak.mjs --seconds 10 --progress > smoke.json
+node scripts/qualify-soak.mjs --inspect smoke.json
+```
+
+Compare `sdk_sha256` with the [candidate receipt](../quality/akidb-a-rc.md#installed-package-and-chart-scope).
 
 `--seconds` accepts an integer from 1 to 3600. Every such result is
 marked `mode: "smoke"` and `completed_24h: false`. A smoke run checks
@@ -131,7 +154,11 @@ For the duration check supply one full report per native target. The
 verifier checks case-sensitive file hashes, dependency versions, start and
 end times, elapsed durations, resource settings, numeric types, counters,
 whether the recorded wave gaps can cover the elapsed time, interruptions
-and repeated platform identities. It fails with a nonzero status on a
+and repeated platform identities. It checks CPU accounting and histogram
+order. The two authorized workspaces should each retain one cache entry.
+Replacing a policy revision does not require a capacity eviction in this
+workload. Aggregate queue time is bounded by three waiting callers during
+the active waves. The verifier fails with a nonzero status on a
 missing platform or a short run. Use UTF-8 JSON files. On Windows use
 `cmd.exe` for redirection to avoid PowerShell versions that write UTF-16.
 

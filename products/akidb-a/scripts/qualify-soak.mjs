@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHistogram } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import metadata from '../package.json' with { type: 'json' };
 
@@ -72,6 +73,7 @@ function inspect(path) {
   assert.ok(report.elapsed_monotonic_ms >= duration && report.elapsed_wall_ms >= duration);
   assert.ok(Math.abs(report.elapsed_monotonic_ms - report.elapsed_wall_ms) < 5000);
   assert.ok(positiveTime(report.max_wave_gap_ms) && report.max_wave_gap_ms < 30_000);
+  assert.ok(report.max_wave_gap_ms <= report.elapsed_monotonic_ms);
   assert.equal(report.probe_interval_ms, 60_000);
   assert.equal(report.wave_interval_ms, 100);
   const { waves, probes } = counts;
@@ -83,9 +85,12 @@ function inspect(path) {
   assert.ok(report.elapsed_monotonic_ms - waves * report.max_wave_gap_ms < 30_000);
   assert.equal(report.wave_ms.n, waves);
   const { p50, p95, max } = report.wave_ms;
-  // Histogram percentiles are rounded to bins and can exceed the raw maximum.
-  assert.ok(positiveTime(p50) && positiveTime(p95) && positiveTime(max) && p50 <= p95);
-  assert.ok(max <= report.max_wave_gap_ms + 1);
+  assert.ok(positiveTime(p50) && positiveTime(p95) && positiveTime(max) && p50 <= p95 && p95 <= max);
+  // All three values come from the same histogram. Round the raw gap
+  // with the driver's bins too, allowing 1 ms for clock resolution.
+  const bound = createHistogram();
+  bound.record(Math.ceil((report.max_wave_gap_ms + 1) * 1e6));
+  assert.ok(max <= bound.max / 1e6);
   assert.equal(counts.wave_grants, waves * 4);
   assert.equal(counts.wave_sql_reads, waves * 2 + probes * 2);
   assert.equal(counts.rebuild_comparisons, probes * 6);
@@ -101,12 +106,25 @@ function inspect(path) {
   assert.equal(runtime.completed, waves * 4);
   assert.equal(runtime.hits, 2 * (waves - probes));
   assert.equal(runtime.misses, 2 * probes);
+  // One small entry per workspace. A policy change replaces the old
+  // revision without evicting anything to make room.
+  assert.equal(runtime.cache_entries, 2);
+  assert.equal(runtime.evictions, 0);
   assert.equal(runtime.peak_active, 1);
   assert.equal(runtime.peak_queued, 3);
+  assert.ok(Number.isFinite(runtime.queue_wait_ms) && runtime.queue_wait_ms >= 0);
+  // The queue drains before each pacing delay and each refresh probe.
+  const busy = Math.min(report.elapsed_monotonic_ms, waves * max);
+  assert.ok(runtime.queue_wait_ms <= Math.ceil(busy * runtime.peak_queued));
   assert.equal(runtime.state, 'ready');
-  assert.ok(positiveInteger(runtime.cache_bytes) && runtime.cache_bytes <= report.capacity.cache_bytes);
+  // The runtime charges three SHA-256 hex strings plus the serialized rows per entry.
+  assert.ok(positiveInteger(runtime.cache_bytes) && runtime.cache_bytes >= runtime.cache_entries * (3 * 64 + 1));
+  assert.ok(runtime.cache_bytes <= report.capacity.cache_bytes);
   assert.ok(positiveInteger(report.peak_store_bytes) && report.peak_store_bytes <= 1024 * 1024);
   assert.ok(positiveInteger(report.peak_heap_bytes) && positiveInteger(report.peak_rss_kib));
+  for (const time of [report.cpu_us.user, report.cpu_us.system]) {
+    assert.ok(Number.isSafeInteger(time) && time >= 0);
+  }
   assert.deepEqual(report.observed_limits, {
     threads: '2', memory_limit: '128.0 MiB', temp_directory: '', max_temp_directory_size: '0 bytes',
     enable_external_access: 'false', autoload_known_extensions: 'false',

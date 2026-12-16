@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,9 +54,24 @@ async function demo() {
   }
 }
 
+function installationHint() {
+  // Probe only on failure. Do not print the child's paths or raw loader errors.
+  try {
+    createRequire(import.meta.url)('@duckdb/node-api');
+  } catch (error) {
+    const platform = `${process.platform}-${process.arch}`;
+    if (error.code === 'MODULE_NOT_FOUND') {
+      return `DuckDB dependencies are missing on ${platform}. ` +
+        'Run npm ci --ignore-scripts --include=optional with registry access or a populated cache, then npm test.';
+    }
+    return `DuckDB could not load on ${platform}. Check the native binary and Node.js architecture.`;
+  }
+  return 'Check the example files, Node.js 24+ and @duckdb/node-api@2.0.0-r.1.';
+}
+
 try {
   console.log(JSON.stringify(await demo(), null, 2));
 } catch {
-  console.error('Chart demo failed. Check the example files, Node.js 24+ and @duckdb/node-api@2.0.0-r.1.');
+  console.error('Chart demo failed. ' + installationHint());
   process.exitCode = 1;
 }

@@ -10,7 +10,7 @@ they are already cached. It needs no AX BI checkout or database service.
 From the extracted starter directory, run the following commands.
 
 ```sh
-npm ci --ignore-scripts
+npm ci --ignore-scripts --include=optional
 npm test
 ```
 
@@ -18,6 +18,15 @@ The demo checks **USD 90.10 from three paid orders**. Japan contributes
 60.00, Taiwan 30.00 and a missing country 0.10. The workspace and payment
 policy exclude a sale from a second workspace and a void order. The demo
 rejects raw SQL and removes its temporary data on exit.
+
+**Offline use.** npm treats the native DuckDB binary as optional. The
+install can succeed even if the binary is missing. Run `npm test` on
+the target OS and CPU before going offline. To rehearse reinstallation,
+extract a fresh copy on the same machine, run
+`npm ci --offline --ignore-scripts --include=optional` and repeat
+`npm test`. If a package is missing, restore registry access and repeat
+the first two commands. If the binary fails to load, check that it matches
+the OS and CPU used by Node.js. The installed demo can run without the npm cache.
 
 To keep a copy of the synthetic inputs, choose a new directory.
 

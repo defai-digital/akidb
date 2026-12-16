@@ -18,7 +18,7 @@ Extract the ZIP to a new directory. From the directory containing
 the npm registry or a populated cache for the native DuckDB package.
 
 ```sh
-npm ci --ignore-scripts
+npm ci --ignore-scripts --include=optional
 npm test
 ```
 
@@ -28,6 +28,27 @@ check its SHA-256 against `SHA256SUMS` and follow the
 [installation instructions](../../products/akidb-a/README.md#installation).
 Keep the application on its previous version if a checksum, installation
 or example check fails.
+
+### Check an offline installation
+
+The native binding for the target OS and CPU is an optional npm dependency.
+An incomplete cache can leave a successful install with a CLI that returns
+`ENGINE_UNAVAILABLE`. Always run `npm test` on the target machine. The
+starter checks real DuckDB reads, totals and a rejected query.
+
+For offline reinstallations, populate the cache on the target machine
+using the commands above. Extract a second copy into an empty directory
+outside any project with its own `node_modules`. Run the following commands.
+
+```sh
+npm ci --offline --ignore-scripts --include=optional
+npm test
+```
+
+For missing dependencies, restore registry access and repeat the online
+installation. If the binary is present but fails to load, check that its
+platform and CPU match the running Node.js process. Once installed, the
+example can run without the registry or the npm cache.
 
 ## Run it in the checkout
 
@@ -66,7 +87,7 @@ development dependency inventory.
 ```sh
 npm run test:pack -- --output /path/to/new-output
 cd /path/to/new-output/starter
-npm ci --ignore-scripts
+npm ci --ignore-scripts --include=optional
 npm test
 ```
 
