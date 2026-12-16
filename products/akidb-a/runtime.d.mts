@@ -38,6 +38,9 @@ export interface AnalyticsHealth {
   readonly hits: number;
   readonly misses: number;
   readonly evictions: number;
+  /** Snapshot parts validated, and parts accepted from an earlier validation. */
+  readonly checks: number;
+  readonly checks_reused: number;
   readonly cache_entries: number;
   readonly cache_bytes: number;
 }

@@ -2,13 +2,13 @@
 
 import { check } from './contract.mjs';
 import { catalogPlan, validLiteral } from './catalog.mjs';
-import { catalogQuery } from './catalog-query.mjs';
+import { catalogQuery, validateIntegrity } from './catalog-query.mjs';
 import { executePlan } from './execution.mjs';
+import { compiledMetric, evaluate, isCounter, leafType } from './metrics.mjs';
+import { chooseRollup } from './rollup.mjs';
 
 const valid = condition => check(condition, 'INVALID_RESULT');
 const isCount = value => typeof value === 'bigint' && value >= 0n;
-const isRatio = m => m.aggregation === 'ratio_of_sums' || m.aggregation === 'avg';
-const isCounter = m => m.aggregation === 'count' || m.aggregation === 'count_distinct';
 
 // DuckDB renders DECIMAL(p,p) as .5000 or -.5000. Restore the leading
 // zero only for that exact result type. Do not rewrite text or caller input.
@@ -31,33 +31,26 @@ function validateRows(raw, limit) {
   const count = raw[0]?.output_rows;
   valid(isCount(count));
   for (const row of raw) {
-    valid(row && row.output_rows === count &&
-      [row.valid_source, row.valid_grain, row.valid_relationships].every(v => typeof v === 'boolean'));
-    check(row.valid_source, 'INVALID_SOURCE');
-    check(row.valid_grain, 'INVALID_GRAIN');
-    check(row.valid_relationships, 'INVALID_RELATIONSHIP');
+    valid(row?.output_rows === count);
+    validateIntegrity(row);
   }
   check(count <= BigInt(limit), 'LIMIT_EXCEEDED');
   valid(raw.length === (Number(count) || 1));
   return count === 0n ? [] : raw;
 }
 
-function metricColumn(model, key) {
-  const metric = model.metrics[key];
-  const { aggregation, version, unit } = metric;
-  const column = { name: key, version, aggregation, unit, nullable: !isCounter(metric) };
-  if (isCounter(metric)) return { ...column, type: 'BIGINT' };
-  if (isRatio(metric)) return { ...column, type: 'DECIMAL', scale: 8, rounding: 'half_even' };
-  let { type } = model.columns[metric.column];
-  if (aggregation === 'sum') {
-    type = type.startsWith('DECIMAL') ? type.replace(/^DECIMAL\(\d+/, 'DECIMAL(38') : 'HUGEINT';
-  }
-  return { ...column, type };
+function metricColumn(model, name) {
+  const { aggregation, version, unit } = model.metrics[name];
+  const { fraction, counter, shifted, leaves } = compiledMetric(model, name);
+  // A prior bucket such as 29 February may not exist, even for a count.
+  const column = { name, version, aggregation, unit, nullable: !counter || shifted };
+  if (fraction) return { ...column, type: 'DECIMAL', scale: 8, rounding: 'half_even' };
+  return { ...column, type: leafType(model, leaves[0]) };
 }
 
 // Decimal division in DuckDB produces a floating-point value. Read the two
 // exact aggregates instead. Rank fractions before rounding ties to even.
-function fraction(text) {
+function pair(text) {
   valid(typeof text === 'string' && /^-?(0|[1-9]\d{0,38})(?:\.\d{1,38})?$/.test(text));
   const [integer, digits = ''] = text.split('.');
   return [BigInt(integer + digits), 10n ** BigInt(digits.length)];
@@ -72,25 +65,27 @@ function decimal8([n, d]) {
   return (n < 0n && units ? '-' : '') + digits.slice(0, -8) + '.' + digits.slice(-8);
 }
 
-function measure(model, column, row, index) {
-  const metric = model.metrics[column.name];
-  const type = isRatio(column) ? model.columns[metric.numerator ?? metric.column].type : column.type;
-  const value = decimalResult(row[`m${index}_0`], type);
-  valid(column.nullable || value !== null);
-  const a = value === null ? null : fraction(value);
-  if (!isRatio(column)) {
-    if (isCounter(column)) valid(a[0] >= 0n && a[1] === 1n && a[0] <= 9223372036854775807n);
-    else if (value !== null && column.type !== 'HUGEINT') valid(validLiteral(column.type, value));
-    else if (a) valid(a[1] === 1n && BigInt.asIntN(128, a[0]) === a[0]);
-    return { value, rank: a };
+function aggregate(model, leaf, text) {
+  const type = leafType(model, leaf);
+  const value = decimalResult(text, type);
+  if (value === null) {
+    valid(!isCounter(leaf.fn) || leaf.frame.offset);
+    return { value, rank: null };
   }
-  const divisor = decimalResult(row[`m${index}_1`], model.columns[metric.denominator]?.type);
-  const b = divisor === null ? null : fraction(divisor);
-  if (column.aggregation === 'avg') valid(b && b[1] === 1n && b[0] >= 0n && (b[0] === 0n) === !a);
-  if (!a || !b || !b[0]) return { value: null, rank: null };
-  const sign = b[0] < 0n ? -1n : 1n;
-  const rank = [sign * a[0] * b[1], sign * a[1] * b[0]];
-  return { value: decimal8(rank), rank };
+  const rank = pair(value);
+  if (isCounter(leaf.fn)) valid(rank[0] >= 0n && rank[1] === 1n && rank[0] <= 9223372036854775807n);
+  else if (type === 'HUGEINT') valid(rank[1] === 1n && BigInt.asIntN(128, rank[0]) === rank[0]);
+  else valid(validLiteral(type, value));
+  return { value, rank };
+}
+
+function measure(model, column, row, index) {
+  const { node, leaves, fraction } = compiledMetric(model, column.name);
+  const values = leaves.map((leaf, j) => aggregate(model, leaf, row[`m${index}_${j}`]));
+  if (!fraction) return values[0];
+  if (column.aggregation === 'avg') valid((values[1].rank[0] === 0n) === (values[0].rank === null));
+  const rank = evaluate(node, values.map(v => v.rank));
+  return { value: rank && decimal8(rank), rank };
 }
 
 // The owner orders the rows by typed, binary dimension keys. Stable sort
@@ -144,7 +139,7 @@ function analyzeResult(model, plan, access, raw) {
   const rows = answers.slice(0, plan.top_k?.limit ?? answers.length).map(item => item.row);
   const levels = totals ? [{ name: 'grouping_id', type: 'BIGINT', nullable: false }] : [];
   return { schema: [...dimensions, ...levels, ...metrics], rows, method: 'exact_aggregation',
-    groups_evaluated: groups.length, warnings: rows.length ? [] : ['EMPTY_POPULATION'] };
+    groups_evaluated: groups.length, warnings: [...access.warnings, ...(rows.length ? [] : ['EMPTY_POPULATION'])] };
 }
 
 function profileResult(model, plan, raw) {
@@ -181,15 +176,45 @@ function profileResult(model, plan, raw) {
       distinct: String(distinct), range, quantiles } };
 }
 
+// Facts stay authoritative. A missing or damaged rollup costs time only.
+const recoverable = ['EXECUTION_FAILED', 'INVALID_SOURCE', 'INVALID_RESULT'];
+
+async function readRollup(model, plan, access, read) {
+  const { source, rollup, version, reason } = access.rollup;
+  if (!source) return { reason };
+  try {
+    const raw = await read(catalogQuery(model, plan, access, { rollup: source }));
+    return { ...analyzeResult(model, plan, access, raw), acceleration: { rollup, version } };
+  } catch (error) {
+    if (!recoverable.includes(error?.code)) throw error;
+    return { reason: 'UNAVAILABLE' };
+  }
+}
+
+async function readFacts(model, plan, access, read) {
+  const { checks } = access;
+  const query = catalogQuery(model, plan, access, checks);
+  if (checks?.verified.size) query.meaning = catalogQuery(model, plan, access).sql;
+  const raw = await read(query);
+  const result = plan.field ? profileResult(model, plan, raw) : analyzeResult(model, plan, access, raw);
+  checks?.pass();
+  return result;
+}
+
 async function run(model, request, host, profile) {
   const start = performance.now();
   const { plan, publicPlan, authorize } = catalogPlan(model, request, profile);
   return executePlan({
     start, plan, publicPlan, host, operation: profile ? 'profile' : 'analyze', catalog: model,
-    authorize,
+    authorize(_, grant) {
+      const access = authorize(_, grant);
+      return profile ? access : { ...access, rollup: chooseRollup(model, plan, access, grant) };
+    },
     async compute(access, read) {
-      const raw = await read(catalogQuery(model, plan, access));
-      return profile ? profileResult(model, plan, raw) : analyzeResult(model, plan, access, raw);
+      if (!access.rollup) return readFacts(model, plan, access, read);
+      const { reason, ...answer } = await readRollup(model, plan, access, read);
+      if (!reason) return answer;
+      return { ...await readFacts(model, plan, access, read), acceleration: { rollup: null, reason } };
     },
   });
 }

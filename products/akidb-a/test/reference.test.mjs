@@ -5,9 +5,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { agentRuns, analyze, analyzeRuns, profileDataset, profileRuns, registerDataset } from 'akidb-a';
+import { agentRuns, analyze, analyzeRuns, buildRollup, profileDataset, profileRuns, registerDataset } from 'akidb-a';
 import { definition, permit, tables } from './support/catalog.mjs';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, withDirect, withFixture, withOwner, withWriter } from './support/duckdb.mjs';
 import { host, request, seed, snapshot, table } from './support/runs.mjs';
 
 const compareOwner = Boolean(process.env.AX_BI_ROOT);
@@ -93,6 +93,20 @@ test('run metrics and profiles match an independent Python reference on shuffled
   });
 });
 
+// Load generated catalog rows through typed parameters.
+const catalogRows = (accounts, orders) => async connection => {
+  (await connection.run(tables)).closeSync();
+  const tuples = accounts.map(() => '(?, ?, ?)').join(', ');
+  (await connection.run('INSERT INTO accounts VALUES ' + tuples, accounts.flat())).closeSync();
+  for (let start = 0; start < orders.length; start += 50) {
+    const batch = orders.slice(start, start + 50);
+    const sql = batch.map(() => '(?, ?::BIGINT, ?, ?::TIMESTAMP, ?::DECIMAL(24,2), ?::BIGINT, ?, ?)').join(', ');
+    const bindings = batch.flatMap(([workspace, id, account, at, price, quantity, status, visible]) =>
+      [workspace, BigInt(id), account, at, price, quantity === null ? null : BigInt(quantity), status, visible]);
+    (await connection.run('INSERT INTO orders VALUES ' + sql, bindings)).closeSync();
+  }
+};
+
 test('seeded catalog matches independent Decimal aggregates, exact top K and typed profiles', async t => {
   const script = fileURLToPath(new URL('./support/catalog-reference.py', import.meta.url));
   const python = process.platform === 'win32' ? 'python' : 'python3';
@@ -110,19 +124,7 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
         numerator: 'quantity', denominator: 'amount' },
     },
   });
-  async function initialize(connection) {
-    (await connection.run(tables)).closeSync();
-    const tuples = accounts.map(() => '(?, ?, ?)').join(', ');
-    (await connection.run('INSERT INTO accounts VALUES ' + tuples, accounts.flat())).closeSync();
-    for (let start = 0; start < orders.length; start += 50) {
-      const batch = orders.slice(start, start + 50);
-      const sql = batch.map(() => '(?, ?::BIGINT, ?, ?::TIMESTAMP, ?::DECIMAL(24,2), ?::BIGINT, ?, ?)').join(', ');
-      const bindings = batch.flatMap(([workspace, id, account, at, price, quantity, status, visible]) =>
-        [workspace, BigInt(id), account, at, price, quantity === null ? null : BigInt(quantity), status, visible]);
-      (await connection.run('INSERT INTO orders VALUES ' + sql, bindings)).closeSync();
-    }
-  }
-  await withFixture(engine, initialize, async file => {
+  await withFixture(engine, catalogRows(accounts, orders), async file => {
     for (const open of routes) await open(engine, file, async read => {
       let evaluated = 0;
       let returned = 0;
@@ -152,6 +154,50 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
       }
       t.diagnostic(`${open.name} catalog seed ${seed} verified ${cases.length} plans (${evaluated} evaluated, ` +
         `${returned} returned) and ${profiles.length} profiles (${frequencies} frequencies)`);
+    });
+  });
+});
+
+test('composite and windowed metrics match an independent exact reference, from facts and from rollups', async t => {
+  const script = fileURLToPath(new URL('./support/metrics-reference.py', import.meta.url));
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  const { seed, accounts, orders, metrics, dimensions, cases } = JSON.parse(execFileSync(python, ['-B', script], {
+    encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+  }));
+  assert.equal(cases.length, 222);
+  const stored = Object.keys(definition.metrics).filter(name => name !== 'clients');
+  const model = registerDataset({
+    ...definition, metrics: { ...definition.metrics, ...metrics }, dimensions: { ...definition.dimensions, ...dimensions },
+    rollups: { daily: { version: 1, dimensions: ['region', 'account', 'status', 'day'],
+      metrics: [...stored, 'paid_ratio', 'paid_per_order', 'paid_to_sales'] } },
+  });
+  const granted = { dataset: model, metrics: Object.keys(model.metrics), dimensions: Object.keys(model.dimensions) };
+  const reuse = { principal_id: 'p', policy_version: '1', source_version: '1', data_revision: '1' };
+  await withFixture(engine, catalogRows(accounts, orders), async file => {
+    const rollups = await withWriter(engine, file, async ({ transaction }) => {
+      const receipts = {};
+      for (const workspace_id of new Set(cases.map(check => check.workspace))) {
+        receipts[workspace_id] = [await buildRollup(model, { rollup: 'daily', budget: { max_rows: 1000, timeout_ms: 5000 } },
+          permit(async () => [], { ...granted, workspace_id, reuse, transaction }))];
+      }
+      return receipts;
+    });
+    for (const open of routes) await open(engine, file, async read => {
+      let returned = 0;
+      let accelerated = 0;
+      for (const [i, { workspace, plan, expected }] of cases.entries()) {
+        const input = { dataset: model.dataset, version: model.version, mode: 'exact', ...plan,
+          budget: { timeout_ms: 5000, max_rows: 1000 } };
+        const label = `${open.name}, seed ${seed}, workspace ${workspace}, case ${i}`;
+        for (const overrides of [{}, { reuse, rollups: rollups[workspace] }]) {
+          const result = await analyze(model, input, permit(read, { ...granted, workspace_id: workspace, ...overrides }));
+          assert.deepEqual(result.rows, expected, label);
+          accelerated += result.acceleration?.rollup === 'daily';
+        }
+        returned += expected.length;
+      }
+      assert.ok(accelerated > 30);
+      t.diagnostic(`${open.name} verified ${cases.length} plans (${returned} rows), ${accelerated} of them also from a rollup`);
     });
   });
 });

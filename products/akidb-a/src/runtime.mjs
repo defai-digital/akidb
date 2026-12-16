@@ -15,7 +15,7 @@ export function runManaged(host, signal, execute) {
 
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 const reuseFields = ['principal_id', 'policy_version', 'source_version', 'data_revision'];
-const cacheFormat = 2;
+const cacheFormat = 3;
 
 function dataField(object, key) {
   const field = Object.getOwnPropertyDescriptor(object, key);
@@ -40,7 +40,7 @@ function canonical(value) {
   return [type, Object.is(value, -0) ? '-0' : String(value)];
 }
 
-function digest(value) {
+export function digest(value) {
   try {
     return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
   } catch {
@@ -48,10 +48,61 @@ function digest(value) {
   }
 }
 
+const models = new WeakMap();
+export function modelDigest(model) {
+  if (!models.has(model)) models.set(model, digest(model));
+  return models.get(model);
+}
+
+// Remember which parts of an identified snapshot passed validation. Keep only
+// the newest version of each scope. An older request still running after a
+// change, eviction or clear validates for itself and leaves no record.
+function checkStore(stats) {
+  const limit = 256;
+  const scopes = new Map();
+  let retired = 0;
+  function retire(key) {
+    retired = Math.max(retired, scopes.get(key).ticket);
+    scopes.delete(key);
+  }
+  return {
+    clear(ticket) {
+      scopes.clear();
+      retired = Math.max(retired, ticket);
+    },
+    open(access, catalog, { principal_id, policy_version, source_version, data_revision }, ticket) {
+      const { source, workspace, constraints, parts } = access;
+      const scope = digest([workspace, source.dataset, principal_id, policy_version, constraints]);
+      const version = digest([modelDigest(catalog), source.snapshot_id, source_version, data_revision]);
+      let entry = scopes.get(scope);
+      if (entry?.version !== version) {
+        if (ticket <= (entry?.ticket ?? retired)) return;
+        entry = { version, ticket, parts: new Set() };
+      }
+      entry.ticket = Math.max(entry.ticket, ticket);
+      scopes.delete(scope);
+      scopes.set(scope, entry);
+      if (scopes.size > limit) retire(scopes.keys().next().value);
+      const verified = new Set(parts.filter(part => entry.parts.has(part)));
+      const passed = new Set();
+      return {
+        verified,
+        pass() { for (const part of parts) if (!verified.has(part)) passed.add(part); },
+        publish() {
+          stats.checks += passed.size;
+          stats.checks_reused += verified.size;
+          if (scopes.get(scope) === entry) for (const part of passed) entry.parts.add(part);
+        },
+      };
+    },
+  };
+}
+
 // LRU over serialized rows. Retain a revision only while at least one
 // entry or request refers to it. An older in-flight read cannot repopulate
 // the cache after the host changes a correction or authorization version.
 function cacheStore(budget, stats) {
+  const checks = checkStore(stats);
   const entries = new Map();
   const revisions = new Map();
   let generation = 0;
@@ -88,6 +139,7 @@ function cacheStore(budget, stats) {
   }
   function clear() {
     generation++;
+    checks.clear(admission);
     revisions.clear();
     entries.clear();
     stats.cache_bytes = 0;
@@ -99,6 +151,7 @@ function cacheStore(budget, stats) {
     let size = 0;
     let status = 'disabled';
     let rev;
+    let snapshot;
     const current = () => rev && revisions.get(rev.scope) === rev;
     function prepare(access, plan, grant, operation, catalog) {
       if (!('reuse' in grant)) return;
@@ -110,21 +163,28 @@ function cacheStore(budget, stats) {
       } catch {
         throw new AnalysisError('ACCESS_DENIED');
       }
-      if (!budget || start !== generation) return;
+      if (start !== generation) return;
+      if (access.parts) {
+        snapshot = checks.open(access, catalog, scope, ticket);
+        access.checks = snapshot;
+      }
+      if (!budget) return;
       check(identifier(access.workspace) && access.source?.complete === true &&
         identifier(access.source.snapshot_id), 'INCOMPLETE_SOURCE');
       const { principal_id, policy_version, source_version, data_revision } = scope;
       const authorization = Object.fromEntries(Object.getOwnPropertyNames(grant)
         .filter(k => k !== 'read' && k !== 'reuse').map(k => [k, dataField(grant, k)]));
-      const identity = digest([cacheFormat, operation, plan, catalog, access.source, access.workspace,
-        access.cutoff, authorization, scope]);
+      const identity = digest([cacheFormat, operation, plan, catalog && modelDigest(catalog), access.source,
+        access.workspace, access.cutoff, authorization, scope]);
       rev = acquire(digest([access.workspace, access.source.dataset, principal_id]),
         digest([policy_version, source_version, data_revision]), ticket);
       if (!rev) return;
       const original = access.read;
-      access.read = async (sql, bindings, abort) => {
+      // The text varies with the checks already passed. Its meaning does not.
+      access.reused = true;
+      access.read = async (sql, bindings, abort, meaning = sql) => {
         abort.throwIfAborted();
-        const key = digest([identity, sql, bindings]);
+        const key = digest([identity, meaning, bindings]);
         const cached = current() && entries.get(key);
         if (cached) {
           entries.delete(key);
@@ -153,6 +213,7 @@ function cacheStore(budget, stats) {
       prepare,
       publish() {
         signal.throwIfAborted();
+        snapshot?.publish();
         if (!current()) return;
         for (const [key, entry] of pending) {
           if (entries.has(key)) remove(key);
@@ -184,7 +245,7 @@ export function createAnalyticsRuntime(options = {}) {
   const stats = {
     active: 0, completed: 0, failed: 0, refused: 0, cancelled: 0, timed_out: 0,
     hits: 0, misses: 0, evictions: 0, cache_bytes: 0, queue_wait_ms: 0,
-    peak_active: 0, peak_queued: 0,
+    peak_active: 0, peak_queued: 0, checks: 0, checks_reused: 0,
   };
   const cache = cacheStore(cache_bytes, stats);
   let state = 'ready';

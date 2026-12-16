@@ -128,7 +128,7 @@ snapshot IDs. Never use credentials as metadata.
   additionally requires unique non-null keys on the fact side. The planner
   joins only used relationships and rejects fan-out before returning rows.
   It never infers join paths from column names.
-- Declare at most eight relationships, 32 dimensions and 32 metrics.
+- Declare at most eight relationships, 32 dimensions and 64 metrics.
   Every metric includes a unit. Registered expressions are data, with no
   raw SQL, custom functions or file readers. A metric may include one fixed
   predicate on a fact column.

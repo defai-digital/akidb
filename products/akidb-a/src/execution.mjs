@@ -38,11 +38,11 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
     active();
     const access = authorize(plan, grant);
     runtime?.prepare(access, plan, grant, operation, catalog);
-    async function read({ sql, bindings }) {
+    async function read({ sql, bindings, meaning }) {
       active();
       let raw;
       try {
-        raw = await access.read(sql, bindings, signal);
+        raw = await access.read(sql, bindings, signal, ...(access.reused ? [meaning] : []));
       } catch (error) {
         active();
         if (error?.code === 'DEADLINE') throw new AnalysisError('TIMEOUT');
@@ -54,7 +54,7 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
       active();
       return raw;
     }
-    const payload = await compute(access, read);
+    const payload = await compute(access, read, signal);
     const result = {
       query_id: randomUUID(), plan: publicPlan, source: access.source,
       exact: true, cache: runtime?.cache ?? 'disabled', evidence: [], ...payload,

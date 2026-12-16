@@ -3,6 +3,7 @@
 export { createAnalyticsRuntime } from './src/runtime.mjs';
 export { registerDataset } from './src/catalog.mjs';
 export { analyze, profileDataset } from './src/analysis.mjs';
+export { buildRollup } from './src/rollup.mjs';
 export { verifyRunEvidence } from './src/evidence.mjs';
 export { comparePeriods, detectAnomalies, explainChange, correlate, compareGroups } from './src/statistics.mjs';
 export { openRunMaterialization } from './src/refresh.mjs';
