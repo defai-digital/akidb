@@ -103,8 +103,8 @@ language binding costs.
 ## 6. Functional requirements
 
 P0 covers the core beta. P1 covers the release candidate. P2 work has
-separate evaluation criteria and does not block 1.0. A19–A23 are proposed
-for 1.1 and do not change the 1.0 candidate.
+separate evaluation criteria and does not block 1.0. A19–A23 belong to 1.1
+and do not change the 1.0 candidate.
 
 | ID | Priority | Requirement and acceptance test |
 | --- | --- | --- |
@@ -129,10 +129,11 @@ for 1.1 and do not change the 1.0 candidate.
 
 ### Release 1.1 requirements
 
-**Proposed. None of A19–A23 is implemented.** Start after 1.0 so that the
-[24-hour runs](../development/akidb-a-soak.md) keep a frozen SDK. Deliver in
-the order A20, A19, A22, A21, A23. Each item can ship alone. Existing SDK
-calls, models and results must keep working when a feature is unused.
+**Implemented on a development branch, not released.** Keep the branch apart
+from the 1.0 candidate so that the [24-hour runs](../development/akidb-a-soak.md)
+use a frozen SDK. Existing SDK calls, models and results must keep working
+when a feature is unused. The [status table](#release-11-status) lists the
+tests that are still open.
 
 | ID | Requirement | Depends on |
 | --- | --- | --- |
@@ -140,7 +141,7 @@ calls, models and results must keep working when a feature is unused.
 | A20 | Validate an identified snapshot once and reuse the successful check. | – |
 | A21 | Answer compatible queries from declared pre-aggregations. | A20 |
 | A22 | Define filtered ratios, derived, cumulative and prior-period metrics. | – |
-| A23 | Convert external semantic definitions into a model for review. | A22, a stable interchange release |
+| A23 | Convert external semantic definitions into a model for review. | A22 |
 
 #### A19 · MCP server
 
@@ -168,7 +169,8 @@ usable without the MCP server or any dependency it needs.
 Keep successful schema, nullability, grain and relationship checks in the
 [runtime](../development/akidb-a-runtime.md). Require the host's existing
 `reuse` grant. Identify a check by the registered model, workspace, row
-constraints, relationship, snapshot ID, `source_version` and `data_revision`.
+constraints, relationship, snapshot ID, `source_version`, `data_revision`,
+`principal_id` and `policy_version`.
 Row constraints belong in the identity because a key can be unique within
 one caller's rows and repeated outside them. Without a runtime or a `reuse`
 grant, validate on every query as today.
@@ -184,19 +186,14 @@ grant, validate on every query as today.
 | Authorization | `authorize` runs on every request, including those that reuse a check. |
 | Performance | Meet the [1.1 target](#10-proposed-qualification-and-performance-targets) with a checked-in benchmark. |
 
-An exploratory run on 16 December 2026 used one synthetic grouped sum on an
-Apple Silicon Mac with two threads. At one million rows, p50 was 37.6 ms as
-shipped, 9.7 ms without the grain check and 4.8 ms for equivalent SQL. At
-five million rows the figures were 202 ms, 37.8 ms and 22.1 ms. These are
-20 warm samples per case from a script outside the repository. Use them to
-prioritize the work. They are not qualification evidence.
-
 #### A21 · Pre-aggregations
 
 Let a model declare rollups by metric, dimension and time bucket. The host
 decides when to build and refresh them. AkiDB-A selects one only when it can
 prove the same answer, and otherwise reads the facts. Store sum and count for
 an average, and both sums for a ratio. Publish completed builds atomically.
+Each rollup belongs to one exact scope. The host stores the build receipt and
+supplies it with the grant. Row and time budgets limit a build.
 
 | Test | Pass condition |
 | --- | --- |
@@ -222,7 +219,7 @@ Conversion metrics need a separate proposal.
 | Filtered ratio | The numerator and denominator can each be a count or sum with its own filter. Three paid orders out of four return `"0.75000000"` without a precomputed flag column. |
 | Derived metric | Support addition, subtraction, multiplication and division over metrics in one dataset. A total cost of 12.00 over eight successful runs returns `"1.50000000"`. Subtotals use the underlying totals and never average the group results. |
 | Invalid definitions | Reject cycles, unknown metrics, incompatible units in addition or subtraction, and any definition that exceeds fixed depth and size limits. |
-| Versions | The result lists the version of every contributing metric. Changing an input metric requires a new version of each metric derived from it. |
+| Versions | The result lists the version of every contributing metric the caller may see, and warns when others contributed. Changing an input metric requires a new version of each metric derived from it. |
 | Permissions | A derived metric requires its own grant. `explain_metric` omits input metrics the caller cannot see. |
 | Cumulative | Support month, quarter and year to date and trailing windows. Empty buckets stay in the series. Rolling ratios pool their components. Distinct counts are recomputed from the facts. |
 | Prior period | Compare whole calendar buckets, including leap years and months of different lengths. A missing or zero baseline returns `null`. A period outside the snapshot's coverage carries a warning. |
@@ -236,10 +233,12 @@ describe that work.
 
 Add an offline command that converts a supported definition file into a draft
 AkiDB-A model and a report. The operator reviews and registers the draft.
-Begin when [Apache Ossie](https://github.com/open-semantic-interchange/OSI/blob/main/core-spec/spec.md),
-formerly Open Semantic Interchange, publishes a stable specification. Its
-schema was a 0.3.0 development draft on 16 December 2026. Evaluate dbt
-semantic definitions as the second format.
+Accept dbt's `semantic_manifest.json` at interface versions 0.9 and 0.214, and
+[Apache Ossie](https://github.com/open-semantic-interchange/OSI/blob/main/core-spec/spec.md),
+formerly Open Semantic Interchange, at the released versions 0.1.0 and 0.1.1.
+Exclude its 0.3.0 development draft. Recommend the dbt manifest over the OSI
+file that dbt writes, because that file [loses the meaning](../development/akidb-a-import.md)
+of cumulative and offset metrics.
 
 | Test | Pass condition |
 | --- | --- |
@@ -253,6 +252,20 @@ semantic definitions as the second format.
 
 Exclude MetricFlow and Cube as runtime dependencies. MetricFlow requires a
 dbt project and Python. Cube adds a service to an embedded library.
+
+#### Release 1.1 status
+
+As of 16 December 2026, on macOS ARM64 only.
+
+| ID | Guide | Open |
+| --- | --- | --- |
+| A19 | [MCP server](../development/akidb-a-mcp.md) | The agent benefit comparison has not been run. |
+| A20 | [Reused checks](../development/akidb-a-runtime.md#reuse-snapshot-checks-11) | None on this platform. The [benchmark](../quality/akidb-a-acceleration.md) meets the target. |
+| A21 | [Rollups](../development/akidb-a-rollups.md) | The [performance target](../quality/akidb-a-acceleration.md) was missed: 29% to 57% instead of 10%. |
+| A22 | [Metric types](../development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | None on this platform. |
+| A23 | [Import](../development/akidb-a-import.md) | None on this platform. |
+
+Ubuntu, Windows and the 24-hour run on a 1.1 candidate remain open for all five.
 
 ## 7. Metric and source semantics
 
@@ -310,8 +323,8 @@ The [Node.js API](../../products/akidb-a/index.d.mts) retains
 `profileRuns`, `registerDataset`, `analyze` and `profileDataset`.
 See the [package exports](../../products/akidb-a/README.md#run-a-local-analysis)
 for evidence, statistics and operational methods. The tool names below
-remain proposals for application adapters. [A19](#a19--mcp-server) selects
-the read-only subset for the MCP server. Dataset registration and metric
+remain proposals for application adapters. The [MCP server](#a19--mcp-server)
+exposes its own read-only set. Dataset registration and metric
 definition stay with the host.
 
 | Purpose | Candidate operations |
@@ -413,7 +426,7 @@ Require native Windows x64 qualification before claiming stable coverage.
 | M1 · Core beta | A01–A08 pass. Start with one versioned metric and one reversible shadow chart. Complete policy, numerical, source and platform tests before beta. |
 | M2 · Release candidate | A09–A15 pass. Verify refresh and invalidation, diagnostics and statistics. Freeze the public API and publish operations guidance. |
 | M3 · Stable 1.0 | Verify the independent SDK, platform matrix, 24-hour runs, recovery, AX BI integration and upgrade policy. Resolve severe defects. |
-| 1.1 · Adoption | Each shipped item among A19–A23 passes its tests on the claimed platforms. Update [ADR-0002](../adr/0002-agentic-analytics.md) for reused checks and rollups before implementing them. Repeat the 24-hour run on the 1.1 candidate. |
+| 1.1 · Adoption | Each shipped item among A19–A23 passes its tests on the claimed platforms. Keep [ADR-0002](../adr/0002-agentic-analytics.md) current for reused checks and rollups. Repeat the 24-hour run on the 1.1 candidate. |
 | M4 · Advanced | Evaluate A16–A18 separately, with independent accuracy and performance evidence. |
 
 ## 12. Success measures

@@ -32,6 +32,7 @@
     "example": "node examples/agent-runs.mjs",
     "example:platform": "node examples/platform.mjs",
     "bench": "node bench/counts.mjs",
+    "bench:acceleration": "node bench/acceleration.mjs",
     "bench:dashboard": "node bench/dashboard.mjs",
     "bench:load": "node bench/load.mjs",
     "bench:overhead": "node bench/overhead.mjs",

@@ -114,6 +114,24 @@ counts and the current source manifest together. Its creation protocol
 requires local hard links. Applications with other storage capabilities
 can use the full-snapshot route.
 
+### Reused checks and rollups (1.1)
+
+Two further kinds of reuse follow the same rules. Both need an explicit
+`reuse` grant, and `authorize` still runs on every request.
+
+- A [successful snapshot check](../development/akidb-a-runtime.md#reuse-snapshot-checks-11)
+  may be reused for the same model, workspace, row constraints, principal,
+  policy version, snapshot, source version and data revision. Row constraints
+  belong in the identity because uniqueness depends on the rows examined.
+  The runtime stores only that the check passed.
+- A [rollup](../development/akidb-a-rollups.md) is a disposable table in the
+  host's database, named by the same identity. The host builds it in one
+  transaction and keeps the receipt. The planner uses it only when it can
+  prove the same answer, and otherwise reads the facts.
+
+Both depend on the host to advance the data revision on every change. A host
+that cannot promise this omits `reuse` and validates on every query.
+
 ## Adoption and alternatives
 
 Keep the existing AX BI route authoritative during shadow comparisons.
