@@ -61,6 +61,11 @@ on the claimed platforms. Hosts supply source adapters and identity.
 Automatic cross-engine synchronization and a managed service remain
 outside the embedded candidate.
 
+Four gaps limit adoption after 1.0. Agents have no ready-made tool server.
+Every registered query validates the full authorized snapshot again. Result
+reuse requires an identical query. A ratio applies one filter to both of its
+components. [A19–A23](#release-11-requirements) propose how to close them.
+
 ## 3. Users and first decisions
 
 | Consumer | Decision the product should support |
@@ -98,7 +103,8 @@ language binding costs.
 ## 6. Functional requirements
 
 P0 covers the core beta. P1 covers the release candidate. P2 work has
-separate evaluation criteria and does not block 1.0.
+separate evaluation criteria and does not block 1.0. A19–A23 are proposed
+for 1.1 and do not change the 1.0 candidate.
 
 | ID | Priority | Requirement and acceptance test |
 | --- | --- | --- |
@@ -120,6 +126,133 @@ separate evaluation criteria and does not block 1.0.
 | A16 | P2 | Compare forecasts with naive and seasonal baselines using rolling backtests, prediction intervals and leakage checks. |
 | A17 | P2 | Accept explicit error and time budgets. Evaluate native approximations first. Fall back to exact evaluation or decline when accuracy cannot be established. |
 | A18 | P2 | Isolate causal analysis and feature engineering behind opt-in contracts. Require identification assumptions, study design and checks against data leakage. |
+
+### Release 1.1 requirements
+
+**Proposed. None of A19–A23 is implemented.** Start after 1.0 so that the
+[24-hour runs](../development/akidb-a-soak.md) keep a frozen SDK. Deliver in
+the order A20, A19, A22, A21, A23. Each item can ship alone. Existing SDK
+calls, models and results must keep working when a feature is unused.
+
+| ID | Requirement | Depends on |
+| --- | --- | --- |
+| A19 | Serve governed metrics to agents through an optional local MCP server. | – |
+| A20 | Validate an identified snapshot once and reuse the successful check. | – |
+| A21 | Answer compatible queries from declared pre-aggregations. | A20 |
+| A22 | Define filtered ratios, derived, cumulative and prior-period metrics. | – |
+| A23 | Convert external semantic definitions into a model for review. | A22, a stable interchange release |
+
+#### A19 · MCP server
+
+Add `akidb-a mcp --database FILE --policy FILE` over stdio. The operator
+chooses both files, as for the [existing CLI](../development/akidb-a-catalog.md).
+Expose `list_metrics`, `explain_metric`, `query_metrics`, `profile_dimension`,
+`compare_periods` and `explain_change`. The last two accept metric names,
+dimensions and periods. The server reads the values itself. Add an optional
+`description` and `synonyms` to metrics and dimensions. The SDK must remain
+usable without the MCP server or any dependency it needs.
+
+| Test | Pass condition |
+| --- | --- |
+| Same answer | For every request in the catalog reference suite, `query_metrics` and the CLI return identical schemas, rows, source versions and warnings. |
+| Restricted catalog | With one of two metrics granted, the other name, description and synonyms appear in no tool list, result or error. Requesting it returns the same error as an unknown metric. |
+| Closed surface | Requests carrying SQL, a file path, workspace, policy, extension or unknown field fail before any read. No tool registers a dataset or changes a metric. |
+| Period and change tools | Both periods come from the same snapshot and grant. `explain_change` accepts `count` and `sum`, reconciles to the totals and rejects ratios, averages and distinct counts. |
+| Untrusted text | Instructions planted in a description, synonym or data value do not change the tools, policy or SQL. Limit descriptions to 1,024 UTF-16 code units and reject synonyms that name two metrics or two dimensions. |
+| Lifecycle | Cancellation interrupts DuckDB and the next request succeeds. A timeout, oversized result or malformed message returns a typed error. Standard output carries protocol messages only. |
+| Clients | A scripted session and two independent MCP clients complete list, explain, query and denial on each claimed platform. |
+| Agent benefit | Publish a fixed question set with known answers, including questions the model cannot answer. Compare these tools with raw SQL over the same data for the same models. Report accuracy, wrong answers and refusals. |
+
+#### A20 · Reusable snapshot checks
+
+Keep successful schema, nullability, grain and relationship checks in the
+[runtime](../development/akidb-a-runtime.md). Require the host's existing
+`reuse` grant. Identify a check by the registered model, workspace, row
+constraints, relationship, snapshot ID, `source_version` and `data_revision`.
+Row constraints belong in the identity because a key can be unique within
+one caller's rows and repeated outside them. Without a runtime or a `reuse`
+grant, validate on every query as today.
+
+| Test | Pass condition |
+| --- | --- |
+| Same answer | All catalog reference plans return identical results with reuse off, on a first check and on a reused check, through both the direct and AX BI owners. |
+| One check | Two different queries on one identity scan for duplicate keys once. Verify with the generated SQL and runtime counters. |
+| Identity | Changing each identity field individually forces a new check. Two principals share a check only when every field matches. |
+| Failures | Duplicate keys, an invalid lookup or a wrong type fail on every attempt. A failed, cancelled or timed-out check is never stored. |
+| Scoped duplicate | A duplicate outside the caller's row constraints leaves that caller's result unchanged and still fails a caller whose rows include it. |
+| Invalidation | `clear()`, denied access and an incomplete source discard stored checks. An older request in flight cannot restore one. |
+| Authorization | `authorize` runs on every request, including those that reuse a check. |
+| Performance | Meet the [1.1 target](#10-proposed-qualification-and-performance-targets) with a checked-in benchmark. |
+
+An exploratory run on 16 December 2026 used one synthetic grouped sum on an
+Apple Silicon Mac with two threads. At one million rows, p50 was 37.6 ms as
+shipped, 9.7 ms without the grain check and 4.8 ms for equivalent SQL. At
+five million rows the figures were 202 ms, 37.8 ms and 22.1 ms. These are
+20 warm samples per case from a script outside the repository. Use them to
+prioritize the work. They are not qualification evidence.
+
+#### A21 · Pre-aggregations
+
+Let a model declare rollups by metric, dimension and time bucket. The host
+decides when to build and refresh them. AkiDB-A selects one only when it can
+prove the same answer, and otherwise reads the facts. Store sum and count for
+an average, and both sums for a ratio. Publish completed builds atomically.
+
+| Test | Pass condition |
+| --- | --- |
+| Same answer | Over generated plans, each rollup result equals the fact result at the same snapshot, including NULL keys, empty input, decimals, 64-bit integers, rounding and top K. |
+| Additivity | Combine rollup rows only for `count`, `sum`, `min` and `max`, and for averages and ratios through their stored components. Serve `count_distinct` only at the stored grouping with identical filters. |
+| Time buckets | Day rollups answer month, quarter and year requests. A week rollup never answers a month request. A period that cuts through a bucket reads the facts. |
+| Missing members | A query whose filter, dimension, metric or row constraint is absent from the rollup reads the facts. |
+| Permissions | Two callers with different row constraints never receive each other's totals. A rollup either stores every constrained column or belongs to one exact scope. Revocation takes effect on the next request. |
+| Staleness | Corrections, deletions, late rows and model version changes stop use of the old rollup until it is rebuilt. |
+| Recovery | Interrupt a build before, during and after publication. Readers see the previous complete version or the new one. |
+| Explanation | The result names the rollup and version, or gives a reason for reading the facts. Neither reveals restricted names or constraint values. |
+| Limits | Builds honor cancellation, time and storage budgets. Reaching a limit leaves queries working from the facts. |
+
+#### A22 · Metric types
+
+Keep definitions as validated data with no SQL expressions. Compute with
+exact integers or decimals and round once at the end. Deliver filtered ratios
+first, then derived metrics, then cumulative and prior-period metrics.
+Conversion metrics need a separate proposal.
+
+| Test | Pass condition |
+| --- | --- |
+| Filtered ratio | The numerator and denominator can each be a count or sum with its own filter. Three paid orders out of four return `"0.75000000"` without a precomputed flag column. |
+| Derived metric | Support addition, subtraction, multiplication and division over metrics in one dataset. A total cost of 12.00 over eight successful runs returns `"1.50000000"`. Subtotals use the underlying totals and never average the group results. |
+| Invalid definitions | Reject cycles, unknown metrics, incompatible units in addition or subtraction, and any definition that exceeds fixed depth and size limits. |
+| Versions | The result lists the version of every contributing metric. Changing an input metric requires a new version of each metric derived from it. |
+| Permissions | A derived metric requires its own grant. `explain_metric` omits input metrics the caller cannot see. |
+| Cumulative | Support month, quarter and year to date and trailing windows. Empty buckets stay in the series. Rolling ratios pool their components. Distinct counts are recomputed from the facts. |
+| Prior period | Compare whole calendar buckets, including leap years and months of different lengths. A missing or zero baseline returns `null`. A period outside the snapshot's coverage carries a warning. |
+| Reference | Seeded cases for every type match an independent Python calculation through both owners. |
+
+Cost metrics also need authorized usage records, pricing versions and a rule
+for attributing retries. The [platform requirements](agentic-data-platform.md#later-work-and-limits)
+describe that work.
+
+#### A23 · Semantic model import
+
+Add an offline command that converts a supported definition file into a draft
+AkiDB-A model and a report. The operator reviews and registers the draft.
+Begin when [Apache Ossie](https://github.com/open-semantic-interchange/OSI/blob/main/core-spec/spec.md),
+formerly Open Semantic Interchange, publishes a stable specification. Its
+schema was a 0.3.0 development draft on 16 December 2026. Evaluate dbt
+semantic definitions as the second format.
+
+| Test | Pass condition |
+| --- | --- |
+| Pinned input | Accept only listed specification versions. Reject any other version by name. |
+| No silent loss | Each source metric, dimension and relationship is either converted or listed in the report with its location and reason. Any unsupported item gives a nonzero exit unless the operator explicitly accepts a partial draft. |
+| Expressions | Convert only recognized aggregate forms. Never copy or execute SQL text from the input. |
+| Required context | Ask the operator for a missing workspace column, grain, exact type or unit. Never guess one. |
+| Same answer | For a published example model, the converted metrics match independent reference queries. |
+| Safety | Malformed, oversized and deeply nested files fail within fixed limits. The command opens no database and makes no network request. |
+| Repeatable | The same input and version produce the same draft bytes. |
+
+Exclude MetricFlow and Cube as runtime dependencies. MetricFlow requires a
+dbt project and Python. Cube adds a service to an embedded library.
 
 ## 7. Metric and source semantics
 
@@ -177,7 +310,9 @@ The [Node.js API](../../products/akidb-a/index.d.mts) retains
 `profileRuns`, `registerDataset`, `analyze` and `profileDataset`.
 See the [package exports](../../products/akidb-a/README.md#run-a-local-analysis)
 for evidence, statistics and operational methods. The tool names below
-remain proposals for application adapters.
+remain proposals for application adapters. [A19](#a19--mcp-server) selects
+the read-only subset for the MCP server. Dataset registration and metric
+definition stay with the host.
 
 | Purpose | Candidate operations |
 | --- | --- |
@@ -254,6 +389,8 @@ a dashboard or the metric SDK.
 | Load | Measure 1, 4, 8 and 16 clients separately. Report p50, p95, p99, queue delay, peak RSS, spill, failures and cancellations. No deadlocks or resource overruns. |
 | Recovery | Interrupt reads, refreshes, publication and cache writes. On lost acknowledgement read the active manifest first. Verify the complete visible version against a full rebuild at its own cutoff. Reject partial output. |
 | Statistics | Compare seeded fixtures against independent SQL, Python or R implementations. Report precision, recall and false positives for detection, and forecast error versus baselines. |
+| Snapshot checks (1.1) | At one and five million rows, target a p95 reduction of at least 60% for a reused check against validation on every query. Report equivalent SQL alongside. |
+| Pre-aggregation (1.1) | At one million fact rows and up to 10,000 rollup rows, target p95 at most 10% of the same uncached query on the facts with A20 active. Report build time, storage, the hit rate and slower cases. |
 | Release | Verify provenance, S snapshots, R evidence, owner integration and fallback. Run a 24-hour mixed workload per claimed platform without crashes, data contamination or unresolved severe failures. |
 
 Pin hardware, DuckDB version, input order, snapshot, concurrency, thread
@@ -276,6 +413,7 @@ Require native Windows x64 qualification before claiming stable coverage.
 | M1 · Core beta | A01–A08 pass. Start with one versioned metric and one reversible shadow chart. Complete policy, numerical, source and platform tests before beta. |
 | M2 · Release candidate | A09–A15 pass. Verify refresh and invalidation, diagnostics and statistics. Freeze the public API and publish operations guidance. |
 | M3 · Stable 1.0 | Verify the independent SDK, platform matrix, 24-hour runs, recovery, AX BI integration and upgrade policy. Resolve severe defects. |
+| 1.1 · Adoption | Each shipped item among A19–A23 passes its tests on the claimed platforms. Update [ADR-0002](../adr/0002-agentic-analytics.md) for reused checks and rollups before implementing them. Repeat the 24-hour run on the 1.1 candidate. |
 | M4 · Advanced | Evaluate A16–A18 separately, with independent accuracy and performance evidence. |
 
 ## 12. Success measures
@@ -293,6 +431,8 @@ incidents have been reported.
 | A valid query gives a misleading business number | Version the grain, filters, units, time zone, join rules, precision and denominator. Keep golden examples. |
 | Stale evidence changes the explanation | Keep source positions separate. Surface gaps and block results that require missing evidence. |
 | Reuse crosses a permission or version boundary | Bind reuse to the effective policy and complete input identity. Reauthorize and test revocation. |
+| A reused check or rollup hides changed data | Bind both to the snapshot, source version and data revision. Compare with a full read and default to validation on every query. |
+| Model descriptions steer an agent | Treat descriptions as operator-reviewed data. Enforce policy in the SDK regardless of what the agent requests. |
 | Optimization costs more than it saves | Compare the full workload and retain a per-route fallback with equivalent policy. |
 | A diagnosis is mistaken for cause | Return methods, assumptions and limits. Reserve causal claims for separately reviewed designs. |
 
@@ -309,3 +449,6 @@ measured parity and an exercised rollback before routing user traffic.
 - DuckDB [grouping sets](https://duckdb.org/docs/2.0/sql/query_syntax/grouping_sets), [aggregate functions](https://duckdb.org/docs/2.0/sql/functions/aggregates) and [profiling](https://duckdb.org/docs/2.0/dev/profiling)
 - DuckDB [workload tuning](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads) and [execution safeguards](https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview)
 - [dbt Semantic Layer architecture](https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture) for a comparison of shared metric definitions
+- [Cube pre-aggregation matching](https://docs.cube.dev/docs/pre-aggregations/matching-pre-aggregations) and [dbt metric types](https://docs.getdbt.com/docs/build/metrics-overview) for A21 and A22
+- [MotherDuck MCP server](https://github.com/motherduckdb/mcp-server-motherduck) and [dbt MCP tools](https://docs.getdbt.com/docs/dbt-ai/mcp-available-tools) for A19
+- [dbt](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026) and [independent](https://arxiv.org/abs/2604.25149) comparisons of semantic context and text-to-SQL, as input to the A19 agent test
