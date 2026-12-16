@@ -1,0 +1,124 @@
+// Licensed under the Apache License, Version 2.0.
+
+import { analyze } from './analysis.mjs';
+import { authorizeDataset } from './catalog.mjs';
+import { AnalysisError, check, names } from './contract.mjs';
+import { digest, inheritRuntimeHost } from './runtime.mjs';
+
+function pinnedAccess(model, request, plan, grant) {
+  const access = authorizeDataset(model, plan, grant);
+  const { snapshot_id, observed_at } = access.source;
+  check(snapshot_id === request.snapshot.id && observed_at === request.snapshot.observed_at, 'INVALID_SOURCE');
+  const identity = digest([
+    access.workspace, access.constraints.map(digest).sort(), grant.snapshot.coverage, grant.reuse,
+  ]);
+  return { access, identity };
+}
+
+/** Execute one session's authorized catalog queries against its pinned owner scope. */
+export function createDiagnosisExecution(model, request, host, manifestId, signal, initialGrant) {
+  const started = performance.now();
+  const controller = new AbortController();
+  const activeSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const { max_queries, timeout_ms } = request.budget;
+  let queries = 0;
+  let depth = 0;
+  let running = false;
+
+  const elapsed = () => performance.now() - started;
+  function active() {
+    if (activeSignal.aborted) {
+      throw new AnalysisError(activeSignal.reason instanceof AnalysisError && activeSignal.reason.code === 'TIMEOUT'
+        ? 'TIMEOUT' : 'CANCELLED');
+    }
+    check(elapsed() < timeout_ms, 'TIMEOUT');
+  }
+  active();
+  const queryPlan = { dataset: model.dataset, version: model.version, mode: 'exact', metrics: [request.metric] };
+  const initialPlan = { ...queryPlan, group_by: [], filters: [], budget: { max_rows: 1, timeout_ms: 1 } };
+  const { identity } = pinnedAccess(model, request, initialPlan, initialGrant);
+  const ownerRows = Math.min(10_000, initialGrant.budget.max_rows);
+  const ownerTimeout = Math.min(60_000, initialGrant.budget.timeout_ms, timeout_ms);
+  const timer = setTimeout(() => controller.abort(new AnalysisError('TIMEOUT')),
+    Math.max(1, Math.ceil(timeout_ms - elapsed())));
+
+  async function execute(period, groupBy) {
+    active();
+    check(!running, 'OWNER_BUSY');
+    const group_by = names(groupBy, request.allowed_dimensions);
+    check(group_by.length <= 1 && group_by.length <= request.budget.max_depth);
+    check(queries < max_queries, 'LIMIT_EXCEEDED');
+    queries++;
+    depth = Math.max(depth, group_by.length);
+    running = true;
+    let readCount = 0;
+    let grantFailure;
+    const guarded = inheritRuntimeHost(host, {
+      signal: activeSignal,
+      async authorize(plan, querySignal, operation) {
+        const grant = await host.authorize(plan, querySignal, operation);
+        try {
+          const pinned = pinnedAccess(model, request, plan, grant);
+          check(pinned.identity === identity, 'ACCESS_DENIED');
+          const { access } = pinned;
+          const snapshot = { ...grant.snapshot };
+          if (snapshot.coverage !== undefined) snapshot.coverage = { ...snapshot.coverage };
+          return {
+            ...grant, snapshot, budget: { ...grant.budget },
+            ...(grant.reuse !== undefined && { reuse: { ...grant.reuse } }),
+            ...(grant.constraints !== undefined && { constraints: access.constraints }),
+            read(sql, bindings, readSignal) {
+              active();
+              if (readCount++) {
+                // analyze may fall back from a failed rollup to facts.
+                check(queries < max_queries, 'CAPACITY');
+                queries++;
+              }
+              return access.read(sql, bindings, readSignal);
+            },
+          };
+        } catch (error) {
+          if (error instanceof AnalysisError) grantFailure = error;
+          throw error;
+        }
+      },
+    });
+
+    try {
+      const budget = {
+        max_rows: group_by.length ? ownerRows : 1,
+        timeout_ms: ownerTimeout,
+      };
+      const result = await analyze(model, { ...queryPlan, period, group_by, budget }, guarded);
+      active();
+      const { source, plan } = result;
+      check(source.dataset === request.dataset && source.version === request.dataset_version &&
+        source.snapshot_id === request.snapshot.id && source.observed_at === request.snapshot.observed_at &&
+        source.complete === true, 'INVALID_SOURCE');
+      check(result.exact === true && plan.metrics.length === 1 && plan.metrics[0] === request.metric, 'INVALID_RESULT');
+      const query_fingerprint = digest([
+        plan, source, result.schema, result.method, result.exact,
+      ]);
+      active();
+      return { result, evidence: {
+        evidence_id: result.query_id, kind: 'metric', manifest_ref: manifestId, query_id: result.query_id,
+        query_fingerprint, operator: 'catalog_aggregate', operator_version: 1,
+      } };
+    } catch (error) {
+      active();
+      if (grantFailure && error?.code === 'ACCESS_DENIED') throw grantFailure;
+      throw error;
+    } finally {
+      running = false;
+    }
+  }
+
+  return {
+    execute,
+    usage: () => ({ queries, elapsed_ms: elapsed(), depth }),
+    close() {
+      clearTimeout(timer);
+      controller.abort(new AnalysisError('CANCELLED'));
+    },
+  };
+}

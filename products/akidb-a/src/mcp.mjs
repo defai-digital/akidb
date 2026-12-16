@@ -2,6 +2,7 @@
 
 import { once } from 'node:events';
 import { analyze, profileDataset } from './analysis.mjs';
+import { startAnalysis } from './analysis-session.mjs';
 import { AnalysisError, check, fields, freeze, identifier, items, names } from './contract.mjs';
 import { compiledMetric } from './metrics.mjs';
 import { createAnalyticsRuntime } from './runtime.mjs';
@@ -51,6 +52,12 @@ const tools = freeze([
     'dimension that add up to the total. This shows association, not cause.',
     { metric: text, dimensions: named(1, 6), current: period, previous: period, ...common },
     ['metric', 'dimensions', 'current', 'previous']),
+  tool('diagnose_change', 'Verify the exact change in a count or sum and rank contributions independently ' +
+    'for each approved dimension. Requires known snapshot coverage for both periods.', {
+    metric: text, allowed_dimensions: named(0, 5), current: period, previous: period,
+    budget: object({ max_queries: count(40), timeout_ms: count(120_000), max_depth: count(3), top_k: count(10),
+      max_candidate_dimensions: count(5) }),
+  }, ['metric', 'allowed_dimensions', 'current', 'previous']),
 ]);
 
 const pick = (source, keys) => Object.fromEntries(
@@ -230,6 +237,16 @@ function operations({ policy, read }, runtime) {
       });
       return { metric: name, ...explained, source: newer.source, plans: { current: newer.plan, previous: older.plan },
         warnings: [...warnings, ...explained.warnings] };
+    },
+    async diagnose_change(args, signal) {
+      fields(args, ['metric', 'allowed_dimensions', 'current', 'previous'], ['budget']);
+      const [metric] = allowed.metrics([args.metric]);
+      const dimensions = acrossPeriods(args.allowed_dimensions);
+      const handle = await startAnalysis(model, {
+        goal: 'diagnose_change', dataset: model.dataset, metric, allowed_dimensions: dimensions,
+        period: args.current, baseline_period: args.previous, ...pick(args, ['budget']),
+      }, runtime.host({ signal, authorize: () => ({ ...policy, read, reuse }) }));
+      return handle.result;
     },
   };
 }

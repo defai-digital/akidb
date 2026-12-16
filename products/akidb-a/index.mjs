@@ -3,6 +3,7 @@
 export { createAnalyticsRuntime } from './src/runtime.mjs';
 export { registerDataset } from './src/catalog.mjs';
 export { analyze, profileDataset } from './src/analysis.mjs';
+export { startAnalysis } from './src/analysis-session.mjs';
 export { importSemanticModel } from './src/import.mjs';
 export { buildRollup } from './src/rollup.mjs';
 export { verifyRunEvidence } from './src/evidence.mjs';

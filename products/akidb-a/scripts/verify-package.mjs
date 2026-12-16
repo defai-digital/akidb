@@ -103,9 +103,10 @@ try {
   const paths = packed.files.map(file => file.path).sort();
   assert.deepEqual(paths, [
     'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'import.d.mts', 'refresh.d.mts',
-    'runtime.d.mts', 'statistics.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
+    'runtime.d.mts', 'statistics.d.mts', 'analysis-session.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
     'src/analysis-contracts.d.mts',
-    ...['analysis', 'analysis-contracts', 'catalog', 'catalog-query', 'contract', 'evidence', 'execution', 'import', 'local',
+    ...['analysis', 'analysis-contracts', 'analysis-session', 'catalog', 'catalog-query', 'contract', 'diagnosis',
+      'diagnosis-execution', 'evidence', 'execution', 'import', 'local',
       'mcp', 'metrics', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs', 'runtime', 'series', 'statistics']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
@@ -134,7 +135,7 @@ try {
   assert.deepEqual(exports, ['AnalysisError', 'agentRuns', 'analyze', 'analyzeRuns', 'buildRollup', 'compareGroups',
     'comparePeriods', 'compileCountRollup', 'correlate', 'createAnalyticsRuntime', 'detectAnomalies',
     'explainChange', 'importSemanticModel', 'openRunMaterialization', 'profileDataset', 'profileRuns', 'registerDataset',
-    'verifyRunEvidence'].sort());
+    'startAnalysis', 'verifyRunEvidence'].sort());
   const declarations = (await readdir(join(root, 'test'))).filter(file => file.endsWith('.mts'));
   for (const file of declarations) await copyFile(join(root, 'test', file), join(consumer, file));
   node(join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit', '--strict',

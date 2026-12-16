@@ -10,8 +10,9 @@ const budgets = {
 };
 const budgetKeys = Object.keys(budgets);
 const resolvedRequests = new WeakSet();
-const errors = ['ACCESS_DENIED', 'INCOMPLETE_SOURCE', 'INVALID_SOURCE', 'INVALID_RESULT',
-  'LIMIT_EXCEEDED', 'OWNER_BUSY', 'TIMEOUT', 'EXECUTION_FAILED'];
+const errors = new Set(['ACCESS_DENIED', 'INCOMPLETE_SOURCE', 'INVALID_SOURCE', 'INVALID_RESULT',
+  'INVALID_GRAIN', 'INVALID_RELATIONSHIP', 'LIMIT_EXCEEDED', 'OWNER_BUSY', 'TIMEOUT', 'EXECUTION_FAILED']);
+export const isAnalysisSessionFailure = code => errors.has(code);
 const sha256 = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 const decimal = value => identifier(value) && /^-?(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(value);
 const has = (object, key) => Object.hasOwn(object, key);
@@ -169,7 +170,7 @@ function sessionOf(input, request) {
   }
   if (status === 'failed' || status === 'cancelled') {
     check(!has(input, 'result') && has(input, 'error'));
-    check(status === 'cancelled' ? input.error === 'CANCELLED' : errors.includes(input.error));
+    check(status === 'cancelled' ? input.error === 'CANCELLED' : isAnalysisSessionFailure(input.error));
     return { ...state, error: input.error };
   }
   check((status === 'completed' || status === 'partial') && has(input, 'result') && !has(input, 'error'));

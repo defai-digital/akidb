@@ -617,7 +617,7 @@ test('closed tool surface rejects sql, path, workspace and prototype fields', as
     const tools = list.result.tools;
     assert.deepEqual(tools.map(item => item.name), [
       'list_metrics', 'explain_metric', 'query_metrics',
-      'profile_dimension', 'compare_periods', 'explain_change',
+      'profile_dimension', 'compare_periods', 'explain_change', 'diagnose_change',
     ]);
     const forbidden = ['sql', 'path', 'workspace_id', 'workspace', 'dataset', 'version', 'mode'];
     const checkSchema = schema => {

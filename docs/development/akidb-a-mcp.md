@@ -38,6 +38,7 @@ user authentication. Do not expose it on a network.
 | `profile_dimension` | The same result as `profileDataset` |
 | `compare_periods` | Each metric in two periods, with exact differences by group |
 | `explain_change` | The change of one `count` or `sum` metric split by dimension, adding up to the total |
+| `diagnose_change` | A bounded analysis of one `count` or `sum`, with ranked contributions and evidence references for each approved dimension |
 
 `compare_periods` subtracts the displayed values. For averages and ratios
 that means values rounded to eight places. Neither comparison tool accepts a

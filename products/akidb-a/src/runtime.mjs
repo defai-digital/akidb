@@ -13,6 +13,13 @@ export function runManaged(host, signal, execute) {
   return manage ? manage(signal, execute) : execute();
 }
 
+// Preserve admission and reuse when internal code guards a host's authorization.
+export function inheritRuntimeHost(owner, wrapped) {
+  const manage = managers.get(owner.authorize);
+  if (manage) managers.set(wrapped.authorize, manage);
+  return wrapped;
+}
+
 const integer = n => Number.isSafeInteger(n) && n >= 0;
 const reuseFields = ['principal_id', 'policy_version', 'source_version', 'data_revision'];
 const cacheFormat = 3;

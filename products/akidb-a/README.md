@@ -88,6 +88,20 @@ Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
 Check method, warnings and sample counts before interpreting an estimate.
 
+## Diagnose an additive change from source
+
+Run `npm run example:diagnosis` from `products/akidb-a` with the locked
+DuckDB peer installed. The example compares two sales periods on a disposable
+database and prints independently reconciled contributions by region.
+
+`startAnalysis(model, goal, host)` returns a handle with `getStatus()`,
+`result` and `cancel()`. Provide an earlier, non-overlapping `baseline_period`
+and the dimensions the analysis may use. The host certifies coverage of both
+periods on one snapshot and authorizes every query. Counts and sums keep
+their exact decimal-string deltas. Each dimension is a separate breakdown of
+the same total. Add contributions within one dimension only, and inspect the
+warnings when the ranked output shows a subset of the groups.
+
 ## New in 1.1.0-rc.1
 
 | Task | Entry point |

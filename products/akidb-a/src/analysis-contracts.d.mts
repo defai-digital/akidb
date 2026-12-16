@@ -77,7 +77,9 @@ export interface Claim {
 }
 
 type SessionFailureCode = 'ACCESS_DENIED' | 'INCOMPLETE_SOURCE' | 'INVALID_SOURCE' | 'INVALID_RESULT'
-  | 'LIMIT_EXCEEDED' | 'OWNER_BUSY' | 'TIMEOUT' | 'EXECUTION_FAILED';
+  | 'INVALID_GRAIN' | 'INVALID_RELATIONSHIP' | 'LIMIT_EXCEEDED' | 'OWNER_BUSY' | 'TIMEOUT' | 'EXECUTION_FAILED';
+
+export function isAnalysisSessionFailure(code: unknown): code is SessionFailureCode;
 
 interface SessionResult<Outcome> {
   readonly outcome: Outcome;

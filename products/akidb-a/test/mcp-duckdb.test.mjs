@@ -46,6 +46,13 @@ test('a spawned server lists, explains, queries, profiles and compares one snaps
         previous: october })).structuredContent;
       assert.equal(explained.difference, '-27.01');
       assert.equal(explained.contributions.reduce((sum, c) => sum + Math.round(c.difference * 100), 0), -2701);
+      const diagnosed = (await call('diagnose_change', { metric: 'orders', allowed_dimensions: ['region'],
+        current: november, previous: october })).structuredContent;
+      assert.equal(diagnosed.status, 'completed');
+      assert.equal(diagnosed.result.outcome, 'verified');
+      assert.equal(diagnosed.result.claims.find(claim => !Object.keys(claim.group).length).delta, '4');
+      assert.equal(diagnosed.result.manifest.source.snapshot_id, policy.snapshot.id);
+      assert.doesNotMatch(JSON.stringify(diagnosed.result.evidence), /SELECT|bindings/);
       for (const args of [{ metrics: ['orders'], group_by: ['day'] }, { metrics: ['orders'], group_by: ['time'] }]) {
         assert.deepEqual((await call('compare_periods', { ...args, current: november, previous: october }))
           .structuredContent, { error: 'INVALID_REQUEST' });

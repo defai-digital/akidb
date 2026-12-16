@@ -4,6 +4,7 @@ export * from './import.mjs';
 export * from './evidence.mjs';
 export * from './statistics.mjs';
 export * from './refresh.mjs';
+export * from './analysis-session.mjs';
 
 export interface CountRollupOptions {
   /** Trusted, authorized SELECT without a statement terminator. */

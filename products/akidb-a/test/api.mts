@@ -2,6 +2,7 @@
 
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
+  startAnalysis, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
 
@@ -51,3 +52,19 @@ await analyzeRuns({ ...request, workspace_id: 'foreign' }, host);
 await analyzeRuns({ ...request, group_by: ['model_id; SELECT 1'] }, host);
 // @ts-expect-error only catalog metrics are supported
 await analyzeRuns({ ...request, metrics: ['revenue'] }, host);
+
+declare const sales: RegisteredDataset;
+declare const salesHost: DiagnosisHost;
+const diagnosis = {
+  goal: 'diagnose_change', dataset: 'orders', metric: 'sales', allowed_dimensions: ['region'],
+  period: { start: '2026-11-01', end_exclusive: '2026-12-01' },
+  baseline_period: { start: '2026-10-01', end_exclusive: '2026-11-01' },
+} satisfies DiagnosisRequest;
+const handle = await startAnalysis(sales, diagnosis, salesHost);
+const terminal = await handle.result;
+if (terminal.status === 'completed' || terminal.status === 'partial') {
+  const delta: string | undefined = terminal.result.claims[0]?.delta;
+  void delta;
+}
+// @ts-expect-error A diagnosis requires a baseline period.
+await startAnalysis(sales, { ...diagnosis, baseline_period: undefined }, salesHost);
