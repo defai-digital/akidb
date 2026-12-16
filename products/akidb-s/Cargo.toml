@@ -31,6 +31,10 @@ name = "managed_fk_cost"
 required-features = ["mvcc"]
 
 [[example]]
+name = "managed_hotpath"
+required-features = ["mvcc"]
+
+[[example]]
 name = "upgrade_fixture"
 required-features = ["mvcc"]
 
@@ -44,9 +48,10 @@ bundled = ["rusqlite/bundled"]
 macos-fullfsync = []
 # Compatibility spelling for 0.3 applications.
 turso-preview = ["mvcc"]
-mvcc = ["dep:futures-timer", "dep:futures-util", "dep:turso", "dep:turso_parser"]
+mvcc = ["dep:async-lock", "dep:futures-timer", "dep:futures-util", "dep:turso", "dep:turso_parser"]
 
 [dependencies]
+async-lock = { version = "3.5", optional = true }
 futures-timer = { version = "3", optional = true }
 futures-util = { version = "0.3.34", optional = true, default-features = false, features = ["std"] }
 rusqlite = { version = "0.44", default-features = false, features = ["backup", "cache"] }

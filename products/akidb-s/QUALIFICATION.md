@@ -250,6 +250,36 @@ generic journal mode `delete`, so the harness separately checks its
 informational. Small-fixture results vary with the machine, storage
 latency and scheduling. They do not set a release throughput threshold.
 
+### Managed immediate batches
+
+On an Apple M5 Max with macOS 27.3, local APFS and Rust 1.100.1,
+the [managed batch workload](examples/managed_hotpath.rs) compared the
+1.0.0 release revision `e050f3b` with the in-process batch queue. Both
+builds used Turso 0.8.4 and `synchronous=FULL`. Each worker submitted 50
+transactions with up to 20 retries. A transaction updates a counter and
+inserts an audit row. Hot uses the same counter for every worker, and
+Disjoint assigns each worker its own counter. Each run checks the
+counters, audit rows and database integrity after reopening.
+
+| Workload | Workers | 1.0.0 commits/s | Queued commits/s | 1.0.0 p99 | Queued p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hot | 1 | 1,844 | 1,779 | 0.68 ms | 0.74 ms |
+| Hot | 16 | 1,057 | 1,820 | 129 ms | 9.9 ms |
+| Hot | 64 | 564 | 1,795 | 1,898 ms | 40.8 ms |
+| Disjoint | 64 | 537 | 1,799 | 1,922 ms | 45.4 ms |
+
+Each value is the median of three runs per build, alternating which
+build ran first. Both builds committed all requests in these immediate
+policy runs. Latency includes queueing and retries. The improvement
+applies to callers already using `WritePolicy::Immediate` with
+`write_batch`. In the automatic-policy hot workload, the unmodified
+release exhausted the retry budget for 728 to 1,466 of 3,200 requests
+per run. The queue is exclusive to immediate batches.
+
+```sh
+cargo run --locked --release --example managed_hotpath -- immediate hot 64 50 20
+```
+
 ## Reproduce
 
 Run from the AkiDB-S package directory, either `products/akidb-s/` in the
