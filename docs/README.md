@@ -40,6 +40,7 @@ includes AkiDB-S 1.0.0 source and three native diagnostics packages.
 | Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
 | Rehearse an upgrade and restore the previous release's backup | [Upgrading from 0.3.0](../products/akidb-s/README.md#upgrading-from-030) |
 | Measure foreign key checks when batching unrelated updates | [Transaction costs in 0.4.0-dev.1](../products/akidb-s/QUALIFICATION.md#managed-foreign-keys-in-040-dev1) |
+| Measure throughput and tail latency for contended immediate batches | [Managed immediate batch workload](../products/akidb-s/QUALIFICATION.md#managed-immediate-batches) |
 | Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
 | Convert files, verify backups and restore a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
 | Reopen an MVCC database after an interrupted checkpoint | [Keep the main file and both journals together](../products/akidb-s/README.md#interrupted-checkpoints) |

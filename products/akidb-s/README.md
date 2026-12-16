@@ -305,6 +305,11 @@ Standalone reads still use separate snapshots. Independent opens and
 clones or sessions created earlier retain their previous policy. The
 choice is local to the configured handle and does not change the file.
 
+Managed `write_batch` calls using `Immediate` wait for each other before
+opening a connection to the same file. Each attempt can wait up to five
+seconds for its turn, then uses the engine's busy timeout for contention
+with other write APIs.
+
 Use trusted local storage, a private directory and one UTF-8 filename
 ending in `.db` for each MVCC database. Supply a new path for creation.
 An existing file, including a zero-byte placeholder, is reserved and must

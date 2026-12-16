@@ -210,6 +210,8 @@ impl Database {
     /// Supply every binding exactly once. Use explicit NULL for absent data.
     /// Retry only contention, replaying the entire batch with a fresh snapshot.
     /// A retry limit of zero gives the caller the first conflict.
+    /// With [`WritePolicy::Immediate`], each attempt waits up to five seconds
+    /// for other immediate batches to the same file before opening a session.
     pub async fn write_batch<S: Into<String>, P: IntoParams>(
         &self,
         statements: impl IntoIterator<Item = (S, P)>,
@@ -234,6 +236,19 @@ impl Database {
         let mut retries = 0;
         loop {
             let result = async {
+                // These transactions already need the exclusive writer. Queue
+                // managed batches before connecting to avoid having each one
+                // poll the engine's busy handler for the same writer lock.
+                let _writer = if self.settings.policy == WritePolicy::Immediate {
+                    Some(
+                        self.settings
+                            .gate
+                            .wait_for_immediate_batch(crate::BUSY_TIMEOUT)
+                            .await?,
+                    )
+                } else {
+                    None
+                };
                 let mut session = self.connect().await?;
                 let mut tx = session.transaction().await?;
                 let result = tx.batch(&statements).await;
@@ -381,5 +396,58 @@ pub fn is_contention(error: &turso::Error) -> bool {
         // The pinned Turso Rust binding maps this MVCC error to its generic variant.
         turso::Error::Error(message) => message == "Write-write conflict",
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures_executor::block_on;
+    use futures_util::FutureExt;
+    use std::pin::pin;
+
+    #[test]
+    fn cancelling_a_queued_batch_allows_the_next_writer() -> anyhow::Result<()> {
+        block_on(async {
+            let directory = tempfile::tempdir()?;
+            let path = directory.path().join("queued.db");
+            let db = Database::open(&path).await?;
+            let session = db.connect().await?;
+            session.execute("CREATE TABLE t(v INTEGER)", ()).await?;
+            let writer = Database::open_existing(path)
+                .await?
+                .with_write_policy(WritePolicy::Immediate);
+            let insert = [("INSERT INTO t VALUES (1)", ())];
+
+            let guard = db
+                .settings
+                .gate
+                .wait_for_immediate_batch(Duration::ZERO)
+                .await?;
+            {
+                let mut pending = pin!(writer.write_batch(insert, 0));
+                assert!(pending.as_mut().now_or_never().is_none());
+                assert!(matches!(
+                    writer
+                        .settings
+                        .gate
+                        .wait_for_immediate_batch(Duration::ZERO)
+                        .await,
+                    Err(turso::Error::Busy(_))
+                ));
+
+                // Queued callers have not opened a transaction or blocked DDL.
+                session.execute("CREATE TABLE other(v INTEGER)", ()).await?;
+            }
+            drop(guard);
+            writer.write_batch(insert, 0).await?;
+            let row = session
+                .prepare("SELECT count(*) FROM t")
+                .await?
+                .query_row(())
+                .await?;
+            assert_eq!(row.get::<i64>(0)?, 1);
+            Ok(())
+        })
     }
 }

@@ -1,11 +1,14 @@
 //! Exclude managed DDL while another session is using a schema snapshot.
 //! Turso shares databases by file identity, including independent open calls.
 
+use futures_util::future::{select, Either};
 use std::{
     collections::HashMap,
     io,
     path::Path,
+    pin::pin,
     sync::{Arc, Mutex, OnceLock, Weak},
+    time::Duration,
 };
 
 #[cfg(any(unix, windows))]
@@ -41,6 +44,7 @@ struct State {
 #[derive(Default, Debug)]
 pub(crate) struct Gate {
     state: Mutex<State>,
+    immediate_batch: async_lock::Mutex<()>,
 }
 
 /// A permit holds no OS lock or mutex guard over an await. Its lifetime
@@ -48,6 +52,21 @@ pub(crate) struct Gate {
 pub(crate) struct Permit<'a>(&'a Gate);
 
 impl Gate {
+    pub(crate) async fn wait_for_immediate_batch(
+        &self,
+        timeout: Duration,
+    ) -> turso::Result<async_lock::MutexGuard<'_, ()>> {
+        if let Some(guard) = self.immediate_batch.try_lock() {
+            return Ok(guard);
+        }
+        let writer = pin!(self.immediate_batch.lock());
+        let deadline = pin!(futures_timer::Delay::new(timeout));
+        match select(writer, deadline).await {
+            Either::Left((guard, _)) => Ok(guard),
+            Either::Right(_) => Err(turso::Error::Busy("waiting for an immediate batch".into())),
+        }
+    }
+
     pub(crate) fn for_file(path: &Path) -> io::Result<Arc<Self>> {
         static FILES: OnceLock<Mutex<HashMap<FileId, Weak<Gate>>>> = OnceLock::new();
         let id = file_id(path)?;
