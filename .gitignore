@@ -1,6 +1,9 @@
 # Rust
 /target/
 /products/akidb-s/target/
+/products/akidb-s/node/target/
+/products/akidb-s/node/node_modules/
+/products/akidb-s/node/*.node
 **/*.rs.bk
 
 # IDE

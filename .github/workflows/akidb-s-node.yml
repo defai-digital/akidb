@@ -1,0 +1,75 @@
+name: AkiDB-S Node binding
+
+on:
+  pull_request:
+    paths:
+      - products/akidb-s/**
+      - .github/actions/akidb-s-windows/**
+      - .github/workflows/akidb-s-node.yml
+  push:
+    branches: [main]
+    paths:
+      - products/akidb-s/**
+      - .github/actions/akidb-s-windows/**
+      - .github/workflows/akidb-s-node.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: akidb-s-node-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            target: macos-arm64
+          - os: ubuntu-24.04
+            target: linux-amd64
+          - os: windows-2025
+            target: windows-x64
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '26.0'
+    defaults:
+      run:
+        working-directory: products/akidb-s/node
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Windows'
+        with:
+          python-version: '3.12'
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev
+      - uses: ./.github/actions/akidb-s-windows
+        if: runner.os == 'Windows'
+        with:
+          profile: default
+      - name: Check formatting
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --locked --release -- -D warnings
+      - name: Build the addon
+        run: npm run build
+      - name: Test
+        run: npm test
