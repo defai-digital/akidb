@@ -128,6 +128,7 @@ test('reject invalid publication links, snapshots, values and unfinished states'
   check(state => { state.result.claims[0].delta = 9007199254740992; });
   check(state => { state.result.claims[0].total_delta = '1e20'; });
   check(state => { state.result.claims[0].causal_claim = true; });
+  check(state => { state.result.claims[0].type = 'ratio_contribution'; });
   check(state => { state.result.claims[0].contribution_share = Infinity; });
   check(state => { state.result.claims[0].group = { account: 'hidden' }; });
   check(state => { state.result.outcome = 'insufficient_data'; });

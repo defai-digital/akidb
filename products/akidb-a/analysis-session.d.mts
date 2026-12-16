@@ -9,6 +9,8 @@ export type DiagnosisRequest = AnalysisGoalRequest & Required<Pick<AnalysisGoalR
 
 export interface DiagnosisHost extends DatasetHost {
   readonly analysis_budget?: Readonly<Partial<SessionBudget>>;
+  /** Permit derived contributions from the exact, internal components of an authorized ratio_of_sums. */
+  readonly allow_ratio_contributions?: boolean;
 }
 
 export interface AnalysisHandle {

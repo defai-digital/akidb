@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { AnalysisError, buildRollup, createAnalyticsRuntime, registerDataset } from 'akidb-a';
 import { validateAnalysisRequest } from '../src/analysis-contracts.mjs';
+import { analyzeRatioComponents } from '../src/analysis.mjs';
 import { createDiagnosisExecution } from '../src/diagnosis-execution.mjs';
 import { common, definition, model, policy } from './support/catalog.mjs';
 
@@ -150,5 +151,77 @@ test('preserve the session timeout reason when the lower-level read sees cancell
     await assert.rejects(execution.execute(request.period, []), { code: 'TIMEOUT' });
   } finally {
     execution.close();
+  }
+});
+
+test('read exact ratio leaves through the existing query and cache without changing normal results', async () => {
+  let reads = 0;
+  let authorizations = 0;
+  const numerator = '9007199254740993.01';
+  const initial = grantOf(async () => {
+    reads++;
+    const group = { ...row, output_rows: 3n };
+    return [
+      { ...group, d0: 'East', m0_0: numerator, m0_1: '3' },
+      { ...group, d0: 'West', m0_0: '1.23', m0_1: '0' },
+      { ...group, d0: null, m0_0: null, m0_1: '-2' },
+    ];
+  }, { budget: { ...policy.budget, max_rows: 3 } });
+  const runtime = createAnalyticsRuntime({ cache_bytes: 65_536 });
+  const host = runtime.host({ authorize: () => { authorizations++; return initial; } });
+  const ratioGoal = { ...goal, metric: 'per_unit' };
+  const denied = validateAnalysisRequest(ratioGoal, initial);
+  const restricted = createDiagnosisExecution(model, denied, host, 'manifest', undefined, initial);
+  try {
+    await assert.rejects(restricted.execute(denied.period, ['region'], { ratioComponents: true }),
+      { code: 'ACCESS_DENIED' });
+    assert.equal(restricted.usage().queries, 0);
+  } finally {
+    restricted.close();
+  }
+  const request = validateAnalysisRequest(ratioGoal, { ...initial, allow_ratio_contributions: true });
+  const execution = createDiagnosisExecution(model, request, host, 'manifest', undefined, initial);
+  try {
+    const plain = await execution.execute(request.period, ['region']);
+    const privateResult = await execution.execute(request.period, ['region'], { ratioComponents: true });
+    assert.equal(Object.hasOwn(plain.result, 'ratio_components'), false);
+    assert.equal(privateResult.result.cache, 'hit');
+    assert.deepEqual(privateResult.result.rows, plain.result.rows);
+    assert.deepEqual(privateResult.result.ratio_components, [
+      { numerator, denominator: '3' },
+      { numerator: '1.23', denominator: '0' },
+      { numerator: null, denominator: '-2' },
+    ]);
+    assert.deepEqual(privateResult.result.rows.map(result => result.per_unit), ['3002399751580331.00333333', null, null]);
+    assert.equal(privateResult.evidence.query_fingerprint, plain.evidence.query_fingerprint);
+    assert.doesNotMatch(JSON.stringify(privateResult.evidence), /9007199254740993|numerator|denominator|SELECT/i);
+    assert.equal(execution.usage().queries, 2);
+    assert.equal(authorizations, 2);
+    assert.equal(reads, 1);
+  } finally {
+    execution.close();
+    await runtime.close();
+  }
+});
+
+test('bind ratio leaf mode to exact detail plans and count the extended result against the byte limit', async () => {
+  const input = { ...common, metrics: ['per_unit'], group_by: [] };
+  const read = async () => [{ ...row, m0_0: '9007199254740993.01', m0_1: '2' }];
+  const initial = grantOf(read, { budget: { ...policy.budget } });
+  const full = await analyzeRatioComponents(model, input, { authorize: () => initial });
+  const { ratio_components, ...publicFields } = full;
+  assert.deepEqual(ratio_components, [{ numerator: '9007199254740993.01', denominator: '2' }]);
+  const tight = { ...initial, budget: {
+    ...initial.budget, max_bytes: Buffer.byteLength(JSON.stringify(publicFields)) + 8,
+  } };
+  await assert.rejects(analyzeRatioComponents(model, input, { authorize: () => tight }),
+    { code: 'LIMIT_EXCEEDED' });
+  const noAuthorization = { authorize: () => assert.fail('unsupported mode must not authorize') };
+  for (const unsupported of [
+    { ...input, metrics: ['sales'] },
+    { ...input, metrics: ['per_unit', 'sales'] },
+    { ...input, group_by: ['region'], grouping: 'rollup' },
+  ]) {
+    await assert.rejects(analyzeRatioComponents(model, unsupported, noAuthorization), { code: 'INVALID_REQUEST' });
   }
 });

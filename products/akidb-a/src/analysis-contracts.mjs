@@ -60,13 +60,14 @@ export function validateAnalysisRequest(input, grant) {
   const { id, observed_at } = snapshot;
   check(identifier(id), 'INVALID_SOURCE');
   checkObservation(observed_at);
-  const { version, unit } = model.metrics[input.metric];
+  const { version, unit, aggregation } = model.metrics[input.metric];
   const request = freeze({
     goal: input.goal, dataset: model.dataset, dataset_version: model.version, metric: input.metric,
-    metric_version: version, unit, period: period(input.period),
+    metric_version: version, aggregation, unit, period: period(input.period),
     snapshot: { id, observed_at, complete: true },
     ...(has(input, 'baseline_period') && { baseline_period: period(input.baseline_period) }),
     allowed_dimensions: allowed, budget, include_document_evidence: wantsDocuments,
+    allow_ratio_contributions: aggregation === 'ratio_of_sums' && grant.allow_ratio_contributions === true,
   });
   resolvedRequests.add(request);
   return request;
@@ -136,8 +137,10 @@ function evidenceOf(input, request, manifest, operators) {
 function claimOf(input, request, evidence) {
   fields(input, ['claim_id', 'type', 'group', 'delta', 'total_delta', 'contribution_share', 'unit',
     'evidence_ids', 'verification', 'causal_claim']);
-  check(identifier(input.claim_id) && input.type === 'additive_contribution' &&
-    input.verification === 'reconciled' && input.causal_claim === false);
+  const additive = request.aggregation === 'count' || request.aggregation === 'sum';
+  check(identifier(input.claim_id) && input.verification === 'reconciled' && input.causal_claim === false);
+  check((additive && input.type === 'additive_contribution') ||
+    (request.allow_ratio_contributions && input.type === 'ratio_contribution'));
   check(input.unit === request.unit && decimal(input.delta) && decimal(input.total_delta));
   check(input.contribution_share === null || Number.isFinite(input.contribution_share));
   fields(input.group, [], request.allowed_dimensions);

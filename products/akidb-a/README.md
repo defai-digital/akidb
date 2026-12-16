@@ -102,6 +102,15 @@ their exact decimal-string deltas. Each dimension is a separate breakdown of
 the same total. Add contributions within one dimension only, and inspect the
 warnings when the ranked output shows a subset of the groups.
 
+Set `allow_ratio_contributions: true` on the trusted host to diagnose a
+registered `ratio_of_sums`. The planner reads exact numerators and denominators
+through the authorized metric query and checks their grouped sums against the
+period totals. It averages the two numerator/denominator update orders and
+ranks by the exact contribution. Displayed contributions reconcile to the
+eight-place total before the top-k cut. A nonpositive total denominator returns
+insufficient data. A group with missing components, a negative denominator, or
+a nonzero numerator at zero denominator makes that dimension unavailable.
+
 ## New in 1.1.0-rc.1
 
 | Task | Entry point |

@@ -79,13 +79,15 @@ function aggregate(model, leaf, text) {
   return { value, rank };
 }
 
-function measure(model, column, row, index) {
+function measure(model, column, row, index, ratioComponents) {
   const { node, leaves, fraction } = compiledMetric(model, column.name);
   const values = leaves.map((leaf, j) => aggregate(model, leaf, row[`m${index}_${j}`]));
   if (!fraction) return values[0];
   if (column.aggregation === 'avg') valid((values[1].rank[0] === 0n) === (values[0].rank === null));
   const rank = evaluate(node, values.map(v => v.rank));
-  return { value: rank && decimal8(rank), rank };
+  const value = rank && decimal8(rank);
+  if (!ratioComponents) return { value, rank };
+  return { value, rank, components: { numerator: values[0].value, denominator: values[1].value } };
 }
 
 // The owner orders the rows by typed, binary dimension keys. Stable sort
@@ -96,7 +98,7 @@ function descending({ rank: a }, { rank: b }) {
   return difference > 0n ? -1 : difference < 0n ? 1 : 0;
 }
 
-function analyzeResult(model, plan, access, raw) {
+function analyzeResult(model, plan, access, raw, ratioComponents) {
   const groups = validateRows(raw, plan.top_k ? access.maxGroups : plan.budget.max_rows);
   const totals = plan.grouping !== 'detail';
   if (!plan.group_by.length) valid(groups.length === 1);
@@ -127,19 +129,23 @@ function analyzeResult(model, plan, access, raw) {
     valid(!seen.has(identity));
     seen.add(identity);
     let rank;
+    let components;
     for (const [i, metric] of metrics.entries()) {
-      const answer = measure(model, metric, group, i);
+      const answer = measure(model, metric, group, i, ratioComponents);
       row[metric.name] = answer.value;
       if (plan.top_k?.metric === metric.name) rank = answer.rank;
+      if (ratioComponents) components = answer.components;
     }
-    return { row, rank };
+    return ratioComponents ? { row, rank, components } : { row, rank };
   });
   if (totals) valid(grand);
   if (plan.top_k) answers.sort(descending);
-  const rows = answers.slice(0, plan.top_k?.limit ?? answers.length).map(item => item.row);
+  const selected = answers.slice(0, plan.top_k?.limit ?? answers.length);
+  const rows = selected.map(item => item.row);
   const levels = totals ? [{ name: 'grouping_id', type: 'BIGINT', nullable: false }] : [];
   return { schema: [...dimensions, ...levels, ...metrics], rows, method: 'exact_aggregation',
-    groups_evaluated: groups.length, warnings: [...access.warnings, ...(rows.length ? [] : ['EMPTY_POPULATION'])] };
+    groups_evaluated: groups.length, warnings: [...access.warnings, ...(rows.length ? [] : ['EMPTY_POPULATION'])],
+    ...(ratioComponents && { ratio_components: selected.map(item => item.components) }) };
 }
 
 function profileResult(model, plan, raw) {
@@ -179,31 +185,35 @@ function profileResult(model, plan, raw) {
 // Facts stay authoritative. A missing or damaged rollup costs time only.
 const recoverable = ['EXECUTION_FAILED', 'INVALID_SOURCE', 'INVALID_RESULT'];
 
-async function readRollup(model, plan, access, read) {
+async function readRollup(model, plan, access, read, ratioComponents) {
   const { source, rollup, version, reason } = access.rollup;
   if (!source) return { reason };
   try {
     const raw = await read(catalogQuery(model, plan, access, { rollup: source }));
-    return { ...analyzeResult(model, plan, access, raw), acceleration: { rollup, version } };
+    return { ...analyzeResult(model, plan, access, raw, ratioComponents), acceleration: { rollup, version } };
   } catch (error) {
     if (!recoverable.includes(error?.code)) throw error;
     return { reason: 'UNAVAILABLE' };
   }
 }
 
-async function readFacts(model, plan, access, read) {
+async function readFacts(model, plan, access, read, ratioComponents) {
   const { checks } = access;
   const query = catalogQuery(model, plan, access, checks);
   if (checks?.verified.size) query.meaning = catalogQuery(model, plan, access).sql;
   const raw = await read(query);
-  const result = plan.field ? profileResult(model, plan, raw) : analyzeResult(model, plan, access, raw);
+  const result = plan.field ? profileResult(model, plan, raw) : analyzeResult(model, plan, access, raw, ratioComponents);
   checks?.pass();
   return result;
 }
 
-async function run(model, request, host, profile) {
+async function run(model, request, host, profile, ratioComponents = false) {
   const start = performance.now();
   const { plan, publicPlan, authorize } = catalogPlan(model, request, profile);
+  if (ratioComponents) {
+    check(plan.grouping === 'detail' && plan.metrics.length === 1 &&
+      model.metrics[plan.metrics[0]].aggregation === 'ratio_of_sums');
+  }
   return executePlan({
     start, plan, publicPlan, host, operation: profile ? 'profile' : 'analyze', catalog: model,
     authorize(_, grant) {
@@ -211,16 +221,22 @@ async function run(model, request, host, profile) {
       return profile ? access : { ...access, rollup: chooseRollup(model, plan, access, grant) };
     },
     async compute(access, read) {
-      if (!access.rollup) return readFacts(model, plan, access, read);
-      const { reason, ...answer } = await readRollup(model, plan, access, read);
+      if (!access.rollup) return readFacts(model, plan, access, read, ratioComponents);
+      const { reason, ...answer } = await readRollup(model, plan, access, read, ratioComponents);
       if (!reason) return answer;
-      return { ...await readFacts(model, plan, access, read), acceleration: { rollup: null, reason } };
+      return { ...await readFacts(model, plan, access, read, ratioComponents),
+        acceleration: { rollup: null, reason } };
     },
   });
 }
 
 export function analyze(model, request, host) {
   return run(model, request, host, false);
+}
+
+// Diagnosis can use the validated leaves from the same authorized query.
+export function analyzeRatioComponents(model, request, host) {
+  return run(model, request, host, false, true);
 }
 
 export function profileDataset(model, request, host) {

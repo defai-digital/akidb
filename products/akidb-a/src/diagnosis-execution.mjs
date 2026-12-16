@@ -1,6 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
-import { analyze } from './analysis.mjs';
+import { analyze, analyzeRatioComponents } from './analysis.mjs';
 import { authorizeDataset } from './catalog.mjs';
 import { AnalysisError, check, names } from './contract.mjs';
 import { digest, inheritRuntimeHost } from './runtime.mjs';
@@ -42,9 +42,11 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
   const timer = setTimeout(() => controller.abort(new AnalysisError('TIMEOUT')),
     Math.max(1, Math.ceil(timeout_ms - elapsed())));
 
-  async function execute(period, groupBy) {
+  async function execute(period, groupBy, options = {}) {
     active();
     check(!running, 'OWNER_BUSY');
+    const ratioComponents = options.ratioComponents === true;
+    check(!ratioComponents || request.allow_ratio_contributions, 'ACCESS_DENIED');
     const group_by = names(groupBy, request.allowed_dimensions);
     check(group_by.length <= 1 && group_by.length <= request.budget.max_depth);
     check(queries < max_queries, 'LIMIT_EXCEEDED');
@@ -89,7 +91,8 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
         max_rows: group_by.length ? ownerRows : 1,
         timeout_ms: ownerTimeout,
       };
-      const result = await analyze(model, { ...queryPlan, period, group_by, budget }, guarded);
+      const run = ratioComponents ? analyzeRatioComponents : analyze;
+      const result = await run(model, { ...queryPlan, period, group_by, budget }, guarded);
       active();
       const { source, plan } = result;
       check(source.dataset === request.dataset && source.version === request.dataset_version &&

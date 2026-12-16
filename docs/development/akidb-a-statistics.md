@@ -127,6 +127,26 @@ or average requires a separate decomposition. The result describes
 observed association. Reconciliation alone cannot establish causation
 or prove the host supplied disjoint populations.
 
+## Reconcile a ratio-of-sums change
+
+An authorized `diagnose_change` session can use `symmetric_ratio_change`
+version 1 for a registered `ratio_of_sums`. With period totals `N0`, `N1`,
+`D0` and `D1`, group `i` contributes
+`(ΔNᵢ × (D0 + D1) − ΔDᵢ × (N0 + N1)) / (2 × D0 × D1)`.
+The numerator and denominator sums must each match their independently
+queried period total. An absent group contributes zero components on that
+side. A present group with an undefined component makes its dimension
+unavailable. A covered period with a nonpositive total denominator yields
+insufficient data.
+
+The operator uses exact integer arithmetic. It rounds the total to eight
+decimal places using half-even rounding, then assigns one quantum of display
+correction each to the groups with the largest residuals in the required
+direction, with stable key ordering for ties. The full displayed breakdown sums to the
+displayed total before top-k selection. The share is approximate. Sorting
+and balancing take `O(n log n)` time and `O(n)` space in the number of groups,
+up to 10,000 cells and 4 MiB of group keys per dimension.
+
 ## Describe associations and compare independent means
 
 ```js

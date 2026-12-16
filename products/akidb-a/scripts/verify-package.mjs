@@ -107,7 +107,8 @@ try {
     'src/analysis-contracts.d.mts',
     ...['analysis', 'analysis-contracts', 'analysis-session', 'catalog', 'catalog-query', 'contract', 'diagnosis',
       'diagnosis-execution', 'evidence', 'execution', 'import', 'local',
-      'mcp', 'metrics', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs', 'runtime', 'series', 'statistics']
+      'mcp', 'metrics', 'ratio-change', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs', 'runtime',
+      'series', 'statistics']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
   const [second] = JSON.parse(npm(root, 'pack', '--json', '--pack-destination', scratch));

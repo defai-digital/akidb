@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createAnalyticsRuntime, registerDataset, startAnalysis } from 'akidb-a';
+import { analyze, createAnalyticsRuntime, registerDataset, startAnalysis } from 'akidb-a';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
@@ -43,6 +43,7 @@ const goal = {
   baseline_period: { start: '2026-10-01', end_exclusive: '2026-11-01' },
   period: { start: '2026-11-01', end_exclusive: '2026-12-01' },
 };
+const ratioGoal = { ...goal, metric: 'unit_price' };
 const snapshot = {
   id: 'sales-oct-nov', observed_at: '2026-12-01T00:00:01Z', complete: true,
   coverage: { start: goal.baseline_period.start, end_exclusive: goal.period.end_exclusive },
@@ -59,6 +60,8 @@ const host = (read, overrides = {}, analysis_budget) => ({
   authorize: () => ({ ...policy, read, ...overrides }),
   ...(analysis_budget && { analysis_budget }),
 });
+
+const ratioHost = (read, overrides, budget) => ({ ...host(read, overrides, budget), allow_ratio_contributions: true });
 
 const direct = loadEngine();
 const routes = [['DuckDB', direct, withDirect]];
@@ -174,7 +177,7 @@ test('uncovered periods and unsupported ratios yield no quantitative claims', as
   const { coverage, ...unknown } = snapshot;
   const dateScope = [...policy.constraints, { column: 'sold_on', op: 'gte', value: '2026-10-02' }];
   const cases = [[goal, uncovered, 'OUTSIDE_COVERAGE'], [goal, unknown, 'COVERAGE_UNKNOWN'],
-    [goal, snapshot, 'COVERAGE_UNKNOWN', dateScope], [{ ...goal, metric: 'unit_price' }, snapshot, 'NON_ADDITIVE_METRIC']];
+    [goal, snapshot, 'COVERAGE_UNKNOWN', dateScope], [ratioGoal, snapshot, 'RATIO_CONTRIBUTIONS_NOT_AUTHORIZED']];
   for (const [input, source, warning, constraints = policy.constraints] of cases) {
     const session = await open(input, host(read, { snapshot: source, constraints }));
     assert.equal(session.result.outcome, 'insufficient_data');
@@ -340,4 +343,187 @@ test('run the checked-in diagnosis example as an independent client', () => {
   assert.equal(session.result.outcome, 'verified');
   assert.deepEqual(values(session.result.claims),
     [['South', '6.25', '5.20'], ['West', '-1.10', '5.20'], ['North', '0.05', '5.20']]);
+});
+
+// Independent integer-cent / rational calculation from the fixture. With
+// N0/D0 = 900719925474099920/3 and N1/D1 = 900719925474100035/4 in cents,
+// each cell is ((n1-n0)*(D0+D1) - (d1-d0)*(N0+N1)) / (2*D0*D1) cents.
+// The four cells tie on the one remaining rounding unit; East gets it by key.
+const ratioDelta = '-750599937895082.97916667';
+const ratioRows = [
+  ['South', '-1501199875790165.40416667', ratioDelta],
+  ['West', '750599937895081.82708333', ratioDelta],
+  ['East', '0.58333334', ratioDelta],
+  ['North', '0.01458333', ratioDelta],
+];
+const ratioShares = [1.9999999999999993, -0.9999999999999984, -7.771561172376093e-16, -1.9428902930940232e-17];
+const ratioUnits = decimal => BigInt(decimal.replace('.', ''));
+const opposing = decimal => decimal.startsWith('-') ? decimal.slice(1) : '-' + decimal;
+const noComponents = result => assert.doesNotMatch(JSON.stringify(result),
+  /ratio_components|numerator|denominator|9007199254740993\.10|9007199254740993\.15/);
+
+for (const [name, engine, connect] of routes) {
+  test(name + ' reconciles an authorized ratio with exact rounded contributions and private components', async () => {
+    await withSales(async read => {
+      const owner = ratioHost(read);
+      const session = await open(ratioGoal, owner);
+      assert.equal(session.status, 'completed');
+      assert.equal(session.result.outcome, 'verified');
+      assert.deepEqual(values(session.result.claims), ratioRows);
+      const total = session.result.claims.find(claim => !Object.keys(claim.group).length);
+      assert.deepEqual([total?.delta, total?.total_delta], [ratioDelta, ratioDelta]);
+      assert.ok(session.result.claims.every(claim =>
+        claim.type === 'ratio_contribution' && claim.verification === 'reconciled' && claim.unit === 'USD/unit'
+        && claim.evidence_ids.length > 0 && claim.causal_claim === false));
+      const regions = byRegion(session.result.claims);
+      assert.equal(regions.reduce((sum, claim) => sum + ratioUnits(claim.delta), 0n), ratioUnits(total.delta));
+      assert.ok(regions.every((claim, i) =>
+        Math.abs(claim.contribution_share - ratioShares[i]) < Math.abs(ratioShares[i]) * 1e-12));
+      noComponents(session);
+
+      const chart = await analyze(model, {
+        dataset: model.dataset, version: model.version, mode: 'exact', metrics: [ratioGoal.metric], group_by: [],
+        period: { ...ratioGoal.baseline_period, timezone: 'UTC' }, budget: { max_rows: 1, timeout_ms: 5000 },
+      }, owner);
+      assert.deepEqual(chart.rows, [{ unit_price: '3002399751580333.06666667' }]);
+      noComponents(chart);
+    }, engine, connect);
+  });
+}
+
+test('swapping the observed periods reverses the displayed ratio changes exactly', async () => {
+  const reversed = seed + `
+    UPDATE sales SET sold_on = CASE
+      WHEN month(sold_on) = 10 THEN sold_on + INTERVAL '1 month'
+      WHEN month(sold_on) = 11 THEN sold_on - INTERVAL '1 month'
+      ELSE sold_on END;
+  `;
+  await withFixture(direct, reversed, file => withDirect(direct, file, async read => {
+    const session = await open(ratioGoal, ratioHost(read));
+    assert.equal(session.result.outcome, 'verified');
+    assert.deepEqual(values(session.result.claims), ratioRows.map(([group, delta, total]) =>
+      [group, opposing(delta), opposing(total)]));
+  }));
+});
+
+test('an exact nonzero half-unit change rounds to even without inventing zero change', async () => {
+  const halfUnit = seed + `
+    UPDATE sales SET amount = CASE sale_id WHEN 1 THEN 0.01 WHEN 2 THEN 0.02 ELSE 0 END,
+      units = CASE sale_id WHEN 1 THEN 1999998 WHEN 2 THEN 1999997 ELSE 1 END;
+  `;
+  await withFixture(direct, halfUnit, file => withDirect(direct, file, async read => {
+    const session = await open(ratioGoal, ratioHost(read));
+    assert.equal(session.result.outcome, 'verified');
+    const total = session.result.claims.find(claim => !Object.keys(claim.group).length);
+    assert.deepEqual([total.delta, total.total_delta, total.contribution_share], ['0.00000000', '0.00000000', 1]);
+    assert.ok(!session.result.warnings.includes('ZERO_TOTAL_CHANGE'));
+  }));
+});
+
+test('require trusted ratio opt-in and full coverage before issuing SQL', async () => {
+  let readCount = 0;
+  const read = async () => { readCount++; return []; };
+  await assert.rejects(startAnalysis(model, { ...ratioGoal, allow_ratio_contributions: true }, host(read)),
+    { code: 'INVALID_REQUEST' });
+  await assert.rejects(startAnalysis(model, ratioGoal, { ...host(read), allow_ratio_contributions: 'true' }),
+    { code: 'ACCESS_DENIED' });
+
+  const uncovered = { ...snapshot, coverage: { ...snapshot.coverage, start: '2026-10-02' } };
+  const session = await open(ratioGoal, ratioHost(read, { snapshot: uncovered }));
+  assert.equal(session.result.outcome, 'insufficient_data');
+  assert.deepEqual(session.result.claims, []);
+  assert.ok(session.result.warnings.includes('OUTSIDE_COVERAGE'));
+  assert.equal(readCount, 0);
+});
+
+test('ratio needs nonmissing components and positive aggregate denominators in both periods', async () => {
+  for (const [change, warning] of [
+    ["DELETE FROM sales WHERE sold_on < DATE '2026-11-01';", 'MISSING_RATIO_COMPONENTS'],
+    ["UPDATE sales SET units = 0 WHERE sold_on < DATE '2026-11-01';", 'UNDEFINED_RATIO'],
+    ["UPDATE sales SET units = -1 WHERE sold_on >= DATE '2026-11-01';", 'UNDEFINED_RATIO'],
+  ]) {
+    await withFixture(direct, seed + change, file => withDirect(direct, file, async read => {
+      const session = await open(ratioGoal, ratioHost(read));
+      assert.equal(session.status, 'completed');
+      assert.equal(session.result.outcome, 'insufficient_data');
+      assert.deepEqual(session.result.claims, []);
+      assert.ok(session.result.warnings.includes(warning), warning);
+      noComponents(session);
+    }));
+  }
+});
+
+test('an observed group with zero denominator suppresses that entire dimension', async () => {
+  const zeroInNorth = seed + 'UPDATE sales SET units = 0 WHERE sale_id = 2;';
+  await withFixture(direct, zeroInNorth, file => withDirect(direct, file, async read => {
+    const session = await open(ratioGoal, ratioHost(read));
+    assert.equal(session.status, 'partial');
+    assert.equal(session.result.outcome, 'partial');
+    assert.ok(session.result.warnings.includes('UNDEFINED_RATIO_DIMENSION'));
+    assert.deepEqual(session.result.claims.map(claim => [claim.type, claim.group, claim.delta]),
+      [['ratio_contribution', {}, '0.38333333']]);
+    noComponents(session);
+  }));
+});
+
+test('an independently aggregated ratio rejects a changed group denominator', async () => {
+  await withSales(async read => {
+    let changed = false;
+    const inconsistent = async (...args) => (await read(...args)).map(row => {
+      if (row.d0 !== 'South' || typeof row.m0_1 !== 'string') return row;
+      changed = true;
+      return { ...row, m0_1: '3' };
+    });
+    const session = await open(ratioGoal, ratioHost(inconsistent));
+    assert.equal(changed, true);
+    assert.equal(session.status, 'failed');
+    assert.equal(session.error, 'INCOMPLETE_SOURCE');
+    assert.equal(session.result, undefined);
+  });
+});
+
+test('a ratio query budget can publish only the verified total', async () => {
+  await withSales(async read => {
+    let readCount = 0;
+    const owner = ratioHost((...args) => { readCount++; return read(...args); }, {}, { max_queries: 3 });
+    const session = await open(ratioGoal, owner);
+    assert.equal(session.status, 'partial');
+    assert.equal(session.result.outcome, 'partial');
+    assert.ok(session.result.warnings.includes('QUERY_BUDGET_LIMIT'));
+    assert.deepEqual(session.result.claims.map(claim => [claim.type, claim.group, claim.delta]),
+      [['ratio_contribution', {}, ratioDelta]]);
+    assert.equal(readCount, 2);
+    assert.equal(session.budget_usage.queries, 2);
+  });
+});
+
+test('a permitted ratio reuses snapshot checks without reuse of ratio authorization', async () => {
+  await withSales(async read => {
+    const emitted = [];
+    const countChecks = (sql, ...args) => {
+      emitted.push(/HAVING count\(\*\) > 1/.test(sql));
+      return read(sql, ...args);
+    };
+    const runtime = createAnalyticsRuntime();
+    try {
+      const allowed = runtime.host(ratioHost(countChecks));
+      const first = await open(ratioGoal, allowed);
+      assert.deepEqual(values(first.result.claims), ratioRows);
+      assert.equal(emitted.filter(Boolean).length, 1);
+      emitted.length = 0;
+      const again = await open(ratioGoal, allowed);
+      assert.deepEqual(values(again.result.claims), ratioRows);
+      assert.ok(emitted.length > 0 && emitted.every(check => !check));
+      assert.equal(runtime.health().cache_entries, 0);
+      noComponents(again);
+      emitted.length = 0;
+      const denied = await open(ratioGoal, runtime.host(host(countChecks)));
+      assert.equal(denied.result.outcome, 'insufficient_data');
+      assert.ok(denied.result.warnings.includes('RATIO_CONTRIBUTIONS_NOT_AUTHORIZED'));
+      assert.deepEqual(denied.result.claims, []);
+      assert.equal(emitted.length, 0);
+    } finally {
+      await runtime.close();
+    }
+  });
 });

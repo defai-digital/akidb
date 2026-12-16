@@ -8,10 +8,7 @@ import { AnalysisError, check, fields, identifier, periodOf, positive } from './
 import { runDiagnosis } from './diagnosis.mjs';
 import { createDiagnosisExecution } from './diagnosis-execution.mjs';
 
-const plannerVersion = 1;
-const operators = [
-  { operator: 'catalog_aggregate', version: 1 }, { operator: 'additive_difference', version: 1 },
-];
+const plannerVersion = 2;
 const budgetFields = ['max_queries', 'timeout_ms', 'max_depth', 'top_k', 'max_candidate_dimensions'];
 const activeStates = new Set(['queued', 'running', 'verifying']);
 
@@ -46,6 +43,8 @@ export async function startAnalysis(model, input, host) {
   check(period.start >= baseline_period.end_exclusive);
   check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
   check(!host.signal?.aborted, 'CANCELLED');
+  const allowRatio = host.allow_ratio_contributions;
+  check(allowRatio === undefined || typeof allowRatio === 'boolean', 'ACCESS_DENIED');
   if (Object.hasOwn(input, 'budget')) fields(input.budget, [], budgetFields);
   const limits = host.analysis_budget ?? {};
   fields(limits, [], budgetFields);
@@ -101,6 +100,7 @@ export async function startAnalysis(model, input, host) {
     const request = validateAnalysisRequest({ ...input, period, baseline_period }, {
       dataset: grant.dataset, metrics: grant.metrics, dimensions: grant.dimensions, snapshot: grant.snapshot,
       budget: { ...limits, timeout_ms: Math.min(bound(limits.timeout_ms), grant.budget.timeout_ms) },
+      allow_ratio_contributions: allowRatio,
     });
     check(request.allowed_dimensions.every(name => {
       const dimension = model.dimensions[name];
@@ -120,7 +120,10 @@ export async function startAnalysis(model, input, host) {
       metric: { metric: request.metric, version: request.metric_version },
       plan_fingerprint: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
       planner_version: plannerVersion,
-      operators,
+      operators: [
+        { operator: 'catalog_aggregate', version: 1 },
+        { operator: request.allow_ratio_contributions ? 'symmetric_ratio_change' : 'additive_difference', version: 1 },
+      ],
       replay_unavailable: 'The host has not provided a retained replay source.',
     };
     const execution = createDiagnosisExecution(model, request, host, manifestId, signal, grant);

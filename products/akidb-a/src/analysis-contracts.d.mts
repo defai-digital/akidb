@@ -1,6 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
-import type { AnalysisResult, DatasetGrant, MetricReference } from '../catalog.mjs';
+import type { AnalysisResult, DatasetGrant, MetricDefinition, MetricReference } from '../catalog.mjs';
 import type { EvidenceReference } from '../evidence.mjs';
 
 export interface SessionBudget {
@@ -29,6 +29,7 @@ export interface AnalysisSessionGrant extends Pick<DatasetGrant, 'dataset' | 'me
   /** A catalog grant can also carry per-query row and byte limits for the executor. */
   readonly budget?: Readonly<Partial<SessionBudget & Pick<DatasetGrant['budget'], 'max_rows' | 'max_bytes'>>>;
   readonly allow_document_evidence?: boolean;
+  readonly allow_ratio_contributions?: boolean;
 }
 
 declare const resolution: unique symbol;
@@ -37,11 +38,13 @@ export interface ResolvedAnalysisRequest extends AnalysisGoalRequest {
   readonly dataset_version: number;
   readonly snapshot: Readonly<Pick<DatasetGrant['snapshot'], 'id' | 'observed_at' | 'complete'>>;
   readonly metric_version: number;
+  readonly aggregation: MetricDefinition['aggregation'];
   readonly unit: string;
   readonly period: Period;
   readonly baseline_period?: Period;
   readonly budget: SessionBudget;
   readonly include_document_evidence: boolean;
+  readonly allow_ratio_contributions: boolean;
 }
 
 export interface SessionManifest {
@@ -63,7 +66,7 @@ export type Evidence = Readonly<{ evidence_id: string; manifest_ref: string }> &
 
 export interface Claim {
   readonly claim_id: string;
-  readonly type: 'additive_contribution';
+  readonly type: 'additive_contribution' | 'ratio_contribution';
   readonly group: Readonly<Record<string, string | null>>;
   /** Signed decimal or integer text, preserving precision and scale. */
   readonly delta: string;

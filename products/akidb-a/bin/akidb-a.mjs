@@ -41,10 +41,11 @@ async function json(stream, limit, code) {
 function policyFor(input) {
   try {
     fields(input, ['model', 'workspace_id', 'metrics', 'dimensions', 'profiles', 'snapshot', 'budget'],
-      ['constraints']);
+      ['constraints', 'allow_ratio_contributions']);
     const { model, ...policy } = input;
     const dataset = registerDataset(model);
     check(identifier(policy.workspace_id));
+    if (Object.hasOwn(policy, 'allow_ratio_contributions')) check(typeof policy.allow_ratio_contributions === 'boolean');
     names(policy.metrics, Object.keys(dataset.metrics));
     names(policy.dimensions, Object.keys(dataset.dimensions));
     names(policy.profiles, policy.dimensions);

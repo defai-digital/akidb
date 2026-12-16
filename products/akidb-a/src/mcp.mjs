@@ -53,7 +53,8 @@ const tools = freeze([
     { metric: text, dimensions: named(1, 6), current: period, previous: period, ...common },
     ['metric', 'dimensions', 'current', 'previous']),
   tool('diagnose_change', 'Verify the exact change in a count or sum and rank contributions independently ' +
-    'for each approved dimension. Requires known snapshot coverage for both periods.', {
+    'for each approved dimension. An opted-in ratio of sums uses symmetric attribution. ' +
+    'Requires known snapshot coverage for both periods.', {
     metric: text, allowed_dimensions: named(0, 5), current: period, previous: period,
     budget: object({ max_queries: count(40), timeout_ms: count(120_000), max_depth: count(3), top_k: count(10),
       max_candidate_dimensions: count(5) }),
@@ -245,7 +246,8 @@ function operations({ policy, read }, runtime) {
       const handle = await startAnalysis(model, {
         goal: 'diagnose_change', dataset: model.dataset, metric, allowed_dimensions: dimensions,
         period: args.current, baseline_period: args.previous, ...pick(args, ['budget']),
-      }, runtime.host({ signal, authorize: () => ({ ...policy, read, reuse }) }));
+      }, runtime.host({ signal, allow_ratio_contributions: policy.allow_ratio_contributions,
+        authorize: () => ({ ...policy, read, reuse }) }));
       return handle.result;
     },
   };
