@@ -3,9 +3,10 @@
 **Decision** · Retain upstream DuckDB and the existing AX BI execution
 boundary. Develop metric semantics, source adapters, statistical methods
 and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
-defines the proposed work. The released package exposes `compileCountRollup`.
-The [development SDK](../development/akidb-a-runs.md) adds one immutable
-run catalog, a metric query and a single-dimension profile.
+defines the milestones. AkiDB v2.3.0 provides `compileCountRollup`.
+The [release candidate](../quality/akidb-a-rc.md) retains the compiler
+and supplies two typed query routes, bounded statistics and optional local
+acceleration.
 
 ## Why this boundary matters
 
@@ -45,15 +46,30 @@ flowchart TD
    the typed rows. Report changes as contributions or associations unless
    a separately validated causal design supports a stronger claim.
 
-The first implementation fixes the dataset to `main.agent_runs`. The
-host grants one complete snapshot per request. A single statement checks
+The [run route](../development/akidb-a-runs.md) fixes the dataset to
+`main.agent_runs`. The host grants one complete snapshot per request. A single statement checks
 revisions and aggregates the eligible population. An owner with a tight
 memory budget may pin that snapshot for several sequential scans,
 partitioned by run ID. Merge exact counts before rounding and discard
 all partial results on any failure. This trades extra scans for less
-working memory. General joins and automatic evidence resolution remain
-future work. The [local integration example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
-keeps the identity check and document validation in the application.
+working memory.
+
+The [registered route](../development/akidb-a-catalog.md) starts with
+current facts at a declared grain. Only the host registers a model. Each
+grant must bind the same immutable object and pin all related tables.
+Before applying caller filters, check key uniqueness across the authorized
+scope. Allow declared one-to-one and many-to-one lookups within the
+workspace. Reject a multiplied fact. Return exact numerics as strings and
+divide signed aggregate pairs once, after aggregation. The local CLI
+supplies one fixed policy and a read-only owner for one JSON request.
+
+`verifyRunEvidence` verifies metadata, document digests and byte slices
+after aggregation. The [local integration example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+shows how the application resolves run membership, snapshot identity and
+current document access. An application remains responsible for source
+delivery. Each [statistical operator](../development/akidb-a-statistics.md)
+accepts a bounded authorized array. Its result describes the method and
+assumptions. The host carries the snapshot identity through the analysis.
 
 ## Sources and consistency
 
@@ -87,6 +103,15 @@ before retrying. Preserve the confirmed, complete version. Quarantine an
 ambiguous result and reconcile with its owner. Compare each visible version
 with a full rebuild at its own cutoff after cancellation, failure or restart.
 Treat cached and materialized results as disposable.
+
+In the candidate, the [runtime](../development/akidb-a-runtime.md)
+stores serialized rows within a per-instance byte budget. Reuse requires
+an explicit grant from the owner on every call. Keep active slots reserved
+until an interrupted owner actually drains. The [refresh store](../development/akidb-a-refresh.md)
+uses a private SQLite file for one run chart. It commits contributions,
+counts and the current source manifest together. Its creation protocol
+requires local hard links. Applications with other storage capabilities
+can use the full-snapshot route.
 
 ## Adoption and alternatives
 

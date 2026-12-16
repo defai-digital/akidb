@@ -1,6 +1,6 @@
 # AkiDB-A product requirements
 
-**Agentic Analytics Engine** · Development status and proposals, 16 December 2026
+**Agentic Analytics Engine** · Release candidate and requirements, 16 December 2026
 
 The [0.1.0 package](../../products/akidb-a/README.md) in
 [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
@@ -33,8 +33,8 @@ with separate queries using the existing owner. It checks bindings, integer
 width, actual NULLs, subtotals and an empty total on synthetic data.
 
 The [M0 count baseline](../quality/akidb-a-counts.md) measures one synthetic
-chart on macOS. The [0.2.0-dev.1 source](../development/akidb-a-runs.md)
-implements the first M1 use case. It checks the v1 `agent_runs` schema,
+chart on macOS. The [run SDK](../development/akidb-a-runs.md)
+checks the v1 `agent_runs` schema,
 resolves revisions, computes `run_count` and `success_rate`, and profiles
 one permitted dimension. The [AX BI shadow test](../../products/akidb-a/test/ax-bi-runs.test.mjs)
 compares the candidate with independent queries and switches it off again.
@@ -44,10 +44,20 @@ Python calculations.
 The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 uses verified S snapshots and bounded R citations through a local host.
 
-These tests use synthetic snapshots. Production charts still
-follow their existing route. General metric registration, full A04
-aggregation coverage, automatic source adapters and a managed service
-remain open. The M1 beta gate has not been met.
+**1.0.0-rc.1 in source** implements the embedded A01–A15 scope.
+The [catalog and CLI](../development/akidb-a-catalog.md) register models,
+validate grain and controlled lookups, aggregate and rank exact measures
+and profile permitted dimensions. [Statistics](../development/akidb-a-statistics.md)
+cover period comparisons, detection, attribution and inference.
+The [runtime](../development/akidb-a-runtime.md) and
+[incremental refresh](../development/akidb-a-refresh.md) are optional.
+
+See the [candidate evidence](../quality/akidb-a-rc.md) for platform and
+test boundaries. Production charts still follow their existing route.
+Stable promotion requires [24-hour runs](../development/akidb-a-soak.md)
+on the claimed platforms. Hosts supply source adapters and identity.
+Automatic cross-engine synchronization and a managed service remain
+outside the embedded candidate.
 
 ## 3. Users and first decisions
 
@@ -111,7 +121,7 @@ separate evaluation criteria and does not block 1.0.
 
 ## 7. Metric and source semantics
 
-The development SDK implements this first metric definition.
+The SDK implements this first metric definition.
 
 ```yaml
 metric: success_rate
@@ -160,9 +170,12 @@ isolates the bottleneck.
 
 ## 8. Proposed agent interface
 
-The [development API](../../products/akidb-a/index.d.mts) exposes `agentRuns`,
-`analyzeRuns` and `profileRuns` alongside `compileCountRollup`. The broader
-tool names below describe proposed capabilities.
+The [Node.js API](../../products/akidb-a/index.d.mts) retains
+`compileCountRollup` and exposes `agentRuns`, `analyzeRuns`,
+`profileRuns`, `registerDataset`, `analyze` and `profileDataset`.
+See the [package exports](../../products/akidb-a/README.md#run-a-local-analysis)
+for evidence, statistics and operational methods. The tool names below
+remain proposals for application adapters.
 
 | Purpose | Candidate operations |
 | --- | --- |
@@ -172,7 +185,7 @@ tool names below describe proposed capabilities.
 | Inspect and control | `explain_plan`, `get_job`, `cancel_job` |
 | Advanced evaluation | `forecast` |
 
-The development SDK accepts this request through `analyzeRuns(request, host)`.
+The SDK accepts this request through `analyzeRuns(request, host)`.
 The end date is exclusive. The host derives the workspace from the caller.
 
 ```json

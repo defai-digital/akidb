@@ -1,0 +1,189 @@
+# Incremental run metrics in AkiDB-A
+
+A host can maintain a local chart of `run_count` and `success_rate` over
+the [v1 run catalog](akidb-a-runs.md). `openRunMaterialization` is a
+development API for Node.js 24 or later. The application supplies the
+authorized history. AkiDB-A maintains integer counts for each detail
+group and prefix subtotal, then applies the same ordering and decimal
+rounding as `analyzeRuns`. There is no change collector or background job.
+
+## Try a correction
+
+Run this ES module from `products/akidb-a` with `node --input-type=module`
+on standard input. The fixture represents one trusted application user.
+The second delivery corrects a successful run to a failure.
+
+```js
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openRunMaterialization } from 'akidb-a';
+
+const request = {
+  dataset: 'agent_runs', metrics: ['run_count', 'success_rate'], group_by: ['model_id'],
+  period: { start: '2026-11-01', end_exclusive: '2026-12-01', timezone: 'UTC' },
+  mode: 'exact', budget: { max_rows: 100, timeout_ms: 5000 },
+};
+const history = [{
+  workspace_id: 'cedar', run_id: 'r1', revision: 1n, agent_id: 'agent', model_id: 'A',
+  completed_at: '2026-11-01T12:00:00Z', outcome: 'succeeded',
+}];
+function authorize() {
+  const rows = history.slice();
+  const position = BigInt(rows.length);
+  const target = {
+    source_id: 'app-runs-v1', workspace_id: 'cedar', snapshot_id: 'v' + position,
+    version: 1, complete: true, cutoff_revision: rows.at(-1).revision, position,
+  };
+  return {
+    workspace_id: target.workspace_id, principal_id: 'reader', policy_version: 'p1',
+    source_id: target.source_id, metrics: request.metrics, dimensions: request.group_by,
+    budget: { ...request.budget, max_bytes: 65536 },
+    snapshot: {
+      id: target.snapshot_id, observed_at: '2026-12-01T01:00:00Z',
+      cutoff_revision: target.cutoff_revision, position, complete: true,
+    },
+    readSnapshot: () => ({ ...target, rows, row_count: BigInt(rows.length) }),
+    readChanges(from) {
+      if (from.position + 1n !== position || from.id !== 'v' + from.position) return null;
+      return {
+        ...target, after: from.position, from_snapshot_id: from.id,
+        row_count: 1n, rows: [{ ...rows.at(-1), position }],
+      };
+    },
+  };
+}
+
+const directory = await mkdtemp(join(tmpdir(), 'akidb-a-'));
+let chart;
+try {
+  chart = await openRunMaterialization({ filename: join(directory, 'runs.sqlite'), request, authorize });
+  console.log((await chart.refresh()).method); // snapshot
+  history.push({ ...history[0], revision: 2n, outcome: 'failed' });
+  console.log((await chart.refresh()).method); // incremental
+  console.log((await chart.read()).rows); // A, run_count "1", success_rate "0.00000000"
+} finally {
+  chart?.close();
+  await rm(directory, { recursive: true, force: true });
+}
+```
+
+## Authorize a complete source
+
+The host owns the absolute file path, principal, policy, workspace, source
+and callbacks in the [TypeScript contract](../../products/akidb-a/refresh.d.mts).
+Keep all of these outside the agent's request. A caller supplies only the
+exact `RunRequest` supported by `analyzeRuns`. Keep one file per chart.
+
+* `authorize(plan, signal, operation)` runs on every `read` and `refresh`
+  and again before a changed result is published. Check the current
+  caller, period, allowed metrics, dimensions, row filters and budget.
+  Return `null` on denial. Bind the callbacks to the same complete,
+  immutable snapshot and release source resources on cancellation.
+* Change `policy_version` when effective permissions change, including
+  revocation and regrant. Change `source_id` when the source, schema or
+  sequence of deliveries is replaced or reset. A different principal,
+  workspace, policy, source, plan or catalog version requires a full
+  snapshot before the new result is visible.
+* Use a new public `snapshot.id` for every change, including a correction
+  or deletion that leaves the cutoff unchanged. Keep the observation time
+  stable for that ID. The host must be able to certify completeness.
+  Reusing an ID for changed data can make a stale answer indistinguishable
+  from a current one. Keep credentials and private IDs out of public
+  snapshot metadata.
+* Keep the cutoff and delivery position monotonic within one source.
+  Use nonnegative signed 64-bit `bigint` values for positions, counts and
+  revisions. The **position** orders deliveries. The **revision** selects
+  the latest state of a particular run. Late deliveries can carry older
+  revisions. A higher revision supersedes the old state even when the new
+  state falls outside the reporting period.
+
+## Supply snapshots and changes
+
+`readSnapshot(signal)` supplies the complete authorized history at the
+cutoff, including superseded revisions, ineligible states and tombstones.
+Send only the authorized workspace. Each event carries `workspace_id`,
+`run_id` and `revision`. A state also carries `agent_id`, `model_id`,
+`completed_at` and `outcome`, with explicit `null` values for missing fields.
+Use UTC timestamps such as `2026-11-30 23:59:59.999999` or
+`2026-11-30T23:59:59Z`. Terminal outcomes require a timestamp. Each text
+field in a state or run ID is limited to 65,536 UTF-16 code units.
+
+Delete a run with a higher revision and `deleted: true` in place of the
+four state fields. Delivering the same revision again is harmless if its
+content agrees. Conflicting revisions fail the refresh even when a newer
+state or a tombstone already exists. Retain the deletion in the source
+history so late deliveries cannot resurrect a deleted run.
+
+`readChanges(from, signal)` is optional. Return all newly visible events
+in delivery order, starting at `from.position + 1n` and ending at the
+target position. Include rows that became visible when the cutoff advanced.
+Each change carries its own `position`. If the source cannot certify that
+coverage, return `null` or `{ complete: false }`. AkiDB-A checks the source,
+workspace, dataset version, cutoff, snapshot IDs, positions and declared
+event count. A gap triggers a full rebuild in the same transaction.
+An incomplete full snapshot fails the operation. Invalid events, conflicting
+revisions, authorization failures and thrown source errors fail directly.
+
+For either callback, `rows` may be an array or an asynchronous sequence of
+nonempty pages. Use pages to bound source memory. The host must validate
+its upstream source. No local algorithm can detect a silently omitted
+event when a feed declares a consistent count and uninterrupted positions.
+
+## Reopen, retry and discard
+
+`read()` returns only a matching, currently authorized snapshot. A newer
+target returns `INCOMPLETE_SOURCE` until `refresh()` succeeds. Results
+include the metric versions, source metadata and decimal delivery position.
+The `method` field distinguishes `snapshot`, `incremental` and `current`.
+
+A local SQLite transaction publishes revision fingerprints, latest
+contributions, group counts and a manifest together. The manifest digest
+covers the authorized scope, position, snapshot metadata and ordered counts.
+On a lost acknowledgement, reopen the file and call `refresh()` with the
+same grant. A committed result returns `current` without consuming events
+again. An interrupted transaction rolls back and the next refresh can
+resume from the previous publication. Investigate an integrity failure
+before rebuilding from the authoritative source.
+
+* Use a private local directory on a filesystem supporting SQLite locking
+  and hard links. The first open publishes a committed file without
+  overwriting an existing path. A crash before publication can leave an
+  unreferenced `.akidb-a-<uuid>.init` file and its journal. Remove abandoned
+  staging files only when all owners have stopped. Reopening finishes an
+  interrupted unlink of a published staging file.
+* The file holds private derived data, including group labels and
+  fingerprints. Protect it and its journals as sensitive application
+  files. Hashes provide no encryption or malicious tamper resistance.
+  On revocation, deny access immediately and have the host call `clear()`
+  to discard retained state. This is logical deletion. Enforce any
+  secure erasure and backup retention requirements at the storage layer.
+* Allow one operation per handle at a time. A busy writer or an overlapping
+  call can fail with `OWNER_BUSY`. Close after pending calls settle.
+  `read(signal)` and `refresh(signal)` share the request timeout across
+  authorization, ingestion and result checks. The SQLite calls are
+  synchronous. Run large jobs in a dedicated worker and ensure host reads
+  honor the signal. An in-progress filesystem operation can delay cancellation.
+* `max_events` defaults to 1,000,000 per feed. `max_storage_bytes` defaults
+  to 64 MiB and limits the main database file. Reserve additional space
+  for journals. Historical revision fingerprints grow with unique deliveries.
+  Size the store for retention and rebuilds. Never discard tombstones or
+  conflict history to force a refresh under the limit.
+
+## Verification
+
+From a checkout with the locked development dependencies installed, run
+
+```sh
+cd products/akidb-a
+node --test test/refresh.test.mjs test/refresh-duckdb.test.mjs
+```
+
+The [recovery tests](../../products/akidb-a/test/refresh.test.mjs) interrupt
+creation and refresh in child processes. The
+[differential test](../../products/akidb-a/test/refresh-duckdb.test.mjs)
+checks three chart plans at the empty prefix and after each of 62 synthetic
+deliveries against both a reverse-order full rebuild and a DuckDB
+`analyzeRuns` query. These checks cover process exits and synthetic input.
+Power-loss qualification, network filesystems and live source integration
+remain outside that evidence.

@@ -1,0 +1,138 @@
+# AkiDB-A embedded workload soak
+
+The [soak driver](../../products/akidb-a/bench/soak.mjs) exercises the
+local Node SDK, read-only DuckDB route and private
+[run materialization](akidb-a-refresh.md) in a single process. It uses
+temporary synthetic data. It needs no credentials, remote services,
+AX BI installation or network access during execution.
+
+## Run a smoke check
+
+Use a checkout with Node.js 24 or later and the locked development
+dependencies installed. Run from `products/akidb-a`.
+
+```sh
+node bench/soak.mjs --seconds 10 --progress
+```
+
+`--seconds` accepts an integer from 1 to 3600. Every such result is
+marked `mode: "smoke"` and `completed_24h: false`. A smoke run checks
+the driver, permissions and installed dependencies. It cannot satisfy the
+[24-hour platform requirement](../product/akidb-a-prd.md).
+
+For a longer rehearsal use `--hours` with an integer from 1 to 23.
+For example, this command measures an eight-hour trial.
+
+```sh
+node bench/soak.mjs --hours 8 --progress > trial-soak.json
+```
+
+The report uses `mode: "trial"` and `completed_24h: false` even if the
+trial runs longer than requested. Repeat the full candidate command below
+for platform evidence.
+
+## Run a candidate
+
+Freeze the candidate files. Use a private local temporary directory with
+SQLite locking and hard-link support. Keep the machine awake, on stable
+power and on a stable clock. Run once on each claimed native platform
+using the same candidate and driver. Choose a fresh report file per host.
+
+```sh
+node bench/soak.mjs --hours 24 --progress > candidate-soak.json
+```
+
+Choose exactly one duration. Only `--hours 24` enables candidate mode.
+`--progress` sends aggregate counters to standard error approximately
+once per minute. Standard output is reserved for one JSON object.
+Capture the process exit status alongside the report. Starting a new
+process starts a new measurement. Do not concatenate partial runs.
+
+## Work exercised
+
+* Each wave submits four requests through one active slot and three
+  waiting slots. The target interval is 100 ms. Two requests use
+  case-sensitive workspace IDs over case-insensitive SQL columns with the
+  same public snapshot. They must return distinct, known rows. Each hit
+  still requires authorization. The first wave after a policy change
+  must miss both cache entries.
+* The other two requests always read DuckDB. They check a 10,000-run
+  rollup with known group and grand totals and a daily profile with
+  corrected revisions. The driver checks the observed two-thread,
+  128 MiB, zero-spill DuckDB settings and disables external access and
+  extension loading through the [direct host](../../products/akidb-a/test/support/duckdb.mjs).
+  The SDK cache is capped at 64 KiB. Wave latency uses a fixed-size histogram.
+* On the first wave and every minute, a probe checks an expected
+  authorization timeout, six delivery positions, a correction, duplicate,
+  tombstone, reactivation and a missing change feed. It compares every
+  published result with a fresh DuckDB query at the same cutoff.
+  Each probe checks two snapshot rebuilds and four incremental updates.
+* The probe cancels a staged update and denies another during the final
+  authorization. The prior published result must still agree in both cases.
+  Reopening the chart must reject a different principal and return the
+  committed result on authorized replay. The materialization file is
+  capped at 1 MiB. Separate [recovery tests](../../products/akidb-a/test/refresh.test.mjs)
+  cover child process exits. The soak keeps its own process alive.
+
+## Inspect the evidence
+
+Require all of the following before accepting a local candidate run.
+
+1. The process exited with code zero and returned valid JSON with
+   `mode: "candidate-24h"`, `verified: true`, `completed_24h: true`,
+   `unchanged: true` and `closed: true`.
+2. Both `elapsed_wall_ms` and `elapsed_monotonic_ms` reached 86,400,000.
+   The clocks stayed within five seconds and each checked wave finished
+   within 30 seconds of the previous one. Setup and teardown are excluded
+   from these durations. The measurement includes pacing and recovery probes.
+3. The `before` and `after` manifests match. The driver also samples them
+   at each probe. Compare `sdk_sha256` across platforms for the actual
+   SDK source, command-line entry point, declarations, package metadata
+   and lockfile. Verify `package_lock_sha256` and compare the driver and
+   fixture hashes too. A missing required file fails the manifest check.
+   The combined `sha256` includes `process.versions`, SQLite, DuckDB and
+   Node API versions, which may differ by host.
+4. Confirm the reported OS, kernel, process architecture, device model,
+   processor and memory against the intended host. The driver reads
+   product names from the local OS. If a device model is unavailable,
+   record it separately. Retain separate
+   provisioning evidence for native execution. Machine telemetry alone
+   cannot rule out translation, emulation or virtualization.
+5. Verify the expected probe counts and the successful runtime drain.
+   A deliberately cancelled update, denied publication and forced timeout
+   are counted separately. Unexpected failures, queue refusals, timeouts,
+   data mismatches or policy violations invalidate the run.
+
+The report includes wave latency, aggregate CPU time, peak process RSS,
+sampled heap and store sizes, counters and observed limits. It omits
+workspace names, principal IDs, row values, SQL, absolute paths and raw
+exceptions. Controlled failures return a nonzero status and a failure
+phase. A missing report, interrupted run or changed manifest requires a
+fresh run after investigation. A passing report establishes evidence for
+this local route only. Review the remaining release criteria, including
+AX BI integration, upgrades, recovery and outstanding defects, separately.
+
+## Verify receipts against the checkout
+
+Use the [offline verifier](../../products/akidb-a/scripts/qualify-soak.mjs)
+in the same checkout. For a single smoke, trial or complete report, inspect
+its consistency without issuing a platform verdict.
+
+```sh
+node scripts/qualify-soak.mjs --inspect trial-soak.json
+```
+
+For the duration check supply one full report per native target. The
+verifier checks case-sensitive file hashes, dependency versions, start and
+end times, elapsed durations, resource settings, counters, interruptions
+and repeated platform identities. It fails with a nonzero status on a
+missing platform or a short run. Use UTF-8 JSON files. On Windows use
+`cmd.exe` for redirection to avoid PowerShell versions that write UTF-16.
+
+```sh
+node scripts/qualify-soak.mjs macos.json ubuntu.json windows.json
+```
+
+This checks consistency of operator-provided reports. Keep the original
+job logs and authenticate their source separately. The verifier cannot
+establish native execution or trust in the reporting machine.

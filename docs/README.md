@@ -11,7 +11,9 @@ planned unified experience, including task recovery and audit.
 | Return cited knowledge to an agent | [AkiDB-R retrieval](../products/akidb-r/README.md) and [first context pack](development/quickstart.md) |
 | Evaluate a versioned memory ledger | [AkiDB-R Memory developer preview](development/authoritative-memory-preview.md) |
 | Count outcomes over an authorized data set | [AkiDB-A DuckDB rollups](../products/akidb-a/README.md) and [AX BI compatibility](../products/akidb-a/README.md#ax-bi-compatibility) |
-| Report success rates and profile runs from a snapshot | [AkiDB-A development SDK](development/akidb-a-runs.md) and [local example](../products/akidb-a/examples/agent-runs.mjs) |
+| Report success rates and profile runs from a snapshot | [AkiDB-A run SDK](development/akidb-a-runs.md) and [local example](../products/akidb-a/examples/agent-runs.mjs) |
+| Define metrics or query an orders snapshot | [Dataset and CLI tutorial](development/akidb-a-catalog.md) |
+| Compare periods, detect unusual values or quantify a change | [Statistical methods and limitations](development/akidb-a-statistics.md) |
 | Use verified knowledge with an outcome report | [Local AkiDB-S, AkiDB-R and AkiDB-A example](development/akidb-a-runs.md#5-check-a-report-across-the-three-components) |
 
 ## Get started and contribute
@@ -57,13 +59,19 @@ AkiDB-S 0.3.0 Public Beta.
 
 ## AkiDB-A analytics
 
-The released Node.js package compiles one DuckDB query for detail counts,
-subtotals and totals. The [development SDK](development/akidb-a-runs.md)
-also supports versioned rates and exact profiles over run histories.
-The host supplies authorized rows, bindings and execution.
-See [how to count runs](../products/akidb-a/README.md#counting-agent-runs),
-[the AX BI fixture](../products/akidb-a/README.md#ax-bi-compatibility)
-and [the direct DuckDB and AX BI count baseline](quality/akidb-a-counts.md).
+The v2.3.0 release includes the count compiler. The **1.0.0-rc.1**
+[source package](../products/akidb-a/README.md) adds a local CLI and
+an independently installable SDK.
+
+| Topic | Guide |
+| --- | --- |
+| Declare grain, metrics, dimensions, permissions and joins | [Catalog and CLI](development/akidb-a-catalog.md) |
+| Resolve retries and verify citations | [Run metrics](development/akidb-a-runs.md) |
+| Interpret estimates and precision | [Statistics](development/akidb-a-statistics.md) |
+| Limit queueing, manage a cache and rehearse rollback | [Runtime](development/akidb-a-runtime.md) |
+| Publish updates and rebuild after a gap | [Incremental refresh](development/akidb-a-refresh.md) |
+| Evaluate the release candidate | [Qualification](quality/akidb-a-rc.md), [duration checks](development/akidb-a-soak.md) |
+| Compare measurements | [Count baseline](quality/akidb-a-counts.md), [uncached overhead](quality/akidb-a-overhead.md), [SF1 and SF10](quality/akidb-a-tpch.md) |
 
 The [Agentic Analytics Engine PRD](product/akidb-a-prd.md) covers semantic
 metrics, cross-engine evidence, exploratory statistics, performance and

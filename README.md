@@ -15,13 +15,14 @@ them and controls what data each one can see.
 | --- | --- | --- |
 | [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Choose SQLite WAL or Turso MVCC. | Embedded Rust library. One process owns the local database and opens a session per worker. |
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
-| [AkiDB-A · Analytics](products/akidb-a/README.md) | Generate count rollups. In source, measure run success rates and profile completed runs at a specified cutoff. | Node.js and TypeScript. Your host authorizes and executes the DuckDB reads. AX BI production routing is unchanged. |
+| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. AX BI keeps its existing production route. |
 
 **Release status.** [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
 ships AkiDB-R tools, AkiDB-A 0.1.0 and **AkiDB-S 0.3.0 Public Beta**.
 This checkout contains **AkiDB-S 1.0.0 source under qualification** and
-**AkiDB-A 0.2.0-dev.1**.
-See the [platform matrix](docs/platform/SUPPORT.md) and [1.0 release checks](products/akidb-s/GA.md).
+**AkiDB-A 1.0.0-rc.1**.
+See the [platform matrix](docs/platform/SUPPORT.md),
+[analytics qualification](docs/quality/akidb-a-rc.md) and [SQL release checks](products/akidb-s/GA.md).
 
 ### Where the components fit together
 
@@ -34,7 +35,7 @@ planned work. Each component has its own commit and recovery boundary.
 Read the [product requirements](docs/product/agentic-data-platform.md) and
 [architecture decision](docs/adr/0001-agentic-data-platform.md) for the
 proposed workflow and the tests it must pass. The [AkiDB-A roadmap](docs/product/akidb-a-prd.md)
-describes its planned role as an **Agentic Analytics Engine** over DuckDB.
+describes the **Agentic Analytics Engine** over DuckDB and its release criteria.
 
 **Try the three components together.** The [local reporting example](docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 records two verified AkiDB-R references for one run in AkiDB-S. AkiDB-A
@@ -99,7 +100,7 @@ before storing application data.
 
 ## Try AkiDB-A
 
-**Evaluate the development SDK.** In this checkout with Node.js 24 or later,
+**Evaluate the release candidate.** In this checkout with Node.js 24 or later,
 run the [local example](products/akidb-a/examples/agent-runs.mjs) over a
 temporary database. The two models succeed in 1 of 1 and 1 of 9 runs.
 The combined success rate is 20%. The [host guide](docs/development/akidb-a-runs.md)
@@ -109,6 +110,13 @@ explains the snapshot, permissions and exact decimal results.
 npm --prefix products/akidb-a ci --ignore-scripts
 npm --prefix products/akidb-a run example
 ```
+
+Use the [local CLI tutorial](docs/development/akidb-a-catalog.md) to
+analyze an orders snapshot with a workspace and row policy. Or
+[install the standalone SDK](products/akidb-a/README.md#installation)
+to register your own facts, dimensions, relationships and measures.
+The [statistics guide](docs/development/akidb-a-statistics.md) covers
+period comparisons, anomalies, additive contributions and inference.
 
 **Try the released count compiler.** From the repository root, generate a query that counts runs
 by outcome and returns a grand total. The application supplies an authorized
@@ -141,8 +149,9 @@ See the [package guide](products/akidb-a/README.md) and
 ## Validation
 
 - **AkiDB-R** has [retrieval tests and benchmarks](products/akidb-r/README.md#validation).
-- **AkiDB-A** has [unit and independent reference tests](products/akidb-a/README.md#testing)
-  and an [AX BI owner compatibility check](products/akidb-a/README.md#ax-bi-compatibility).
+- **AkiDB-A** has [independent reference tests](products/akidb-a/README.md#testing),
+  [AX BI owner checks](products/akidb-a/README.md#ax-bi-compatibility) and
+  [release evidence](docs/quality/akidb-a-rc.md).
 - **AkiDB-S** uses a [separate Cargo workspace](products/akidb-s/README.md#qualification).
   See the [platform coverage](products/akidb-s/README.md#platform-coverage)
   for Windows, macOS and Linux.

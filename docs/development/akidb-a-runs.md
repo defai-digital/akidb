@@ -1,6 +1,6 @@
 # AkiDB-A run metrics for host applications
 
-**0.2.0-dev.1 in source** · Evaluate two versioned metrics and an exact
+**1.0.0-rc.1 in source** · Evaluate two versioned metrics and an exact
 profile on a local DuckDB snapshot. The [runnable example](../../products/akidb-a/examples/agent-runs.mjs)
 creates a disposable file and a read-only connection. [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
 contains the earlier count compiler.
@@ -63,7 +63,7 @@ const grant = {
 
 | Host responsibility | SDK check |
 | --- | --- |
-| Resolve the current principal, allowed source and policy. Bind `read` to the same immutable snapshot and keep it available through the last read. | Calls `authorize(plan, signal, operation)` once per invocation. Checks each requested metric and dimension against the grant. No result cache. |
+| Resolve the current principal, allowed source and policy. Bind `read` to the same immutable snapshot and keep it available through the last read. | Calls `authorize(plan, signal, operation)` once per invocation. Checks every requested metric and dimension. [Cache reuse](akidb-a-runtime.md) requires a runtime and an explicit grant. |
 | Provide a public snapshot ID and UTC observation time. Preserve BIGINT as JavaScript `bigint` for bindings and results. | Rejects incomplete manifests, invalid cutoffs, incompatible inputs and truncated results. Returns source identity, position, observation time and metric versions. |
 | Restrict the connection to reads on authorized data. Enforce file, network, thread, memory, queue, spill and Arrow transfer limits. | Generates fixed-relation SQL with bound values. Rejects unknown JSON fields, dimensions, metrics, non-UTC periods and unsupported modes. The trusted `compileCountRollup` API must stay outside agent tools. |
 | Abort the underlying statement when the signal fires. Drain or close the connection before reuse. | Applies one deadline to authorization and all reads and discards late replies. Caller cancellation uses `host.signal`. The SDK cannot stop a non-cooperative host. |
@@ -191,9 +191,9 @@ AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run example:platform
    Only permitted rows from those snapshots leave the producer.
 3. The application stages the complete run histories in disposable DuckDB
    files with bound values. Both snapshots must produce **two successes
-   in ten runs**. The application then checks the current authorization
-   and verifies each citation against the runbook's version and byte
-   range. Changing the document or revoking access blocks the evidence.
+   in ten runs**. The application calls `verifyRunEvidence` to check
+   the authorization, recorded reference, document version and byte range.
+   Changing the document or revoking access blocks the evidence.
 
 The report identifies each fact snapshot by a hash of its authorized
 export. References carry their own observation time. `common_cutoff: false`
@@ -202,3 +202,24 @@ shared instant across S and R. The two citations explain a run. They do
 not change the measured population. The example uses a fixed synthetic
 reader and single document. Production applications must provide current
 permissions and an authoritative mapping between their runs and documents.
+
+## 6. Verify references through your host
+
+Use the [evidence contract](../../products/akidb-a/evidence.d.mts) with
+`verifyRunEvidence({ fact_snapshot_id, references }, host)`. The host
+authorizes each request and supplies two observed manifests, a workspace
+and a `resolve(reference, signal)` method. Resolve only an authorized run
+in that fact snapshot and the exact reference recorded for it. Return
+`{ reference, document }` with current document bytes, or `null` to deny.
+Give the verifier an abort signal when an upstream source has a deadline.
+
+The SDK accepts 1–32 distinct run, document and chunk triples. Offsets are
+zero-based byte positions with an exclusive end. The full SHA-256 digest
+must equal `document_version` and the exact slice digest must equal
+`content_hash`. Each slice is at most 256 KiB. Full documents count toward
+a combined 64 MiB limit on every resolution, including repeated documents.
+Failure rejects the evidence set. The host decides whether a chart can be
+presented without that evidence. Results carry validated references and the
+two observations, without document contents. A signed `gap_ns` string
+reports retrieval time minus fact observation time. A negative value means
+retrieval was observed earlier. That gap cannot establish shared consistency.

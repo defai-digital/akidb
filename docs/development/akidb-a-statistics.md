@@ -1,0 +1,182 @@
+# AkiDB-A statistics for host applications
+
+Use the five [version 1 functions](../../products/akidb-a/statistics.d.mts)
+for small, authorized arrays. The host selects a complete population, checks
+access, and carries the source snapshot, units and selection criteria into
+the report. Keep large scans and aggregations in DuckDB. These synchronous
+operators have no database connection, access policy or random sampling.
+
+Pass dense arrays with explicit `null` for missing measurements. For series,
+correlation and group comparisons, use finite JavaScript numbers with absolute
+value at most `Number.MAX_SAFE_INTEGER`. Sums retain small terms in
+[separate partial sums](https://docs.python.org/3/library/math.html#math.fsum).
+Results use binary floating point. Derived totals beyond the safe integer
+range may round. Overflow in a ratio, relative change or anomaly score
+throws `AnalysisError` with code `INVALID_RESULT`. The same error applies
+when halving a median's middle pair would lose subnormal precision.
+Keep [exact run metrics](akidb-a-runs.md) in their original decimal strings
+when exactness matters. `explainChange` accepts decimal strings directly.
+
+Each input array allows up to 10,000 entries unless a narrower limit applies.
+Invalid input throws `AnalysisError`. Inspect `warnings`, null estimates and
+the reported sample counts before using a result.
+
+## Compare periods
+
+```js
+import { comparePeriods } from 'akidb-a';
+
+const report = comparePeriods({
+  start: '2024-11-02', end_exclusive: '2024-11-04',
+  timezone: 'America/New_York', bucket: 'day', window: 2,
+  aggregation: 'ratio_of_sums',
+  observations: [
+    { at: '2024-11-02T12:00:00Z', numerator: 1, denominator: 1 },
+    { at: '2024-11-03T01:30:00-04:00', numerator: 1, denominator: 4 },
+    { at: '2024-11-03T01:30:00-05:00', numerator: 0, denominator: 5 },
+  ],
+});
+console.log(report.rows[1].moving_average); // 0.2 from (1 + 1) / (1 + 9)
+```
+
+Supply ISO dates in UTC or an IANA region such as `America/New_York`.
+The local start is inclusive and the end exclusive. Both dates must be the
+first of the month for `bucket: 'month'`. Each `at` must be an instant with
+seconds, optional fractional seconds up to nine digits, and `Z` or a known
+numeric offset. Out-of-range instants fail the request. Daylight saving can
+repeat a wall time at two distinct instants. Repeated **instants** require
+`duplicates: 'include'` and count toward `repeated`.
+
+- Each of up to 10,000 chronological buckets reports its valid `n` and
+  omitted `missing`. A null component omits the whole ratio observation.
+  Empty intervals and zero divisors yield `null`.
+- `lag` defaults to one bucket. Choose a positive lag up to 10,000 or
+  `'year'` for the same civil date a year earlier. February 29 has no
+  counterpart the prior year. `relative_change` is the difference divided by
+  the previous value. Zero or missing baselines give a null fraction.
+- `window` defaults to three and permits 1–366 consecutive valid buckets,
+  including the current bucket. A gap restarts the window. For `sum` and
+  `mean` pass `{ at, value }`. Their trailing averages weight buckets equally.
+  Ratios pool raw components across the window. Record the host's time zone
+  database version for reproducibility across rule updates.
+
+## Flag anomalies and sustained changes
+
+```js
+import { detectAnomalies } from 'akidb-a';
+
+const result = detectAnomalies({
+  baseline: [9, 10, 11, 9, 10, 11, 10], values: [10, 18, 18, 18, null],
+});
+console.log(result.changes); // [{ start: 1, confirmed_at: 3, direction: 'up' }]
+```
+
+Use equally spaced values immediately following a fixed historical baseline.
+Keep gaps as `null` in both arrays. A `season_length` of seven compares each
+day to its own weekday. The default is one and the maximum is 366. Each
+phase needs five valid historical observations. Sparse phases skip scoring.
+
+The [modified z score](https://www.itl.nist.gov/div898/handbook/eda/section3/eda35h.htm)
+scales the difference from a phase median by 0.67448975 divided by that
+phase's median absolute deviation (MAD). A point must exceed the absolute
+score `threshold` (3.5) and `minimum_deviation` in original units (0).
+With zero MAD only the absolute floor applies. The score stays null and
+`ZERO_MAD` warns the caller. Set a meaningful floor for discrete sensors.
+
+A shift uses `shift_threshold` (2) with the same floor. The first
+`change_window` (3, allowed 2–366) consecutive deviations in one direction
+confirm a run. A gap breaks it. Indexes start at zero in `values`.
+Calibration depends on noise and seasonality. This rule supplies alerts
+and an estimated start, without a probability or an exact change date.
+
+## Reconcile additive change
+
+```js
+import { explainChange } from 'akidb-a';
+
+const result = explainChange({
+  aggregation: 'sum', scale: 2, dimensions: ['agent_id', 'model_id'],
+  before_total: '12.50', after_total: '13.25',
+  rows: [
+    { key: ['cedar', 'A'], before: '10.00', after: '11.25' },
+    { key: ['cedar', null], before: '2.50', after: '2.00' },
+  ],
+});
+console.log(result.contributions.map(c => c.difference)); // ['1.25', '-0.50']
+```
+
+Supply mutually exclusive cells at a single grain in the same units across
+both periods. Independent totals must reconcile exactly on both sides or
+the operation throws `INCOMPLETE_SOURCE`. Dimension tuples must be unique
+and align with one to eight dimensions. Use zero for known absence and
+preserve true missing keys as `null`. The JSON-encoded key tuples have a
+combined 4 MiB UTF-8 limit.
+
+Counts are nonnegative integer strings. Sums have a fixed scale of 0–38,
+default zero, with up to 38 digits after scaling to integer units. Excess
+fractional precision fails. A ratio, distinct count with overlapping sets,
+or average requires a separate decomposition. The result describes
+observed association. Reconciliation alone cannot establish causation
+or prove the host supplied disjoint populations.
+
+## Describe associations and compare independent means
+
+```js
+import { compareGroups, correlate } from 'akidb-a';
+
+const x = [2, null, 4, 6];
+const y = [1, 2, 4, 15];
+console.log(correlate({ method: 'spearman', x, y }).n); // 3 complete pairs
+const report = compareGroups({
+  design: 'independent', confidence: 0.95,
+  groups: [{ name: 'east', values: [2, 4, 6] }, { name: 'west', values: [1, 2, 4, 15] }],
+});
+console.log(report.contrasts[0].difference); // -1.5
+```
+
+`pearson` uses values and `spearman` uses average ranks for ties. Both
+omit pairs containing null before computing the coefficient. Constant
+series and fewer than two complete pairs yield null. These descriptive
+associations carry no causal claim or significance test.
+
+For [two-sided Welch tests](https://www.itl.nist.gov/div898/handbook/eda/section3/eda353.htm),
+confirm independent observations within and across groups, approximately
+normal sampling distributions of the means, and ignorable missingness.
+The caller must verify these assumptions. Use a separate design for
+paired measurements, repeated sessions or ordered time series.
+Provide 2–16 uniquely named groups with at most 10,000 entries combined.
+Each group's missing readings are counted and omitted. Contrasts with
+fewer than two usable values on either side, zero combined standard error
+or insufficient numerical range suppress inference.
+
+Each contrast estimates left mean minus right mean. Confidence defaults to
+0.95 and permits 0.5–0.9999. For `m` planned pairs including unavailable ones,
+[Bonferroni](https://www.itl.nist.gov/div898/handbook/prc/section4/prc473.htm)
+uses the smaller of 1 and `m × p` for the adjusted p-value. Simultaneous
+intervals use tail probability `(1 − confidence) / m` split across both
+tails. The Student calculation uses the
+[incomplete beta continued fraction](https://dlmf.nist.gov/8.17#E22).
+`P_VALUE_UNDERFLOW` means a positive tail rounded to zero.
+
+## Reproduce the checks
+
+Run from `products/akidb-a` with Node.js 24 and Python 3.12.
+
+```sh
+node --test test/statistics.test.mjs test/statistics-reference.test.mjs
+```
+
+The [Python standard-library reference](../../products/akidb-a/test/support/statistics-reference.py)
+checks 46 civil dates, 360 decimal cells, 64 correlations and 14 Welch
+contrasts. It integrates the Student density by Simpson quadrature.
+Absolute tolerances on these fixtures are 1e-13 for correlation, 1e-11
+for raw and adjusted p-values and 1e-10 for interval endpoints.
+
+On synthetic seed `20261216` the default thresholds with a seven-slot
+cycle use 1,123 historical slots and assess 3,925 of 4,000 test slots.
+Of 101 affected points, 100 are flagged. Two unaffected points are
+flagged. Precision is 98.04%, recall 99.01% and the false-positive rate
+is 2/3,824 (0.0523%). All six injected shifts are confirmed within the
+first three affected observations. Four estimated starts match exactly
+and two precede injection by one slot. These rates apply to this fixture
+only.
