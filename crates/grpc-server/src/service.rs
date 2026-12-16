@@ -434,8 +434,8 @@ where
     }
 
     /// Set the graph index used for GraphRAG context expansion.
-    /// For mutable shards, graph deletes must share the ID mapping's WAL or
-    /// be durable when the graph acknowledges them.
+    /// For mutable shards, graph projection writes must share the ID mapping's
+    /// WAL or be durable when the graph acknowledges them.
     pub fn with_graph_index(mut self, graph_index: Arc<dyn GraphIndex>) -> Self {
         self.graph_index = Some(graph_index);
         self
@@ -450,34 +450,33 @@ where
         self
     }
 
-    /// Rebuild the in-memory lexical index and document store from persisted
-    /// source text. Call once at startup so hybrid retrieval and context packing
-    /// work after a restart. Returns the number of documents loaded.
+    /// Rebuild the lexical index and document store from persisted source text.
+    /// The existing projections remain usable if a rebuild fails.
     pub fn rebuild_lexical_index(&self) -> usize {
-        let texts = match self.id_mapping.load_all_texts() {
-            Ok(t) => t,
-            Err(e) => {
-                warn!(error = %e, "failed to load persisted text for lexical rebuild");
-                return 0;
+        self.try_rebuild_lexical_index().unwrap_or_else(|error| {
+            warn!(%error, "failed to load persisted text for lexical rebuild");
+            0
+        })
+    }
+
+    /// Build the complete lexical projection before serving requests.
+    pub fn try_rebuild_lexical_index(&self) -> Result<usize, AkiDbError> {
+        let mut lexical = Bm25Index::new();
+        let mut documents = HashMap::new();
+        self.id_mapping.visit_texts(|id, text| {
+            if self.id_mapping.get_internal_id(&id)?.is_some() {
+                lexical.insert(id.clone(), text);
+                documents.insert(id, text.to_owned());
             }
-        };
-        let mut lexical = self.lexical.write();
-        let mut documents = self.documents.write();
-        *lexical = Bm25Index::new();
-        documents.clear();
-        let mut count = 0usize;
-        for (id, text) in texts {
-            match self.id_mapping.get_internal_id(&id) {
-                Ok(Some(_)) => {}
-                Ok(None) => continue,
-                Err(e) => {
-                    warn!(vector_id = %id, error = %e, "skipping source text during lexical rebuild");
-                    continue;
-                }
-            }
-            lexical.insert(id.clone(), &text);
-            documents.insert(id, text);
-            count += 1;
+            Ok(())
+        })?;
+
+        let count = documents.len();
+        {
+            let mut current_lexical = self.lexical.write();
+            let mut current_documents = self.documents.write();
+            *current_lexical = lexical;
+            *current_documents = documents;
         }
         if count > 0 {
             info!(
@@ -485,7 +484,7 @@ where
                 "rebuilt lexical index from persisted text"
             );
         }
-        count
+        Ok(count)
     }
 
     /// Update the in-memory lexical index and document store for an upsert.
@@ -610,6 +609,36 @@ where
             self.id_mapping.finish_graph_delete(&vector_id)?;
         }
         Ok(())
+    }
+
+    /// Replay committed point upserts before serving, even when general
+    /// reconciliation is disabled or the graph and vector counts match.
+    pub fn recover_graph_refreshes(&self) -> Result<(), AkiDbError> {
+        if self.graph_index.is_none() {
+            return Ok(());
+        }
+        for (vector_id, previous_metadata) in self.id_mapping.pending_graph_refreshes()? {
+            let metadata = self.id_mapping.get_active_metadata(&vector_id)?;
+            self.replay_graph_refresh(&vector_id, metadata.as_deref(), &previous_metadata)?;
+        }
+        Ok(())
+    }
+
+    fn replay_graph_refresh(
+        &self,
+        vector_id: &VectorId,
+        metadata: Option<&[u8]>,
+        previous_metadata: &[u8],
+    ) -> Result<(), AkiDbError> {
+        if let Some(metadata) = metadata {
+            self.index_graph_chunk(vector_id, metadata, Some(previous_metadata))
+                .map_err(|error| {
+                    AkiDbError::StorageError(format!(
+                        "failed to replay graph refresh for {vector_id}: {error}"
+                    ))
+                })?;
+        }
+        self.id_mapping.finish_graph_refresh(vector_id)
     }
 
     /// Reconcile durable vector storage against the derived projections
@@ -882,17 +911,19 @@ where
 
         // Persist ID mapping, vector payload, and source text atomically in
         // one synced batch. If this fails, rollback the index insert.
-        let mapping_result = self.id_mapping.upsert_with_vector_and_text(
+        let pending_graph_metadata = match self.persist_point_upsert(
             &vector_id,
             internal_id,
             &vector,
             &stamped_metadata,
             Some(&req.text),
-        );
-
-        if let Err(error) = mapping_result {
-            return Err(self.failed_vector_upsert(&vector_id, &previous, Some(internal_id), error));
-        }
+            previous.metadata(),
+        ) {
+            Ok(pending_metadata) => pending_metadata,
+            Err(error) => {
+                return Err(self.failed_vector_upsert(&vector_id, &previous, Some(internal_id), error));
+            }
+        };
         crash_point("insert.after_durable_write");
         if let Some(old_id) = previous.internal_id.filter(|old_id| *old_id != internal_id) {
             if let Err(e) = self.index.delete(old_id) {
@@ -908,16 +939,11 @@ where
         // Keep BM25, context packing, and persisted source text aligned with
         // upsert semantics. Empty text clears any previous source text.
         self.sync_source_text(&vector_id, &req.text);
-        // The graph is a derived projection that startup reconciliation repairs,
-        // so a projection failure must not fail a write that is already durable
-        // and searchable -- nor skip the SQL metadata mirror below.
-        if let Err(e) = self.index_graph_chunk(&vector_id, &stamped_metadata, previous.metadata()) {
-            warn!(
-                vector_id = %vector_id,
-                error = %e,
-                "Graph projection failed during insert; startup reconciliation will repair it"
-            );
-        }
+        self.project_point_upsert(
+            &vector_id,
+            &stamped_metadata,
+            pending_graph_metadata.as_deref().or(previous.metadata()),
+        );
         self.index_sql_metadata(&vector_id, internal_id.0, &stamped_metadata);
 
         let elapsed = start.elapsed();
@@ -1337,16 +1363,17 @@ where
                 Ok(internal_id) => {
                     let mapping_result =
                         time_batch_phase(timing.as_mut().map(|t| &mut t.rocksdb), || {
-                            self.id_mapping.upsert_with_vector_and_text(
+                            self.persist_point_upsert(
                                 &vector_id,
                                 internal_id,
                                 &vector.embedding,
                                 &vector.metadata,
                                 Some(&vector.text),
+                                previous.metadata(),
                             )
                         });
                     match mapping_result {
-                        Ok(_) => {
+                        Ok(pending_graph_metadata) => {
                             crash_point("insert_batch.after_durable_write");
                             time_batch_phase(timing.as_mut().map(|t| &mut t.indexes), || {
                                 if let Some(old_id) =
@@ -1362,21 +1389,11 @@ where
                                     }
                                 }
                                 self.sync_source_text(&vector_id, &vector.text);
-                                // A graph projection failure leaves the vector
-                                // durable and searchable, so it is a warning, not a
-                                // failed insert: startup reconciliation repairs the
-                                // projection.
-                                if let Err(e) = self.index_graph_chunk(
+                                self.project_point_upsert(
                                     &vector_id,
                                     &vector.metadata,
-                                    previous.metadata(),
-                                ) {
-                                    warn!(
-                                        vector_id = %vector.id,
-                                        error = %e,
-                                        "Batch insert: graph projection failed; startup reconciliation will repair it"
-                                    );
-                                }
+                                    pending_graph_metadata.as_deref().or(previous.metadata()),
+                                );
                             });
                             time_batch_phase(timing.as_mut().map(|t| &mut t.sql), || {
                                 if sql_batch_size > 1 {
@@ -3011,21 +3028,15 @@ where
     }
 
     fn parent_id_from_metadata(metadata: &str) -> Option<String> {
-        if metadata.is_empty() {
-            return None;
-        }
-        serde_json::from_str::<serde_json::Value>(metadata)
-            .ok()
-            .and_then(|m| {
-                m.get("parent_id")
-                    .and_then(|v| v.as_str())
-                    // The convention points at another chunk id, so an empty
-                    // string names nothing. Accepting it would build a
-                    // `VectorId("")` graph node (a debug assertion today, junk
-                    // in release builds).
-                    .filter(|parent_id| !parent_id.is_empty())
-                    .map(String::from)
-            })
+        let metadata = serde_json::from_str::<serde_json::Value>(metadata).ok();
+        Self::parent_id_from_metadata_value(metadata.as_ref()).map(str::to_owned)
+    }
+
+    fn parent_id_from_metadata_value(metadata: Option<&serde_json::Value>) -> Option<&str> {
+        metadata?
+            .get("parent_id")
+            .and_then(|value| value.as_str())
+            .filter(|parent_id| !parent_id.is_empty())
     }
 
     fn scoped_graph_node_id(workspace_id: &str, local_id: String) -> GraphNodeId {
@@ -3203,16 +3214,6 @@ where
 
     fn looks_like_symbol_reference(token: &str) -> bool {
         token.contains("::") || token.ends_with("()")
-    }
-
-    fn related_ids_from_metadata(metadata: &str) -> Vec<String> {
-        if metadata.is_empty() {
-            return Vec::new();
-        }
-        serde_json::from_str::<serde_json::Value>(metadata)
-            .ok()
-            .map(|m| Self::metadata_string_values(Some(&m), "related_ids"))
-            .unwrap_or_default()
     }
 
     fn metadata_string_values(metadata: Option<&serde_json::Value>, key: &str) -> Vec<String> {
@@ -3396,7 +3397,7 @@ where
             }
         }
 
-        if let Some(parent_id) = Self::parent_id_from_metadata(&metadata) {
+        if let Some(parent_id) = Self::parent_id_from_metadata_value(metadata_json.as_ref()) {
             let parent_vector_id = VectorId::new(parent_id);
             let parent_node_id = Self::chunk_node_id(workspace_id, &parent_vector_id);
             batch.nodes.push(
@@ -3446,7 +3447,7 @@ where
             batch.edges.push(child_edge);
         }
 
-        for related_id in Self::related_ids_from_metadata(&metadata) {
+        for related_id in Self::metadata_string_values(metadata_json.as_ref(), "related_ids") {
             let related_vector_id = VectorId::new(related_id);
             let related_node_id = Self::chunk_node_id(workspace_id, &related_vector_id);
             batch.nodes.push(
@@ -3656,7 +3657,7 @@ where
         let chunk_node_id = Self::chunk_node_id(workspace_id, vector_id);
         let mut edge_ids = Vec::new();
 
-        if let Some(parent_id) = Self::parent_id_from_metadata(&metadata) {
+        if let Some(parent_id) = Self::parent_id_from_metadata_value(metadata_json.as_ref()) {
             edge_ids.push(GraphEdgeId::new(Self::scoped_legacy_edge_id(
                 workspace_id,
                 format!("auto:parent_of:{}:{}", parent_id, vector_id.as_str()),
@@ -3667,7 +3668,7 @@ where
             )));
         }
 
-        for related_id in Self::related_ids_from_metadata(&metadata) {
+        for related_id in Self::metadata_string_values(metadata_json.as_ref(), "related_ids") {
             edge_ids.push(GraphEdgeId::new(Self::scoped_legacy_edge_id(
                 workspace_id,
                 format!("auto:related_to:{}:{}", vector_id.as_str(), related_id),
@@ -3764,6 +3765,71 @@ where
         Ok(())
     }
 
+    fn persist_point_upsert(
+        &self,
+        vector_id: &VectorId,
+        internal_id: InternalId,
+        vector: &[f32],
+        metadata: &[u8],
+        text: Option<&str>,
+        previous_metadata: Option<&[u8]>,
+    ) -> Result<Option<Vec<u8>>, AkiDbError> {
+        if self.graph_index.is_some() {
+            // When permissive ACLs allow a move, settle the previous workspace's
+            // pending refresh before committing another move. Otherwise the
+            // oldest marker can refer to a different graph namespace.
+            if !self.acl.enforce_workspace {
+                if let Some(previous_metadata) = previous_metadata {
+                    let previous_workspace =
+                        Self::workspace_id_from_metadata(&String::from_utf8_lossy(previous_metadata));
+                    let new_workspace =
+                        Self::workspace_id_from_metadata(&String::from_utf8_lossy(metadata));
+                    if previous_workspace != new_workspace {
+                        if let Some(pending_metadata) =
+                            self.id_mapping.pending_graph_refresh(vector_id)?
+                        {
+                            self.replay_graph_refresh(
+                                vector_id,
+                                Some(previous_metadata),
+                                &pending_metadata,
+                            )?;
+                        }
+                    }
+                }
+            }
+            self.id_mapping.upsert_with_vector_and_graph_refresh(
+                vector_id,
+                internal_id,
+                vector,
+                metadata,
+                text,
+                previous_metadata.unwrap_or_default(),
+            )
+        } else {
+            self.id_mapping
+                .upsert_with_vector_and_text(vector_id, internal_id, vector, metadata, text)
+                .map(|_| None)
+        }
+    }
+
+    fn project_point_upsert(
+        &self,
+        vector_id: &VectorId,
+        metadata: &[u8],
+        previous_metadata: Option<&[u8]>,
+    ) {
+        if self.graph_index.is_none() {
+            return;
+        }
+        // Preserve durable vector availability. A graph failure keeps the
+        // marker for replay, independently of the other projections.
+        if let Err(error) = self.index_graph_chunk(vector_id, metadata, previous_metadata) {
+            warn!(%vector_id, %error, "graph refresh will be replayed at restart");
+        } else if let Err(error) = self.id_mapping.finish_graph_refresh(vector_id) {
+            warn!(%vector_id, %error, "failed to clear graph refresh marker");
+        }
+    }
+
     /// FIX BUG-052: Internal update implementation called while holding the per-key lock
     fn do_update_locked(
         &self,
@@ -3782,18 +3848,24 @@ where
 
         let new_internal_id = self.insert_vector_for_write(vector_id, vector, previous)?;
 
-        // Persist mapping and vector payload atomically.
-        if let Err(error) =
-            self.id_mapping
-                .upsert_with_vector(vector_id, new_internal_id, vector, metadata)
-        {
-            return Err(self.failed_vector_upsert(
-                vector_id,
-                previous,
-                Some(new_internal_id),
-                error,
-            ));
-        }
+        let pending_graph_metadata = match self.persist_point_upsert(
+            vector_id,
+            new_internal_id,
+            vector,
+            metadata,
+            None,
+            previous.metadata(),
+        ) {
+            Ok(pending_metadata) => pending_metadata,
+            Err(error) => {
+                return Err(self.failed_vector_upsert(
+                    vector_id,
+                    previous,
+                    Some(new_internal_id),
+                    error,
+                ));
+            }
+        };
 
         // Now safe to delete old vector (after mapping updated)
         // FIX BUG-HUNT-601: Log failures when deleting old vector
@@ -3812,13 +3884,11 @@ where
         }
 
         self.index_sql_metadata(vector_id, new_internal_id.0, metadata);
-        if let Err(e) = self.index_graph_chunk(vector_id, metadata, previous.metadata()) {
-            warn!(
-                vector_id = %vector_id,
-                error = %e,
-                "Graph projection failed during update; startup reconciliation will repair it"
-            );
-        }
+        self.project_point_upsert(
+            vector_id,
+            metadata,
+            pending_graph_metadata.as_deref().or(previous.metadata()),
+        );
 
         let elapsed = start.elapsed();
         info!(

@@ -105,6 +105,27 @@ describe('AkiDBClient (hardened)', () => {
     expect(result.contextPackV1?.items?.[0]?.reason).toBe('direct_match');
   });
 
+  it.each([undefined, false, true])(
+    'textSearch preserves retrieval status without a context pack (%s)',
+    async (candidateLimited) => {
+      const { raw } = fakeClient({
+        TextSearch: {
+          results: [{ id: 'hit', score: 1, metadata: '' }],
+          degraded_mode: true,
+          ...(candidateLimited === undefined ? {} : { candidate_limited: candidateLimited }),
+        },
+      });
+      const client = new AkiDBClient({ rawClient: raw });
+
+      const result = await client.textSearch('q', { retrievalMode: 'graph' });
+
+      expect(result.degradedMode).toBe(true);
+      expect(result.candidateLimited).toBe(candidateLimited);
+      expect(result.contextPackV1).toBeUndefined();
+      expect(result.hits.map((hit) => hit.id)).toEqual(['hit']);
+    },
+  );
+
   it('textSearch forwards metadata filters', async () => {
     const { raw, calls } = fakeClient({ TextSearch: { results: [] } });
     const client = new AkiDBClient({ rawClient: raw });

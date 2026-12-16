@@ -95,6 +95,25 @@ def test_text_search_sets_flags_and_budget():
     assert [h.id for h in result] == ["x"]
 
 
+@pytest.mark.parametrize("candidate_limited", [None, False, True])
+def test_text_search_preserves_retrieval_status_without_pack(candidate_limited):
+    client, stub = make_client()
+    response = pb.SearchResponse(
+        results=[pb.SearchResult(id="hit", score=1.0)],
+        degraded_mode=True,
+    )
+    if candidate_limited is not None:
+        response.candidate_limited = candidate_limited
+    stub.TextSearch.return_value = response
+
+    result = client.text_search("q", retrieval_mode="graph")
+
+    assert result.degraded_mode
+    assert result.candidate_limited is candidate_limited
+    assert result.context_pack_v1 is None
+    assert [hit.id for hit in result] == ["hit"]
+
+
 def test_text_search_sets_metadata_filters():
     client, stub = make_client()
     stub.TextSearch.return_value = pb.SearchResponse()

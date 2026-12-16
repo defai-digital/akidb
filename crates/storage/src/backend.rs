@@ -2,7 +2,8 @@
 
 use crate::{AkiDbError, Result};
 use rocksdb::{
-    checkpoint::Checkpoint, Direction, IteratorMode, Options, WriteBatch, WriteOptions, DB,
+    checkpoint::Checkpoint, ColumnFamilyDescriptor, Direction, IteratorMode, Options, WriteBatch,
+    WriteOptions, DB, DEFAULT_COLUMN_FAMILY_NAME,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -12,6 +13,17 @@ use tracing::info;
 pub trait StorageBackend: Send + Sync {
     /// Get a value by key
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>>;
+
+    /// Read one result per input key, in input order. Missing records have an
+    /// empty value slot, and read errors are kept with the affected keys.
+    fn get_batch(&self, keys: &[Vec<u8>]) -> Vec<Result<Option<Vec<u8>>>> {
+        keys.iter().map(|key| self.get(key)).collect()
+    }
+
+    /// Preferred window for callers that can group point reads.
+    fn preferred_get_batch_size(&self) -> usize {
+        1
+    }
 
     /// Read a value without requiring an owned copy of its bytes.
     fn with_value<T>(&self, key: &[u8], read: impl FnOnce(Option<&[u8]>) -> Result<T>) -> Result<T>
@@ -147,7 +159,10 @@ impl RocksDbBackend {
         opts.set_max_write_buffer_number(3);
         opts.set_target_file_size_base(64 * 1024 * 1024);
 
-        let db = DB::open(&opts, path)
+        // Explicitly open the existing default column family to obtain the
+        // handle required by RocksDB's batched MultiGet API.
+        let default_cf = ColumnFamilyDescriptor::new(DEFAULT_COLUMN_FAMILY_NAME, opts.clone());
+        let db = DB::open_cf_descriptors(&opts, path, [default_cf])
             .map_err(|e| AkiDbError::StorageError(format!("Failed to open RocksDB: {}", e)))?;
 
         Ok(Self { db: Arc::new(db) })
@@ -179,6 +194,31 @@ impl StorageBackend for RocksDbBackend {
         self.db
             .get(key)
             .map_err(|e| AkiDbError::StorageError(format!("RocksDB get error: {}", e)))
+    }
+
+    fn get_batch(&self, keys: &[Vec<u8>]) -> Vec<Result<Option<Vec<u8>>>> {
+        if keys.is_empty() {
+            return Vec::new();
+        }
+        let Some(default_cf) = self.db.cf_handle(DEFAULT_COLUMN_FAMILY_NAME) else {
+            return keys.iter().map(|key| self.get(key)).collect();
+        };
+
+        self.db
+            .batched_multi_get_cf(default_cf, keys, false)
+            .into_iter()
+            .map(|entry| {
+                entry
+                    .map(|value| value.as_deref().map(<[u8]>::to_vec))
+                    .map_err(|error| {
+                        AkiDbError::StorageError(format!("RocksDB get error: {error}"))
+                    })
+            })
+            .collect()
+    }
+
+    fn preferred_get_batch_size(&self) -> usize {
+        32
     }
 
     fn with_value<T>(
@@ -378,6 +418,46 @@ mod tests {
         // Delete
         backend.delete(b"key1").unwrap();
         assert!(!backend.exists(b"key1").unwrap());
+    }
+
+    #[test]
+    fn test_batch_get_preserves_request_order_and_missing_slots() {
+        let dir = tempdir().unwrap();
+        // Reopen the format written by earlier releases.
+        let mut options = Options::default();
+        options.create_if_missing(true);
+        {
+            let legacy = DB::open(&options, dir.path()).unwrap();
+            legacy.put(b"first", b"a").unwrap();
+            legacy.put(b"second", b"b").unwrap();
+        }
+        let backend = RocksDbBackend::open(dir.path()).unwrap();
+        assert!(backend
+            .inner()
+            .cf_handle(DEFAULT_COLUMN_FAMILY_NAME)
+            .is_some());
+        let keys = [
+            b"second".to_vec(),
+            b"missing".to_vec(),
+            b"first".to_vec(),
+            b"second".to_vec(),
+        ];
+
+        let found: Vec<_> = backend
+            .get_batch(&keys)
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            found,
+            [
+                Some(b"b".to_vec()),
+                None,
+                Some(b"a".to_vec()),
+                Some(b"b".to_vec())
+            ]
+        );
+        assert!(backend.get_batch(&[]).is_empty());
     }
 
     #[test]

@@ -26,6 +26,7 @@ struct FaultingStorage {
     inner: RocksDbBackend,
     failure: AtomicU8,
     fail_projection_write: AtomicBool,
+    fail_graph_refresh_clear: AtomicBool,
     fail_next_read: AtomicBool,
     fail_next_scan: AtomicBool,
 }
@@ -49,6 +50,13 @@ impl StorageBackend for FaultingStorage {
     }
 
     fn delete(&self, key: &[u8]) -> Result<()> {
+        if key.starts_with(b"graph-refresh:")
+            && self.fail_graph_refresh_clear.swap(false, Ordering::AcqRel)
+        {
+            return Err(AkiDbError::StorageError(
+                "injected graph refresh marker clear failure".into(),
+            ));
+        }
         self.inner.delete(key)
     }
 
@@ -111,6 +119,7 @@ impl Fixture {
             inner: RocksDbBackend::open(dir.path()).unwrap(),
             failure: AtomicU8::new(Failure::Disabled as u8),
             fail_projection_write: AtomicBool::new(false),
+            fail_graph_refresh_clear: AtomicBool::new(false),
             fail_next_read: AtomicBool::new(false),
             fail_next_scan: AtomicBool::new(false),
         });
@@ -677,4 +686,311 @@ async fn empty_graph_search_distinguishes_a_failed_seed_from_no_matches() {
         .planner_reasons
         .iter()
         .any(|reason| reason == "graph seed expansion failed"));
+}
+
+#[tokio::test]
+async fn graph_refresh_replays_latest_upsert_when_projection_counts_match() {
+    use akidb_graph::{GraphEdgeId, GraphNode, NodeKind};
+
+    let (fixture, graph) = Fixture::open().with_graph();
+    let id = VectorId::new("existing");
+    let chunk = GraphNodeId::new("chunk:existing");
+    let old_edge = GraphEdgeId::new("auto:contains:file:src/old.rs:chunk:existing");
+    let latest_edge = GraphEdgeId::new("auto:contains:file:src/latest.rs:chunk:existing");
+    let incoming_edge = GraphEdgeId::new("externally-owned");
+
+    fixture
+        .service
+        .insert(insert_request(
+            [1.0, 0.0],
+            r#"{"file":"src/old.rs"}"#,
+            "old",
+        ))
+        .await
+        .unwrap();
+    assert!(fixture
+        .mapping
+        .pending_graph_refreshes()
+        .unwrap()
+        .is_empty());
+    assert!(graph.get_edge(&old_edge).unwrap().is_some());
+
+    // Simulate a legacy graph row without a list of owned projection edges.
+    graph
+        .upsert_node(GraphNode::new(chunk.clone(), NodeKind::Chunk))
+        .unwrap();
+    graph
+        .upsert_node(GraphNode::new("file:src/incoming.rs", NodeKind::File))
+        .unwrap();
+    graph
+        .upsert_edge(GraphEdge::new(
+            incoming_edge.clone(),
+            "file:src/incoming.rs",
+            chunk,
+            EdgeKind::Contains,
+        ))
+        .unwrap();
+
+    fixture.storage.reject_next(Failure::BeforeWrite);
+    assert_eq!(
+        fixture
+            .service
+            .insert(insert_request(
+                [0.0, 1.0],
+                r#"{"file":"src/precommit.rs"}"#,
+                "discarded",
+            ))
+            .await
+            .unwrap_err()
+            .code(),
+        Code::Internal
+    );
+    assert!(fixture
+        .mapping
+        .pending_graph_refreshes()
+        .unwrap()
+        .is_empty());
+    assert!(graph.get_edge(&old_edge).unwrap().is_some());
+
+    fixture
+        .storage
+        .fail_projection_write
+        .store(true, Ordering::Release);
+    fixture
+        .service
+        .update(Request::new(UpdateRequest {
+            collection: "test".into(),
+            id: id.to_string(),
+            vector: vec![1.0, 0.0],
+            metadata: br#"{"file":"src/intermediate.rs"}"#.to_vec(),
+        }))
+        .await
+        .unwrap();
+
+    fixture
+        .storage
+        .fail_projection_write
+        .store(true, Ordering::Release);
+    let response = fixture
+        .service
+        .insert_batch(Request::new(InsertBatchRequest {
+            collection: "test".into(),
+            vectors: vec![Vector {
+                id: id.to_string(),
+                embedding: vec![0.0, 1.0],
+                metadata: br#"{"file":"src/latest.rs"}"#.to_vec(),
+                text: "latest".into(),
+            }],
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.inserted_count, 1);
+
+    let pending = fixture.mapping.pending_graph_refreshes().unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].0, id);
+    let previous: serde_json::Value = serde_json::from_slice(&pending[0].1).unwrap();
+    assert_eq!(previous["file"], "src/old.rs");
+    assert!(graph.get_edge(&old_edge).unwrap().is_some());
+    assert!(graph.get_edge(&latest_edge).unwrap().is_none());
+    let counts = fixture.service.reconcile_projections(true);
+    assert_eq!(counts.durable_vectors, 1);
+    assert_eq!(counts.graph_chunk_nodes, counts.durable_vectors);
+    assert!(!counts.graph_repaired);
+
+    let Fixture {
+        service,
+        storage,
+        index,
+        mapping,
+        _dir: dir,
+    } = fixture;
+    drop((service, storage, index, mapping, graph));
+    let (recovered, graph) = Fixture::open_dir(dir).with_graph();
+    recovered
+        .storage
+        .fail_projection_write
+        .store(true, Ordering::Release);
+    assert!(recovered.service.recover_graph_refreshes().is_err());
+    assert_eq!(
+        recovered.mapping.pending_graph_refreshes().unwrap(),
+        pending
+    );
+
+    recovered.service.recover_graph_refreshes().unwrap();
+    assert!(recovered
+        .mapping
+        .pending_graph_refreshes()
+        .unwrap()
+        .is_empty());
+    recovered.service.recover_graph_refreshes().unwrap();
+    assert!(graph.get_edge(&old_edge).unwrap().is_none());
+    assert!(graph.get_edge(&latest_edge).unwrap().is_some());
+    assert!(graph.get_edge(&incoming_edge).unwrap().is_some());
+}
+
+#[tokio::test]
+async fn point_delete_retires_pending_graph_refresh() {
+    let (fixture, graph) = Fixture::open().with_graph();
+    fixture.seed().await;
+    fixture
+        .storage
+        .fail_projection_write
+        .store(true, Ordering::Release);
+    fixture
+        .service
+        .insert(insert_request(
+            [1.0, 0.0],
+            r#"{"file":"src/not-restored.rs"}"#,
+            "updated",
+        ))
+        .await
+        .unwrap();
+    assert_eq!(fixture.mapping.pending_graph_refreshes().unwrap().len(), 1);
+
+    let response = fixture
+        .service
+        .delete(delete_request())
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.status, DeleteStatus::Deleted as i32);
+    assert!(fixture
+        .mapping
+        .pending_graph_refreshes()
+        .unwrap()
+        .is_empty());
+    fixture.service.recover_graph_refreshes().unwrap();
+    assert!(graph
+        .get_node(&GraphNodeId::new("chunk:existing"))
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn replay_after_failed_marker_clear_retires_the_actual_graph_projection() {
+    use akidb_graph::GraphEdgeId;
+
+    let (fixture, graph) = Fixture::open().with_graph();
+    let edge_id = |file| GraphEdgeId::new(format!("auto:contains:file:{file}:chunk:existing"));
+
+    for (file, fail_clear, fail_write) in [
+        ("src/old.rs", false, false),
+        ("src/projected.rs", true, false),
+        ("src/latest.rs", false, true),
+    ] {
+        fixture
+            .storage
+            .fail_graph_refresh_clear
+            .store(fail_clear, Ordering::Release);
+        fixture
+            .storage
+            .fail_projection_write
+            .store(fail_write, Ordering::Release);
+        fixture
+            .service
+            .insert(insert_request(
+                [1.0, 0.0],
+                &serde_json::json!({ "file": file }).to_string(),
+                "",
+            ))
+            .await
+            .unwrap();
+    }
+
+    let pending = fixture.mapping.pending_graph_refreshes().unwrap();
+    assert_eq!(pending.len(), 1);
+    let predecessor: serde_json::Value = serde_json::from_slice(&pending[0].1).unwrap();
+    assert_eq!(predecessor["file"], "src/old.rs");
+    assert!(graph
+        .get_edge(&edge_id("src/projected.rs"))
+        .unwrap()
+        .is_some());
+    assert!(graph.get_edge(&edge_id("src/latest.rs")).unwrap().is_none());
+
+    fixture.service.recover_graph_refreshes().unwrap();
+    assert!(fixture
+        .mapping
+        .pending_graph_refreshes()
+        .unwrap()
+        .is_empty());
+    assert!(graph
+        .get_edge(&edge_id("src/projected.rs"))
+        .unwrap()
+        .is_none());
+    assert!(graph.get_edge(&edge_id("src/latest.rs")).unwrap().is_some());
+}
+
+#[tokio::test]
+async fn permissive_workspace_move_settles_pending_graph_refresh_before_commit() {
+    use akidb_graph::GraphEdgeId;
+
+    let (mut fixture, graph) = Fixture::open().with_graph();
+    fixture.service = fixture.service.with_acl(AclConfig {
+        enforce_workspace: false,
+        ..Default::default()
+    });
+    let id = VectorId::new("existing");
+    let edge_id = |workspace, file| {
+        let file = GraphNodeId::scoped(workspace, &format!("file:{file}"));
+        let chunk = GraphNodeId::scoped(workspace, "chunk:existing");
+        GraphEdgeId::new(format!("auto:contains:{file}:{chunk}"))
+    };
+    let write = |workspace, file| {
+        insert_request(
+            [1.0, 0.0],
+            &serde_json::json!({ "workspace_id": workspace, "file": file }).to_string(),
+            "",
+        )
+    };
+    let old_edge = edge_id("scope-a", "src/a.rs");
+    let projected_edge = edge_id("scope-b", "src/b.rs");
+    let latest_edge = edge_id("scope-c", "src/c.rs");
+
+    fixture
+        .service
+        .insert(write("scope-a", "src/a.rs"))
+        .await
+        .unwrap();
+    fixture
+        .storage
+        .fail_graph_refresh_clear
+        .store(true, Ordering::Release);
+    fixture
+        .service
+        .insert(write("scope-b", "src/b.rs"))
+        .await
+        .unwrap();
+    assert!(graph.get_edge(&old_edge).unwrap().is_none());
+    assert!(graph.get_edge(&projected_edge).unwrap().is_some());
+    assert_eq!(fixture.mapping.pending_graph_refreshes().unwrap().len(), 1);
+
+    fixture
+        .storage
+        .fail_projection_write
+        .store(true, Ordering::Release);
+    let status = fixture
+        .service
+        .insert(write("scope-c", "src/c.rs"))
+        .await
+        .unwrap_err();
+    assert_eq!(status.code(), Code::Internal);
+    let committed = fixture.mapping.get_active_metadata(&id).unwrap().unwrap();
+    let committed: serde_json::Value = serde_json::from_slice(&committed).unwrap();
+    assert_eq!(committed["workspace_id"], "scope-b");
+    assert!(graph.get_edge(&latest_edge).unwrap().is_none());
+
+    fixture
+        .service
+        .insert(write("scope-c", "src/c.rs"))
+        .await
+        .unwrap();
+    assert!(fixture
+        .mapping
+        .pending_graph_refreshes()
+        .unwrap()
+        .is_empty());
+    assert!(graph.get_edge(&projected_edge).unwrap().is_none());
+    assert!(graph.get_edge(&latest_edge).unwrap().is_some());
 }

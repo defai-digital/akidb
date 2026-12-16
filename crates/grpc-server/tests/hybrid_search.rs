@@ -1790,6 +1790,54 @@ async fn test_rebuild_lexical_index_removes_stale_in_memory_text() {
 }
 
 #[tokio::test]
+async fn failed_lexical_rebuild_preserves_the_existing_projection() {
+    use akidb_storage::StorageBackend;
+
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Arc::new(RocksDbBackend::open(dir.path()).unwrap());
+    let mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
+    let index = Arc::new(HnswIndex::new(HnswConfig::new(DIMS)).unwrap());
+    let service = AkiDbService::new(index, mapping.clone(), "test");
+    insert(
+        &service,
+        "a-existing",
+        vec![1.0, 0.0, 0.0],
+        "needle original",
+        b"",
+    )
+    .await;
+    let request = || {
+        Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: "needle".into(),
+            top_k: 1,
+            retrieval_mode: "bm25".into(),
+            pack: true,
+            ..Default::default()
+        })
+    };
+    mapping
+        .store_text(&VectorId::new("a-existing"), "needle replacement")
+        .unwrap();
+    // The invalid row sorts after the existing document, so processing the
+    // valid document cannot publish a partially rebuilt index.
+    let invalid_key = b"txt:4:testz-corrupt";
+    storage.put(invalid_key, &[0xff]).unwrap();
+    assert!(matches!(
+        service.try_rebuild_lexical_index(),
+        Err(akidb_common::AkiDbError::SerializationError(_))
+    ));
+    let preserved = service.text_search(request()).await.unwrap().into_inner();
+    assert_eq!(preserved.results[0].id, "a-existing");
+    assert!(preserved.context_pack.contains("needle original"));
+
+    storage.delete(invalid_key).unwrap();
+    assert_eq!(service.try_rebuild_lexical_index().unwrap(), 1);
+    let rebuilt = service.text_search(request()).await.unwrap().into_inner();
+    assert!(rebuilt.context_pack.contains("needle replacement"));
+}
+
+#[tokio::test]
 async fn test_rebuild_lexical_index_skips_deleted_vectors_with_stale_text() {
     let dir = tempfile::tempdir().unwrap().keep();
     let storage = Arc::new(RocksDbBackend::open(&dir).unwrap());

@@ -164,10 +164,8 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
         let Some(edge) = self.get_edge(edge_id)? else {
             return Ok(None);
         };
-        let neighbor_id = match direction {
-            DirectionOnEdge::Outgoing if edge.from == *source => &edge.to,
-            DirectionOnEdge::Incoming if edge.to == *source => &edge.from,
-            _ => return Ok(None),
+        let Some(neighbor_id) = Self::neighbor_id(source, &edge, direction) else {
+            return Ok(None);
         };
         let Some(node) = self.get_node(neighbor_id)? else {
             return Ok(None);
@@ -180,6 +178,88 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
             edge,
             direction,
         }))
+    }
+
+    fn neighbor_id<'a>(
+        source: &GraphNodeId,
+        edge: &'a GraphEdge,
+        direction: DirectionOnEdge,
+    ) -> Option<&'a GraphNodeId> {
+        match direction {
+            DirectionOnEdge::Outgoing if edge.from == *source => Some(&edge.to),
+            DirectionOnEdge::Incoming if edge.to == *source => Some(&edge.from),
+            _ => None,
+        }
+    }
+
+    fn visit_neighbor_batch(
+        &self,
+        source: &GraphNodeId,
+        batch: &[(usize, &(GraphEdgeId, DirectionOnEdge))],
+        visit: &mut impl FnMut(usize, GraphNeighbor),
+    ) -> GraphResult<()> {
+        let edge_keys: Vec<_> = batch
+            .iter()
+            .map(|(_, (edge_id, _))| keys::edge_key(edge_id))
+            .collect();
+        let mut node_keys = Vec::with_capacity(batch.len());
+        let edge_values = self.get_neighbor_records(&edge_keys)?;
+        let edges: Vec<GraphResult<Option<GraphEdge>>> = edge_values
+            .into_iter()
+            .zip(batch)
+            .map(|(bytes, (_, (_, direction)))| {
+                let Some(bytes) = bytes? else {
+                    return Ok(None);
+                };
+                let edge = Self::deserialize::<GraphEdge>(&bytes)?;
+                let Some(id) = Self::neighbor_id(source, &edge, *direction) else {
+                    return Ok(None);
+                };
+                node_keys.push(keys::node_key(id));
+                Ok(Some(edge))
+            })
+            .collect();
+
+        // Fetch both record types in batches, then handle each edge and its
+        // node together in adjacency order. A later edge error must not hide
+        // an earlier node error.
+        let mut nodes = self.get_neighbor_records(&node_keys)?.into_iter();
+        for (edge, (order, (_, direction))) in edges.into_iter().zip(batch) {
+            let Some(edge) = edge? else {
+                continue;
+            };
+            let Some(bytes) = nodes.next().transpose()?.flatten() else {
+                continue;
+            };
+            let node = Self::deserialize::<GraphNode>(&bytes)?;
+            if source.is_same_workspace(&node.id) {
+                visit(
+                    *order,
+                    GraphNeighbor {
+                        node,
+                        edge,
+                        direction: *direction,
+                    },
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn get_neighbor_records(
+        &self,
+        keys: &[Vec<u8>],
+    ) -> GraphResult<Vec<akidb_common::Result<Option<Vec<u8>>>>> {
+        let values = self.storage.get_batch(keys);
+        if values.len() != keys.len() {
+            return Err(akidb_common::AkiDbError::StorageError(format!(
+                "graph batch read returned {} slots for {} keys",
+                values.len(),
+                keys.len()
+            ))
+            .into());
+        }
+        Ok(values)
     }
 
     fn direct_related_chunks(
@@ -470,18 +550,12 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
         // stable sort directly.
         let use_heap = request.limit <= edge_refs.len() / 2;
 
-        for (order, (edge_id, direction)) in edge_refs.iter().enumerate() {
-            if !seen_edges.insert(edge_id) {
-                continue;
-            }
-            let Some(neighbor) = self.graph_neighbor(&request.node_id, edge_id, *direction)? else {
-                continue;
-            };
+        let mut consider = |order, neighbor: GraphNeighbor| {
             if !request
                 .min_weight
                 .is_none_or(|min_weight| neighbor.edge.weight >= min_weight)
             {
-                continue;
+                return;
             }
 
             if use_heap {
@@ -495,6 +569,31 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
                 }
             } else {
                 neighbors.push(neighbor);
+            }
+        };
+        let mut unique_edges = edge_refs
+            .iter()
+            .enumerate()
+            .filter(|(_, (edge_id, _))| seen_edges.insert(edge_id));
+
+        let batch_size = self.storage.preferred_get_batch_size().clamp(1, 32);
+        if batch_size > 1 && edge_refs.len() >= batch_size {
+            let mut batch = Vec::with_capacity(batch_size);
+            loop {
+                batch.extend(unique_edges.by_ref().take(batch_size));
+                if batch.is_empty() {
+                    break;
+                }
+                self.visit_neighbor_batch(&request.node_id, &batch, &mut consider)?;
+                batch.clear();
+            }
+        } else {
+            for (order, (edge_id, direction)) in unique_edges {
+                if let Some(neighbor) =
+                    self.graph_neighbor(&request.node_id, edge_id, *direction)?
+                {
+                    consider(order, neighbor);
+                }
             }
         }
 
@@ -1166,6 +1265,39 @@ mod tests {
             graph.neighbors(req),
             Err(GraphError::Serialization(_))
         ));
+    }
+
+    #[test]
+    fn test_batched_neighbors_reports_an_earlier_node_error_before_a_later_edge_error() {
+        let (_dir, graph) = index();
+        let mut batch = GraphMutationBatch::new().with_node(node("hub", NodeKind::Entity));
+        for i in 0..64 {
+            let id = format!("peer:{i:02}");
+            batch = batch.with_node(node(&id, NodeKind::Entity)).with_edge(edge(
+                &id,
+                "hub",
+                &id,
+                EdgeKind::RelatedTo,
+                0.1,
+            ));
+        }
+        graph.upsert_batch(batch).unwrap();
+        let earlier_node = GraphNodeId::from("peer:00");
+        graph
+            .storage
+            .put(&keys::node_key(&earlier_node), b"null")
+            .unwrap();
+        graph
+            .storage
+            .put(&keys::edge_key(&GraphEdgeId::from("peer:01")), b"false")
+            .unwrap();
+        let expected_error = graph.get_node(&earlier_node).unwrap_err().to_string();
+        let result = graph.neighbors(
+            NeighborRequest::new("hub")
+                .with_limit(1)
+                .with_min_weight(0.9),
+        );
+        assert_eq!(result.unwrap_err().to_string(), expected_error);
     }
 
     #[test]

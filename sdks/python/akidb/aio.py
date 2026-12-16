@@ -34,12 +34,12 @@ from .client import (
     SearchHit,
     TextSearchResult,
     UpdateResult,
-    context_pack_from_proto,
     VectorInput,
     _combine,
     _eq_condition,
     _hits,
     _jittered,
+    _text_search_result,
     build_memory_metadata,
 )
 from .errors import RETRYABLE_CODES, NotFoundError, map_grpc_error
@@ -205,15 +205,7 @@ class AsyncAkiDBClient:
             req.tag_filter.CopyFrom(tag_filter)
         if retrieval_mode is not None:
             req.retrieval_mode = retrieval_mode
-        resp = await self._invoke(self._stub.TextSearch, req)
-        pack_v1 = None
-        if resp.HasField("context_pack_v1") and resp.context_pack_v1.schema_version:
-            pack_v1 = context_pack_from_proto(resp.context_pack_v1)
-        return TextSearchResult(
-            hits=_hits(resp.results),
-            context_pack=resp.context_pack,
-            context_pack_v1=pack_v1,
-        )
+        return _text_search_result(await self._invoke(self._stub.TextSearch, req))
 
     async def health(self) -> HealthStatus:
         r = await self._invoke(self._stub.Health, pb.HealthRequest())
