@@ -1688,123 +1688,79 @@ where
                     .map(|score| score / GRAPH_HOP_DECAY + 0.0001)
                     .unwrap_or(1.0);
 
-                for seed_node in Self::graph_seed_nodes_from_query(&req.text, &ctx.workspace_id)
+                let query_seeds = Self::graph_seed_nodes_from_query(&req.text, &ctx.workspace_id)
                     .into_iter()
                     .take(MAX_GRAPH_SEEDS)
-                {
-                    let remaining =
-                        graph_max_expanded_nodes.saturating_sub(graph_expanded_ids.len());
-                    if remaining == 0 {
-                        graph_truncated = true;
-                        break;
-                    }
-                    let graph_request = RelatedChunksRequest::new(seed_node.clone())
-                        .with_max_depth(graph_depth)
-                        .with_per_hop_limit(graph_per_seed_fanout)
-                        .with_limit(remaining);
-                    match graph
-                        .related_chunks_with_optional_trace(graph_request, req.include_diagnostics)
-                    {
-                        Ok(chunks) => {
-                            for chunk in chunks {
-                                let id = chunk.vector_id;
-                                // Filter before counting: `graph_expanded_ids` is
-                                // also the expansion budget, so a chunk the
-                                // caller's filter rejects must not spend it on a
-                                // node that can never be returned.
-                                if let Some(metadata_filter) = &metadata_filter {
-                                    if !self.metadata_matches_filter(&id, metadata_filter) {
-                                        continue;
-                                    }
-                                }
-                                if !graph_expanded_ids.insert(id.clone()) {
-                                    continue;
-                                }
-                                let score =
-                                    graph_seed_score * GRAPH_HOP_DECAY.powi(i32::from(chunk.hop));
-                                if req.include_diagnostics {
-                                    graph_expansions.push(GraphExpansionEvidence {
-                                        result_id: id.to_string(),
-                                        seed_id: seed_node.to_string(),
-                                        hop: u32::from(chunk.hop),
-                                        score_contribution: score,
-                                        path: chunk
-                                            .path_edges
-                                            .iter()
-                                            .map(Self::graph_edge_evidence)
-                                            .collect(),
-                                    });
-                                }
-                                if !seen.insert(id.clone()) {
-                                    if let Some(existing) = ranked.iter_mut().find(|s| s.id == id) {
-                                        existing.score = existing.score.max(score);
-                                    }
-                                    continue;
-                                }
-                                ranked.push(ScoredId::new(id, score));
-                            }
-                        }
-                        Err(e) => {
-                            warn!(seed = %seed_node, error = %e, "graph query seed expansion failed");
-                        }
-                    }
-                }
+                    .map(|node_id| {
+                        let seed_id = req.include_diagnostics.then(|| node_id.to_string());
+                        (node_id, seed_id, graph_seed_score)
+                    });
+                let result_seeds = base_result_seeds.into_iter().map(|seed| {
+                    let node_id = Self::chunk_node_id(&ctx.workspace_id, &seed.id);
+                    let seed_id = req.include_diagnostics.then(|| seed.id.to_string());
+                    (node_id, seed_id, seed.score)
+                });
+                // Bound candidate checks independently of the eligible result count.
+                let mut remaining_candidates = self
+                    .filter_settings
+                    .max_postfilter_candidates
+                    .max(graph_max_expanded_nodes);
 
-                for seed in base_result_seeds {
-                    let remaining =
-                        graph_max_expanded_nodes.saturating_sub(graph_expanded_ids.len());
-                    if remaining == 0 {
-                        graph_truncated = true;
-                        break;
-                    }
-                    let seed_node = Self::chunk_node_id(&ctx.workspace_id, &seed.id);
-                    let graph_request = RelatedChunksRequest::new(seed_node.clone())
+                for (node_id, seed_id, seed_score) in query_seeds.chain(result_seeds) {
+                    let remaining = graph_max_expanded_nodes - graph_expanded_ids.len();
+                    let graph_request = RelatedChunksRequest::new(node_id.clone())
                         .with_max_depth(graph_depth)
                         .with_per_hop_limit(graph_per_seed_fanout)
                         .with_limit(remaining);
-                    match graph
-                        .related_chunks_with_optional_trace(graph_request, req.include_diagnostics)
+
+                    let eligible = |id: &VectorId| {
+                        !graph_expanded_ids.contains(id)
+                            && metadata_filter
+                                .as_deref()
+                                .is_none_or(|filter| self.metadata_matches_filter(id, filter))
+                    };
+                    let window = match graph.related_chunks_window(
+                        graph_request,
+                        req.include_diagnostics,
+                        &mut remaining_candidates,
+                        &eligible,
+                    ) {
+                        Ok(window) => window,
+                        Err(error) => {
+                            warn!(seed = %node_id, %error, "graph seed expansion failed");
+                            continue;
+                        }
+                    };
+                    graph_truncated |= window.truncated;
+                    for chunk in window.chunks {
+                        let id = chunk.vector_id;
+                        graph_expanded_ids.insert(id.clone());
+                        let score = seed_score * GRAPH_HOP_DECAY.powi(i32::from(chunk.hop));
+                        if let Some(seed_id) = &seed_id {
+                            graph_expansions.push(GraphExpansionEvidence {
+                                result_id: id.to_string(),
+                                seed_id: seed_id.clone(),
+                                hop: u32::from(chunk.hop),
+                                score_contribution: score,
+                                path: chunk
+                                    .path_edges
+                                    .iter()
+                                    .map(Self::graph_edge_evidence)
+                                    .collect(),
+                            });
+                        }
+                        if seen.insert(id.clone()) {
+                            ranked.push(ScoredId::new(id, score));
+                        } else if let Some(existing) = ranked.iter_mut().find(|item| item.id == id) {
+                            existing.score = existing.score.max(score);
+                        }
+                    }
+
+                    if window.truncated
+                        && (remaining_candidates == 0
+                            || graph_expanded_ids.len() == graph_max_expanded_nodes)
                     {
-                        Ok(chunks) => {
-                            for chunk in chunks {
-                                let id = chunk.vector_id;
-                                // Filter before counting: `graph_expanded_ids` is also the
-                                // expansion budget, so a chunk the caller's filter rejects must
-                                // not spend it on a node that can never be returned.
-                                if let Some(metadata_filter) = &metadata_filter {
-                                    if !self.metadata_matches_filter(&id, metadata_filter) {
-                                        continue;
-                                    }
-                                }
-                                if !graph_expanded_ids.insert(id.clone()) {
-                                    continue;
-                                }
-                                let score = seed.score * GRAPH_HOP_DECAY.powi(i32::from(chunk.hop));
-                                if req.include_diagnostics {
-                                    graph_expansions.push(GraphExpansionEvidence {
-                                        result_id: id.to_string(),
-                                        seed_id: seed.id.to_string(),
-                                        hop: u32::from(chunk.hop),
-                                        score_contribution: score,
-                                        path: chunk
-                                            .path_edges
-                                            .iter()
-                                            .map(Self::graph_edge_evidence)
-                                            .collect(),
-                                    });
-                                }
-                                if seen.insert(id.clone()) {
-                                    ranked.push(ScoredId::new(id, score));
-                                } else if let Some(existing) =
-                                    ranked.iter_mut().find(|item| item.id == id)
-                                {
-                                    existing.score = existing.score.max(score);
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            warn!(seed = %seed_node, error = %e, "graph result expansion failed");
-                        }
+                        break;
                     }
                 }
                 ranked.sort_by(|a, b| {
@@ -1813,9 +1769,6 @@ where
                         .unwrap_or(std::cmp::Ordering::Equal)
                         .then_with(|| a.id.as_str().cmp(b.id.as_str()))
                 });
-                if graph_expanded_ids.len() >= graph_max_expanded_nodes {
-                    graph_truncated = true;
-                }
             }
         }
 
@@ -1872,8 +1825,8 @@ where
         // Narrow once after the score/group cut: the flag reports an
         // underfilled page caused by a capped scan, and every consumer
         // (context pack and response field) shares this one value.
-        let candidate_limited =
-            dense_candidate_limited && response_results.len() < req.top_k as usize;
+        let candidate_limited = (dense_candidate_limited || graph_truncated)
+            && response_results.len() < req.top_k as usize;
         let response_ids: HashSet<&str> = response_results
             .iter()
             .map(|result| result.id.as_str())

@@ -18,5 +18,6 @@ pub use model::{
 };
 pub use native::NativeGraphIndex;
 pub use query::{
-    GraphIndex, NeighborRequest, PathExistsRequest, RelatedChunksRequest, TwoHopRequest,
+    GraphIndex, NeighborRequest, PathExistsRequest, RelatedChunksRequest, RelatedChunksWindow,
+    TwoHopRequest,
 };

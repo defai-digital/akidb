@@ -2334,6 +2334,167 @@ async fn test_graph_depth_defaults_to_one_and_explicit_two_hops_returns_evidence
 }
 
 #[tokio::test]
+async fn graph_filters_before_the_expansion_limit_and_reports_truncation() {
+    let (svc, _) = setup_with_graph();
+    let file = "src/budget.rs";
+    for (id, eligible) in [("a-rejected", false), ("b-eligible", true)] {
+        let metadata = serde_json::to_vec(&serde_json::json!({
+            "file": file,
+            "eligible": eligible,
+        }))
+        .unwrap();
+        insert(&svc, id, vec![1.0, 0.0, 0.0], "graph context", &metadata).await;
+    }
+
+    let request = |top_k, fanout, include_diagnostics| {
+        Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: file.into(),
+            top_k,
+            retrieval_mode: "graph".into(),
+            filter: br#"{"eligible":true}"#.to_vec(),
+            graph_max_expanded_nodes: Some(1),
+            graph_per_seed_fanout: fanout,
+            include_diagnostics,
+            pack: true,
+            ..Default::default()
+        })
+    };
+    let ids = |response: &akidb_grpc::proto::SearchResponse| {
+        response
+            .results
+            .iter()
+            .map(|row| row.id.clone())
+            .collect::<Vec<_>>()
+    };
+
+    // The rejected first chunk cannot consume the sole result slot. Reaching
+    // exactly one eligible result after exhausting the graph is a complete scan.
+    let exact = svc
+        .text_search(request(1, None, true))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(ids(&exact), ["b-eligible"]);
+    assert_eq!(exact.candidate_limited, Some(false));
+    let diagnostics = exact.diagnostics.unwrap();
+    assert_eq!(diagnostics.graph_expanded_nodes, 1);
+    assert!(!diagnostics.graph_truncated);
+    assert_eq!(diagnostics.graph_expansions[0].result_id, "b-eligible");
+
+    let fanout = svc
+        .text_search(request(1, Some(1), true))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(fanout.results.is_empty());
+    assert_eq!(fanout.candidate_limited, Some(true));
+    assert!(fanout.diagnostics.unwrap().graph_truncated);
+    assert!(fanout.context_pack_v1.unwrap().candidate_limited);
+
+    let metadata =
+        serde_json::to_vec(&serde_json::json!({"file": file, "eligible": true})).unwrap();
+    insert(
+        &svc,
+        "c-eligible",
+        vec![1.0, 0.0, 0.0],
+        "graph context",
+        &metadata,
+    )
+    .await;
+
+    // Evidence can report a shortened graph even when the requested page is full.
+    let full = svc
+        .text_search(request(1, None, true))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(ids(&full), ["b-eligible"]);
+    assert_eq!(full.candidate_limited, Some(false));
+    assert!(full.diagnostics.unwrap().graph_truncated);
+
+    let underfilled = svc
+        .text_search(request(2, None, false))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(ids(&underfilled), ["b-eligible"]);
+    assert_eq!(underfilled.candidate_limited, Some(true));
+    assert!(underfilled.context_pack_v1.unwrap().candidate_limited);
+    assert!(underfilled.diagnostics.is_none());
+
+    let svc = svc.with_filter_settings(akidb_common::config::FilterSettings {
+        max_postfilter_candidates: 1,
+        ..Default::default()
+    });
+    let capped_scan = svc
+        .text_search(request(1, None, true))
+        .await
+        .unwrap()
+        .into_inner();
+    assert!(capped_scan.results.is_empty());
+    assert_eq!(capped_scan.candidate_limited, Some(true));
+    assert!(capped_scan.diagnostics.unwrap().graph_truncated);
+}
+
+#[tokio::test]
+async fn graph_hybrid_filters_related_chunks_from_a_ranked_seed() {
+    let (svc, graph) = setup_with_graph();
+    insert(
+        &svc,
+        "anchor",
+        vec![1.0, 0.0, 0.0],
+        "needle",
+        br#"{"eligible":true}"#,
+    )
+    .await;
+    for (id, metadata) in [
+        ("a-rejected", br#"{"eligible":false}"#.as_slice()),
+        ("b-eligible", br#"{"eligible":true}"#.as_slice()),
+    ] {
+        insert(&svc, id, vec![0.0, 1.0, 0.0], "unrelated text", metadata).await;
+        graph
+            .upsert_edge(GraphEdge::new(
+                id,
+                "chunk:anchor",
+                format!("chunk:{id}"),
+                EdgeKind::RelatedTo,
+            ))
+            .unwrap();
+    }
+
+    let response = svc
+        .text_search(Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: "needle".into(),
+            top_k: 2,
+            retrieval_mode: "graph_hybrid".into(),
+            filter: br#"{"eligible":true}"#.to_vec(),
+            graph_max_expanded_nodes: Some(1),
+            include_diagnostics: true,
+            ..Default::default()
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+
+    assert_eq!(
+        response
+            .results
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect::<Vec<_>>(),
+        ["anchor", "b-eligible"]
+    );
+    assert_eq!(response.candidate_limited, Some(false));
+    let diagnostics = response.diagnostics.unwrap();
+    assert!(!diagnostics.graph_truncated);
+    assert_eq!(diagnostics.graph_expansions.len(), 1);
+    assert_eq!(diagnostics.graph_expansions[0].seed_id, "anchor");
+    assert_eq!(diagnostics.graph_expansions[0].result_id, "b-eligible");
+}
+
+#[tokio::test]
 async fn test_context_pack_v1_preserves_canonical_versioned_citation() {
     let svc = setup();
     insert(

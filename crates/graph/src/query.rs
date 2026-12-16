@@ -1,5 +1,7 @@
 //! Graph query trait and request types.
 
+use akidb_common::VectorId;
+
 use crate::error::GraphResult;
 use crate::model::{
     DeleteNodeResult, Direction, EdgeKind, GraphEdge, GraphEdgeId, GraphMutationBatch,
@@ -7,6 +9,7 @@ use crate::model::{
     RelatedChunkTrace,
 };
 use std::collections::{HashSet, VecDeque};
+use std::ops::ControlFlow;
 
 pub trait GraphIndex: Send + Sync {
     fn upsert_node(&self, node: GraphNode) -> GraphResult<()>;
@@ -79,8 +82,53 @@ pub trait GraphIndex: Send + Sync {
         }
         Ok(chunks)
     }
+    /// Collect eligible chunks in traversal order. A shared candidate budget
+    /// bounds the total number of chunks checked across multiple seeds.
+    fn related_chunks_window(
+        &self,
+        request: RelatedChunksRequest,
+        include_path: bool,
+        remaining_candidates: &mut usize,
+        eligible: &dyn Fn(&VectorId) -> bool,
+    ) -> GraphResult<RelatedChunksWindow> {
+        let mut chunks = Vec::new();
+        let limit = request.limit;
+        let truncated = walk_related_chunks(
+            self,
+            request,
+            include_path,
+            true,
+            |vector_id, via_node, hop, path_edges| {
+                let Some(remaining) = remaining_candidates.checked_sub(1) else {
+                    return ControlFlow::Break(());
+                };
+                *remaining_candidates = remaining;
+
+                if eligible(&vector_id) {
+                    if chunks.len() == limit {
+                        return ControlFlow::Break(());
+                    }
+                    chunks.push(RelatedChunkTrace {
+                        vector_id,
+                        via_node: via_node.clone(),
+                        hop,
+                        path_edges: path_edges.to_vec(),
+                    });
+                }
+                ControlFlow::Continue(())
+            },
+        )?;
+        Ok(RelatedChunksWindow { chunks, truncated })
+    }
     fn path_exists(&self, request: PathExistsRequest) -> GraphResult<bool>;
     fn stats(&self) -> GraphResult<GraphStats>;
+}
+
+/// A page of eligible graph chunks and whether a limit cut the search short.
+#[derive(Debug)]
+pub struct RelatedChunksWindow {
+    pub chunks: Vec<RelatedChunkTrace>,
+    pub truncated: bool,
 }
 
 pub(crate) fn collect_related_chunks(
@@ -88,8 +136,42 @@ pub(crate) fn collect_related_chunks(
     request: RelatedChunksRequest,
     include_path: bool,
 ) -> GraphResult<Vec<RelatedChunkTrace>> {
-    if request.limit == 0 || request.max_depth == 0 {
+    if request.limit == 0 {
         return Ok(Vec::new());
+    }
+    let mut chunks = Vec::new();
+    let limit = request.limit;
+    walk_related_chunks(
+        graph,
+        request,
+        include_path,
+        false,
+        |vector_id, via_node, hop, path_edges| {
+            chunks.push(RelatedChunkTrace {
+                vector_id,
+                via_node: via_node.clone(),
+                hop,
+                path_edges: path_edges.to_vec(),
+            });
+            if chunks.len() == limit {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        },
+    )?;
+    Ok(chunks)
+}
+
+fn walk_related_chunks(
+    graph: &(impl GraphIndex + ?Sized),
+    request: RelatedChunksRequest,
+    include_path: bool,
+    report_fanout_limit: bool,
+    mut visit: impl FnMut(VectorId, &GraphNodeId, u8, &[GraphEdge]) -> ControlFlow<()>,
+) -> GraphResult<bool> {
+    if request.max_depth == 0 {
+        return Ok(false);
     }
     if request.max_depth > 3 {
         return Err(crate::error::GraphError::InvalidRequest(
@@ -97,22 +179,24 @@ pub(crate) fn collect_related_chunks(
         ));
     }
 
-    let mut chunks = Vec::new();
+    let neighbor_limit = request
+        .per_hop_limit
+        .saturating_add(usize::from(report_fanout_limit));
+    let mut truncated = false;
     let mut seen_chunks = HashSet::new();
     let mut visited = HashSet::from([request.node_id.clone()]);
     let mut queue = VecDeque::from([(request.node_id.clone(), 0u8, Vec::<GraphEdge>::new())]);
 
     while let Some((node_id, depth, path)) = queue.pop_front() {
-        if depth >= request.max_depth {
-            continue;
-        }
         let neighbors = graph.neighbors(
             NeighborRequest::new(node_id)
                 .with_direction(Direction::Both)
                 .with_edge_kinds(request.edge_kinds.clone())
-                .with_limit(request.per_hop_limit),
+                .with_limit(neighbor_limit),
         )?;
-        for neighbor in neighbors {
+        // Peek past the fan-out without following an extra edge.
+        truncated |= neighbors.len() > request.per_hop_limit;
+        for neighbor in neighbors.into_iter().take(request.per_hop_limit) {
             let neighbor_id = neighbor.node.id;
             if !request.node_id.is_same_workspace(&neighbor_id) {
                 continue;
@@ -126,16 +210,11 @@ pub(crate) fn collect_related_chunks(
             };
             let hop = depth + 1;
             if let Some(vector_id) = neighbor_id.as_chunk_vector_id() {
-                if neighbor_id != request.node_id && seen_chunks.insert(vector_id.clone()) {
-                    chunks.push(RelatedChunkTrace {
-                        vector_id,
-                        via_node: neighbor_id.clone(),
-                        hop,
-                        path_edges: next_path.clone(),
-                    });
-                    if chunks.len() >= request.limit {
-                        return Ok(chunks);
-                    }
+                if neighbor_id != request.node_id
+                    && seen_chunks.insert(vector_id.clone())
+                    && visit(vector_id, &neighbor_id, hop, &next_path).is_break()
+                {
+                    return Ok(true);
                 }
             }
             if hop < request.max_depth && visited.insert(neighbor_id.clone()) {
@@ -144,7 +223,7 @@ pub(crate) fn collect_related_chunks(
         }
     }
 
-    Ok(chunks)
+    Ok(truncated)
 }
 
 #[derive(Debug, Clone)]
