@@ -139,7 +139,10 @@ try {
       name: 'qualification-host', private: true, devDependencies: metadata.devDependencies,
     });
     npm(scratch, 'ci', '--include=dev');
-    assert.equal(resolvePeer(), await realpath(join(scratch, 'node_modules/@duckdb/node-api/package.json')));
+    // Windows may preserve an 8.3 TEMP prefix in the module resolver.
+    // Compare both canonical paths so a different peer still fails.
+    const expectedPeer = join(scratch, 'node_modules/@duckdb/node-api/package.json');
+    assert.equal(await realpath(resolvePeer()), await realpath(expectedPeer));
     const cli = invoke();
     assert.equal(cli.status, 0, cli.stderr);
     assert.equal(JSON.parse(cli.stdout).rows[0].sales, '3.00');
