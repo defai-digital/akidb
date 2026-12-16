@@ -96,7 +96,7 @@ These features are in this source tree and not in the rc.4 download.
 | [Let an agent query named metrics over MCP](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-mcp.md) | `akidb-a mcp` |
 | [Define filtered ratios, arithmetic, running totals and prior periods](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | `registerDataset` |
 | [Validate a snapshot once](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md#reuse-snapshot-checks-11) | `createAnalyticsRuntime` |
-| [Answer from stored totals](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md) | `buildRollup` |
+| [Answer from stored totals on larger tables, optional](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md) | `buildRollup` |
 | [Import dbt or Ossie definitions](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-import.md) | `akidb-a import`, `importSemanticModel` |
 
 ## Counting agent runs

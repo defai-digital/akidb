@@ -1,9 +1,15 @@
 # AkiDB-A rollups
 
-**1.1 development** · A rollup stores totals for chosen dimensions, for
+**1.1 development, optional** · A rollup stores totals for chosen dimensions, for
 example sales per region and day. Later questions read a few thousand stored
 rows instead of every fact. The SDK uses a rollup only when it proves the
 same answer. Otherwise it reads the facts.
+
+Nothing uses a rollup until you declare it, build it and add its receipt to
+the grant. Start with [reused checks](akidb-a-runtime.md#reuse-snapshot-checks-11),
+which answered the questions a rollup can serve in 4 to 11 ms over a million
+facts. Rollups missed their [speed target](../quality/akidb-a-acceleration.md)
+at that size and gain more on larger tables.
 
 ## Declare and build
 
@@ -85,7 +91,4 @@ source version, data revision, policy version and principal. Set
 constraints use one rollup. Do this only if the policy version covers all row
 access, including any filtering behind `read`.
 
-The SDK does not refresh rollups. Build a new one for each snapshot. See the
-[measurements](../quality/akidb-a-acceleration.md) before adding one: with
-[reused checks](akidb-a-runtime.md#reuse-snapshot-checks-11) a million facts
-are often fast enough already.
+The SDK does not refresh rollups. Build a new one for each snapshot.

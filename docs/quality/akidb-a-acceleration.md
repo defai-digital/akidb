@@ -40,8 +40,9 @@ of that is planning and running a small query. With reused checks the same
 questions need only 4 to 11 ms on one million facts, so a tenth of that is out
 of reach. At five million rows the rollup took 8% to 22% of the time on facts.
 
-Add reused checks first. Consider a rollup for larger tables, or where many
-callers repeat the same questions.
+Rollups therefore ship as an optional feature. Add reused checks first.
+Consider a rollup for larger tables, or where many callers repeat the same
+questions.
 
 ## Method
 

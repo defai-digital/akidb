@@ -139,7 +139,7 @@ tests that are still open.
 | --- | --- | --- |
 | A19 | Serve governed metrics to agents through an optional local MCP server. | – |
 | A20 | Validate an identified snapshot once and reuse the successful check. | – |
-| A21 | Answer compatible queries from declared pre-aggregations. | A20 |
+| A21 | Optionally answer compatible queries from declared pre-aggregations. | A20 |
 | A22 | Define filtered ratios, derived, cumulative and prior-period metrics. | – |
 | A23 | Convert external semantic definitions into a model for review. | A22 |
 
@@ -261,7 +261,7 @@ As of 16 December 2026, on macOS ARM64 only.
 | --- | --- | --- |
 | A19 | [MCP server](../development/akidb-a-mcp.md) | The agent benefit comparison has not been run. |
 | A20 | [Reused checks](../development/akidb-a-runtime.md#reuse-snapshot-checks-11) | None on this platform. The [benchmark](../quality/akidb-a-acceleration.md) meets the target. |
-| A21 | [Rollups](../development/akidb-a-rollups.md) | The [performance target](../quality/akidb-a-acceleration.md) was missed: 29% to 57% instead of 10%. |
+| A21 | [Rollups](../development/akidb-a-rollups.md) | Ships as an optional feature. The [performance target](../quality/akidb-a-acceleration.md) was missed: 29% to 57% instead of 10% at one million rows. |
 | A22 | [Metric types](../development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | None on this platform. |
 | A23 | [Import](../development/akidb-a-import.md) | None on this platform. |
 
