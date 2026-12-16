@@ -24,7 +24,7 @@ checks its size inside that transaction.
 ```js
 const receipt = await buildRollup(model, {
   rollup: 'daily', budget: { max_rows: 100_000, timeout_ms: 60_000 },
-  replaces: previous ? [previous] : [],
+  replaces: previous ? [previous] : [], // an earlier receipt for this same rollup
 }, {
   authorize: plan => ({
     ...grantFor(plan), reuse,

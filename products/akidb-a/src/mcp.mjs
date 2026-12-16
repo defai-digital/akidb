@@ -129,6 +129,19 @@ function operations({ policy, read }, runtime) {
   const run = (action, request, signal) => action(model, request,
     runtime.host({ signal, authorize: () => ({ ...policy, read, reuse }) }));
 
+  // Several reads answer one call, so they share its time budget. The first
+  // read gets the budget as given, because the SDK validates it.
+  function within({ budget, ...request }, signal) {
+    const start = performance.now();
+    let left = budget;
+    return async part => {
+      check(left === budget || left.timeout_ms > 0, 'TIMEOUT');
+      const result = await run(analyze, { ...request, ...part, budget: left }, signal);
+      left = { ...budget, timeout_ms: Math.ceil(start + budget.timeout_ms - performance.now()) };
+      return { ...result, plan: { ...result.plan, budget } };
+    };
+  }
+
   // Two periods never share a time bucket, so a time key would pair nothing.
   function acrossPeriods(input) {
     const keys = allowed.dimensions(input);
@@ -174,9 +187,9 @@ function operations({ policy, read }, runtime) {
       fields(args, ['metrics', 'current', 'previous'], ['group_by', 'filters', 'budget']);
       const metrics = allowed.metrics(args.metrics);
       const group_by = acrossPeriods(args.group_by ?? []);
-      const request = { ...plan(args), metrics, group_by };
-      const newer = await run(analyze, { ...request, period: utc(args.current) }, signal);
-      const older = await run(analyze, { ...request, period: utc(args.previous) }, signal);
+      const read = within({ ...plan(args), metrics, group_by }, signal);
+      const newer = await read({ period: utc(args.current) });
+      const older = await read({ period: utc(args.previous) });
       const value = (row, name) => row ? row[name] : compiledMetric(model, name).counter ? '0' : null;
       const rows = pairRows(group_by, newer, older).map(({ now, then }) => ({
         ...pick(now ?? then, group_by),
@@ -195,11 +208,11 @@ function operations({ policy, read }, runtime) {
       const { aggregation } = model.metrics[name];
       check(aggregation === 'count' || aggregation === 'sum', 'UNSUPPORTED_METRIC');
       const dimensions = acrossPeriods(args.dimensions);
-      const request = { ...plan(args), metrics };
+      const read = within({ ...plan(args), metrics }, signal);
       const results = [];
       for (const span of [args.current, args.previous]) {
         for (const group_by of [dimensions, []]) {
-          results.push(await run(analyze, { ...request, group_by, period: utc(span) }, signal));
+          results.push(await read({ group_by, period: utc(span) }));
         }
       }
       const [newer, after, older, before] = results;

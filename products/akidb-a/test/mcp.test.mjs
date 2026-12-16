@@ -638,6 +638,39 @@ test('closed tool surface rejects sql, path, workspace and prototype fields', as
   }
 });
 
+test('the reads of one comparison share its time budget', async () => {
+  const period = { current: { start: '2026-11-01', end_exclusive: '2026-12-01' },
+    previous: { start: '2026-10-01', end_exclusive: '2026-11-01' } };
+  for (const [name, args, reads] of [['compare_periods', { metrics: ['orders'] }, 2],
+    ['explain_change', { metric: 'orders', dimensions: ['account'] }, 4]]) {
+    for (const [delay, timeout_ms] of [[0, 5000], [400, 600]]) {
+      let count = 0;
+      const session = sessionOf(async (...read) => {
+        count++;
+        await new Promise(resolve => setTimeout(resolve, delay));
+        return smartRead(...read);
+      });
+      try {
+        const ask = async budget => (await session.handle(legacyCall(1, name, { ...args, ...period, budget }))).result;
+        const { structuredContent: value } = await ask({ timeout_ms });
+        if (delay) {
+          assert.deepEqual(value, { error: 'TIMEOUT' });
+          assert.equal(count, 2);
+        } else {
+          assert.equal(count, reads);
+          for (const plan of Object.values(value.plans)) assert.equal(plan.budget.timeout_ms, timeout_ms);
+          for (const bad of ['x', '5000', 0, -1, 1.5, null]) {
+            assert.deepEqual((await ask({ timeout_ms: bad })).structuredContent, { error: 'INVALID_REQUEST' }, String(bad));
+          }
+          assert.equal(count, reads);
+        }
+      } finally {
+        await session.close();
+      }
+    }
+  }
+});
+
 test('cancellation aborts an in-flight tool request and sends no response', async () => {
   const started = Promise.withResolvers();
   const session = sessionOf(async (sql, bindings, signal) => {

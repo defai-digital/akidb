@@ -140,6 +140,7 @@ export async function buildRollup(model, request, host) {
   const { rollup: name, shared = false, replaces = [] } = request;
   check(typeof name === 'string' && Object.hasOwn(model.rollups ?? {}, name) && typeof shared === 'boolean');
   const retired = receiptsOf(model, replaces);
+  check(retired.every(receipt => receipt.rollup === name));
   const rollup = model.rollups[name];
   const plan = freeze({ dataset: model.dataset, version: model.version, rollup: name, shared,
     metrics: [...rollup.metrics], group_by: [...rollup.dimensions], filters: [], budget: { max_rows, timeout_ms } });

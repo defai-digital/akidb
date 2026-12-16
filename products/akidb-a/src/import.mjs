@@ -196,6 +196,13 @@ function importer(context) {
       const required = dataset(source).columns[column(source, key)].nullable === false;
       return required ? [] : [{ column: key, op: 'not_null' }];
     },
+    /** Remove generated metrics that no converted metric refers to. */
+    prune(names) {
+      for (const { metrics } of drafts.values()) {
+        const used = JSON.stringify(metrics);
+        for (const name of names) if (!used.includes(`"metric":"${name}"`)) delete metrics[name];
+      }
+    },
     finish(format, format_version, dimensions, relationships) {
       const facts = [...drafts].filter(([, draft]) => Object.keys(draft.metrics).length).map(([source]) => source);
       const joined = [];
@@ -215,7 +222,14 @@ function importer(context) {
           const uses = [...facts.filter(fact => fact === dimension.source).map(fact => [fact]),
             ...joined.filter(join => join.to === dimension.source).map(join => [join.from, join.prefix, join.name])];
           if (!uses.length) reject('UNUSED');
-          for (const use of uses) attach(...use, ...Array(3 - use.length), dimension);
+          // One source dimension can add several. Keep all of them or none.
+          const before = uses.map(([fact]) => [drafts.get(fact), { ...drafts.get(fact).dimensions }]);
+          try {
+            for (const use of uses) attach(...use, ...Array(3 - use.length), dimension);
+          } catch (error) {
+            for (const [draft, kept] of before) draft.dimensions = kept;
+            throw error;
+          }
           return noted([...dimension.notes ?? [], ...annotated(dimension).notes]);
         });
       }
@@ -266,7 +280,7 @@ function importOssie(document, context) {
       const single = from_columns.length === 1 && to_columns.length === 1 && datasets.has(from) && datasets.has(to);
       const name = text(link.name);
       relationships.push({ entry: work.entryOf('relationship', name, ['semantic_model', m, 'relationships', r]),
-        name, from, to, key: single && from_columns[0], target: single && to_columns[0],
+        name, from, to, key: single && bare(from_columns[0]), target: single && bare(to_columns[0]),
         prefix: links.filter(other => other.from === from && other.to === to).length === 1 ? to : name });
     }
 
@@ -544,6 +558,7 @@ function importDbt(document, context, version) {
       if (!(error instanceof Rejected)) throw error;
     }
   }
+  work.prune(years);
   for (const [name, { path, used }] of measures) {
     if (!used) Object.assign(work.entryOf('measure', name, path), { status: 'ignored', reason: 'UNUSED' });
   }

@@ -156,6 +156,23 @@ test('dbt features with another meaning are refused, one metric at a time', () =
   }
 });
 
+test('a refused object leaves nothing behind in the draft', () => {
+  const document = structuredClone(manifest);
+  // The month bucket of ordered_at needs a name that is already taken.
+  document.semantic_models[0].dimensions.unshift({ name: 'ordered_at__month', type: 'categorical', expr: 'status' });
+  const taken = importSemanticModel(document, context);
+  assert.deepEqual(outcome(find(taken, 'ordered_at', 'dimension')), rejected('NAME'));
+  assert.deepEqual(Object.keys(taken.drafts[0].dimensions), ['ordered_at__month', 'order_status', 'customer__region']);
+  const generated = name => Object.keys(importSemanticModel(document, context).drafts[0].metrics).includes(name);
+  assert.equal(generated('revenue_prior_1_year'), true);
+  document.metrics.find(metric => metric.name === 'revenue_change').type_params.expr = 'revenue - unknown';
+  assert.equal(generated('revenue_prior_1_year'), false);
+  const linked = structuredClone(osi);
+  linked.semantic_model[0].relationships[0].from_columns = ['a+b'];
+  const { name } = linked.semantic_model[0].relationships[0];
+  assert.deepEqual(outcome(find(importSemanticModel(linked, context), name, 'relationship')), rejected('RELATIONSHIP'));
+});
+
 test('Ossie expressions convert only recognized aggregates of one column', () => {
   const count = { aggregation: 'count' };
   for (const [text, definition] of [

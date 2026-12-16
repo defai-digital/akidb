@@ -244,6 +244,12 @@ test('a failed, oversized or interrupted build publishes nothing and keeps the p
       await assert.rejects(build(writer, 'daily', { ...next, transaction }, { replaces: [daily] }));
       assert.deepEqual(await stored(), before);
     }
+    // A receipt for another rollup is a mistake. Dropping its table would lose it.
+    const clients = await build(writer, 'clients');
+    await assert.rejects(build(writer, 'daily', next, { replaces: [daily, clients] }), { code: 'INVALID_REQUEST' });
+    assert.equal((await stored()).length, before.length + 1);
+    await writer.execute(`DROP TABLE main."akidb_a_${clients.id.slice(0, 40)}"`);
+    assert.deepEqual(await stored(), before);
     await writer.execute("INSERT INTO orders VALUES ('cedar',3,'A','2026-11-02',1,1,'paid',true)");
     await assert.rejects(build(writer, 'daily', next), { code: 'INVALID_GRAIN' });
     assert.deepEqual(await stored(), before);
