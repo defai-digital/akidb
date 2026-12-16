@@ -27,8 +27,8 @@ use akidb_graph::{
 };
 use akidb_retrieval::{
     expand_to_parents, mmr, pack, plan_query, Bm25Index, Citation, HybridFuser,
-    LexicalOverlapReranker, MatchedChunk, MmrItem, PackerConfig, PlannerInput, RerankItem,
-    Reranker, RetrievalMode, ScoredId, TOKEN_COUNTER_CONSERVATIVE_V1,
+    LexicalOverlapReranker, MatchedChunk, MmrItem, PackerConfig, PlannerInput, PlannerTrace,
+    RerankItem, Reranker, RetrievalMode, ScoredId, TOKEN_COUNTER_CONSERVATIVE_V1,
 };
 use akidb_sql::{MetadataQuery, MetadataSqlIndex, SqlMetadataRecord};
 use akidb_storage::{IdMapping, StorageBackend};
@@ -76,6 +76,16 @@ fn time_batch_phase<T>(duration: Option<&mut Duration>, work: impl FnOnce() -> T
 struct BuiltContextPack {
     legacy_text: String,
     wire: ContextPackV1,
+}
+
+struct PreparedTextSearch {
+    req: TextSearchRequest,
+    ctx: AuthContext,
+    start: Instant,
+    metadata_filter: Option<Arc<MetadataFilter>>,
+    requested_mode: Option<RetrievalMode>,
+    planner_trace: PlannerTrace,
+    query_vector: Option<Vec<f32>>,
 }
 
 const FILE_REFERENCE_SUFFIXES: &[&str] = &[
@@ -291,6 +301,28 @@ where
     ) -> Result<T, Status> {
         admission::check_deadline(received, client_timeout)?;
         let _guard = self.admission.acquire(class).await?;
+        self.run_serving(received, client_timeout, exclusive, work)
+    }
+
+    fn ensure_serving(&self) -> Result<(), Status> {
+        if self
+            .serving_fault
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(Status::unavailable(
+                "document projections require restart recovery",
+            ));
+        }
+        Ok(())
+    }
+
+    fn run_serving<T>(
+        &self,
+        received: Instant,
+        client_timeout: Option<Duration>,
+        exclusive: bool,
+        work: impl FnOnce(&Self) -> Result<T, Status>,
+    ) -> Result<T, Status> {
         admission::run_blocking(|| {
             let _write =
                 if exclusive {
@@ -306,14 +338,7 @@ where
                 Some(self.serving_gate.read())
             };
             admission::check_deadline(received, client_timeout)?;
-            if self
-                .serving_fault
-                .load(std::sync::atomic::Ordering::Acquire)
-            {
-                return Err(Status::unavailable(
-                    "document projections require restart recovery",
-                ));
-            }
+            self.ensure_serving()?;
             work(self)
         })
     }
@@ -1410,10 +1435,16 @@ where
         }))
     }
 
-    fn text_search_inner(
+    async fn run_text_search(
         &self,
         request: Request<TextSearchRequest>,
+        received: Instant,
+        client_timeout: Option<Duration>,
     ) -> Result<Response<SearchResponse>, Status> {
+        admission::check_deadline(received, client_timeout)?;
+        let _guard = self.admission.acquire(AdmissionClass::Search).await?;
+        admission::check_deadline(received, client_timeout)?;
+        self.ensure_serving()?;
         let start = Instant::now();
         let ctx = self.request_auth_context(&request);
         let req = request.into_inner();
@@ -1437,6 +1468,56 @@ where
             planner_input = planner_input.with_requested_mode(mode);
         }
         let planner_trace = plan_query(&planner_input);
+        // The search permit accounts for embedding and retrieval. Remote I/O
+        // runs outside the serving gate, which only protects local projections.
+        let query_vector = if planner_trace.vector_weight > 0.0 {
+            let provider = self.embedding_provider.as_ref().ok_or_else(|| {
+                Status::unavailable(
+                    "TextSearch vector retrieval requires an embedding provider to be configured",
+                )
+            })?;
+            admission::check_deadline(received, client_timeout)?;
+            let embedding = admission::run_blocking(|| provider.embed_text(&req.text));
+            admission::check_deadline(received, client_timeout)?;
+            let query_vector = embedding
+                .map_err(|e| Status::internal(format!("Embedding generation failed: {}", e)))?;
+            Self::validate_embedding_vector(&query_vector)?;
+            debug!(
+                text_len = req.text.len(),
+                embedding_dim = query_vector.len(),
+                "TextSearch embedding generated"
+            );
+            Some(query_vector)
+        } else {
+            None
+        };
+
+        self.run_serving(received, client_timeout, false, |svc| {
+            svc.text_search_inner(PreparedTextSearch {
+                req,
+                ctx,
+                start,
+                metadata_filter,
+                requested_mode,
+                planner_trace,
+                query_vector,
+            })
+        })
+    }
+
+    fn text_search_inner(
+        &self,
+        search: PreparedTextSearch,
+    ) -> Result<Response<SearchResponse>, Status> {
+        let PreparedTextSearch {
+            req,
+            ctx,
+            start,
+            metadata_filter,
+            requested_mode,
+            planner_trace,
+            query_vector,
+        } = search;
         if matches!(planner_trace.mode, RetrievalMode::StructuredSql) {
             return self.sql_metadata_text_search(&req, start, metadata_filter.as_deref(), &ctx);
         }
@@ -1448,9 +1529,20 @@ where
         );
 
         let top_k = req.top_k as usize;
+        let graph_max_expanded_nodes =
+            req.graph_max_expanded_nodes
+                .unwrap_or(DEFAULT_GRAPH_EXPANDED_NODES) as usize;
+        // Keep a larger pool before score/group cuts so threshold/group_by can select.
+        let graph_pool_cap = if planner_trace.graph_enabled {
+            top_k.saturating_add(graph_max_expanded_nodes)
+        } else {
+            top_k
+        };
+        let pool_cap = top_k.saturating_mul(8).max(top_k).max(graph_pool_cap);
+
         // Over-fetch a candidate pool when a later stage (fusion, rerank,
         // diversity) needs room to reorder; otherwise fetch exactly top_k.
-        let use_dense = planner_trace.vector_weight > 0.0;
+        let use_dense = query_vector.is_some();
         let use_lexical = planner_trace.lexical_weight > 0.0;
         let mut dense_candidate_limited = false;
         let needs_pool = (use_dense && use_lexical) || req.rerank || req.diversity;
@@ -1461,24 +1553,7 @@ where
         };
         search_k = self.filtered_search_k(search_k, metadata_filter.is_some());
 
-        // Dense stage.
-        let dense = if use_dense {
-            let provider = self.embedding_provider.as_ref().ok_or_else(|| {
-                Status::unavailable(
-                    "TextSearch vector retrieval requires an embedding provider to be configured",
-                )
-            })?;
-            let query_vector = provider
-                .embed_text(&req.text)
-                .map_err(|e| Status::internal(format!("Embedding generation failed: {}", e)))?;
-            Self::validate_embedding_vector(&query_vector)?;
-
-            debug!(
-                text_len = req.text.len(),
-                embedding_dim = query_vector.len(),
-                "TextSearch embedding generated"
-            );
-
+        let dense = if let Some(query_vector) = query_vector {
             let params = SearchParams::new(search_k).with_optional_nprobe(req.nprobe);
             let params = self.attach_metadata_predicate(params, metadata_filter.clone());
 
@@ -1497,14 +1572,26 @@ where
             Vec::new()
         };
 
+        let mut filtered_ids = HashSet::new();
         let lexical = if use_lexical {
-            let lexical = self.lexical.read();
-            let lexical_k = if metadata_filter.is_some() {
-                lexical.len().max(search_k)
-            } else {
-                search_k
-            };
-            lexical.search(&req.text, lexical_k)
+            let lexical_k =
+                if !use_dense && (planner_trace.graph_enabled || !req.group_by.trim().is_empty()) {
+                    search_k.max(pool_cap)
+                } else {
+                    search_k
+                };
+            // Score under the lexical guard and release it before reading
+            // durable metadata. Ineligible hits never take a slot in RRF.
+            let candidates = self.lexical.read().score_candidates(&req.text);
+            candidates.top_k_where(lexical_k, |id| {
+                let eligible = metadata_filter
+                    .as_deref()
+                    .is_none_or(|filter| self.metadata_matches_filter(id, filter));
+                if !eligible && req.include_diagnostics {
+                    filtered_ids.insert(id.clone());
+                }
+                eligible
+            })
         } else {
             Vec::new()
         };
@@ -1518,7 +1605,7 @@ where
             // also appears in the lexical results (proving a real non-dense signal).
             // This prevents orthogonal dense hits with no lexical overlap from
             // gaming fusion by index position alone.
-            let lexical_ids: HashSet<_> = lexical.iter().map(|s| s.id.clone()).collect();
+            let lexical_ids: HashSet<_> = lexical.iter().map(|s| &s.id).collect();
             let dense_scored: Vec<ScoredId> = dense
                 .iter()
                 .filter(|r| r.score > 0.0 || lexical_ids.contains(&r.id))
@@ -1538,11 +1625,15 @@ where
                 .collect()
         };
 
-        let candidates_before_filter = ranked.len();
         if let Some(metadata_filter) = &metadata_filter {
-            ranked.retain(|s| self.metadata_matches_filter(&s.id, metadata_filter));
+            ranked.retain(|s| {
+                let eligible = self.metadata_matches_filter(&s.id, metadata_filter);
+                if !eligible && req.include_diagnostics {
+                    filtered_ids.insert(s.id.clone());
+                }
+                eligible
+            });
         }
-        let filtered_candidates = candidates_before_filter.saturating_sub(ranked.len());
 
         let graph_depth = req
             .graph_max_depth
@@ -1551,9 +1642,6 @@ where
         let graph_per_seed_fanout = req
             .graph_per_seed_fanout
             .unwrap_or(DEFAULT_GRAPH_PER_SEED_FANOUT) as usize;
-        let graph_max_expanded_nodes =
-            req.graph_max_expanded_nodes
-                .unwrap_or(DEFAULT_GRAPH_EXPANDED_NODES) as usize;
         let mut graph_expansions = Vec::new();
         let mut graph_expanded_ids = HashSet::<VectorId>::new();
         let mut graph_truncated = false;
@@ -1733,17 +1821,10 @@ where
                 })
                 .collect();
             if !items.is_empty() {
-                ranked = mmr(&items, lambda, ranked.len());
+                ranked = mmr(&items, lambda, pool_cap);
             }
         }
 
-        // Keep a larger pool before score/group cuts so threshold/group_by can select.
-        let graph_pool_cap = if planner_trace.graph_enabled {
-            top_k.saturating_add(graph_max_expanded_nodes)
-        } else {
-            top_k
-        };
-        let pool_cap = top_k.saturating_mul(8).max(top_k).max(graph_pool_cap);
         ranked.truncate(pool_cap);
         let mapped: Vec<SearchResult> = ranked
             .iter()
@@ -1795,6 +1876,7 @@ where
         let built_context_pack = if req.pack {
             Some(self.build_context_pack(
                 &pack_candidates,
+                &ctx.workspace_id,
                 Some(&graph_expanded_ids),
                 req.pack_token_budget.unwrap_or(1024) as usize,
                 candidate_limited,
@@ -1822,7 +1904,7 @@ where
             planner_reasons: planner_trace.reasons.clone(),
             dense_candidates: u32::try_from(dense_candidate_count).unwrap_or(u32::MAX),
             lexical_candidates: u32::try_from(lexical_candidate_count).unwrap_or(u32::MAX),
-            filtered_candidates: u32::try_from(filtered_candidates).unwrap_or(u32::MAX),
+            filtered_candidates: u32::try_from(filtered_ids.len()).unwrap_or(u32::MAX),
             filter_applied: metadata_filter.is_some(),
             rerank_applied: req.rerank,
             diversity_applied: req.diversity,
@@ -2044,12 +2126,12 @@ where
         if let Some(metadata_filter) = metadata_filter {
             let id_mapping = self.id_mapping.clone();
             params = params.with_filter(Arc::new(move |id: &VectorId| {
-                match id_mapping.get_vector(id) {
-                    Ok(Some(entry)) => {
-                        let meta = if entry.metadata.is_empty() {
+                match id_mapping.get_active_metadata(id) {
+                    Ok(Some(metadata)) => {
+                        let meta = if metadata.is_empty() {
                             serde_json::Value::Null
                         } else {
-                            match serde_json::from_slice(&entry.metadata) {
+                            match serde_json::from_slice(&metadata) {
                                 Ok(meta) => meta,
                                 Err(_) => return false,
                             }
@@ -2217,21 +2299,19 @@ where
     /// Used to populate metadata on fused hybrid results, which come back from
     /// the retrieval layer as id + score only.
     fn load_metadata_string(&self, id: &VectorId) -> String {
-        match self.id_mapping.get_vector(id) {
-            Ok(Some(entry)) if !entry.metadata.is_empty() => {
-                String::from_utf8(entry.metadata).unwrap_or_default()
-            }
+        match self.id_mapping.get_active_metadata(id) {
+            Ok(Some(metadata)) => String::from_utf8(metadata).unwrap_or_default(),
             _ => String::new(),
         }
     }
 
     fn load_metadata_value(&self, id: &VectorId) -> Option<serde_json::Value> {
-        match self.id_mapping.get_vector(id) {
-            Ok(Some(entry)) => {
-                if entry.metadata.is_empty() {
+        match self.id_mapping.get_active_metadata(id) {
+            Ok(Some(metadata)) => {
+                if metadata.is_empty() {
                     Some(serde_json::Value::Null)
                 } else {
-                    serde_json::from_slice(&entry.metadata).ok()
+                    serde_json::from_slice(&metadata).ok()
                 }
             }
             _ => None,
@@ -2546,6 +2626,7 @@ where
     fn build_context_pack(
         &self,
         response_results: &[SearchResult],
+        workspace_id: &str,
         graph_expanded_ids: Option<&HashSet<VectorId>>,
         budget: usize,
         candidate_limited: bool,
@@ -2565,8 +2646,20 @@ where
             })
             .collect();
 
-        let mut passages =
-            expand_to_parents(&matched, |pid| docs.get(&VectorId::new(pid)).cloned());
+        let mut passages = expand_to_parents(&matched, |pid| {
+            let id = VectorId::new(pid);
+            let text = docs.get(&id)?;
+            // A parent reached by expansion must satisfy the caller's workspace
+            // scope independently of the matching child.
+            if self.acl.enforce_workspace
+                && !self
+                    .load_metadata_value(&id)
+                    .is_some_and(|metadata| acl::metadata_in_workspace(&metadata, workspace_id))
+            {
+                return None;
+            }
+            Some(text.clone())
+        });
         passages.retain(|p| !p.text.is_empty());
         for passage in &mut passages {
             passage.citation = self.citation_for_vector(&passage.id);
@@ -2683,6 +2776,7 @@ where
         let built_context_pack = if req.pack {
             Some(self.build_context_pack(
                 &results,
+                &ctx.workspace_id,
                 None,
                 req.pack_token_budget.unwrap_or(1024) as usize,
                 candidate_limited,
@@ -4161,12 +4255,7 @@ where
         };
         let client_timeout = admission::client_timeout(request.metadata());
         let access_result = self
-            .run_admitted(
-                AdmissionClass::Search,
-                access_start,
-                client_timeout,
-                |svc| svc.text_search_inner(request),
-            )
+            .run_text_search(request, access_start, client_timeout)
             .await;
         self.emit_access_record(
             "TextSearch",
@@ -4416,6 +4505,7 @@ mod tests {
                 score: 1.0,
                 metadata: String::new(),
             }],
+            "default",
             None,
             32,
             true,
@@ -4432,6 +4522,33 @@ mod tests {
                 .citation_status,
             "missing_source"
         );
+    }
+
+    #[tokio::test]
+    async fn pack_parent_lookup_respects_workspace_scope() {
+        let (service, _dir) = test_service();
+        let mut parent = Request::new(InsertRequest {
+            collection: "test".into(),
+            id: "parent".into(),
+            vector: vec![1.0, 0.0],
+            text: "Parent passage".into(),
+            ..Default::default()
+        });
+        parent
+            .extensions_mut()
+            .insert(with_workspace("parent-space"));
+        service.insert(parent).await.unwrap();
+        insert_text(&service, "child", vec![0.0, 1.0], "Child passage").await;
+
+        let child = [SearchResult {
+            id: "child".into(),
+            metadata: r#"{"parent_id":"parent"}"#.into(),
+            score: 1.0,
+        }];
+        let pack = service.build_context_pack(&child, "default", None, 128, false);
+        assert_eq!(pack.wire.items.len(), 1);
+        assert_eq!(pack.wire.items[0].chunk_id, "child");
+        assert_eq!(pack.wire.items[0].text, "Child passage");
     }
 
     #[tokio::test]

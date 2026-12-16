@@ -7,6 +7,8 @@
 //!   implement it; [`LexicalOverlapReranker`] is a dependency-free default and
 //!   [`IdentityReranker`] is a passthrough.
 
+use std::collections::HashMap;
+
 use akidb_common::VectorId;
 
 use crate::lexical::tokenize;
@@ -75,14 +77,14 @@ fn has_better_relevance(candidate: &MmrItem, current: &MmrItem) -> bool {
 }
 
 fn deduplicate_mmr_items(items: &[MmrItem]) -> Vec<&MmrItem> {
-    let mut unique: Vec<&MmrItem> = Vec::new();
+    let mut positions = HashMap::<&VectorId, usize>::with_capacity(items.len());
+    let mut unique: Vec<&MmrItem> = Vec::with_capacity(items.len());
     for item in items {
-        if let Some(existing) = unique.iter_mut().find(|existing| existing.id == item.id) {
-            if has_better_relevance(item, existing) {
-                *existing = item;
-            }
-        } else {
+        let index = *positions.entry(&item.id).or_insert(unique.len());
+        if index == unique.len() {
             unique.push(item);
+        } else if has_better_relevance(item, unique[index]) {
+            unique[index] = item;
         }
     }
     unique
@@ -107,8 +109,7 @@ pub fn mmr(items: &[MmrItem], lambda: f32, top_k: usize) -> Vec<ScoredId> {
     };
 
     let mut remaining = deduplicate_mmr_items(items);
-    let mut selected: Vec<&MmrItem> = Vec::new();
-    let mut out: Vec<ScoredId> = Vec::new();
+    let mut out = Vec::with_capacity(top_k.min(remaining.len()));
 
     // First pick: highest relevance (ties by id).
     // SAFETY: remaining is non-empty because items was non-empty and dedup keeps at least one
@@ -126,32 +127,36 @@ pub fn mmr(items: &[MmrItem], lambda: f32, top_k: usize) -> Vec<ScoredId> {
     }) else {
         return Vec::new();
     };
-    let first = remaining.remove(first_idx);
+    let first = remaining.swap_remove(first_idx);
     out.push(ScoredId::new(
         first.id.clone(),
         finite_score(first.relevance),
     ));
-    selected.push(first);
+
+    // Only the most recent pick can change a candidate's maximum similarity.
+    // Starting below all cosine scores also preserves negative similarities.
+    let mut remaining: Vec<_> = remaining
+        .into_iter()
+        .map(|item| (item, f32::NEG_INFINITY))
+        .collect();
+    let mut last_picked = first;
 
     while out.len() < top_k && !remaining.is_empty() {
         let mut best_idx = 0usize;
         let mut best_score = f32::NEG_INFINITY;
-        for (i, cand) in remaining.iter().enumerate() {
-            let max_sim = selected
-                .iter()
-                .map(|s| cosine_similarity(&cand.embedding, &s.embedding))
-                .fold(f32::NEG_INFINITY, f32::max);
-            let score = lambda * finite_score(cand.relevance) - (1.0 - lambda) * max_sim;
-            let better = score > best_score
-                || (score == best_score && cand.id.as_str() < remaining[best_idx].id.as_str());
+        let mut best_id = remaining[0].0.id.as_str();
+        for (i, (cand, max_sim)) in remaining.iter_mut().enumerate() {
+            *max_sim = max_sim.max(cosine_similarity(&cand.embedding, &last_picked.embedding));
+            let score = lambda * finite_score(cand.relevance) - (1.0 - lambda) * *max_sim;
+            let better = score > best_score || (score == best_score && cand.id.as_str() < best_id);
             if better {
                 best_score = score;
                 best_idx = i;
+                best_id = cand.id.as_str();
             }
         }
-        let chosen = remaining.remove(best_idx);
-        out.push(ScoredId::new(chosen.id.clone(), best_score));
-        selected.push(chosen);
+        last_picked = remaining.swap_remove(best_idx).0;
+        out.push(ScoredId::new(last_picked.id.clone(), best_score));
     }
 
     out
@@ -325,6 +330,28 @@ mod tests {
             MmrItem::new(id("c"), 0.7, vec![1.0, 1.0]),
         ];
         assert_eq!(mmr(&items, 0.5, 2).len(), 2);
+    }
+
+    #[test]
+    fn test_mmr_keeps_the_similarity_maximum_from_all_previous_picks() {
+        let items = [
+            MmrItem::new(id("z"), 0.25, vec![0.0, 1.0]),
+            MmrItem::new(id("c"), 0.75, vec![1.0, 0.0]),
+            MmrItem::new(id("b"), 0.25, vec![1.0, 0.0]),
+            MmrItem::new(id("a"), 1.0, vec![1.0, 0.0]),
+            MmrItem::new(id("y"), 0.25, vec![f32::NAN, 0.0]),
+            MmrItem::new(id("b"), 0.5, vec![-1.0, 0.0]),
+        ];
+        let expected = [
+            ScoredId::new(id("a"), 1.0),
+            ScoredId::new(id("b"), 0.75),
+            ScoredId::new(id("y"), 0.125),
+            ScoredId::new(id("z"), 0.125),
+            ScoredId::new(id("c"), -0.125),
+        ];
+
+        assert_eq!(mmr(&items, 0.5, items.len()), expected);
+        assert_eq!(mmr(&items, 0.5, 3), expected[..3]);
     }
 
     #[test]

@@ -148,6 +148,51 @@ pub struct Bm25Index {
     total_len: u64,
 }
 
+/// Scored lexical matches whose top results can be selected after releasing
+/// the index read guard.
+#[derive(Default)]
+pub struct Bm25Candidates(Vec<ScoredId>);
+
+impl Bm25Candidates {
+    /// Return the highest-scoring eligible matches, breaking ties by ID.
+    /// Test candidates in ranked order and stop as soon as the result is full.
+    pub fn top_k_where(
+        mut self,
+        top_k: usize,
+        mut eligible: impl FnMut(&VectorId) -> bool,
+    ) -> Vec<ScoredId> {
+        let mut results = Vec::with_capacity(top_k.min(self.0.len()));
+        let mut remaining = self.0.as_mut_slice();
+        let mut window_size = top_k;
+
+        let rank = |a: &ScoredId, b: &ScoredId| {
+            b.score
+                .partial_cmp(&a.score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.id.as_str().cmp(b.id.as_str()))
+        };
+        while !remaining.is_empty() && results.len() < top_k {
+            let take = window_size.min(remaining.len());
+            if take < remaining.len() {
+                remaining.select_nth_unstable_by(take, rank);
+            }
+            let (window, tail) = remaining.split_at_mut(take);
+            window.sort_unstable_by(rank);
+            for candidate in window {
+                if eligible(&candidate.id) {
+                    results.push(candidate.clone());
+                    if results.len() == top_k {
+                        return results;
+                    }
+                }
+            }
+            remaining = tail;
+            window_size = window_size.saturating_mul(2);
+        }
+        results
+    }
+}
+
 impl Default for Bm25Index {
     fn default() -> Self {
         Self::new()
@@ -270,13 +315,21 @@ impl Bm25Index {
     /// Only documents containing at least one query term are scored; documents
     /// with no overlap never appear in the results.
     pub fn search(&self, query: &str, top_k: usize) -> Vec<ScoredId> {
-        if self.is_empty() || top_k == 0 {
+        if top_k == 0 {
             return Vec::new();
+        }
+        self.score_candidates(query).top_k_where(top_k, |_| true)
+    }
+
+    /// Score all lexical matches using the index's corpus statistics.
+    pub fn score_candidates(&self, query: &str) -> Bm25Candidates {
+        if self.is_empty() {
+            return Bm25Candidates::default();
         }
 
         let query_terms = tokenize(query);
         if query_terms.is_empty() {
-            return Vec::new();
+            return Bm25Candidates::default();
         }
 
         let avgdl = self.avgdl() as f64;
@@ -284,7 +337,7 @@ impl Bm25Index {
         let b = self.b as f64;
 
         // Accumulate BM25 score per document over the query terms.
-        let mut scores: HashMap<VectorId, f64> = HashMap::new();
+        let mut scores: HashMap<&VectorId, f64> = HashMap::new();
         for term in &query_terms {
             let Some(docs) = self.postings.get(term) else {
                 continue;
@@ -298,24 +351,16 @@ impl Bm25Index {
                 if !contribution.is_finite() {
                     continue;
                 }
-                *scores.entry(doc_id.clone()).or_insert(0.0) += contribution;
+                *scores.entry(doc_id).or_insert(0.0) += contribution;
             }
         }
 
-        let mut results: Vec<ScoredId> = scores
-            .into_iter()
-            .map(|(id, score)| ScoredId::new(id, finite_f32(score)))
-            .collect();
-
-        // Sort by score descending, then by id ascending for stable tie-breaking.
-        results.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then_with(|| a.id.as_str().cmp(b.id.as_str()))
-        });
-        results.truncate(top_k);
-        results
+        Bm25Candidates(
+            scores
+                .into_iter()
+                .map(|(id, score)| ScoredId::new(id.clone(), finite_f32(score)))
+                .collect(),
+        )
     }
 }
 
@@ -440,6 +485,32 @@ mod tests {
 
         // A query term absent from every document yields no results.
         assert!(index.search("elephant", 10).is_empty());
+    }
+
+    #[test]
+    fn filtered_top_k_visits_candidates_in_rank_order_until_filled() {
+        let mut index = Bm25Index::new();
+        for i in (0..100).rev() {
+            index.insert(id(&format!("doc-{i:03}")), "shared term");
+        }
+        let baseline = index.search("shared", 100);
+        assert_eq!(baseline[30].id, id("doc-030"));
+        assert_eq!(baseline[75].id, id("doc-075"));
+
+        let mut visited = Vec::new();
+        let filtered = index.score_candidates("shared").top_k_where(2, |id| {
+            visited.push(id.clone());
+            matches!(id.as_str(), "doc-030" | "doc-075")
+        });
+
+        assert_eq!(filtered, vec![baseline[30].clone(), baseline[75].clone()]);
+        assert_eq!(
+            visited,
+            baseline[..76]
+                .iter()
+                .map(|hit| hit.id.clone())
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

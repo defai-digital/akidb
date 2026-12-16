@@ -5,6 +5,7 @@ use akidb_common::{InternalId, VectorId};
 use akidb_invariants::debug_invariant;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::io::Cursor;
 use std::sync::Arc;
 use tracing::debug;
 
@@ -102,6 +103,7 @@ impl IdMappingEntry {
 const ID_MAPPING_PREFIX: &[u8] = b"id:";
 const VECTOR_PREFIX: &[u8] = b"vec:";
 const TEXT_PREFIX: &[u8] = b"txt:";
+const MAPPING_METADATA_VERSION: u8 = 1;
 
 fn current_timestamp_ms() -> u64 {
     std::time::SystemTime::now()
@@ -260,6 +262,16 @@ impl<S: StorageBackend> IdMapping<S> {
 
     fn serialize_mapping(entry: &IdMappingEntry) -> Result<Vec<u8>> {
         bincode::serialize(entry).map_err(|e| AkiDbError::SerializationError(e.to_string()))
+    }
+
+    fn serialize_mapping_with_metadata(entry: &IdMappingEntry, metadata: &[u8]) -> Result<Vec<u8>> {
+        // The original mapping stays at the start of the value. Older
+        // bincode readers ignore trailing bytes and can still reopen the DB.
+        let mut value = Self::serialize_mapping(entry)?;
+        value.push(MAPPING_METADATA_VERSION);
+        value.extend_from_slice(&(metadata.len() as u64).to_le_bytes());
+        value.extend_from_slice(metadata);
+        Ok(value)
     }
 
     fn serialize_vector(entry: &StoredVectorEntry) -> Result<Vec<u8>> {
@@ -520,7 +532,7 @@ impl<S: StorageBackend> IdMapping<S> {
         let mut operations = vec![
             BatchOperation::Put {
                 key: mapping_key,
-                value: Self::serialize_mapping(&entry)?,
+                value: Self::serialize_mapping_with_metadata(&entry, metadata)?,
             },
             BatchOperation::Put {
                 key: vector_key,
@@ -540,6 +552,50 @@ impl<S: StorageBackend> IdMapping<S> {
         self.storage.write_batch_sync(operations)?;
 
         Ok(entry)
+    }
+
+    /// Get only the metadata for an active vector.
+    ///
+    /// New writes put metadata on the mapping in the same batch as the vector
+    /// payload. Older mappings without the metadata trailer use the original
+    /// vector record. A tombstone takes precedence in either format.
+    pub fn get_active_metadata(&self, external_id: &VectorId) -> Result<Option<Vec<u8>>> {
+        let Some(mut value) = self.storage.get(&self.make_key(external_id))? else {
+            return Ok(None);
+        };
+        let mut reader = Cursor::new(value.as_slice());
+        let mapping: IdMappingEntry = bincode::deserialize_from(&mut reader)
+            .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+        if mapping.deleted {
+            return Ok(None);
+        }
+
+        match value[reader.position() as usize..].split_first() {
+            None => Ok(self
+                .get_vector_including_deleted(external_id)?
+                .filter(|entry| !entry.deleted)
+                .map(|entry| entry.metadata)),
+            Some((&MAPPING_METADATA_VERSION, bytes)) => {
+                let Some((length, metadata)) = bytes.split_first_chunk::<8>() else {
+                    return Err(AkiDbError::SerializationError(
+                        "Truncated ID mapping metadata length".into(),
+                    ));
+                };
+                if u64::from_le_bytes(*length) != metadata.len() as u64 {
+                    return Err(AkiDbError::SerializationError(
+                        "Invalid ID mapping metadata length".into(),
+                    ));
+                }
+                let len = metadata.len();
+                let start = value.len() - len;
+                value.copy_within(start.., 0);
+                value.truncate(len);
+                Ok(Some(value))
+            }
+            Some((&version, _)) => Err(AkiDbError::SerializationError(format!(
+                "Unknown ID mapping metadata version {version}"
+            ))),
+        }
     }
 
     /// Get a durable vector payload for an active external ID.
@@ -841,6 +897,123 @@ mod tests {
         let active = mapping.load_active_vectors().unwrap();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].external_id, "vec-1");
+    }
+
+    #[test]
+    fn active_metadata_supports_old_and_new_mappings() {
+        let storage = create_test_storage();
+        let mapping = IdMapping::new(storage.clone(), "test_collection");
+        let id = VectorId::new("vec-1");
+        let key = mapping.make_key(&id);
+        let old_metadata = br#"{"workspace_id":"legacy"}"#;
+
+        let entry = IdMappingEntry::new(42);
+        storage
+            .put(&key, &bincode::serialize(&entry).unwrap())
+            .unwrap();
+        assert_eq!(mapping.get_active_metadata(&id).unwrap(), None);
+        let old_vector = StoredVectorEntry::new(&id, InternalId(42), &[0.1, 0.2], old_metadata);
+        storage
+            .put(
+                &mapping.make_vector_key(&id),
+                &bincode::serialize(&old_vector).unwrap(),
+            )
+            .unwrap();
+        assert_eq!(
+            mapping.get_active_metadata(&id).unwrap().as_deref(),
+            Some(old_metadata.as_slice())
+        );
+
+        mapping
+            .upsert_with_vector(&id, InternalId(42), &[0.3, 0.4], &[])
+            .unwrap();
+        let value = storage.get(&key).unwrap().unwrap();
+        let legacy_reader: IdMappingEntry = bincode::deserialize(&value).unwrap();
+        assert_eq!(legacy_reader.internal_id, 42);
+        assert!(!legacy_reader.deleted);
+        assert_eq!(mapping.get_active_metadata(&id).unwrap(), Some(Vec::new()));
+
+        // A mapping-only write or older writer can drop the metadata trailer.
+        // The current payload remains readable through the original lookup.
+        mapping.update(&id, InternalId(43)).unwrap();
+        assert_eq!(mapping.get_active_metadata(&id).unwrap(), Some(Vec::new()));
+        mapping.mark_deleted(&id).unwrap();
+        assert_eq!(mapping.get_active_metadata(&id).unwrap(), None);
+    }
+
+    #[test]
+    fn active_metadata_rejects_unknown_or_truncated_trailers() {
+        let storage = create_test_storage();
+        let mapping = IdMapping::new(storage.clone(), "test_collection");
+        let id = VectorId::new("vec-1");
+        let entry = mapping
+            .upsert_with_vector(&id, InternalId(42), &[0.1], br#"{"workspace_id":"legacy"}"#)
+            .unwrap();
+        let key = mapping.make_key(&id);
+        let original = IdMapping::<RocksDbBackend>::serialize_mapping(&entry).unwrap();
+        for mut trailer in [vec![255], vec![MAPPING_METADATA_VERSION, 42]] {
+            let mut value = original.clone();
+            value.append(&mut trailer);
+            storage.put(&key, &value).unwrap();
+            assert!(matches!(
+                mapping.get_active_metadata(&id),
+                Err(AkiDbError::SerializationError(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn active_metadata_follows_document_commit_and_retirement() {
+        let storage = create_test_storage();
+        let mapping = IdMapping::new(storage, "test_collection");
+        let old = DocumentVector {
+            id: VectorId::new("old-chunk"),
+            internal_id: InternalId(42),
+            vector: vec![0.1, 0.2],
+            metadata: br#"{"document_version":"one"}"#.to_vec(),
+            text: "first version".into(),
+        };
+        let mut head = DocumentHead {
+            workspace_id: "default".into(),
+            revision: "rev-one".into(),
+            document_version: "one".into(),
+            settings_fingerprint: "settings".into(),
+            request_hash: "one".into(),
+            source_uri: "file:///doc.md".into(),
+            chunk_ids: vec![old.id.to_string()],
+        };
+        mapping
+            .replace_document("doc", "", &head, std::slice::from_ref(&old), &[])
+            .unwrap();
+        assert_eq!(
+            mapping.get_active_metadata(&old.id).unwrap().as_deref(),
+            Some(old.metadata.as_slice())
+        );
+
+        let new = DocumentVector {
+            id: VectorId::new("new-chunk"),
+            internal_id: InternalId(43),
+            vector: vec![0.3, 0.4],
+            metadata: br#"{"document_version":"two"}"#.to_vec(),
+            text: "second version".into(),
+        };
+        head.revision = "rev-two".into();
+        head.document_version = "two".into();
+        head.chunk_ids = vec![new.id.to_string()];
+        mapping
+            .replace_document(
+                "doc",
+                "rev-one",
+                &head,
+                std::slice::from_ref(&new),
+                &[old.id.to_string()],
+            )
+            .unwrap();
+        assert_eq!(mapping.get_active_metadata(&old.id).unwrap(), None);
+        assert_eq!(
+            mapping.get_active_metadata(&new.id).unwrap().as_deref(),
+            Some(new.metadata.as_slice())
+        );
     }
 
     #[test]

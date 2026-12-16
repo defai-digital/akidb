@@ -2,15 +2,16 @@
 //! refuses already-expired client deadlines before expensive work starts.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use akidb_common::config::AdmissionConfig;
 use akidb_faiss::{
     IndexStats, InternalId, MockIndex, Result, SearchParams, SearchResult, VectorId, VectorIndex,
 };
 use akidb_grpc::proto::akidb_server::Akidb;
-use akidb_grpc::proto::SearchRequest;
-use akidb_grpc::{AdmissionController, AkiDbService};
+use akidb_grpc::proto::{DocumentChunk, ReplaceDocumentRequest, SearchRequest, TextSearchRequest};
+use akidb_grpc::{AdmissionController, AkiDbService, EmbeddingProvider};
 use akidb_storage::{IdMapping, RocksDbBackend};
 use tonic::{Code, Request};
 
@@ -234,6 +235,101 @@ async fn expired_grpc_deadline_is_rejected_before_index_work() {
         .search(request)
         .await
         .expect("a live client deadline must be admitted");
+}
+
+struct GatedEmbedder {
+    started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    release: Mutex<mpsc::Receiver<()>>,
+}
+
+impl EmbeddingProvider for GatedEmbedder {
+    fn embed_text(&self, _text: &str) -> std::result::Result<Vec<f32>, String> {
+        if let Some(started) = self.started.lock().unwrap().take() {
+            let _ = started.send(());
+        }
+        self.release
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(10))
+            .map_err(|error| error.to_string())?;
+        Ok(vec![1.0, 0.0])
+    }
+
+    fn embedding_dimensions(&self) -> usize {
+        2
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn embedding_holds_admission_but_allows_replacement_and_rechecks_deadline() {
+    let (storage, _dir) = storage();
+    let index = Arc::new(GatedIndex::new(2));
+    let (started_tx, started_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let service = Arc::new(
+        service_for(index.clone(), storage).with_embedding_provider(Arc::new(GatedEmbedder {
+            started: Mutex::new(Some(started_tx)),
+            release: Mutex::new(release_rx),
+        })),
+    );
+    let mut request = Request::new(TextSearchRequest {
+        collection: "test".into(),
+        text: "embedding wait".into(),
+        retrieval_mode: "vector".into(),
+        top_k: 1,
+        ..Default::default()
+    });
+    request
+        .metadata_mut()
+        .insert("grpc-timeout", "1S".parse().unwrap());
+
+    let pending = {
+        let service = service.clone();
+        tokio::spawn(async move { service.text_search(request).await })
+    };
+    tokio::time::timeout(Duration::from_secs(5), started_rx)
+        .await
+        .expect("embedding must start")
+        .expect("embedding test signal");
+
+    let concurrent_search = service.search(search_request()).await;
+    let replacement = service
+        .replace_document(Request::new(ReplaceDocumentRequest {
+            collection: "test".into(),
+            document_id: "a".repeat(64),
+            document_version: "b".repeat(64),
+            settings_fingerprint: "c".repeat(64),
+            source_uri: "file:///review/replacement.txt".into(),
+            chunks: vec![DocumentChunk {
+                vector: vec![1.0, 0.0],
+                text: "Replacement text".into(),
+                metadata: b"{}".to_vec(),
+            }],
+            ..Default::default()
+        }))
+        .await;
+
+    // Release the provider after the gRPC deadline. Open the index gate to
+    // make a regression terminate and report its unexpected index entry.
+    tokio::time::sleep(Duration::from_millis(1_050)).await;
+    index.open();
+    release_tx.send(()).unwrap();
+    let search = pending.await.unwrap();
+
+    assert_eq!(
+        concurrent_search.unwrap_err().code(),
+        Code::ResourceExhausted,
+        "embedding owns the search permit"
+    );
+    assert_eq!(
+        replacement
+            .expect("embedding does not hold the serving lock")
+            .get_ref()
+            .chunk_count,
+        1,
+    );
+    assert_eq!(search.unwrap_err().code(), Code::DeadlineExceeded);
+    assert_eq!(index.entered(), 0, "an expired request must skip ANN");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

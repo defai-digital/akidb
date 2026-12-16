@@ -156,7 +156,10 @@ impl<S: StorageBackend> IdMapping<S> {
             }
             operations.push(BatchOperation::Put {
                 key: self.make_key(&vector.id),
-                value: Self::serialize_mapping(&IdMappingEntry::new(vector.internal_id.0))?,
+                value: Self::serialize_mapping_with_metadata(
+                    &IdMappingEntry::new(vector.internal_id.0),
+                    &vector.metadata,
+                )?,
             });
             operations.push(BatchOperation::Put {
                 key: self.make_vector_key(&vector.id),

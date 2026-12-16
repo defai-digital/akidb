@@ -136,6 +136,12 @@ SQL mode reads candidate IDs from the optional metadata index and can still
 build a pack. Metadata and tag filters apply on this path, and packed context
 stays tied to the returned source chunks.
 
+Lexical recall applies workspace and metadata filters before eligible candidates
+enter fusion. Optional reranking and diversity operate on the retrieval
+candidate pool, whose size depends on `top_k`, grouping, and graph expansion.
+Parent context in a pack must also belong to the caller's workspace when
+workspace ACLs are enabled.
+
 The SQLite metadata adapter uses a composite index for string workspace
 equality and recent-first ordering. For the default workspace, it merges
 explicit default records with legacy records whose workspace is absent or
@@ -158,6 +164,10 @@ A delete leaves a tombstone until rebuild. Durability on this path is the
 synced RocksDB write. The server write path does not use the WAL primitives
 in the storage crate. A later pack can cite `source_uri`, `document_key`, or
 `file` only when the writer stored one of those fields.
+
+New vector writes include searchable metadata in the ID mapping, in the same
+synced batch as the vector payload. Existing records remain readable and use
+the vector payload for metadata until the records are rewritten.
 
 ### Optional generation cell
 

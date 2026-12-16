@@ -366,13 +366,26 @@ impl HnswIndex {
         // approval after metadata changes. This set is local to one query,
         // including when SearchParams is reused by a batch or another caller.
         let mut rejected = HashSet::new();
+        let breadth = params.nprobe.map_or(self.ef_search, |value| value as usize);
         loop {
-            let matches = self
-                .index
-                .search::<f32>(query, search_count)
-                .map_err(|error| {
-                    AkiDbError::InvalidParameter(format!("HNSW search failed: {error}"))
-                })?;
+            // The native breadth setting is shared by every search. Hold the
+            // guard through the native call and restore the configured value
+            // before running application predicates or exact reranking.
+            let matches = if breadth == self.ef_search {
+                let _guard = self.ef_search_lock.read();
+                self.index.search::<f32>(query, search_count)
+            } else {
+                let _guard = self.ef_search_lock.write();
+                self.index.change_expansion_search(breadth);
+                let _reset = ExpansionSearchReset {
+                    index: &self.index,
+                    default: self.ef_search,
+                };
+                self.index.search::<f32>(query, search_count)
+            }
+            .map_err(|error| {
+                AkiDbError::InvalidParameter(format!("HNSW search failed: {error}"))
+            })?;
 
             let reverse = self.reverse_mapping.read();
             let rerank = self.precision == VectorPrecision::I8;
@@ -562,24 +575,7 @@ impl VectorIndex for HnswIndex {
         };
         search_count = search_count.min(candidate_limit);
 
-        // Usearch exposes expansion_search as shared mutable index state
-        // rather than a per-call option. Every default search therefore holds
-        // a shared guard; a custom nprobe search exclusively performs the
-        // change-search-restore sequence. This avoids a C++ read/write data
-        // race while preserving concurrency at the configured operating point.
-        let breadth = params.nprobe.map_or(self.ef_search, |value| value as usize);
-        if breadth == self.ef_search {
-            let _guard = self.ef_search_lock.read();
-            self.search_candidate_window(query, params, search_count, candidate_limit)
-        } else {
-            let _guard = self.ef_search_lock.write();
-            self.index.change_expansion_search(breadth);
-            let _reset = ExpansionSearchReset {
-                index: &self.index,
-                default: self.ef_search,
-            };
-            self.search_candidate_window(query, params, search_count, candidate_limit)
-        }
+        self.search_candidate_window(query, params, search_count, candidate_limit)
     }
 
     fn search_batch(
@@ -831,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn default_search_uses_configured_breadth_and_shared_guard() {
+    fn search_releases_breadth_guard_before_filtering() {
         let index =
             std::sync::Arc::new(HnswIndex::new(create_test_config().with_ef_search(96)).unwrap());
         let vector = create_random_vector(128, 1.0);
@@ -839,7 +835,7 @@ mod tests {
         let observed = index.clone();
         let params = SearchParams::new(1).with_filter(std::sync::Arc::new(move |_| {
             assert_eq!(observed.index.expansion_search(), 96);
-            assert!(observed.ef_search_lock.try_read().is_some());
+            assert!(observed.ef_search_lock.try_write().is_some());
             true
         }));
         assert_eq!(index.search(&vector, &params).unwrap().len(), 1);
@@ -848,8 +844,8 @@ mod tests {
         let explicit = SearchParams::new(1)
             .with_nprobe(32)
             .with_filter(std::sync::Arc::new(move |_| {
-                assert_eq!(observed.index.expansion_search(), 32);
-                assert!(observed.ef_search_lock.try_read().is_none());
+                assert_eq!(observed.index.expansion_search(), 96);
+                assert!(observed.ef_search_lock.try_write().is_some());
                 true
             }));
         assert_eq!(index.search(&vector, &explicit).unwrap().len(), 1);
@@ -1467,16 +1463,9 @@ mod tests {
             let q = query.clone();
             handles.push(thread::spawn(move || {
                 for _ in 0..100 {
-                    let observed = idx.clone();
                     let params = SearchParams::new(5)
                         .with_optional_nprobe(nprobe)
-                        .with_filter(Arc::new(move |_| {
-                            assert_eq!(
-                                observed.index.expansion_search(),
-                                nprobe.unwrap_or(96) as usize
-                            );
-                            true
-                        }));
+                        .with_filter(Arc::new(|_| true));
                     let results = idx.search(&q, &params).unwrap();
                     // Results must be valid and non-empty (we have 20 vectors)
                     assert!(!results.is_empty());

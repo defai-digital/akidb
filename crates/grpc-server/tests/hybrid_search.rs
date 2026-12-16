@@ -2851,6 +2851,56 @@ async fn test_text_search_applies_legacy_metadata_filter_to_hybrid_results() {
 }
 
 #[tokio::test]
+async fn test_hybrid_filters_lexical_candidates_before_rrf_cutoff() {
+    let svc = setup();
+    for i in 0..64 {
+        insert(
+            &svc,
+            &format!("excluded-{i:02}"),
+            vec![0.0, 1.0, 0.0],
+            "needle needle needle",
+            br#"{"eligible":false}"#,
+        )
+        .await;
+    }
+    for (id, embedding) in [
+        ("included-a", vec![1.0, 0.0, 0.0]),
+        ("included-b", vec![1.0, 0.1, 0.0]),
+    ] {
+        insert(
+            &svc,
+            id,
+            embedding,
+            "needle in eligible evidence",
+            br#"{"eligible":true}"#,
+        )
+        .await;
+    }
+
+    let response = svc
+        .text_search(Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: "needle".into(),
+            top_k: 2,
+            retrieval_mode: "hybrid".into(),
+            lexical_weight: Some(50.0),
+            filter: br#"{"eligible":true}"#.to_vec(),
+            include_diagnostics: true,
+            ..Default::default()
+        }))
+        .await
+        .expect("filtered hybrid search should succeed")
+        .into_inner();
+
+    let ids: Vec<_> = response.results.iter().map(|hit| hit.id.as_str()).collect();
+    assert_eq!(ids, ["included-a", "included-b"]);
+    assert_eq!(response.candidate_limited, Some(false));
+    let diagnostics = response.diagnostics.unwrap();
+    assert_eq!(diagnostics.lexical_candidates, 2);
+    assert_eq!(diagnostics.filtered_candidates, 64);
+}
+
+#[tokio::test]
 async fn test_text_search_applies_nested_legacy_metadata_filter() {
     let svc = setup();
     insert(
