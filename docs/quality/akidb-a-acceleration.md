@@ -62,3 +62,12 @@ rows fails with `EXECUTION_FAILED`.
 cd products/akidb-a
 npm run bench:acceleration -- --full > acceleration.json
 ```
+
+The independent [snapshot-check benchmark](../../products/akidb-a/bench/snapshot-checks.mjs)
+also compares two alternating date filters under the same grant with direct
+DuckDB SQL. It checks each result against independently calculated integer
+cents and verifies that both requests reuse the same integrity check.
+
+```sh
+npm run bench:snapshot-checks
+```

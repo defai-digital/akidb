@@ -36,6 +36,7 @@
     "bench:dashboard": "node bench/dashboard.mjs",
     "bench:load": "node bench/load.mjs",
     "bench:overhead": "node bench/overhead.mjs",
+    "bench:snapshot-checks": "node bench/snapshot-checks.mjs",
     "bench:tpch": "node bench/tpch.mjs",
     "check:upgrade": "node bench/upgrade.mjs",
     "check:soak": "node bench/soak.mjs",
