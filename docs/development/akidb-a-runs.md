@@ -1,6 +1,6 @@
 # AkiDB-A run metrics for host applications
 
-**1.0.0-rc.2 in source** · Evaluate two versioned metrics and an exact
+**1.0.0-rc.3** · Evaluate two versioned metrics and an exact
 profile on a local DuckDB snapshot. The [runnable example](../../products/akidb-a/examples/agent-runs.mjs)
 creates a disposable file and a read-only connection. [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
 contains the earlier count compiler.

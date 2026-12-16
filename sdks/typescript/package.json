@@ -1,6 +1,6 @@
 {
   "name": "@akidb/client",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "TypeScript SDK for AkiDB: local-first retrieval for private AI that returns cited, token-budgeted context for agents",
   "license": "Apache-2.0",
   "type": "module",

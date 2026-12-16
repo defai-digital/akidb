@@ -6,14 +6,34 @@ with the candidate SDK and the DuckDB peer. No BI server is required.
 
 ## Download a tested starter
 
-Sign in to GitHub and open a successful [CI run on main](https://github.com/defai-digital/akidb/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush).
-Under **Artifacts**, download `akidb-a-starter-<runner>-<commit>-<attempt>`
-for `macos-26`, `ubuntu-24.04` or `windows-2025`. Match the commit and
-check `package-receipt.json` for the version you intend to test. These
-evaluation builds expire after 14 days. You can also build the starter
-[from a checkout](#try-it-as-an-installed-client).
+Download the [AkiDB-A 1.0.0-rc.3 ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3-starter.zip)
+and [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3-starter.zip.sha256)
+from AkiDB v2.4.0 into the same directory. The ZIP includes the SDK,
+example, lockfile, package receipt and development dependency inventory.
+The native DuckDB package is selected during installation. Use the same
+archive on macOS Apple Silicon, Ubuntu AMD64 and Windows x64.
 
-Extract the ZIP to a new directory. From the directory containing
+On macOS or Linux, verify the archive before extracting it.
+
+```sh
+file=akidb-a-1.0.0-rc.3-starter.zip
+shasum -a 256 -c "$file.sha256" && unzip "$file" -d akidb-a-starter
+cd akidb-a-starter
+```
+
+In Windows PowerShell, use the following commands.
+
+```powershell
+$file = 'akidb-a-1.0.0-rc.3-starter.zip'
+$expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
+if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
+    throw 'AkiDB-A checksum mismatch'
+}
+Expand-Archive -LiteralPath $file -DestinationPath akidb-a-starter
+Set-Location -LiteralPath akidb-a-starter
+```
+
+Start with a new extraction directory. From the directory containing
 `package.json`, use Node.js 24 or later and npm. The first install needs
 the npm registry or a populated cache for the native DuckDB package.
 
@@ -28,6 +48,11 @@ check its SHA-256 against `SHA256SUMS` and follow the
 [installation instructions](../../products/akidb-a/README.md#installation).
 Keep the application on its previous version if a checksum, installation
 or example check fails.
+
+For a development build, [create the starter from a checkout](#try-it-as-an-installed-client).
+Signed-in users can also download the per-runner starter artifacts from
+a successful [CI run on main](https://github.com/defai-digital/akidb/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush).
+These expire after 14 days and may contain newer code.
 
 ### Check an offline installation
 

@@ -1,11 +1,11 @@
-# AkiDB-A 1.0.0-rc.2 qualification
+# AkiDB-A 1.0.0-rc.3 qualification
 
-**Release candidate in source** · 16 December 2026
+**Release candidate in [AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)** · 16 December 2026
 
 The [SDK and CLI](../../products/akidb-a/README.md) support embedded,
-host-authorized analytics. The [published v2.3.0 distribution](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
-contains the earlier 0.1.0 compiler. No stable 1.0 declaration accompanies
-this candidate. A completed native 24-hour run is required on every
+host-authorized analytics. The standalone distribution includes a Node.js
+tarball, chart starter ZIP, checksums, package receipt and development
+dependency inventory. Stable 1.0 requires a native 24-hour run on every
 claimed platform. AX BI continues to use its existing production route.
 
 To try the candidate, [download a tested chart starter](../development/akidb-a-charts.md#download-a-tested-starter)
@@ -14,7 +14,33 @@ It verifies the packaged CLI against a new DuckDB snapshot. The SDK and
 the separate example planner accept different inputs. A successful example
 does not establish coverage of an application's saved charts.
 
-## Changes since rc.1
+## Changes in rc.3
+
+- [Full rebuilds](../development/akidb-a-refresh.md) compare the previous
+  authorized revision history with the incoming snapshot. Missing
+  deletions and edits to superseded revisions fail before publication.
+  A failed incremental prefix is rolled back before this comparison.
+- [Catalog reads](../development/akidb-a-catalog.md) distinguish real
+  columns from DuckDB's implicit `rowid`. The direct and AX BI owners
+  reject a missing column and detect duplicate declared keys.
+- [Runtime checks](../development/akidb-a-runtime.md) cover delayed
+  grants after cache eviction and cancellation on shared signals. The
+  same cancellation tests cover refresh and evidence resolution.
+- [Statistical checks](../development/akidb-a-statistics.md) cover
+  offset-sensitive medians, Welch means, period differences and pooled
+  windows. The period oracle uses independent rational arithmetic.
+- The release job verifies the extracted chart starter with the locked
+  peer and compares the embedded SDK, checksum, receipt and development
+  inventory with the standalone files.
+
+An isolated macOS client created a materialized chart in rc.2, upgraded
+to rc.3, restored the rc.2 npm manifests and then reinstalled rc.3. The
+original deletion survived reopening. A snapshot that omitted the
+deletion failed, and the corrected history produced one failed run.
+Both versions read that result. On the same client the large-offset
+period comparison returned `1` on rc.2 and `0.3333333333333333` on rc.3.
+
+## Changes in rc.2
 
 * DuckDB can omit the leading zero when casting `DECIMAL(p,p)` to text.
   Valid groups, extrema and profiles could fail with `INVALID_RESULT`.
@@ -73,16 +99,20 @@ installed. The SDK source and driver hashes identify the candidate for the
 
 ### Installed package and chart scope
 
-The macOS checks also ran with Node.js 24.0.0. Installation checks cover
-the SDK without a native peer, the CLI with the pinned DuckDB peer and
+On Apple Silicon, 133 tests passed with Node.js 24.0.0. The full Node.js
+24.24.0 run with AX BI passed 151 tests, including the direct checks.
+Windows 11 Pro x64 passed the same 133 direct tests on Node.js 26.5.1.
+Its 60-second smoke test verified 2,204 requests. An online starter install
+and an offline reinstall returned identical results. Installation checks
+cover the SDK without a native peer, the CLI with the pinned DuckDB peer and
 a standalone starter with its own lockfile. This candidate has 25 installed
 files and 16 public exports. The package receipt identifies the following
 inputs, independent of the tarball compression.
 
 | SHA-256 input | Digest |
 | --- | --- |
-| Installed file manifest (`content_sha256`) | `ec64f5ae8a011d7a060c572276013bc40d53f82a71479725d0b788e544695975` |
-| SDK files and source lock (`sdk_sha256`) | `bd819f8b7da2bc2d0fb107abd120cbdb8573f05ce83f5fa6e3f8f2bff3655861` |
+| Installed file manifest (`content_sha256`) | `cfae07c74be6581561f13a33b9a224a4b4d20ba27d0c33bd09b69763171f90ab` |
+| SDK files and source lock (`sdk_sha256`) | `c4328057af4f7d65cd6a4ff1c11416235dcb72bb52dd0227024f427a3b53429d` |
 
 The [packaging check](../../products/akidb-a/scripts/verify-package.mjs)
 runs the starter in isolation before a parent project installs DuckDB.

@@ -1,6 +1,6 @@
 # AkiDB-S
 
-**1.0.0 Rust source under qualification** · [Release plan and support scope](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
+**1.0.0 Rust library** · [Support scope and qualification](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
 
 Embed transactional SQL in a Rust application. Run multiple connections
 in one process against private local storage. No server or cloud account
@@ -13,10 +13,10 @@ path. Managed migrations exclude active operations. Foreign keys still
 serialize managed writers. Measure [validation costs](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
 on your own schema.
 
-The [AkiDB v2.3.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
-contains **AkiDB-S 0.3.0 Public Beta**. Its downloads and results are
-versioned separately from this 1.0.0 source tree. See [platform coverage](#platform-coverage)
-for the scope of the binaries.
+The [AkiDB v2.4.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)
+contains the [AkiDB-S 1.0.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-source.tar.gz)
+and its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-source.tar.gz.sha256).
+Use the [native diagnostic utilities](#platform-coverage) to test a machine.
 
 Keep verified backups. Physical power interruption, shared storage and
 simultaneous MVCC access by separate processes remain outside the
@@ -65,15 +65,15 @@ and follow the [0.3.0 instructions](https://github.com/defai-digital/akidb/blob/
 
 ### Platform coverage
 
-The table lists the **0.3.0 release**. For 1.0.0, see the
+The table lists the **1.0.0 downloads**. See the
 [verification record and remaining checks](GA.md#platform-evidence) and
 run the [qualification commands](#qualification) on your deployment target.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
-| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-macos-arm64.zip.sha256) |
-| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-linux-amd64.zip.sha256) |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
 checksums and `qualification.json` for that binary. Put stock `sqlite3`

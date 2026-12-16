@@ -65,7 +65,7 @@ FROM debian:bookworm-slim
 LABEL org.opencontainers.image.title="AkiDB Server"
 LABEL org.opencontainers.image.description="AkiDB vector database shard server"
 LABEL org.opencontainers.image.vendor="AkiDB"
-LABEL org.opencontainers.image.version="2.3.0"
+LABEL org.opencontainers.image.version="2.4.0"
 
 WORKDIR /app
 

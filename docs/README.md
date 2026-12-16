@@ -28,14 +28,14 @@ planned unified experience, including task recovery and audit.
 ## AkiDB-S embedded SQL
 
 Embed SQL in one process with multiple local connections. The package
-has its own Cargo workspace, lockfile and qualification results. This
-checkout contains AkiDB-S 1.0.0 source under qualification. Downloads for AkiDB v2.3.0 contain
-AkiDB-S 0.3.0 Public Beta.
+has its own Cargo workspace, lockfile and qualification results.
+[AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)
+includes AkiDB-S 1.0.0 source and three native diagnostics packages.
 
 | Task | Guide |
 | --- | --- |
 | Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/akidb-s/GA.md) |
-| Download a 0.3.0 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
+| Download a 1.0.0 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
 | Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
 | Rehearse an upgrade and restore the previous release's backup | [Upgrading from 0.3.0](../products/akidb-s/README.md#upgrading-from-030) |
@@ -60,9 +60,9 @@ AkiDB-S 0.3.0 Public Beta.
 
 ## AkiDB-A analytics
 
-The v2.3.0 release includes the count compiler. The **1.0.0-rc.2**
-[source package](../products/akidb-a/README.md) adds a local CLI and
-an independently installable SDK.
+AkiDB v2.4.0 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
+and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
+**AkiDB-A 1.0.0-rc.3** retains the count compiler shipped in v2.3.0.
 
 | Topic | Guide |
 | --- | --- |

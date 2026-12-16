@@ -3,8 +3,9 @@
 **Decision** · Retain upstream DuckDB and the existing AX BI execution
 boundary. Develop metric semantics, source adapters, statistical methods
 and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
-defines the milestones. AkiDB v2.3.0 provides `compileCountRollup`.
-The [release candidate](../quality/akidb-a-rc.md) retains the compiler
+defines the milestones. AkiDB v2.3.0 shipped `compileCountRollup`
+as the only packaged analytics entry point.
+The [release candidate in v2.4.0](../quality/akidb-a-rc.md) retains the compiler
 and supplies two typed query routes, bounded statistics and optional local
 acceleration.
 

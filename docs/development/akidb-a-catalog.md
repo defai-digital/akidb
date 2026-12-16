@@ -1,6 +1,6 @@
 # AkiDB-A datasets, metrics and local queries
 
-**1.0.0-rc.2** · Use a registered model for facts that already have one
+**1.0.0-rc.3** · Use a registered model for facts that already have one
 row per key. For histories that still contain corrections and retries,
 use the [run catalog](akidb-a-runs.md) or resolve the complete history
 in the host first. Both routes require an authorized, immutable snapshot.
@@ -115,6 +115,9 @@ snapshot IDs. Never use credentials as metadata.
   and profiles, up to 1,024 UTF-16 code units without NUL.
 - Each scope is a non-null binary-compared `workspace_id VARCHAR`. The
   grain starts with this column and has one to seven other non-null columns.
+  Every key must be a named column in the table or view. DuckDB's implicit
+  `rowid` is a physical row number and cannot establish a unique business
+  key. An explicit column named `rowid` works like any other declared key.
   Check uniqueness over all authorized facts before applying the requested
   period or filters. Each lookup target must have a unique, non-null key
   in the workspace. The host must pre-authorize all accessible lookup rows,

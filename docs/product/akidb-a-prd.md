@@ -2,10 +2,11 @@
 
 **Agentic Analytics Engine** · Release candidate and requirements, 16 December 2026
 
-The [0.1.0 package](../../products/akidb-a/README.md) in
-[AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
-is the released baseline. Section 2 distinguishes the current source from
-the roadmap. Performance targets and promotion criteria remain proposals.
+[AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)
+distributes the [1.0.0-rc.3 SDK and CLI](../../products/akidb-a/README.md)
+and a [chart starter](../development/akidb-a-charts.md). Section 2
+describes what the candidate implements. Performance targets and stable
+release criteria remain separate from measured results.
 
 ## 1. Product outcome
 
@@ -25,7 +26,8 @@ with the existing route before changing what users see.
 
 ## 2. Current package and gaps
 
-The released Node.js package exports [`compileCountRollup`](../../products/akidb-a/index.mjs)
+The upgrade baseline is AkiDB-A 0.1.0 from AkiDB v2.3.0.
+The Node.js package retains [`compileCountRollup`](../../products/akidb-a/index.mjs)
 with a [TypeScript declaration](../../products/akidb-a/index.d.mts). It
 generates one DuckDB `GROUPING SETS` query over a trusted SELECT. The
 [AX BI test](../../products/akidb-a/test/ax-bi.test.mjs) compares Arrow results
@@ -44,7 +46,7 @@ Python calculations.
 The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 uses verified S snapshots and bounded R citations through a local host.
 
-**1.0.0-rc.2 in source** implements the embedded A01–A15 scope.
+**1.0.0-rc.3** implements the embedded A01–A15 scope.
 The [catalog and CLI](../development/akidb-a-catalog.md) register models,
 validate grain and controlled lookups, aggregate and rank exact measures
 and profile permitted dimensions. [Statistics](../development/akidb-a-statistics.md)
@@ -303,7 +305,7 @@ measured parity and an exercised rollback before routing user traffic.
 
 ## 15. References
 
-- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.3.0/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
+- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.4.0/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
 - DuckDB [grouping sets](https://duckdb.org/docs/2.0/sql/query_syntax/grouping_sets), [aggregate functions](https://duckdb.org/docs/2.0/sql/functions/aggregates) and [profiling](https://duckdb.org/docs/2.0/dev/profiling)
 - DuckDB [workload tuning](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads) and [execution safeguards](https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview)
 - [dbt Semantic Layer architecture](https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture) for a comparison of shared metric definitions

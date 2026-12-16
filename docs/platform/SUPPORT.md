@@ -5,22 +5,22 @@ contain several packages with different version numbers and test coverage.
 
 ## Choose a package
 
-| Product | What ships in v2.3.0 | Platform scope |
+| Product | What ships in v2.4.0 | Platform scope |
 | --- | --- | --- |
 | [AkiDB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AkiDB-A 0.1.0](../../products/akidb-a/README.md) | Node.js package that generates DuckDB count rollups | The application supplies Node.js and the DuckDB execution environment. The release tests the package on macOS and Ubuntu. Windows integration remains unqualified. |
-| [AkiDB-S 0.3.0 Public Beta](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
+| [AkiDB-A 1.0.0-rc.3](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
+| [AkiDB-S 1.0.0](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
-The [AkiDB-A 1.0.0-rc.2 candidate](../quality/akidb-a-rc.md) has separate
+The [AkiDB-A release candidate](../quality/akidb-a-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
 11 x64. AX BI shadow comparisons use Apple Silicon. Stable coverage requires
 [24-hour evidence](../development/akidb-a-soak.md) on each claimed platform.
 Production AX BI routing remains unchanged.
 
-For the AkiDB-S 1.0.0 source under qualification, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
+For AkiDB-S 1.0.0, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.

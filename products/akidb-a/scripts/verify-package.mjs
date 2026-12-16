@@ -51,6 +51,14 @@ async function verifyStarter(archive, packed) {
   npm(starter, 'install', '--package-lock-only');
   const { packages } = JSON.parse(await readFile(join(starter, 'package-lock.json')));
   assert.equal(packages['node_modules/akidb-a'].integrity, packed.integrity);
+  // The same release ZIP must install on all three targets, even when
+  // npm generated its lock on a single host.
+  const source = JSON.parse(await readFile(join(root, 'package-lock.json')));
+  for (const platform of ['darwin-arm64', 'linux-x64', 'win32-x64']) {
+    const key = 'node_modules/@duckdb/node-bindings-' + platform;
+    assert.equal(packages[key]?.version, metadata.peerDependencies['@duckdb/node-api'], key);
+    assert.equal(packages[key].integrity, source.packages[key].integrity, key);
+  }
   // npm can report success even when it skipped the native binding.
   // Exercise both installs before the parent supplies its own DuckDB.
   const options = { cwd: starter, env, encoding: 'utf8', timeout: 30_000 };

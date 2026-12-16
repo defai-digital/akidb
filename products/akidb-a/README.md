@@ -9,23 +9,27 @@ chooses the source, permission policy and resource limits.
 | Version | API |
 | --- | --- |
 | AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
-| This checkout · **1.0.0-rc.2** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-rc.md). |
+| [AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0) · **1.0.0-rc.3** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.4.0/docs/quality/akidb-a-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only. Production AX BI
 charts still use their existing queries.
 
-**Upgrading from rc.1.** Replace the tarball and rerun any failed
-`DECIMAL(p,p)` analysis. The SDK now returns pure fractions with a
-leading zero at their declared scale, including in groups and profiles.
-Keep sending decimal literals as strings such as `"0.5000"`. The public
-API and stored run format are unchanged.
-
 ## Try the release candidate
 
-With a [CI starter](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-charts.md)
-and Node.js 24 or later, extract the archive, run `npm ci --ignore-scripts`
-and then `npm test`. The starter checks **USD 90.10 across three paid orders**.
+Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3-starter.zip)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3-starter.zip.sha256).
+[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.4.0/docs/development/akidb-a-charts.md#download-a-tested-starter)
+the archive to a fresh directory. Use Node.js 24 or later and npm there.
+
+```sh
+npm ci --ignore-scripts --include=optional
+npm test
+```
+
+The starter checks **USD 90.10 across three paid orders**. The first
+install downloads the pinned DuckDB binding for your machine unless it
+is already cached. No AkiDB server or AX BI checkout is required.
 
 From the repository root with Node.js 24 or later, run the
 [local example](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/examples/agent-runs.mjs)
@@ -124,6 +128,24 @@ for the remaining work.
 
 ## Installation
 
+Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3.tgz)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3.tgz.sha256).
+Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3.receipt.json)
+identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3.development.cdx.json)
+describes the development dependencies. The same tarball is in the starter.
+
+```sh
+npm install --ignore-scripts /path/to/akidb-a-1.0.0-rc.3.tgz
+```
+
+The SDK has no required npm runtime dependencies. For the local runner,
+also install `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
+Run `npx --no-install akidb-a --version` and check for `1.0.0-rc.3`.
+Use the CLI only with trusted operator files. The distribution channel is
+GitHub Releases. The package stays private to npm.
+
+### Build from source
+
 Build and verify a portable package from the source checkout. Use a fresh
 output directory. The check performs two packs, installs the archive offline
 in an isolated client, checks its types and CLI, and writes a checksum,
@@ -135,17 +157,23 @@ npm ci --ignore-scripts
 npm run test:pack -- --output /path/to/fresh-output
 ```
 
-Install the verified tarball from the consuming Node.js application.
+### Upgrading to rc.3
 
-```sh
-npm install /path/to/fresh-output/akidb-a-1.0.0-rc.2.tgz
-```
+Keep the previous tarball and both npm manifests for rollback. Install
+the new version in a fresh client and compare the same authorized snapshot.
+The SDK API and stored run format are unchanged.
 
-The SDK has no required npm runtime dependencies. For the local runner,
-also install `npm install --save-exact @duckdb/node-api@2.0.0-r.1` and run
-`npx --no-install akidb-a --help`. Use the CLI only with trusted operator
-files. The source package stays private to npm. The candidate is available
-from this checkout, independently of the v2.3.0 release.
+- Full rebuilds check previously published revisions within the same
+  authorized history. Supply older revisions and deletion records as well
+  as current rows. If an earlier rebuild lost history, recompute from a
+  verified complete source. The SDK cannot reconstruct absent events.
+- Declare a real column for every grain key. DuckDB's hidden `rowid`
+  no longer stands in for a missing column. An explicit `rowid` still works.
+- Rerun comparisons sensitive to large offsets or cancellation. Window
+  totals, anomaly detection and Welch comparisons now retain small terms
+  that earlier builds could lose.
+- After rc.1, rerun any failed `DECIMAL(p,p)` analysis. Supply decimal
+  literals as strings with a leading zero, such as `"0.5000"`.
 
 ## Usage
 

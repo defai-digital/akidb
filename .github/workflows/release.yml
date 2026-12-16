@@ -107,10 +107,25 @@ jobs:
           mv SHA256SUMS "$stem.tgz.sha256"
           mv development.cdx.json "$stem.development.cdx.json"
           jq --arg sha "$GITHUB_SHA" '. + {commit: $sha}' package-receipt.json > "$stem.receipt.json"
-          # Bind the exact four tested artifacts to this job independently
-          # of the receipt inside the download.
+          # Ship the same isolated client tested above with its locked peer.
+          cp "$stem.tgz.sha256" starter/SHA256SUMS
+          cp "$stem.receipt.json" starter/package-receipt.json
+          cp "$stem.development.cdx.json" starter/development.cdx.json
+          (
+            cd starter
+            sha256sum --check SHA256SUMS
+            zip -Xq "../$stem-starter.zip" "$stem.tgz" LICENSE README.md \
+              package.json package-lock.json chart-demo.mjs chart-query.mjs orders.mjs \
+              SHA256SUMS package-receipt.json development.cdx.json
+          )
+          sha256sum "$stem-starter.zip" > "$stem-starter.zip.sha256"
+          client="$(mktemp -d "$RUNNER_TEMP/akidb-a.XXXXXXXX")"
+          unzip -q "$stem-starter.zip" -d "$client"
+          (cd "$client" && npm ci --offline --ignore-scripts --include=optional && npm test)
+          # Bind every tested file to this job independently of the receipt.
           bundle="$(sha256sum "$stem.tgz" "$stem.tgz.sha256" "$stem.receipt.json" \
-            "$stem.development.cdx.json" | sha256sum | cut -d' ' -f1)"
+            "$stem.development.cdx.json" "$stem-starter.zip" "$stem-starter.zip.sha256" \
+            | sha256sum | cut -d' ' -f1)"
           echo "bundle_sha256=$bundle" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@v2
         with:
@@ -143,6 +158,10 @@ jobs:
             archive_prefix: akidb-macos-arm64
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -272,11 +291,18 @@ jobs:
             cd "akidb-a-${GITHUB_SHA}"
             stem="akidb-a-${ANALYTICS_VERSION}"
             files=(akidb-a-*)
-            test "${#files[@]}" -eq 4
+            test "${#files[@]}" -eq 6
             bundle="$(sha256sum "$stem.tgz" "$stem.tgz.sha256" "$stem.receipt.json" \
-              "$stem.development.cdx.json" | sha256sum | cut -d' ' -f1)"
+              "$stem.development.cdx.json" "$stem-starter.zip" "$stem-starter.zip.sha256" \
+              | sha256sum | cut -d' ' -f1)"
             test "$bundle" = "$ANALYTICS_BUNDLE_SHA256"
             sha256sum --check "$stem.tgz.sha256"
+            sha256sum --check "$stem-starter.zip.sha256"
+            unzip -tq "$stem-starter.zip"
+            unzip -p "$stem-starter.zip" "$stem.tgz" | cmp - "$stem.tgz"
+            unzip -p "$stem-starter.zip" SHA256SUMS | cmp - "$stem.tgz.sha256"
+            unzip -p "$stem-starter.zip" package-receipt.json | cmp - "$stem.receipt.json"
+            unzip -p "$stem-starter.zip" development.cdx.json | cmp - "$stem.development.cdx.json"
             sha="$(sha256sum "$stem.tgz" | cut -d' ' -f1)"
             integrity="sha512-$(openssl dgst -sha512 -binary "$stem.tgz" | openssl base64 -A)"
             bytes="$(wc -c < "$stem.tgz")"
@@ -370,9 +396,13 @@ jobs:
             analytics="akidb-a-${ANALYTICS_VERSION}"
             echo "### AkiDB-A ${ANALYTICS_VERSION}"
             echo
+            echo "[Chart starter ZIP](${assets}/${analytics}-starter.zip) · [SHA-256](${assets}/${analytics}-starter.zip.sha256) · [Setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/development/akidb-a-charts.md)"
+            echo
             echo "[Node.js package](${assets}/${analytics}.tgz) · [SHA-256](${assets}/${analytics}.tgz.sha256) · [Verification](${assets}/${analytics}.receipt.json) · [Development SBOM](${assets}/${analytics}.development.cdx.json)"
             echo
-            echo "Use Node.js 24 or later. See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-a/README.md) for the optional DuckDB peer and qualification status."
+            echo "Use Node.js 24 or later. Extract the starter in an empty directory, run \`npm ci --ignore-scripts --include=optional\` and then \`npm test\`. Expect USD 90.10 from three paid orders."
+            echo
+            echo "See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-a/README.md) and [qualification record](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/quality/akidb-a-rc.md) before deploying this candidate."
             echo
             echo "### AkiDB-R platform archives"
             echo
@@ -420,6 +450,8 @@ jobs:
             akidb-s-*/akidb-s-*.zip.sha256
             akidb-a-*/akidb-a-*.tgz
             akidb-a-*/akidb-a-*.tgz.sha256
+            akidb-a-*/akidb-a-*-starter.zip
+            akidb-a-*/akidb-a-*-starter.zip.sha256
             akidb-a-*/akidb-a-*.receipt.json
             akidb-a-*/akidb-a-*.development.cdx.json
           fail_on_unmatched_files: true

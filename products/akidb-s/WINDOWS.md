@@ -34,13 +34,13 @@ test creates the file between lookups. The [integration test](tests/embedded.rs)
 races eight writers on each of 16 fresh paths and on a precreated empty
 file. The earlier counts above describe their original revision.
 
-## Published 0.3.0 downloads
+## Published 1.0.0 downloads
 
-AkiDB-S 0.3.0 Public Beta runs in one application process with multiple connections
-on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz)
-for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip)
+AkiDB-S 1.0.0 runs in one application process with multiple connections
+on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-source.tar.gz)
+for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-windows-x64.zip)
 to check a machine without building Rust. The ZIP contains an unsigned
-MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-windows-x64.zip.sha256) before extraction.
+MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-windows-x64.zip.sha256) before extraction.
 
 For the ZIP, put stock `sqlite3.exe` on `PATH` and run the following
 commands from the extracted directory in PowerShell.
@@ -54,6 +54,8 @@ The SQLite probe opens the database with the stock CLI. The Turso probe
 expects that CLI to reject a native MVCC file and read the SQLite export.
 See `RUN.md` for the recovery commands. The included `qualification.json`
 records five cycles per phase at minimum for both engines in the default build.
+
+### Earlier beta results
 
 The [0.3.0 release job](https://github.com/defai-digital/akidb/actions/runs/49440137426)
 used Windows Server 2025 x64. Its packaged executable recovered all 2,580

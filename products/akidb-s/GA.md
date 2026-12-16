@@ -1,4 +1,4 @@
-# AkiDB-S 1.0.0 release plan
+# AkiDB-S 1.0.0 release and support scope
 
 The 1.0 contract covers the Rust library, SQLite WAL and managed Turso MVCC.
 One application process owns a local database. Multiple connections in that
@@ -7,9 +7,10 @@ process can write. Use a single session per worker and trusted SQL. The
 is the upgrade baseline. The SQL package and the parent repository have
 separate versions.
 
-The source version identifies the intended Rust API. Public GA promotion
-requires inspecting the final distribution on each advertised platform.
-Until then the public release remains the version linked above.
+[AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)
+packages the 1.0.0 Rust API and [native diagnostics](README.md#platform-coverage).
+Verify the distribution on each deployment target. The measurements below
+identify the specific builds and platforms tested.
 
 ## Implementation order
 
@@ -63,8 +64,8 @@ engine tools and remain outside the managed transaction contract.
 
 On 2026-12-15 the [three-platform package run](https://github.com/defai-digital/akidb/actions/runs/49505934134)
 passed for [`3ad2e9e`](https://github.com/defai-digital/akidb/commit/3ad2e9ed08c92ea2f53e5317423236ea4593b64d).
-The following results cover the 1.0.0 source and CI artifacts. Public
-downloads remain at 0.3.0. Each row includes the default and SQLite-only
+The following results cover the 1.0.0 source and CI artifacts at that
+revision. Each row includes the default and SQLite-only
 test suites, one additional legacy-feature test and a 30-second workload.
 
 | Hosted runner | Default tests | SQLite-only tests | Legacy check | Workload commits | Live restores |
