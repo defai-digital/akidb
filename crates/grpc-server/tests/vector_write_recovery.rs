@@ -1,7 +1,8 @@
 //! Exercise recovery and degraded graph reads with real HNSW and faulting RocksDB.
 
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use akidb_common::{config::AclConfig, AkiDbError, Result, VectorId};
 use akidb_faiss::{HnswConfig, HnswIndex, VectorIndex};
@@ -29,6 +30,8 @@ struct FaultingStorage {
     fail_graph_refresh_clear: AtomicBool,
     fail_next_read: AtomicBool,
     fail_next_scan: AtomicBool,
+    delay_next_graph_scan: AtomicBool,
+    mapping_reads: AtomicUsize,
 }
 
 impl FaultingStorage {
@@ -39,6 +42,9 @@ impl FaultingStorage {
 
 impl StorageBackend for FaultingStorage {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
+        if key.starts_with(b"id:") {
+            self.mapping_reads.fetch_add(1, Ordering::Relaxed);
+        }
         if self.fail_next_read.swap(false, Ordering::AcqRel) {
             return Err(AkiDbError::StorageError("injected read failure".into()));
         }
@@ -90,6 +96,11 @@ impl StorageBackend for FaultingStorage {
     }
 
     fn scan_prefix(&self, prefix: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+        if (prefix.starts_with(b"g:out:") || prefix.starts_with(b"g:in:"))
+            && self.delay_next_graph_scan.swap(false, Ordering::AcqRel)
+        {
+            std::thread::sleep(Duration::from_millis(150));
+        }
         if self.fail_next_scan.swap(false, Ordering::AcqRel) {
             return Err(AkiDbError::StorageError("injected scan failure".into()));
         }
@@ -122,6 +133,8 @@ impl Fixture {
             fail_graph_refresh_clear: AtomicBool::new(false),
             fail_next_read: AtomicBool::new(false),
             fail_next_scan: AtomicBool::new(false),
+            delay_next_graph_scan: AtomicBool::new(false),
+            mapping_reads: AtomicUsize::new(0),
         });
         let mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
         let index = Arc::new(HnswIndex::new(HnswConfig::new(2)).unwrap());
@@ -574,6 +587,85 @@ async fn sql_rebuild_preserves_the_mirror_if_canonical_loading_fails() {
         ["existing"]
     );
     assert_eq!(fixture.service.rebuild_sql_metadata_index().unwrap(), 1);
+}
+
+#[tokio::test]
+async fn graph_search_hydrates_only_the_ungrouped_response_page() {
+    let (mut fixture, graph) = Fixture::open().with_graph();
+    fixture.service = fixture.service.with_acl(AclConfig {
+        enforce_workspace: false,
+        ..AclConfig::default()
+    });
+    fixture.seed().await;
+    for id in ["later-a", "later-b", "later-c"] {
+        let mut related = insert_request([0.0, 1.0], "{}", "related text");
+        related.get_mut().id = id.into();
+        fixture.service.insert(related).await.unwrap();
+        graph
+            .upsert_edge(GraphEdge::new(
+                format!("existing-to-{id}"),
+                "chunk:existing",
+                format!("chunk:{id}"),
+                EdgeKind::RelatedTo,
+            ))
+            .unwrap();
+    }
+
+    for (threshold, expected_reads) in [(None, 1), (Some(f32::MAX), 0)] {
+        let mut request = text_request("graph");
+        request.get_mut().include_diagnostics = true;
+        request.get_mut().group_by = "  ".into();
+        request.get_mut().score_threshold = threshold;
+        fixture.storage.mapping_reads.store(0, Ordering::Relaxed);
+        let response = fixture
+            .service
+            .text_search(request)
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(response.diagnostics.unwrap().graph_expanded_nodes, 3);
+        assert_eq!(response.results.len(), expected_reads);
+        assert_eq!(
+            fixture.storage.mapping_reads.load(Ordering::Relaxed),
+            expected_reads
+        );
+        assert_eq!(response.candidate_limited, Some(false));
+        if let Some(result) = response.results.first() {
+            assert_eq!(result.id, "existing");
+            assert!(result.metadata.contains(r#""version":"original""#));
+        }
+    }
+}
+
+#[tokio::test]
+async fn expired_graph_search_returns_a_deadline_and_keeps_serving() {
+    let (fixture, _) = Fixture::open().with_graph();
+    fixture.seed().await;
+    fixture
+        .storage
+        .delay_next_graph_scan
+        .store(true, Ordering::Release);
+    let mut request = text_request("graph");
+    request.set_timeout(Duration::from_millis(100));
+    let status = fixture.service.text_search(request).await.unwrap_err();
+    assert_eq!(status.code(), Code::DeadlineExceeded);
+    assert!(!fixture
+        .storage
+        .delay_next_graph_scan
+        .load(Ordering::Acquire));
+
+    let mut healthy = text_request("graph");
+    healthy.get_mut().include_diagnostics = true;
+    let response = fixture
+        .service
+        .text_search(healthy)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.results[0].id, "existing");
+    assert!(!response.degraded_mode);
+    assert!(!response.diagnostics.unwrap().graph_truncated);
+    assert_eq!(response.candidate_limited, Some(false));
 }
 
 #[tokio::test]

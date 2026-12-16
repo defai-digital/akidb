@@ -99,6 +99,7 @@ struct PreparedTextSearch {
     requested_mode: Option<RetrievalMode>,
     planner_trace: PlannerTrace,
     query_vector: Option<Vec<f32>>,
+    deadline: Option<Instant>,
 }
 
 const FILE_REFERENCE_SUFFIXES: &[&str] = &[
@@ -1542,6 +1543,7 @@ where
                 requested_mode,
                 planner_trace,
                 query_vector,
+                deadline: client_timeout.and_then(|timeout| received.checked_add(timeout)),
             })
         })
     }
@@ -1558,6 +1560,7 @@ where
             requested_mode,
             planner_trace,
             query_vector,
+            deadline,
         } = search;
         if matches!(planner_trace.mode, RetrievalMode::StructuredSql) {
             return self.sql_metadata_text_search(&req, start, metadata_filter.as_deref(), &ctx);
@@ -1690,6 +1693,14 @@ where
 
         if planner_trace.graph_enabled {
             if let Some(graph) = &self.graph_index {
+                let check_graph_deadline = || {
+                    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+                        return Err(Status::deadline_exceeded(
+                            "grpc deadline expired during graph retrieval",
+                        ));
+                    }
+                    Ok(())
+                };
                 let mut rank_positions: HashMap<_, _> = ranked
                     .iter()
                     .enumerate()
@@ -1765,13 +1776,16 @@ where
                                 .as_deref()
                                 .is_none_or(|filter| self.metadata_matches_filter(id, filter))
                     };
-                    let window = match graph.related_chunks_window_with_revisits(
+                    let window = graph.related_chunks_window_with_revisits_until(
                         graph_request,
                         req.include_diagnostics,
                         &mut remaining_candidates,
                         &eligible,
                         can_revisit.then_some(&revisit as &dyn Fn(&VectorId) -> bool),
-                    ) {
+                        deadline,
+                    );
+                    check_graph_deadline()?;
+                    let window = match window {
                         Ok(window) => window,
                         Err(error) => {
                             graph_failed = true;
@@ -1825,6 +1839,7 @@ where
                         .unwrap_or(std::cmp::Ordering::Equal)
                         .then_with(|| a.id.as_str().cmp(b.id.as_str()))
                 });
+                check_graph_deadline()?;
             }
         }
 
@@ -1863,49 +1878,60 @@ where
         }
 
         ranked.truncate(pool_cap);
-        let mapped: Vec<SearchResult> = ranked
-            .iter()
-            .map(|s| SearchResult {
-                metadata: self.load_metadata_string(&s.id),
-                id: s.id.to_string(),
-                score: s.score,
-            })
-            .collect();
-        let response_results = self.apply_score_and_group(
-            mapped.clone(),
-            top_k,
-            req.score_threshold,
-            &req.group_by,
-            req.group_size,
-        );
-        // Narrow once after the score/group cut: the flag reports an
-        // underfilled page caused by a capped scan, and every consumer
-        // (context pack and response field) shares this one value.
-        let candidate_limited = (dense_candidate_limited || graph_truncated)
-            && response_results.len() < req.top_k as usize;
-        let response_ids: HashSet<&str> = response_results
-            .iter()
-            .map(|result| result.id.as_str())
-            .collect();
-        let pack_candidates = if req.pack {
-            let candidates: Vec<SearchResult> = mapped
+        let hydrate = |s: ScoredId| SearchResult {
+            metadata: self.load_metadata_string(&s.id),
+            id: s.id.0,
+            score: s.score,
+        };
+        let (response_results, pack_candidates) = if req.pack {
+            let mapped: Vec<_> = ranked.into_iter().map(hydrate).collect();
+            let results = self.apply_score_and_group(
+                mapped.clone(),
+                top_k,
+                req.score_threshold,
+                &req.group_by,
+                req.group_size,
+            );
+            let response_ids: HashSet<&str> = results.iter().map(|r| r.id.as_str()).collect();
+            let candidates = mapped
                 .into_iter()
                 .filter(|result| {
                     response_ids.contains(result.id.as_str())
                         || graph_expanded_ids.contains(&VectorId::new(&result.id))
                 })
                 .collect();
-            self.apply_score_and_group(
+            let pack_candidates = self.apply_score_and_group(
                 candidates,
                 pool_cap,
                 req.score_threshold,
                 &req.group_by,
                 req.group_size,
-            )
+            );
+            (results, pack_candidates)
+        } else if req.group_by.trim().is_empty() {
+            let min_score = req.score_threshold.filter(|score| score.is_finite());
+            let results = ranked
+                .into_iter()
+                .filter(|r| Self::passes_score_threshold(r.score, min_score))
+                .take(top_k)
+                .map(hydrate)
+                .collect();
+            (results, Vec::new())
         } else {
-            Vec::new()
+            let results = self.apply_score_and_group(
+                ranked.into_iter().map(hydrate).collect(),
+                top_k,
+                req.score_threshold,
+                &req.group_by,
+                req.group_size,
+            );
+            (results, Vec::new())
         };
-
+        // Narrow once after the score/group cut: the flag reports an
+        // underfilled page caused by a capped scan, and every consumer
+        // (context pack and response field) shares this one value.
+        let candidate_limited = (dense_candidate_limited || graph_truncated)
+            && response_results.len() < req.top_k as usize;
         // Optionally assemble a source-grounded, citation-bearing context pack
         // (PACK-*). Matched child chunks are expanded to their parent context
         // (CHUNK-003) via the `parent_id` metadata convention, deduped by parent,
@@ -1932,7 +1958,8 @@ where
                 .chain(pack_candidates.iter())
                 .map(|result| result.id.as_str())
                 .collect();
-            graph_expansions.retain(|expansion| diagnostic_ids.contains(expansion.result_id.as_str()));
+            graph_expansions
+                .retain(|expansion| diagnostic_ids.contains(expansion.result_id.as_str()));
         }
         let diagnostics = req.include_diagnostics.then(|| RetrievalDiagnostics {
             requested_mode: requested_mode
@@ -2344,23 +2371,20 @@ where
         group_by: &str,
         group_size: Option<u32>,
     ) -> Vec<SearchResult> {
-        let mut filtered: Vec<SearchResult> = match score_threshold {
-            Some(min) if min.is_finite() => results
-                .into_iter()
-                .filter(|r| r.score.is_finite() && r.score >= min)
-                .collect(),
-            _ => results,
-        };
+        let min_score = score_threshold.filter(|score| score.is_finite());
+        let filtered = results
+            .into_iter()
+            .filter(|r| Self::passes_score_threshold(r.score, min_score));
 
         let key = group_by.trim();
         if key.is_empty() {
-            return filtered.into_iter().take(top_k).collect();
+            return filtered.take(top_k).collect();
         }
 
         let per_group = group_size.unwrap_or(1).max(1) as usize;
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut out = Vec::new();
-        for r in filtered.drain(..) {
+        for r in filtered {
             let group_val = Self::metadata_group_key(&r.metadata, key);
             let n = counts.entry(group_val).or_insert(0);
             if *n < per_group {
@@ -2372,6 +2396,10 @@ where
             }
         }
         out
+    }
+
+    fn passes_score_threshold(score: f32, min_score: Option<f32>) -> bool {
+        min_score.is_none_or(|min| score.is_finite() && score >= min)
     }
 
     fn metadata_group_key(metadata: &str, key: &str) -> String {
