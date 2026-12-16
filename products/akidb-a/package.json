@@ -1,6 +1,6 @@
 {
   "name": "akidb-a",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "description": "Authorized analytics for agents over versioned DuckDB snapshots",
   "private": true,
   "type": "module",
@@ -23,11 +23,11 @@
     "default": "./index.mjs"
   },
   "scripts": {
-    "test": "node --test test/rollup.test.mjs test/runs.test.mjs test/catalog.test.mjs test/evidence.test.mjs test/refresh.test.mjs test/runtime.test.mjs test/statistics.test.mjs",
+    "test": "node --test test/rollup.test.mjs test/runs.test.mjs test/catalog.test.mjs test/chart-query.test.mjs test/evidence.test.mjs test/refresh.test.mjs test/runtime.test.mjs test/statistics.test.mjs",
     "test:types": "tsc --noEmit --strict --target es2022 --module nodenext test/api.mts test/catalog.mts test/refresh.mts test/runtime.mts test/statistics.mts",
     "test:duckdb": "node --test test/duckdb.test.mjs test/run-query.test.mjs test/catalog-duckdb.test.mjs test/cli.test.mjs test/refresh-duckdb.test.mjs test/runtime-duckdb.test.mjs",
     "test:reference": "node --test test/reference.test.mjs test/statistics-reference.test.mjs",
-    "test:ax-bi": "node --test test/ax-bi.test.mjs test/ax-bi-runs.test.mjs test/catalog-duckdb.test.mjs test/runtime-duckdb.test.mjs",
+    "test:ax-bi": "node --test test/ax-bi.test.mjs test/ax-bi-runs.test.mjs test/ax-bi-charts.test.mjs test/catalog-duckdb.test.mjs test/runtime-duckdb.test.mjs",
     "test:pack": "node scripts/verify-package.mjs",
     "example": "node examples/agent-runs.mjs",
     "example:platform": "node examples/platform.mjs",

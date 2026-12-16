@@ -155,3 +155,72 @@ test('seeded catalog matches independent Decimal aggregates, exact top K and typ
     });
   });
 });
+
+test('all DECIMAL(p,p) scales match Python Decimal for aggregates, profiles, ranks and filters', async t => {
+  const script = fileURLToPath(new URL('./support/decimal-reference.py', import.meta.url));
+  const python = process.platform === 'win32' ? 'python' : 'python3';
+  const cases = JSON.parse(execFileSync(python, ['-B', script], { encoding: 'utf8' }));
+  assert.equal(cases.length, 38);
+  const metric = aggregation => ({ version: 1, aggregation, column: 'x', unit: 'rate' });
+  const ratio = (numerator, denominator) =>
+    ({ version: 1, aggregation: 'ratio_of_sums', numerator, denominator, unit: 'ratio' });
+  const models = cases.map((_, i) => {
+    const decimal = { type: `DECIMAL(${i + 1},${i + 1})`, nullable: true };
+    return registerDataset({
+      dataset: 'rates_' + (i + 1), version: 1, grain: ['workspace_id', 'label'],
+      columns: { workspace_id: definition.columns.workspace_id, label: definition.columns.status,
+        x: decimal, y: decimal, q: definition.columns.order_id },
+      dimensions: { x: { column: 'x', version: 1 }, label: { column: 'label', version: 1 } },
+      metrics: { n: definition.metrics.orders, dx: metric('count_distinct'), lo: metric('min'),
+        hi: metric('max'), total: metric('sum'), mean: metric('avg'),
+        xy: ratio('x', 'y'), yx: ratio('y', 'x'), xq: ratio('x', 'q'), qx: ratio('q', 'x') },
+    });
+  });
+  async function initialize(connection) {
+    for (const [i, { inputs }] of cases.entries()) {
+      const { dataset, columns } = models[i];
+      (await connection.run(`CREATE TABLE ${dataset}(workspace_id VARCHAR, label VARCHAR,
+        x ${columns.x.type}, y ${columns.y.type}, q BIGINT)`)).closeSync();
+      const tuples = inputs.map(() => "('cedar', ?, ?, ?, ?)").join(', ');
+      (await connection.run(`INSERT INTO ${dataset} VALUES ${tuples}`, inputs.flat())).closeSync();
+    }
+  }
+  await withFixture(engine, initialize, async file => {
+    for (const open of routes) await open(engine, file, async read => {
+      for (const [i, { total, groups, labels, ranks }] of cases.entries()) {
+        const model = models[i];
+        const label = `${open.name}, ${model.columns.x.type}`;
+        const base = { dataset: model.dataset, version: 1, mode: 'exact', budget: { timeout_ms: 5000, max_rows: 20 } };
+        const metrics = Object.keys(model.metrics);
+        const grant = (constraints = []) => permit(read, { dataset: model, metrics, constraints,
+          dimensions: ['x', 'label'], profiles: ['x', 'label'] });
+        const query = async (options, constraints) =>
+          (await analyze(model, { ...base, metrics, group_by: [], ...options }, grant(constraints))).rows;
+        assert.deepEqual(await query({}), total, label);
+        assert.deepEqual(await query({ group_by: ['x'] }), groups, label);
+        const keys = groups.map(row => row.x);
+        const profile = field => profileDataset(model, { ...base, field }, grant());
+        const { rows, profile: summary } = await profile('x');
+        assert.deepEqual(rows, keys.map(value => ({ value, frequency: '1' })), label);
+        assert.deepEqual(summary.range, { min: keys[0], max: keys[7] }, label);
+        const quantiles = { method: 'nearest_rank', p25: keys[1], p50: keys[3], p75: keys[5] };
+        assert.deepEqual(summary.quantiles, quantiles, label);
+        assert.equal(summary.missing, '1', label);
+        assert.deepEqual((await profile('label')).rows.map(row => row.value), labels, label);
+        for (const [metric, limit] of [['mean', 9], ['qx', 9], ['mean', 3]]) {
+          const ranked = await query({ group_by: ['label'], metrics: [metric], top_k: { metric, limit } });
+          assert.deepEqual(ranked, ranks[metric].slice(0, limit), label);
+        }
+        const count = { metrics: ['n'], group_by: ['x'] };
+        const visible = await query(count, [{ column: 'x', op: 'eq', value: keys[6] }]);
+        assert.deepEqual(visible, [{ x: keys[6], n: '1' }], label);
+        for (const [dimension, value] of [['label', '.50'], ['x', keys[0]]]) {
+          const filters = [{ dimension, op: 'eq', value }];
+          const filtered = await query({ ...count, group_by: [dimension], filters });
+          assert.deepEqual(filtered, [{ [dimension]: value, n: '1' }], label);
+        }
+      }
+      t.diagnostic(`${open.name} verified ${cases.length} full-scale decimal types`);
+    });
+  });
+});

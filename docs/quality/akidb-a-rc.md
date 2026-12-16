@@ -1,4 +1,4 @@
-# AkiDB-A 1.0.0-rc.1 qualification
+# AkiDB-A 1.0.0-rc.2 qualification
 
 **Release candidate in source** · 16 December 2026
 
@@ -8,10 +8,31 @@ contains the earlier 0.1.0 compiler. No stable 1.0 declaration accompanies
 this candidate. A completed native 24-hour run is required on every
 claimed platform. AX BI continues to use its existing production route.
 
-To try the candidate, follow the [installed chart example](../development/akidb-a-charts.md#try-it-as-an-installed-client).
+To try the candidate, [download a tested chart starter](../development/akidb-a-charts.md#download-a-tested-starter)
+or [build a client from source](../development/akidb-a-charts.md#try-it-as-an-installed-client).
 It verifies the packaged CLI against a new DuckDB snapshot. The SDK and
 the separate example planner accept different inputs. A successful example
 does not establish coverage of an application's saved charts.
+
+## Changes since rc.1
+
+* DuckDB can omit the leading zero when casting `DECIMAL(p,p)` to text.
+  Valid groups, extrema and profiles could fail with `INVALID_RESULT`.
+  At scale 38, sums and the operands of averages and ratios could also
+  fail. The [decoder](../../products/akidb-a/src/analysis.mjs) restores
+  the leading zero for matching numeric results. Text labels and the
+  validation of caller literals are unchanged.
+  The [reference suite](../../products/akidb-a/test/reference.test.mjs)
+  compares all 38 scales with [Python Decimal](../../products/akidb-a/test/support/decimal-reference.py),
+  including near-zero fractions, signed divisors, rankings and policy filters.
+* The Windows package check now resolves both the expected and actual
+  peer paths. A short NTFS path and a long path can name the same file.
+  The [CI matrix](../../.github/workflows/ci.yml) also checks path aliases
+  on macOS. Package export requires an empty directory.
+* A macOS client installed rc.2 over rc.1 and reinstalled using the
+  lockfile. With the same database and policy, `DECIMAL(6,6)` profiles
+  and extrema succeeded. Restoring the rc.1 manifests reproduced the
+  earlier error. Reinstalling rc.2 restored the expected results.
 
 ## What passed locally
 
@@ -40,7 +61,7 @@ TPC-H Q1 against direct SQL. These tests use synthetic inputs.
 | --- | --- | --- |
 | Apple Silicon, macOS 26+ | Apple M5 Max on macOS 27.2.1, Node.js 24.24.0, Python 3.12, direct DuckDB 2.0.0 and AX BI Arrow 21.2.0. | Native 24-hour run, application-specific production rollout. |
 | Windows x64 | Windows 11 Pro build 26300, Node.js 26.5.1, Python 3.12.10, direct DuckDB 2.0.0. The Windows run identified a missing calendar era in ICU 78.3. The corrected Gregorian conversion passed the repeated period and reference tests. | Native 24-hour run and any application-specific owner. |
-| Ubuntu 24.04 AMD64 | The [SDK checks](https://github.com/defai-digital/akidb/actions/runs/49723793804) passed on hosted Ubuntu, Windows Server 2025 and macOS 26 with Node.js 24. | Native 24-hour run and any application-specific owner. |
+| Ubuntu 24.04 AMD64 | Check the [specific candidate run](https://github.com/defai-digital/akidb/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush) for hosted Ubuntu, Windows Server 2025 and macOS 26 with Node.js 24. | Native 24-hour run and any application-specific owner. |
 
 The CI jobs check the standalone package and exercise the embedded read
 path. Only the local Apple Silicon tests use a built AX BI checkout.
@@ -60,20 +81,22 @@ inputs, independent of the tarball compression.
 
 | SHA-256 input | Digest |
 | --- | --- |
-| Installed file manifest (`content_sha256`) | `59ddc0441cae9a27dbf926f97e188b41a47230cd8b120337b5c279cecded1f0b` |
-| SDK files and source lock (`sdk_sha256`) | `bcd3c17e314ce8e35a3fc9ffb75c247128cd29ee1a3de0e2d4ec37f5f1bf56ae` |
+| Installed file manifest (`content_sha256`) | `ec64f5ae8a011d7a060c572276013bc40d53f82a71479725d0b788e544695975` |
+| SDK files and source lock (`sdk_sha256`) | `bd819f8b7da2bc2d0fb107abd120cbdb8573f05ce83f5fa6e3f8f2bff3655861` |
 
 The [example planner tests](../../products/akidb-a/test/chart-query.test.mjs)
 check an allowlist of named dimensions, metrics, comparisons and sort
 orders. The [DuckDB tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)
-check execution and permission handling. A local comparison of 80 synthetic
-requests through the AX BI chart compiler and the candidate matched all 184
-returned rows, including 12 requests with empty results. That comparison
+check execution and permission handling. A [local comparison](../../products/akidb-a/test/ax-bi-charts.test.mjs)
+of 80 synthetic requests through the AX BI chart compiler and the candidate
+matched all 184 returned rows. Twelve requests had empty results. One
+additional saved count matched the formatted table data, column metadata
+and applied filters, excluding the displayed SQL. That comparison
 uses one controlled snapshot and a compatible set of definitions. It
 excludes production request coverage, post-processing, HTTP responses and
 the rendered chart. Keep unsupported requests on the authorized host route.
 
-## Dashboard comparison
+## Dashboard comparison on rc.1
 
 On the same M5 Max, the [ten-chart driver](../../products/akidb-a/bench/dashboard.mjs)
 compared ten serial queries with one `GROUPING SETS` query plus separation
@@ -113,7 +136,6 @@ AkiDB-R CLI. Set `AX_BI_ROOT` only when a built AX BI checkout is available.
 cd products/akidb-a
 npm test
 npm ci --ignore-scripts
-node --test test/chart-query.test.mjs
 npm run test:types
 npm run test:duckdb
 npm run test:reference
@@ -147,6 +169,10 @@ explains the activity and continuity checks.
    state from a complete source if its schema or coverage changed. A
    denied request must remain denied. The original compiler has no
    registered metric or incremental API.
+5. For a local npm rollback, retain the old tarball and both project
+   manifests. Restore `package.json` and `package-lock.json` together with
+   the tarball at its locked path. Run `npm ci --ignore-scripts`, restart
+   the application and repeat a known query and denial before resuming.
 
 A16–A18 remain separate research work. Forecasting, causal inference,
 automatic cross-engine delivery and a managed network service are outside

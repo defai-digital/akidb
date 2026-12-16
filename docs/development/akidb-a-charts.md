@@ -4,6 +4,31 @@ Start with a chart the application already understands. This example
 compares paid sales and order counts across countries. It runs locally
 with the candidate SDK and the DuckDB peer. No BI server is required.
 
+## Download a tested starter
+
+Sign in to GitHub and open a successful [CI run on main](https://github.com/defai-digital/akidb/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush).
+Under **Artifacts**, download `akidb-a-starter-<runner>-<commit>-<attempt>`
+for `macos-26`, `ubuntu-24.04` or `windows-2025`. Match the commit and
+check `package-receipt.json` for the version you intend to test. These
+evaluation builds expire after 14 days. You can also build the starter
+[from a checkout](#try-it-as-an-installed-client).
+
+Extract the ZIP to a new directory. From the directory containing
+`package.json`, use Node.js 24 or later and npm. The first install needs
+the npm registry or a populated cache for the native DuckDB package.
+
+```sh
+npm ci --ignore-scripts
+npm test
+```
+
+Expect `USD 90.10 from 3 paid orders` and `"raw_query": "rejected"`.
+The SDK tarball sits beside the lockfile. To use it in another project,
+check its SHA-256 against `SHA256SUMS` and follow the
+[installation instructions](../../products/akidb-a/README.md#installation).
+Keep the application on its previous version if a checksum, installation
+or example check fails.
+
 ## Run it in the checkout
 
 Use Node.js 24 or later. From the repository root, run
@@ -103,10 +128,13 @@ decimals. A cast can change totals or ranking.
 AkiDB-A does not install a chart route into AX BI. The [owner comparison](../../products/akidb-a/test/ax-bi-runs.test.mjs)
 feeds a synthetic snapshot to a built AX BI checkout. The
 [mapped-query tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)
-exercise both the direct and optional host paths. They compare analytical
-rows, ordering, totals and denied requests. They do not qualify the full
-BI request envelope, rendered chart, desktop CSV path or application
-response metadata.
+exercise both the direct and optional host paths. The
+[warehouse comparison](../../products/akidb-a/test/ax-bi-charts.test.mjs)
+checks 80 compatible synthetic queries, three denied grants and a return
+to the original path. One filtered count also passes through the warehouse
+response formatter on both paths. The comparison excludes display SQL.
+This leaves the full HTTP request, rendered chart, desktop CSV path and
+other application templates to qualify separately.
 
 A safe rollout starts with the existing authorized route serving the
 response. Compare candidate rows against the same source revision and

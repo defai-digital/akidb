@@ -9,13 +9,23 @@ chooses the source, permission policy and resource limits.
 | Version | API |
 | --- | --- |
 | AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
-| This checkout · **1.0.0-rc.1** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-rc.md). |
+| This checkout · **1.0.0-rc.2** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only. Production AX BI
 charts still use their existing queries.
 
+**Upgrading from rc.1.** Replace the tarball and rerun any failed
+`DECIMAL(p,p)` analysis. The SDK now returns pure fractions with a
+leading zero at their declared scale, including in groups and profiles.
+Keep sending decimal literals as strings such as `"0.5000"`. The public
+API and stored run format are unchanged.
+
 ## Try the release candidate
+
+With a [CI starter](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-charts.md)
+and Node.js 24 or later, extract the archive, run `npm ci --ignore-scripts`
+and then `npm test`. The starter checks **USD 90.10 across three paid orders**.
 
 From the repository root with Node.js 24 or later, run the
 [local example](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/examples/agent-runs.mjs)
@@ -53,6 +63,11 @@ Expect **USD 90.10 across three paid orders**, including one without a
 country. The policy excludes a void order and another workspace. See the
 [catalog and CLI guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-catalog.md)
 for the query format, Windows commands, limits, errors and an application host.
+
+When adapting the example, put the original dataset definition in
+`policy.model`. The object returned by `registerDataset` is for in-process
+SDK calls. A request budget contains only `max_rows` and `timeout_ms`.
+Set `max_bytes` on the policy budget.
 
 | Task | SDK entry points |
 | --- | --- |
@@ -123,7 +138,7 @@ npm run test:pack -- --output /path/to/fresh-output
 Install the verified tarball from the consuming Node.js application.
 
 ```sh
-npm install /path/to/fresh-output/akidb-a-1.0.0-rc.1.tgz
+npm install /path/to/fresh-output/akidb-a-1.0.0-rc.2.tgz
 ```
 
 The SDK has no required npm runtime dependencies. For the local runner,
@@ -198,6 +213,9 @@ independent arithmetic. It covers actual NULLs, cancellation, 64-bit
 cutoffs, empty input and switching off the candidate read. Concurrent
 charts check workspace isolation and the `OWNER_BUSY` response when
 the owner declines a read. The SDK does not retry automatically.
+The suite also compares 80 synthetic warehouse queries and a formatted
+saved count. An application needs to qualify its own templates before
+serving results from the SDK.
 
 ```bash
 AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run test:ax-bi

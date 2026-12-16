@@ -13,7 +13,7 @@ contain several packages with different version numbers and test coverage.
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
-The [AkiDB-A 1.0.0-rc.1 candidate](../quality/akidb-a-rc.md) has separate
+The [AkiDB-A 1.0.0-rc.2 candidate](../quality/akidb-a-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
 11 x64. AX BI shadow comparisons use Apple Silicon. Stable coverage requires

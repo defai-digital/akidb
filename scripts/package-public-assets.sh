@@ -30,6 +30,7 @@ for required in docs/development/quickstart.md docs/development/fabric-integrati
   products/akidb-a/package-lock.json products/akidb-a/examples/agent-runs.mjs products/akidb-a/examples/orders.mjs \
   products/akidb-a/examples/chart-demo.mjs products/akidb-a/examples/chart-query.mjs \
   products/akidb-a/examples/README.md products/akidb-a/test/chart-query.test.mjs \
+  products/akidb-a/test/ax-bi-charts.test.mjs products/akidb-a/test/support/decimal-reference.py \
   products/akidb-a/scripts/qualify-soak.mjs products/akidb-a/bench/soak.mjs \
   products/akidb-a/examples/platform.mjs products/akidb-s/examples/analytics_snapshot.rs \
   products/akidb-s/Cargo.toml products/akidb-s/Cargo.lock products/akidb-s/src/lib.rs \

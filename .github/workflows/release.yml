@@ -95,7 +95,6 @@ jobs:
           set -euo pipefail
           # Exercise the dependency-free SDK before installing the CLI peer.
           npm test
-          node --test test/chart-query.test.mjs
           npm ci --ignore-scripts
           npm run test:types
           npm run test:duckdb

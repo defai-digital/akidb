@@ -160,6 +160,57 @@ for (const route of routes) {
       const first = await run(read, { ...top, metrics: ['units'], top_k: { metric: 'units', limit: 1 } });
       assert.deepEqual(first.rows, [{ account: 'a', units: '9007199254740993' }]);
     }));
+
+  for (const scale of [4, 38]) {
+    test(route + ' • exact DECIMAL(' + scale + ',' + scale + ') groups, profiles and arithmetic', async () => {
+      const type = `DECIMAL(${scale},${scale})`;
+      const max = '0.' + '9'.repeat(scale);
+      const half = '0.5'.padEnd(scale + 2, '0');
+      const zero = '0.' + '0'.repeat(scale);
+      const sql = `CREATE TABLE rates(workspace_id VARCHAR, id BIGINT, label VARCHAR, rate ${type});
+        INSERT INTO rates VALUES
+          ('cedar',1,'a','-${max}'), ('cedar',2,'-.5000',-0.5), ('cedar',3,'c',0),
+          ('cedar',4,'.5000',0.5), ('cedar',5,'e','${max}'), ('cedar',6,NULL,NULL)`;
+      const metric = aggregation => ({ version: 1, unit: 'rate', aggregation, column: 'rate' });
+      const ratio = (numerator, denominator) =>
+        ({ version: 1, unit: 'ratio', aggregation: 'ratio_of_sums', numerator, denominator });
+      const rates = registerDataset({
+        dataset: 'rates', version: 1, grain: ['workspace_id', 'id'],
+        columns: { workspace_id: definition.columns.workspace_id, id: definition.columns.order_id,
+          label: { type: 'VARCHAR', nullable: true }, rate: { type, nullable: true } },
+        dimensions: { rate: { column: 'rate', version: 1 }, label: { column: 'label', version: 1 } },
+        metrics: { n: metric('count_distinct'), low: metric('min'), high: metric('max'),
+          total: metric('sum'), mean: metric('avg'), forward: ratio('rate', 'id'), inverse: ratio('id', 'rate') },
+      });
+      const base = { dataset: rates.dataset, version: 1, mode: 'exact', budget: common.budget };
+      const metrics = Object.keys(rates.metrics);
+      await fixture(sql, async read => {
+        const host = permit(read, { dataset: rates, metrics, dimensions: ['rate', 'label'],
+          profiles: ['rate'], constraints: [] });
+        const query = options => analyze(rates, { ...base, metrics, group_by: [], ...options }, host);
+        const values = ['-' + max, '-' + half, zero, half, max, null];
+        const groups = await query({ group_by: ['rate'], metrics: ['n'] });
+        assert.deepEqual(groups.rows, values.map(rate => ({ rate, n: rate === null ? '0' : '1' })));
+        const profile = await profileDataset(rates, { ...base, field: 'rate' }, host);
+        assert.deepEqual(profile.rows, values.map(value => ({ value, frequency: '1' })));
+        assert.deepEqual(profile.profile.range, { min: '-' + max, max });
+        assert.deepEqual(profile.profile.quantiles, {
+          method: 'nearest_rank', p25: '-' + half, p50: zero, p75: half,
+        });
+        assert.deepEqual((await query({})).rows, [{
+          n: '5', low: '-' + max, high: max, total: zero, mean: '0.00000000', forward: '0.00000000', inverse: null,
+        }]);
+        const filters = value => [{ dimension: 'rate', op: 'eq', value }];
+        assert.deepEqual((await query({ group_by: ['label'], filters: filters('-0.5') })).rows, [{
+          label: '-.5000', n: '1', low: '-' + half, high: '-' + half, total: '-' + half,
+          mean: '-0.50000000', forward: '-0.25000000', inverse: '-4.00000000',
+        }]);
+        for (const invalid of ['.5', '-.5000', '1', '0.' + '1'.repeat(scale + 1), 0.5]) {
+          await assert.rejects(query({ filters: filters(invalid) }), { code: 'INVALID_REQUEST' });
+        }
+      });
+    });
+  }
 }
 
 test('validates physical types, visible grain and join cardinality even if filters would hide the defect', async () => {

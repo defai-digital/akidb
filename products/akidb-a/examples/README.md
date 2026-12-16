@@ -36,6 +36,9 @@ In the AkiDB source checkout, run `npm ci --ignore-scripts` and
 - `orders.mjs` defines the schema, two metrics, a snapshot and the policy.
   The application must choose the file, workspace, scope and allowed
   fields. Give agents only the request body.
+- Store the original model definition in `policy.json`. Keep the registered
+  SDK object in memory. Put `max_rows` and `timeout_ms` in each request
+  budget. The policy budget also requires `max_bytes`.
 - `chart-query.mjs` translates one grouped query with named metrics.
   It returns `null` for an unsupported shape. Keep the original authorized
   route for these requests. Never retry a refusal with weaker permissions.

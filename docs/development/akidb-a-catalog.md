@@ -1,6 +1,6 @@
 # AkiDB-A datasets, metrics and local queries
 
-**1.0.0-rc.1** · Use a registered model for facts that already have one
+**1.0.0-rc.2** · Use a registered model for facts that already have one
 row per key. For histories that still contain corrections and retries,
 use the [run catalog](akidb-a-runs.md) or resolve the complete history
 in the host first. Both routes require an authorized, immutable snapshot.
@@ -40,6 +40,13 @@ pin the database and policy together, and restrict who can run the process.
 The runner trusts both files and never derives identity from stdin. Do not
 give an agent control of the command line, policy, database or environment.
 Use an application host when permissions must be resolved for each caller.
+
+When replacing the sample model, store the original dataset definition in
+`policy.model`. The runner registers it when opening the policy. A serialized
+registered object includes extra metadata and fails with `INVALID_POLICY`.
+The policy budget requires `max_bytes`, `max_rows` and `timeout_ms`. The
+request budget contains only `max_rows` and `timeout_ms`. Putting `max_bytes`
+in a request returns `INVALID_REQUEST`.
 
 ## Register and authorize
 
@@ -182,7 +189,10 @@ dimensions. A grant can add up to eight `constraints` on fact columns.
 Use `{ dimension: 'country', op: 'eq', value: 'JP' }` or
 `{ column: 'status', op: 'eq', value: 'paid' }` respectively. The available
 comparisons are `eq`, `neq`, `lt`, `lte`, `gt` and `gte`. All literal values
-are strings. Write exact decimal text without exponents, lowercase boolean
+are strings. Write exact decimal text with a leading digit and no exponent,
+including for pure fractions. A `DECIMAL(4,4)` column accepts `"0.5"` and
+returns `"0.5000"`. The text `".5000"` remains valid as a VARCHAR.
+Use lowercase boolean
 text and UTC timestamps with a trailing `Z` and up to six fractional digits.
 Use `is_null` and `not_null` with no value. The host must allow each
 requested metric, grouping key and filter dimension. A profile additionally

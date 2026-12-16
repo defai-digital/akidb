@@ -65,13 +65,12 @@ export, `compileCountRollup`, generates SQL. Run it through the
 application's DuckDB connection with authorized bindings. See the
 [count example](../../products/akidb-a/README.md#usage).
 
-To evaluate **1.0.0-rc.1**, use Node.js 24 or later with the
-[standalone package instructions](../../products/akidb-a/README.md#installation).
-The checkout builds an installable `.tgz`, checksum and a
-[example project](../development/akidb-a-charts.md).
-A host supplying its own read executor needs no native npm dependency
-from AkiDB-A. For
-the [local CLI](../development/akidb-a-catalog.md), install the pinned
+To evaluate **1.0.0-rc.2**, use Node.js 24 or later and
+[download a tested starter](../development/akidb-a-charts.md#download-a-tested-starter)
+or [build the standalone package](../../products/akidb-a/README.md#installation).
+Both paths supply an installable `.tgz`, a checksum and an example project.
+Applications with their own read executor can install the SDK alone.
+For the [local CLI](../development/akidb-a-catalog.md), install the pinned
 `@duckdb/node-api@2.0.0-r.1` peer. Use only trusted, local snapshots.
 
 ## Install script

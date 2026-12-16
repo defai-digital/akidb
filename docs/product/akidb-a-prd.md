@@ -44,7 +44,7 @@ Python calculations.
 The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 uses verified S snapshots and bounded R citations through a local host.
 
-**1.0.0-rc.1 in source** implements the embedded A01–A15 scope.
+**1.0.0-rc.2 in source** implements the embedded A01–A15 scope.
 The [catalog and CLI](../development/akidb-a-catalog.md) register models,
 validate grain and controlled lookups, aggregate and rank exact measures
 and profile permitted dimensions. [Statistics](../development/akidb-a-statistics.md)

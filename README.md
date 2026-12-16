@@ -20,7 +20,7 @@ them and controls what data each one can see.
 **Release status.** [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
 ships AkiDB-R tools, AkiDB-A 0.1.0 and **AkiDB-S 0.3.0 Public Beta**.
 This checkout contains **AkiDB-S 1.0.0 source under qualification** and
-**AkiDB-A 1.0.0-rc.1**.
+**AkiDB-A 1.0.0-rc.2**.
 See the [platform matrix](docs/platform/SUPPORT.md),
 [analytics qualification](docs/quality/akidb-a-rc.md) and [SQL release checks](products/akidb-s/GA.md).
 
@@ -100,8 +100,12 @@ before storing application data.
 
 ## Try AkiDB-A
 
-**Evaluate the release candidate.** In this checkout with Node.js 24 or later,
-run the [local example](products/akidb-a/examples/agent-runs.mjs) over a
+**Try AkiDB-A without a checkout.** Download the [tested chart starter](docs/development/akidb-a-charts.md#download-a-tested-starter)
+for your platform. With Node.js 24 or later, run `npm ci --ignore-scripts`
+and `npm test` in the extracted directory. It verifies three paid orders
+totaling USD 90.10.
+
+**From source**, run the [local example](products/akidb-a/examples/agent-runs.mjs) over a
 temporary database. The two models succeed in 1 of 1 and 1 of 9 runs.
 The combined success rate is 20%. The [host guide](docs/development/akidb-a-runs.md)
 explains the snapshot, permissions and exact decimal results.
@@ -112,8 +116,6 @@ npm --prefix products/akidb-a run example
 node products/akidb-a/examples/chart-demo.mjs
 ```
 
-The [chart starter](docs/development/akidb-a-charts.md) verifies three
-paid orders totaling USD 90.10 and shows how to install a standalone client.
 Use the [local CLI tutorial](docs/development/akidb-a-catalog.md) to
 analyze an orders snapshot with a workspace and row policy. Or
 [install the standalone SDK](products/akidb-a/README.md#installation)

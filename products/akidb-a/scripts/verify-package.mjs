@@ -28,7 +28,7 @@ const scratch = await mkdtemp(join(tmpdir(), 'akidb-a package '));
 const consumer = join(scratch, 'isolated');
 const installed = join(consumer, 'node_modules', metadata.name);
 const bin = join(installed, metadata.bin['akidb-a']);
-const save = (path, value) => writeFile(path, JSON.stringify(value) + '\n');
+const save = (path, value) => writeFile(path, JSON.stringify(value) + '\n', { flag: 'wx' });
 
 // Exercise the exact files a developer receives. The package lock starts
 // from the checkout so npm can resolve every platform binding offline.
@@ -61,7 +61,7 @@ async function verifyStarter(archive, packed) {
   return async output => {
     const target = join(output, 'starter');
     await mkdir(target);
-    for (const name of files) await copyFile(join(starter, name), join(target, name));
+    for (const name of files) await copyFile(join(starter, name), join(target, name), constants.COPYFILE_EXCL);
   };
 }
 
@@ -160,14 +160,16 @@ try {
     arch: process.arch, sha256: digest, ...fingerprints, integrity: packed.integrity, filename: packed.filename,
     size: packed.size, files: packed.files.length, exports, components: bom.components.length,
     reproducible: true, peer_free_sdk: true, installed_cli: true, starter_verified: true, verified: true };
-  if (values.output) {
+  if (values.output !== undefined) {
+    assert.ok(values.output.trim(), 'Choose an empty output directory');
     const output = resolve(values.output);
     await mkdir(output, { recursive: true });
+    assert.equal((await readdir(output)).length, 0, 'Choose an empty output directory');
     await copyFile(artifact, join(output, packed.filename), constants.COPYFILE_EXCL);
     await writeStarter(output);
     await save(join(output, 'package-receipt.json'), report);
     await save(join(output, 'development.cdx.json'), bom);
-    await writeFile(join(output, 'SHA256SUMS'), digest + '  ' + packed.filename + '\n');
+    await writeFile(join(output, 'SHA256SUMS'), digest + '  ' + packed.filename + '\n', { flag: 'wx' });
   }
   console.log(JSON.stringify(report));
 } finally {

@@ -60,7 +60,7 @@ AkiDB-S 0.3.0 Public Beta.
 
 ## AkiDB-A analytics
 
-The v2.3.0 release includes the count compiler. The **1.0.0-rc.1**
+The v2.3.0 release includes the count compiler. The **1.0.0-rc.2**
 [source package](../products/akidb-a/README.md) adds a local CLI and
 an independently installable SDK.
 

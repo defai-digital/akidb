@@ -10,7 +10,18 @@ const isCount = value => typeof value === 'bigint' && value >= 0n;
 const isRatio = m => m.aggregation === 'ratio_of_sums' || m.aggregation === 'avg';
 const isCounter = m => m.aggregation === 'count' || m.aggregation === 'count_distinct';
 
+// DuckDB renders DECIMAL(p,p) as .5000 or -.5000. Restore the leading
+// zero only for that exact result type. Do not rewrite text or caller input.
+function decimalResult(value, type) {
+  if (typeof value !== 'string' || !/^-?\./.test(value)) return value;
+  const point = value.indexOf('.');
+  const scale = value.length - point - 1;
+  if (type !== `DECIMAL(${scale},${scale})`) return value;
+  return point ? '-0' + value.slice(1) : '0' + value;
+}
+
 function dimensionValue(value, type, nullable = true) {
+  value = decimalResult(value, type);
   valid((nullable && value === null) || validLiteral(type, value));
   return value;
 }
@@ -61,8 +72,10 @@ function decimal8([n, d]) {
   return (n < 0n && units ? '-' : '') + digits.slice(0, -8) + '.' + digits.slice(-8);
 }
 
-function measure(column, row, index) {
-  const value = row[`m${index}_0`];
+function measure(model, column, row, index) {
+  const metric = model.metrics[column.name];
+  const type = isRatio(column) ? model.columns[metric.numerator ?? metric.column].type : column.type;
+  const value = decimalResult(row[`m${index}_0`], type);
   valid(column.nullable || value !== null);
   const a = value === null ? null : fraction(value);
   if (!isRatio(column)) {
@@ -71,7 +84,7 @@ function measure(column, row, index) {
     else if (a) valid(a[1] === 1n && BigInt.asIntN(128, a[0]) === a[0]);
     return { value, rank: a };
   }
-  const divisor = row[`m${index}_1`];
+  const divisor = decimalResult(row[`m${index}_1`], model.columns[metric.denominator]?.type);
   const b = divisor === null ? null : fraction(divisor);
   if (column.aggregation === 'avg') valid(b && b[1] === 1n && b[0] >= 0n && (b[0] === 0n) === !a);
   if (!a || !b || !b[0]) return { value: null, rank: null };
@@ -120,7 +133,7 @@ function analyzeResult(model, plan, access, raw) {
     seen.add(identity);
     let rank;
     for (const [i, metric] of metrics.entries()) {
-      const answer = measure(metric, group, i);
+      const answer = measure(model, metric, group, i);
       row[metric.name] = answer.value;
       if (plan.top_k?.metric === metric.name) rank = answer.rank;
     }
@@ -151,12 +164,13 @@ function profileResult(model, plan, raw) {
   const seen = new Set();
   let total = 0n;
   const rows = groups.map(group => {
-    const { frequency, value } = group;
+    const { frequency } = group;
+    const value = dimensionValue(group.value, type, nullable);
     valid(!seen.has(value) && isCount(frequency) && frequency > 0n);
     seen.add(value);
     total += frequency;
     if (value === null) valid(frequency === missing);
-    return { value: dimensionValue(value, type, nullable), frequency: String(frequency) };
+    return { value, frequency: String(frequency) };
   });
   valid(total === size && seen.has(null) === (missing > 0n) &&
     BigInt(rows.length) === distinct + (missing > 0n ? 1n : 0n));

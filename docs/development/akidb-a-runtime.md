@@ -156,7 +156,7 @@ AX_BI_ROOT="$HOME/code/ax-bi" node bench/upgrade.mjs --ax-bi > upgrade.json
 
 The rehearsal reopens the same unchanged chart file for the old compiler,
 the current SDK and the old compiler again. It verifies the source file
-digest after rollback. The 2026-12-16 macOS ARM64 check against 1.0.0-rc.1
+digest after rollback. The 2026-12-16 macOS ARM64 check against 1.0.0-rc.2
 matched all 3,378 expected output rows from 100,000 synthetic inputs on
 both routes. The candidate tested the existing compiler and the registered
 dataset API. A cold request and a reauthorized hit required one catalog
