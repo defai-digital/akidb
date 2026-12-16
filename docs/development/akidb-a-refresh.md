@@ -115,6 +115,15 @@ content agrees. Conflicting revisions fail the refresh even when a newer
 state or a tombstone already exists. Retain the deletion in the source
 history so late deliveries cannot resurrect a deleted run.
 
+During a full rebuild for the same authorized history, AkiDB-A compares
+every previously published revision with the incoming snapshot. Omitting
+a known revision, including a deletion, returns `INCOMPLETE_SOURCE`.
+Changing its payload returns `CONFLICTING_REVISION`. Both leave the last
+committed state intact. Reordering and exact repeats are allowed. This
+check needs temporary memory proportional to the prior revision history.
+The host remains responsible for the completeness of the first snapshot
+and any history the chart has never observed.
+
 `readChanges(from, signal)` is optional. Return all newly visible events
 in delivery order, starting at `from.position + 1n` and ending at the
 target position. Include rows that became visible when the cutoff advanced.

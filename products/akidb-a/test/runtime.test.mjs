@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import test from 'node:test';
 import { analyzeRuns, createAnalyticsRuntime, profileRuns } from 'akidb-a';
 import { runManaged } from '../src/runtime.mjs';
@@ -283,6 +284,32 @@ test('admit in FIFO order, remove cancelled waiters and drain accepted work on c
   await assert.rejects(invoke(7), { code: 'OWNER_BUSY' });
 });
 
+test('one shared signal cancels the active read and its queued peer even if propagation stops', async () => {
+  const runtime = createAnalyticsRuntime({ ...caching, max_queued: 1 });
+  const caller = new AbortController();
+  const block = event => event.stopImmediatePropagation();
+  caller.signal.addEventListener('abort', block);
+  const gate = barrier();
+  const first = analyzeRuns(total, { ...owner(runtime, gate.read), signal: caller.signal });
+  const signal = await gate.started;
+  let admitted = false;
+  const second = analyzeRuns(total, runtime.host({
+    signal: caller.signal,
+    authorize() { admitted = true; return host(async () => [answer], { reuse }).authorize(); },
+  }));
+  assert.equal(runtime.health().queued, 1);
+  caller.abort();
+  gate.release();
+  const results = await Promise.allSettled([first, second]);
+  assert.deepEqual(results.map(r => r.reason?.code), ['CANCELLED', 'CANCELLED']);
+  assert.equal(signal.aborted, true);
+  assert.equal(admitted, false);
+  assert.equal(runtime.health().cache_entries, 0);
+  assert.deepEqual(getEventListeners(caller.signal, 'abort'), [block]);
+  await runtime.close();
+  assert.equal(runtime.health().cancelled, 2);
+});
+
 test('queue time counts against the original deadline and permissions are resolved at admission', async () => {
   const runtime = createAnalyticsRuntime({ ...caching, max_queued: 2 });
   const gate = barrier();
@@ -381,4 +408,32 @@ test('an earlier authorization resolving late cannot replace the corrected versi
   const after = await analyzeRuns(total, current);
   assert.equal(after.cache, 'hit');
   assert.equal(after.rows[0].run_count, '6');
+});
+
+test('a late grant cannot repopulate an older version after its successor leaves the cache', async () => {
+  const read = async () => [answer];
+  const probe = createAnalyticsRuntime(caching);
+  await analyzeRuns(total, owner(probe, read));
+  const bytes = probe.health().cache_bytes;
+  await probe.close();
+  for (const oversized of [false, true]) {
+    const runtime = createAnalyticsRuntime({ cache_bytes: bytes, max_concurrent: 2 });
+    const pending = Promise.withResolvers();
+    const first = analyzeRuns(total, runtime.host({ authorize: () => pending.promise }));
+    const newer = oversized ? async () => [{ ...answer, padding: 'x'.repeat(bytes) }] : read;
+    const current = owner(runtime, newer, { reuse: { ...reuse, data_revision: '9' } });
+    await analyzeRuns(total, current);
+    assert.equal(runtime.health().cache_entries, oversized ? 0 : 1);
+    const other = owner(runtime, read, { workspace_id: 'other' });
+    await analyzeRuns(total, other);
+    const evictions = runtime.health().evictions;
+    pending.resolve(host(read, { reuse }).authorize());
+    assert.equal((await first).cache, 'disabled');
+    assert.equal(runtime.health().evictions, evictions);
+    assert.equal((await analyzeRuns(total, other)).cache, 'hit');
+    // An explicit fresh grant can use the same historical snapshot again.
+    assert.equal((await analyzeRuns(total, owner(runtime, read))).cache, 'miss');
+    assert.equal((await analyzeRuns(total, owner(runtime, read))).cache, 'hit');
+    await runtime.close();
+  }
 });

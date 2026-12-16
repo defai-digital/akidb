@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { AnalysisError } from '../src/contract.mjs';
 import { verifyRunEvidence } from 'akidb-a';
@@ -480,6 +481,26 @@ test('rejects aborted operations before and during authorization and resolution'
   await assert.rejects(pendingLate, { code: 'CANCELLED' });
   late.reject(new Error('private policy error'));
   await new Promise(resolve => setImmediate(resolve));
+});
+
+test('a shared caller signal still cancels evidence resolution if another listener stops propagation', async () => {
+  const caller = new AbortController();
+  const block = event => event.stopImmediatePropagation();
+  caller.signal.addEventListener('abort', block);
+  const { host, state } = makeHost({
+    signal: caller.signal,
+    resolve(ref) {
+      caller.abort('private reason');
+      return { reference: ref, document: bytes };
+    },
+  });
+  await rejectsWith(inputWith([reference(), reference({ run_id: 'run-2' })]), host, 'CANCELLED');
+  assert.equal(state.resolutions, 1);
+  assert.deepEqual(getEventListeners(caller.signal, 'abort'), [block]);
+
+  const { signal } = new AbortController();
+  await verifyRunEvidence(inputWith(), makeHost({ signal }).host);
+  assert.deepEqual(getEventListeners(signal, 'abort'), []);
 });
 
 test('never exposes document text, workspace or credentials in results or errors', async () => {

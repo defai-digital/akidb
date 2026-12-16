@@ -53,8 +53,14 @@ function cacheStore(budget, stats) {
   const revisions = new Map();
   let generation = 0;
   let admission = 0;
+  let latestRetired = 0;
   function release(rev) {
-    if (!rev.active && !rev.keys.size && revisions.get(rev.scope) === rev) revisions.delete(rev.scope);
+    if (!rev.active && !rev.keys.size && revisions.get(rev.scope) === rev) {
+      // An earlier authorization may still be pending. Keep one ticket
+      // instead of retaining a record for every evicted or oversized scope.
+      latestRetired = Math.max(latestRetired, rev.latest);
+      revisions.delete(rev.scope);
+    }
   }
   function remove(key) {
     const { rev, bytes } = entries.get(key);
@@ -68,7 +74,7 @@ function cacheStore(budget, stats) {
     if (rev?.version !== version) {
       // Authorization calls may finish out of order. An earlier request
       // cannot supersede a different version confirmed by a later admission.
-      if (rev && ticket < rev.latest) return;
+      if (ticket < (rev?.latest ?? latestRetired)) return;
       if (rev) for (const key of rev.keys) remove(key);
       rev = { scope, version, keys: new Set(), active: 0, latest: ticket };
       revisions.set(scope, rev);

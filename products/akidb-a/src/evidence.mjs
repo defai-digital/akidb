@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { createHash } from 'node:crypto';
+import { addAbortListener } from 'node:events';
 import { AnalysisError, check, checkObservation, fields, identifier, items } from './contract.mjs';
 
 const MAX_REFERENCES = 32;
@@ -137,7 +138,7 @@ export async function verifyRunEvidence(input, host) {
   const controller = new AbortController();
   const { signal } = controller;
   const cancel = () => controller.abort(new AnalysisError('CANCELLED'));
-  caller?.addEventListener('abort', cancel, { once: true });
+  const listener = caller && addAbortListener(caller, cancel);
   const stopped = new Promise((_, reject) =>
     signal.addEventListener('abort', () => reject(new AnalysisError('CANCELLED')), { once: true }));
   const active = () => {
@@ -205,6 +206,6 @@ export async function verifyRunEvidence(input, host) {
   try {
     return await Promise.race([execute(), stopped]);
   } finally {
-    caller?.removeEventListener('abort', cancel);
+    listener?.[Symbol.dispose]();
   }
 }

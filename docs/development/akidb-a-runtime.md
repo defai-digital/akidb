@@ -94,6 +94,13 @@ back old entries. To interrupt an already authorized request, abort its
 signal. The SDK depends on the host to identify changes and supply a stable
 snapshot until its reads settle.
 
+If an older request finishes authorization after the newer version was
+evicted or proved too large to cache, the older request still runs against
+its approved snapshot. It cannot put that version back in the cache.
+The runtime keeps one admission counter for retired versions, so an
+overlapping request for a different, untracked scope may also skip reuse.
+A fresh request can cache a newly approved version as usual.
+
 ## Monitor and drain
 
 Every result carries a fresh query ID and elapsed time. `cache` is `hit`

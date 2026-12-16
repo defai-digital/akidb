@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { getEventListeners } from 'node:events';
 import { link, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -132,6 +133,48 @@ test('conflicts include superseded, out-of-period and deleted revisions after re
   assert.deepEqual((await reopened.refresh()).rows, first);
 });
 
+test('a fallback snapshot cannot rewrite or drop committed revisions after reopen', async t => {
+  const { append, events, grant, open } = await setup(t);
+  const live = { ...event, run_id: 'live' };
+  append(live, corrected, deletion);
+  const chart = await open();
+  const original = await chart.refresh();
+  const previous = grant.snapshot;
+  chart.close();
+
+  const reopened = await open();
+  grant.readChanges = () => null;
+  const another = { ...corrected, run_id: 'another' };
+  append(another);
+  const target = grant.snapshot;
+  for (const [index, substitute, code] of [
+    [1, { ...live, outcome: 'failed' }, 'CONFLICTING_REVISION'],
+    [0, { ...event, model_id: 'changed' }, 'CONFLICTING_REVISION'],
+    [3, { ...event, revision: deletion.revision }, 'CONFLICTING_REVISION'],
+    [2, another, 'INCOMPLETE_SOURCE'],
+    [3, another, 'INCOMPLETE_SOURCE'],
+  ]) {
+    // A duplicate can mask a missing revision even with a matching row count.
+    const saved = events[index];
+    events[index] = substitute;
+    await rejects(reopened.refresh(), code);
+    events[index] = saved;
+    grant.snapshot = previous;
+    assert.deepEqual(await reopened.read(), { ...original, method: 'current' });
+    grant.snapshot = target;
+  }
+  events.reverse();
+  const rebuilt = await reopened.refresh();
+  assert.equal(rebuilt.method, 'snapshot');
+  assert.deepEqual(rebuilt.rows, [...first, ...second]);
+
+  // A replacement stream has its own revision history and position.
+  grant.source_id = 'replacement';
+  events.length = 0;
+  append(event);
+  assert.deepEqual((await reopened.refresh()).rows, first);
+});
+
 test('gaps, stale lineage, incomplete pages and absent change feeds trigger a verified rebuild', async t => {
   const { append, grant, open, loads } = await setup(t);
   const chart = await open();
@@ -178,6 +221,7 @@ test('reject stale positions and incomplete replacements, retain the last succes
     await rejects(chart.refresh(), 'INVALID_SOURCE');
   }
   append(corrected);
+  const target = grant.snapshot;
   grant.readChanges = () => null;
   const load = grant.readSnapshot;
   for (const patch of [
@@ -187,10 +231,22 @@ test('reject stale positions and incomplete replacements, retain the last succes
     grant.readSnapshot = () => ({ ...load(), ...patch });
     await rejects(chart.refresh(), 'INCOMPLETE_SOURCE');
   }
+  // Fail after the rebuild has staged a valid page but before it can
+  // compare histories. The same handle must be able to start over.
+  grant.readSnapshot = () => ({
+    ...load(),
+    rows: (async function* () {
+      yield [event];
+      throw new Error('interrupted source');
+    })(),
+  });
+  await rejects(chart.refresh(), 'EXECUTION_FAILED');
   grant.snapshot = original;
   assert.deepEqual((await chart.read()).rows, first);
-  grant.snapshot = { ...original, id: 'replacement' };
+  grant.snapshot = target;
   grant.readSnapshot = load;
+  assert.deepEqual((await chart.refresh()).rows, second);
+  grant.snapshot = { ...target, id: 'replacement' };
   assert.equal((await chart.refresh()).method, 'snapshot');
 });
 
@@ -221,6 +277,54 @@ test('release an incomplete async cursor before starting a replacement snapshot'
   const result = await chart.refresh();
   assert.equal(result.method, 'snapshot');
   assert.deepEqual(result.rows, second);
+});
+
+test('cancelling a blocked cursor releases the writer before the source finishes cleanup', async t => {
+  for (const phase of ['next', 'return']) {
+    const { append, grant, open } = await setup(t);
+    const chart = await open();
+    await chart.refresh();
+    append(corrected, deletion);
+    const peer = source();
+    peer.append(corrected, deletion);
+    const writer = await open({ authorize: () => peer.grant });
+    const release = Promise.withResolvers();
+    let busy = false;
+    const block = () => { busy = true; return release.promise; };
+    const changes = grant.readChanges;
+    grant.readChanges = from => {
+      const batch = changes(from);
+      const rows = (async function* () {
+        try {
+          yield [batch.rows[0]];
+          if (phase === 'next') await block();
+          yield [{ ...batch.rows[1], position: 4n }]; // A gap calls return() before fallback.
+        } finally {
+          if (phase === 'return') await block();
+          busy = false;
+          throw new Error('late cursor cleanup failure');
+        }
+      })();
+      return { ...batch, rows };
+    };
+    const controller = new AbortController();
+    const pending = chart.refresh(controller.signal).then(result => result.method, error => error.code);
+    try {
+      await setImmediate();
+      assert.equal(busy, true, phase);
+      controller.abort();
+      assert.equal(await Promise.race([pending, setImmediate('blocked')]), 'CANCELLED', phase);
+      assert.deepEqual((await writer.refresh()).rows, []);
+      assert.equal(busy, true);
+      chart.close();
+    } finally {
+      controller.abort();
+      release.resolve();
+      await setImmediate();
+    }
+    assert.equal(busy, false);
+    assert.deepEqual((await writer.read()).rows, []);
+  }
 });
 
 test('only valid, in-scope typed revisions can update counts', async t => {
@@ -313,6 +417,38 @@ test('protect row, byte, event and file limits and roll back partially applied r
   await rejects((await open({ max_events: 2 })).refresh(), 'LIMIT_EXCEEDED');
   grant.snapshot = original;
   assert.deepEqual((await chart.read()).rows, first);
+});
+
+test('earlier abort listeners cannot hide cancellation or keep a refresh pending', async t => {
+  for (const side of ['caller', 'source']) {
+    const { grant, open } = await setup(t);
+    const controller = new AbortController();
+    const intercept = signal =>
+      signal.addEventListener('abort', event => event.stopImmediatePropagation(), { once: true });
+    if (side === 'caller') intercept(controller.signal);
+    const chart = await open({
+      authorize(plan, signal) {
+        if (side === 'source') intercept(signal);
+        return grant;
+      },
+    });
+    const full = grant.readSnapshot();
+    const delayed = Promise.withResolvers();
+    grant.readSnapshot = () => {
+      controller.abort();
+      return side === 'caller' ? full : delayed.promise;
+    };
+    const pending = chart.refresh(controller.signal).then(result => result.method, error => error.code);
+    const status = await Promise.race([pending, setImmediate('blocked')]);
+    delayed.resolve(full);
+    await pending;
+    assert.equal(status, 'CANCELLED', side);
+    await rejects(chart.read(), 'INCOMPLETE_SOURCE');
+    grant.readSnapshot = () => full;
+    const retry = new AbortController();
+    assert.deepEqual((await chart.refresh(retry.signal)).rows, first);
+    assert.equal(getEventListeners(retry.signal, 'abort').length, 0);
+  }
 });
 
 test('cancellation, timeout, busy ownership and source errors release locks and expose no private error', async t => {

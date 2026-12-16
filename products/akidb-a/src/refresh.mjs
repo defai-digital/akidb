@@ -1,5 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
+import { addAbortListener } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
 import { agentRuns, AnalysisError, check, identifier, permit, validate } from './contract.mjs';
 import { digest, openStore, sanitized } from './refresh-store.mjs';
@@ -140,7 +141,7 @@ function deadline(signal, timeout) {
   const expires = performance.now() + timeout;
   const timeoutReached = () => controller.abort(new AnalysisError('TIMEOUT'));
   const cancel = () => controller.abort(new AnalysisError('CANCELLED'));
-  signal?.addEventListener('abort', cancel, { once: true });
+  const caller = signal && addAbortListener(signal, cancel);
   const timer = setTimeout(timeoutReached, timeout);
   function active() {
     if (performance.now() >= expires) timeoutReached();
@@ -151,8 +152,7 @@ function deadline(signal, timeout) {
     async wait(callback, code = 'EXECUTION_FAILED') {
       active();
       const { promise, reject } = Promise.withResolvers();
-      const fail = () => reject(controller.signal.reason);
-      controller.signal.addEventListener('abort', fail, { once: true });
+      const pending = addAbortListener(controller.signal, () => reject(controller.signal.reason));
       try {
         const result = await Promise.race([promise, Promise.resolve().then(() => {
           active();
@@ -164,12 +164,12 @@ function deadline(signal, timeout) {
         active();
         throw new AnalysisError(code);
       } finally {
-        controller.signal.removeEventListener('abort', fail);
+        pending[Symbol.dispose]();
       }
     },
     stop() {
       clearTimeout(timer);
-      signal?.removeEventListener('abort', cancel);
+      caller?.[Symbol.dispose]();
     },
   };
 }
@@ -216,14 +216,18 @@ async function execute(store, plan, authorize, operation, maxEvents, control) {
   let incremental = false;
   if (from && snapshot.position > from.position && access.readChanges) {
     const changes = await control.wait(() => access.readChanges(from, control.signal));
+    store.stageChanges();
     incremental = await ingest(store, plan, access, changes, from, maxEvents, control);
+    if (!incremental) store.discardChanges();
   }
   if (!incremental) {
-    // Discard any staged prefix of an incomplete feed. Nothing is published
-    // until all rows, permissions, limits and the new position are verified.
-    store.clear();
+    // Compare the rebuild against the committed history only. A partial
+    // change feed or a different authorization scope cannot establish it.
     const full = await control.wait(() => access.readSnapshot(control.signal));
+    if (from) store.preserveHistory();
+    store.clear();
     check(await ingest(store, plan, access, full, null, maxEvents, control), incomplete);
+    if (from) store.verifyHistory();
   }
   const { groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes);
   const result = report(plan, access, groups, incremental ? 'incremental' : 'snapshot');

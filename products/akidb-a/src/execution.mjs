@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { randomUUID } from 'node:crypto';
+import { addAbortListener } from 'node:events';
 import { AnalysisError, check } from './contract.mjs';
 import { runManaged } from './runtime.mjs';
 
@@ -21,7 +22,7 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
   };
   // A spent budget cannot compete for a queue slot or an owner permit.
   active();
-  caller?.addEventListener('abort', cancel, { once: true });
+  const listener = caller && addAbortListener(caller, cancel);
   const timer = setTimeout(timeout, Math.max(1, Math.ceil(remaining())));
   const stopped = new Promise((_, reject) =>
     signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
@@ -67,6 +68,6 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
     return await Promise.race([runManaged(host, signal, execute), stopped]);
   } finally {
     clearTimeout(timer);
-    caller?.removeEventListener('abort', cancel);
+    listener?.[Symbol.dispose]();
   }
 }

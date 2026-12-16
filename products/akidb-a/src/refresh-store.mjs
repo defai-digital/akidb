@@ -151,6 +151,20 @@ function statements(db) {
     },
     close() { db.close(); },
     clear() { db.exec('DELETE FROM counts; DELETE FROM latest; DELETE FROM seen; DELETE FROM manifest'); },
+    stageChanges() { db.exec('SAVEPOINT changes'); },
+    discardChanges() { db.exec('ROLLBACK TO changes; RELEASE changes'); },
+    preserveHistory() { db.exec('CREATE TEMP TABLE published AS SELECT * FROM seen'); },
+    verifyHistory() {
+      // A complete same-source history must include every published revision,
+      // even if it no longer contributes to a count. Delivery order may vary.
+      const mismatch = db.prepare(`
+        SELECT seen.digest IS NULL AS missing
+        FROM published LEFT JOIN seen USING (run, rev)
+        WHERE published.digest IS NOT seen.digest LIMIT 1
+      `).get();
+      db.exec('DROP TABLE temp.published');
+      check(!mismatch, mismatch?.missing ? 'INCOMPLETE_SOURCE' : 'CONFLICTING_REVISION');
+    },
     head() { return head.get(); },
     publish(scope, snapshot, proof) {
       publish.run(scope, snapshot.id, snapshot.observed_at, snapshot.cutoff_revision, snapshot.position, proof);

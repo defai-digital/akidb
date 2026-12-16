@@ -137,6 +137,37 @@ for (const route of routes) {
         { code: 'LIMIT_EXCEEDED' });
     }));
 
+  test(route + ' • rejects an undeclared DuckDB rowid column and validates a declared BIGINT grain key', async () => {
+    const rowidModel = registerDataset({
+      dataset: 'orders', version: 1, grain: ['workspace_id', 'rowid'],
+      columns: {
+        workspace_id: { type: 'VARCHAR', nullable: false },
+        rowid: { type: 'BIGINT', nullable: false },
+        label: { type: 'VARCHAR', nullable: false },
+      },
+      dimensions: { rowid: { column: 'rowid', version: 1 }, label: { column: 'label', version: 1 } },
+      metrics: { n: { version: 1, aggregation: 'count', unit: 'rows' } },
+    });
+    const request = { dataset: 'orders', version: 1, mode: 'exact', budget: common.budget,
+      metrics: ['n'], group_by: ['rowid'] };
+    const host = read => permit(read, { dataset: rowidModel, metrics: ['n'],
+      dimensions: ['rowid'], constraints: [] });
+    const declared = `CREATE TABLE orders(workspace_id VARCHAR COLLATE NOCASE,
+      rowid BIGINT, label VARCHAR COLLATE NOCASE);`;
+
+    await fixture(`CREATE TABLE orders(workspace_id VARCHAR COLLATE NOCASE, label VARCHAR COLLATE NOCASE);
+      INSERT INTO orders VALUES ('cedar','a'), ('cedar','b');`, read =>
+      assert.rejects(analyze(rowidModel, request, host(read)), { code: 'EXECUTION_FAILED' }));
+
+    await fixture(declared + `INSERT INTO orders VALUES ('cedar',10,'a'), ('cedar',20,'b');`, async read => {
+      const result = await analyze(rowidModel, request, host(read));
+      assert.deepEqual(result.rows, [{ rowid: '10', n: '1' }, { rowid: '20', n: '1' }]);
+    });
+
+    await fixture(declared + `INSERT INTO orders VALUES ('cedar',10,'a'), ('cedar',10,'b');`, read =>
+      assert.rejects(analyze(rowidModel, request, host(read)), { code: 'INVALID_GRAIN' }));
+  });
+
   test(route + ' • large integer sums, half-even fractions, exact top K including ties and NULLs', () =>
     fixture(tables + `INSERT INTO orders VALUES
       ('cedar',1,'a','2026-11-01',1.00,9007199254740993,'paid',true),

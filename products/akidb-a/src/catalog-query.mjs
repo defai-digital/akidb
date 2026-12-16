@@ -40,7 +40,9 @@ function sources(model, access, bindings) {
         invalid.push(`NOT isfinite(${field}) OR year(${field}) NOT BETWEEN 1 AND 9999`);
       }
     }
-    const from = `main.${q(table)}`;
+    // Only columns exported by the relation can satisfy the registered
+    // schema. DuckDB also resolves an undeclared rowid on a bare table.
+    const from = `(SELECT * FROM main.${q(table)})`;
     checks.push(`(SELECT ${terms(types)} FROM ${from} WHERE false)`);
     bindings.push(access.workspace);
     const where = ['workspace_id COLLATE "binary" = ?::VARCHAR', ...constraints.map(c =>
