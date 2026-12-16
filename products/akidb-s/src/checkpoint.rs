@@ -4,7 +4,7 @@ use crate::{regular_database, Error};
 use futures_util::lock::Mutex;
 use std::{
     fs::{self, File},
-    io::{self, ErrorKind, Read, Seek, SeekFrom},
+    io::{self, BufReader, ErrorKind, Read, Seek, SeekFrom},
     path::Path,
 };
 
@@ -89,6 +89,8 @@ fn fully_backfilled(path: &Path, wal: &Path) -> io::Result<bool> {
     }
     let count = frames / stride;
     let pages = db_len / size;
+    // Read sequential WAL frames in chunks while seeking main by page number.
+    let mut wal = BufReader::with_capacity(128 * 1024, wal);
     let mut frame = [0; FRAME_HEADER as usize];
     let mut image = vec![0; page_size as usize];
     let mut page = vec![0; page_size as usize];
