@@ -44,6 +44,7 @@ use akidb_sql::{SqliteMetadataIndex, POSTGRES_BACKEND, SQLITE_BACKEND};
 use akidb_storage::{GenerationStore, ServingStateStore};
 use akidb_storage::{
     IdMapping, LocalSnapshotBackend, MemoryLedger, RocksDbBackend, SnapshotManager,
+    StoredVectorEntry,
 };
 use bytes::Bytes;
 use chrono::{Local, Timelike};
@@ -95,6 +96,25 @@ impl EmbeddingProvider for AxEngineProvider {
     fn embed_text(&self, text: &str) -> std::result::Result<Vec<f32>, String> {
         use akidb_embedding::EmbeddingService;
         tokio::task::block_in_place(|| self.inner.embed(text)).map_err(|e| e.to_string())
+    }
+
+    fn embed_text_with_timeout(
+        &self,
+        text: &str,
+        remaining: Option<Duration>,
+    ) -> Result<Vec<f32>, tonic::Status> {
+        use akidb_embedding::{EmbeddingError, EmbeddingService};
+        let embedding = match remaining {
+            Some(remaining) => self.inner.embed_with_timeout(text, remaining),
+            None => self.inner.embed(text),
+        };
+        embedding.map_err(|error| {
+            if matches!(&error, EmbeddingError::Timeout(timeout) if Some(*timeout) == remaining) {
+                tonic::Status::deadline_exceeded("grpc deadline expired during embedding")
+            } else {
+                tonic::Status::internal(format!("Embedding generation failed: {error}"))
+            }
+        })
     }
 
     fn embedding_dimensions(&self) -> usize {
@@ -1250,9 +1270,11 @@ fn build_service(
         "Vector index initialized (HNSW mode)"
     );
 
-    let stored_vectors = id_mapping.load_active_vectors_with_mapping_ids()?;
+    let mut stored_vectors = id_mapping.load_active_vectors_with_mapping_ids()?;
+    let durable_vector_count = stored_vectors.len() as u64;
     let snapshot_dir = hnsw_snapshot_dir(Path::new(&rocksdb_path));
-    let reload_hnsw = || -> Result<Arc<HnswIndex>, Box<dyn std::error::Error>> {
+    let reload_hnsw = |stored_vectors: &mut [(StoredVectorEntry, akidb_common::InternalId)]|
+     -> Result<Arc<HnswIndex>, Box<dyn std::error::Error>> {
         const REBUILD_ID_BATCH_SIZE: usize = 64;
 
         if !stored_vectors.is_empty() {
@@ -1264,7 +1286,7 @@ fn build_service(
         let index = Arc::new(HnswIndex::new(hnsw_config.clone())?);
         let mut refs = Vec::with_capacity(stored_vectors.len());
         let mut changed_ids = Vec::new();
-        for (stored, mapping_id) in &stored_vectors {
+        for (stored, mapping_id) in stored_vectors {
             let vector_id = VectorId::new(&stored.external_id);
             let internal_id = index.insert(&vector_id, &stored.vector).map_err(|error| {
                 format!(
@@ -1272,14 +1294,16 @@ fn build_service(
                     stored.external_id
                 )
             })?;
+            if *mapping_id != internal_id || stored.internal_id != internal_id.0 {
+                changed_ids.push((vector_id, internal_id));
+                *mapping_id = internal_id;
+                stored.internal_id = internal_id.0;
+            }
             refs.push(DurableVectorRef {
                 external_id: stored.external_id.as_str(),
                 internal_id: internal_id.0,
                 vector: stored.vector.as_slice(),
             });
-            if *mapping_id != internal_id || stored.internal_id != internal_id.0 {
-                changed_ids.push((vector_id, internal_id));
-            }
         }
         // No queries can reach the replacement index until all assignments
         // are durable. A partially committed rebuild can retry from RocksDB.
@@ -1331,22 +1355,23 @@ fn build_service(
             }
             Ok(_) => {
                 warn!("HNSW snapshot mappings do not match durable vectors; rebuilding");
-                reload_hnsw()?
+                reload_hnsw(&mut stored_vectors)?
             }
             Err(error) => {
                 warn!(
                     %error,
                     "HNSW snapshot rejected; rebuilding from stored vectors"
                 );
-                reload_hnsw()?
+                reload_hnsw(&mut stored_vectors)?
             }
         }
     } else {
-        reload_hnsw()?
+        reload_hnsw(&mut stored_vectors)?
     };
 
     // Create gRPC service
     let graph_index = Arc::new(NativeGraphIndex::new(storage));
+    let bootstrap_graph = graph_index.is_empty()?;
     let admission = AdmissionController::new(&config.admission);
     if admission.is_enabled() {
         info!(
@@ -1371,6 +1396,10 @@ fn build_service(
     info!("Native graph index enabled");
 
     if config.sql.enabled {
+        let sql_vectors: Vec<_> = stored_vectors
+            .into_iter()
+            .map(|(stored, _)| stored)
+            .collect();
         if config.sql.backend.eq_ignore_ascii_case(SQLITE_BACKEND) {
             let sqlite_path = PathBuf::from(&config.sql.sqlite_path);
             if let Some(parent) = sqlite_path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -1378,10 +1407,15 @@ fn build_service(
             }
             let sql_index = Arc::new(SqliteMetadataIndex::open(&sqlite_path)?);
             service = service.with_metadata_sql_index(sql_index);
-            let rebuilt = service.rebuild_sql_metadata_index().unwrap_or_else(|error| {
-                warn!(%error, "SQL metadata rebuild failed; structured retrieval may be incomplete");
-                0
-            });
+            let rebuilt = service
+                .rebuild_sql_metadata_index_from_vectors(&sql_vectors)
+                .unwrap_or_else(|error| {
+                    warn!(
+                        %error,
+                        "SQL metadata rebuild failed; structured retrieval may be incomplete"
+                    );
+                    0
+                });
             info!(
                 path = %sqlite_path.display(),
                 records = rebuilt,
@@ -1395,10 +1429,15 @@ fn build_service(
                 })?;
                 let sql_index = Arc::new(PostgresMetadataIndex::connect(postgres_url)?);
                 service = service.with_metadata_sql_index(sql_index);
-                let rebuilt = service.rebuild_sql_metadata_index().unwrap_or_else(|error| {
-                    warn!(%error, "SQL metadata rebuild failed; structured retrieval may be incomplete");
-                    0
-                });
+                let rebuilt = service
+                    .rebuild_sql_metadata_index_from_vectors(&sql_vectors)
+                    .unwrap_or_else(|error| {
+                        warn!(
+                            %error,
+                            "SQL metadata rebuild failed; structured retrieval may be incomplete"
+                        );
+                        0
+                    });
                 info!(records = rebuilt, "PostgreSQL metadata adapter enabled");
             }
             #[cfg(not(feature = "postgres"))]
@@ -1415,6 +1454,8 @@ fn build_service(
             )
             .into());
         }
+    } else {
+        drop(stored_vectors);
     }
 
     // Wire embedding provider if enabled
@@ -1442,7 +1483,7 @@ fn build_service(
     // Bootstrap a newly enabled/empty graph from durable vectors. A full
     // rebuild remains an explicit repair operation because replaying every
     // projection on each start would make large-index startup unbounded.
-    let graph_chunks = if service.graph_stats().is_some_and(|stats| stats.nodes == 0) {
+    let graph_chunks = if bootstrap_graph {
         service.rebuild_graph_index()?
     } else {
         0
@@ -1465,7 +1506,7 @@ fn build_service(
     // Reconcile the derived projections against durable storage so partial
     // failures from a previous run cannot drift permanently.
     if config.index.rebuild.reconcile_at_startup {
-        service.reconcile_projections(true);
+        service.reconcile_projections_from_count(durable_vector_count, true);
     }
 
     // ADR-0009 emit-only access records. Off by default; when enabled the

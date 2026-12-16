@@ -114,6 +114,15 @@ fn is_ascii_digits(value: &str) -> bool {
 pub trait EmbeddingProvider: Send + Sync {
     /// Generate embedding for text
     fn embed_text(&self, text: &str) -> std::result::Result<Vec<f32>, String>;
+    /// Allow a provider to bound its own I/O to the remaining RPC budget.
+    fn embed_text_with_timeout(
+        &self,
+        text: &str,
+        _remaining: Option<Duration>,
+    ) -> Result<Vec<f32>, Status> {
+        self.embed_text(text)
+            .map_err(|error| Status::internal(format!("Embedding generation failed: {error}")))
+    }
     /// Get embedding dimensions
     fn embedding_dimensions(&self) -> usize;
 }
@@ -505,16 +514,28 @@ where
     /// records": the document-recovery path uses the count to decide whether
     /// the durable projection marker can be cleared.
     pub fn rebuild_sql_metadata_index(&self) -> Result<usize, String> {
+        if self.metadata_sql_index.is_none() {
+            return Ok(0);
+        }
+        let stored_vectors = self.id_mapping.load_active_vectors().map_err(|e| {
+            warn!(error = %e, "failed to load persisted vectors for SQL metadata rebuild");
+            format!("failed to load persisted vectors for SQL metadata rebuild: {e}")
+        })?;
+        self.rebuild_sql_metadata_index_from_vectors(&stored_vectors)
+    }
+
+    /// Rebuild the SQL mirror from already validated startup data, using the
+    /// internal IDs committed during HNSW reload. The caller holds off writes.
+    pub fn rebuild_sql_metadata_index_from_vectors(
+        &self,
+        stored_vectors: &[StoredVectorEntry],
+    ) -> Result<usize, String> {
         let Some(sql_index) = &self.metadata_sql_index else {
             return Ok(0);
         };
         sql_index.clear_collection(&self.collection).map_err(|e| {
             warn!(collection = %self.collection, error = %e, "failed to clear SQL metadata before rebuild");
             format!("failed to clear SQL metadata before rebuild: {e}")
-        })?;
-        let stored_vectors = self.id_mapping.load_active_vectors().map_err(|e| {
-            warn!(error = %e, "failed to load persisted vectors for SQL metadata rebuild");
-            format!("failed to load persisted vectors for SQL metadata rebuild: {e}")
         })?;
 
         let mut count = 0;
@@ -601,24 +622,33 @@ where
     /// case where a non-empty but stale graph survived (the empty-graph
     /// bootstrap only fires when the graph has no nodes at all).
     pub fn reconcile_projections(&self, repair_graph: bool) -> ReconcileReport {
-        // Active (non-tombstoned) vectors only: deletes keep a tombstoned
-        // payload entry, so a raw prefix count would false-positive as drift.
-        let durable_vectors = self
-            .id_mapping
-            .load_active_vectors()
-            .map(|vectors| vectors.len() as u64)
-            .unwrap_or(0);
+        match self.id_mapping.load_active_vectors().map(|rows| rows.len() as u64) {
+            Ok(count) => self.reconcile_projections_from_count(count, repair_graph),
+            Err(error) => {
+                warn!(%error, "could not validate durable vector count for reconciliation");
+                self.reconcile_projections_from_count(0, false)
+            }
+        }
+    }
+
+    /// Compare projections to the active count verified when constructing the
+    /// index. Call before allowing any writes to the shard.
+    pub fn reconcile_projections_from_count(
+        &self,
+        durable_vectors: u64,
+        repair_graph: bool,
+    ) -> ReconcileReport {
         let hnsw_active = self.index.stats().active_vectors;
         let lexical_documents = self.documents.read().len() as u64;
-        let graph_chunk_nodes = self
-            .graph_index
-            .as_ref()
-            .map(|graph| {
-                graph
-                    .count_nodes_of_kind(akidb_graph::NodeKind::Chunk)
-                    .unwrap_or(0)
-            })
-            .unwrap_or(0);
+        let graph_chunk_nodes = self.graph_index.as_ref().and_then(|graph| {
+            match graph.count_nodes_of_kind(akidb_graph::NodeKind::Chunk) {
+                Ok(count) => Some(count),
+                Err(error) => {
+                    warn!(%error, "failed to count graph chunks for reconciliation");
+                    None
+                }
+            }
+        });
 
         if hnsw_active != durable_vectors {
             warn!(
@@ -628,7 +658,8 @@ where
         }
 
         let mut graph_repaired = false;
-        if self.graph_index.is_some() && graph_chunk_nodes != durable_vectors {
+        if let Some(graph_chunk_nodes) = graph_chunk_nodes.filter(|count| *count != durable_vectors)
+        {
             warn!(
                 durable_vectors,
                 graph_chunk_nodes, "graph projection drift detected at startup"
@@ -650,7 +681,7 @@ where
             durable_vectors,
             hnsw_active,
             lexical_documents,
-            graph_chunk_nodes,
+            graph_chunk_nodes: graph_chunk_nodes.unwrap_or_default(),
             graph_repaired,
         };
         info!(?report, "startup projection reconciliation");
@@ -1467,11 +1498,13 @@ where
                     "TextSearch vector retrieval requires an embedding provider to be configured",
                 )
             })?;
-            admission::check_deadline(received, client_timeout)?;
-            let embedding = admission::run_blocking(|| provider.embed_text(&req.text));
-            admission::check_deadline(received, client_timeout)?;
-            let query_vector = embedding
-                .map_err(|e| Status::internal(format!("Embedding generation failed: {}", e)))?;
+            let embedding = admission::run_blocking(|| {
+                let remaining = admission::remaining_before_deadline(received, client_timeout)?;
+                provider.embed_text_with_timeout(&req.text, remaining)
+            });
+            admission::check_deadline(received, client_timeout)
+                .map_err(|_| Status::deadline_exceeded("grpc deadline expired during embedding"))?;
+            let query_vector = embedding?;
             Self::validate_embedding_vector(&query_vector)?;
             debug!(
                 text_len = req.text.len(),

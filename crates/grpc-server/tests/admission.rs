@@ -238,20 +238,28 @@ async fn expired_grpc_deadline_is_rejected_before_index_work() {
 }
 
 struct GatedEmbedder {
-    started: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    started: Mutex<Option<tokio::sync::oneshot::Sender<Duration>>>,
     release: Mutex<mpsc::Receiver<()>>,
 }
 
 impl EmbeddingProvider for GatedEmbedder {
     fn embed_text(&self, _text: &str) -> std::result::Result<Vec<f32>, String> {
+        unreachable!("text search should pass the remaining budget");
+    }
+
+    fn embed_text_with_timeout(
+        &self,
+        _text: &str,
+        remaining: Option<Duration>,
+    ) -> std::result::Result<Vec<f32>, tonic::Status> {
         if let Some(started) = self.started.lock().unwrap().take() {
-            let _ = started.send(());
+            let _ = started.send(remaining.expect("request has a timeout"));
         }
         self.release
             .lock()
             .unwrap()
             .recv_timeout(Duration::from_secs(10))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| tonic::Status::internal(error.to_string()))?;
         Ok(vec![1.0, 0.0])
     }
 
@@ -287,10 +295,11 @@ async fn embedding_holds_admission_but_allows_replacement_and_rechecks_deadline(
         let service = service.clone();
         tokio::spawn(async move { service.text_search(request).await })
     };
-    tokio::time::timeout(Duration::from_secs(5), started_rx)
+    let remaining = tokio::time::timeout(Duration::from_secs(5), started_rx)
         .await
         .expect("embedding must start")
         .expect("embedding test signal");
+    assert!(!remaining.is_zero() && remaining <= Duration::from_secs(1));
 
     let concurrent_search = service.search(search_request()).await;
     let replacement = service

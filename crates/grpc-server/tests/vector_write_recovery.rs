@@ -544,3 +544,20 @@ async fn unfiltered_sql_search_reports_canonical_read_errors() {
     assert_eq!(error.code(), Code::Internal);
     fixture.assert_ready(true).await;
 }
+
+#[tokio::test]
+async fn sql_rebuild_preserves_the_mirror_if_canonical_loading_fails() {
+    let (fixture, sql) = Fixture::open_with_unscoped_sql();
+    fixture.seed().await;
+    fixture
+        .storage
+        .fail_next_read
+        .store(true, Ordering::Release);
+
+    assert!(fixture.service.rebuild_sql_metadata_index().is_err());
+    assert_eq!(
+        sql.query_ids(&MetadataQuery::new("test")).unwrap(),
+        ["existing"]
+    );
+    assert_eq!(fixture.service.rebuild_sql_metadata_index().unwrap(), 1);
+}

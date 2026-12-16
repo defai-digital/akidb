@@ -66,6 +66,14 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
             .collect()
     }
 
+    /// Check for a canonical node without counting the whole graph.
+    pub fn is_empty(&self) -> GraphResult<bool> {
+        Ok(self
+            .storage
+            .scan_prefix_limited(keys::node_prefix(), Some(1))?
+            .is_empty())
+    }
+
     fn edge_refs_for_prefix(
         &self,
         prefix: &[u8],

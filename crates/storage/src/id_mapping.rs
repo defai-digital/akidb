@@ -716,18 +716,19 @@ impl<S: StorageBackend> IdMapping<S> {
         let prefix = self.make_collection_prefix(VECTOR_PREFIX);
         let mut vectors = Vec::new();
 
-        for (_, data) in self.storage.scan_prefix_limited(&prefix, None)? {
-            let entry: StoredVectorEntry = bincode::deserialize(&data)
+        self.storage.visit_prefix(&prefix, |_, data| {
+            let entry: StoredVectorEntry = bincode::deserialize(data)
                 .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
             if entry.deleted {
-                continue;
+                return Ok(());
             }
 
             let vector_id = VectorId::new(&entry.external_id);
             if let Some(mapping_id) = self.get_internal_id(&vector_id)? {
                 vectors.push(collect(entry, mapping_id));
             }
-        }
+            Ok(())
+        })?;
 
         Ok(vectors)
     }

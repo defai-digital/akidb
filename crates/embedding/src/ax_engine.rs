@@ -22,10 +22,10 @@ struct EmbeddingRequest {
 
 /// Single-element request
 #[derive(Debug, Serialize)]
-struct SingleEmbeddingRequest {
-    model: String,
-    input: String,
-    encoding_format: String,
+struct SingleEmbeddingRequest<'a> {
+    model: &'a str,
+    input: &'a str,
+    encoding_format: &'static str,
 }
 
 /// OpenAI-compatible embedding response
@@ -140,28 +140,25 @@ impl AxEngineEmbedding {
 
         Ok(results)
     }
-}
 
-impl EmbeddingService for AxEngineEmbedding {
-    fn dimensions(&self) -> usize {
-        self.config.dimensions
-    }
-
-    fn embed(&self, text: &str) -> EmbeddingResult<Vec<f32>> {
+    /// Embed one input with a request budget capped by the sidecar timeout.
+    pub fn embed_with_timeout(&self, text: &str, remaining: Duration) -> EmbeddingResult<Vec<f32>> {
+        let timeout = remaining.min(Duration::from_millis(self.config.timeout_ms));
         let request = SingleEmbeddingRequest {
-            model: self.config.model.clone(),
-            input: text.to_string(),
-            encoding_format: "float".to_string(),
+            model: &self.config.model,
+            input: text,
+            encoding_format: "float",
         };
 
         let response = self
             .client
             .post(&self.config.url)
+            .timeout(timeout)
             .json(&request)
             .send()
             .map_err(|e| {
                 if e.is_timeout() {
-                    EmbeddingError::Timeout(Duration::from_millis(self.config.timeout_ms))
+                    EmbeddingError::Timeout(timeout)
                 } else if e.is_connect() {
                     EmbeddingError::BackendError(format!(
                         "Cannot connect to embedding sidecar at {}: {}",
@@ -174,7 +171,11 @@ impl EmbeddingService for AxEngineEmbedding {
 
         if !response.status().is_success() {
             let status = response.status();
-            let body = response.text().unwrap_or_default();
+            let body = match response.text() {
+                Ok(body) => body,
+                Err(error) if error.is_timeout() => return Err(EmbeddingError::Timeout(timeout)),
+                Err(_) => String::new(),
+            };
             return Err(EmbeddingError::BackendError(format!(
                 "embedding sidecar returned {}: {}",
                 status, body
@@ -182,7 +183,11 @@ impl EmbeddingService for AxEngineEmbedding {
         }
 
         let embedding_response: EmbeddingResponse = response.json().map_err(|e| {
-            EmbeddingError::BackendError(format!("Failed to parse response: {}", e))
+            if e.is_timeout() {
+                EmbeddingError::Timeout(timeout)
+            } else {
+                EmbeddingError::BackendError(format!("Failed to parse response: {}", e))
+            }
         })?;
 
         if let Some(usage) = &embedding_response.usage {
@@ -197,6 +202,16 @@ impl EmbeddingService for AxEngineEmbedding {
         results
             .pop()
             .ok_or_else(|| EmbeddingError::BackendError("Empty response".to_string()))
+    }
+}
+
+impl EmbeddingService for AxEngineEmbedding {
+    fn dimensions(&self) -> usize {
+        self.config.dimensions
+    }
+
+    fn embed(&self, text: &str) -> EmbeddingResult<Vec<f32>> {
+        self.embed_with_timeout(text, Duration::from_millis(self.config.timeout_ms))
     }
 
     fn embed_batch(&self, texts: &[&str]) -> EmbeddingResult<Vec<Vec<f32>>> {
@@ -322,6 +337,53 @@ mod tests {
         assert_eq!(client.name(), "ax-engine");
         assert_eq!(client.max_batch_size(), 8);
         assert!(client.is_ready());
+    }
+
+    #[test]
+    fn test_embedding_budget_covers_the_response_body() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+
+        for (configured_ms, caller_ms) in [(2000, 150), (150, 2000)] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let client = AxEngineEmbedding::new(EmbeddingClientConfig {
+                url: format!("http://{}/v1/embeddings", listener.local_addr().unwrap()),
+                timeout_ms: configured_ms,
+                ..test_config()
+            })
+            .unwrap();
+            let (done, stop) = mpsc::channel::<()>();
+
+            std::thread::scope(|scope| {
+                scope.spawn(move || {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(3)))
+                        .unwrap();
+                    let mut headers = BufReader::new(&stream);
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if headers.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                            break;
+                        }
+                    }
+                    stream
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n{")
+                        .unwrap();
+                    let _ = stop.recv_timeout(Duration::from_secs(3));
+                });
+
+                let result = client.embed_with_timeout("query", Duration::from_millis(caller_ms));
+                drop(done);
+                assert!(
+                    matches!(result, Err(EmbeddingError::Timeout(limit)) if
+                        limit == Duration::from_millis(caller_ms.min(configured_ms))),
+                    "{result:?}"
+                );
+            });
+        }
     }
 
     #[test]

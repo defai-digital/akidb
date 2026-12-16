@@ -98,6 +98,22 @@ pub trait StorageBackend: Send + Sync {
             .map_err(|_| AkiDbError::StorageError("prefix key count cannot fit in u64".to_string()))
     }
 
+    /// Visit every entry under a prefix in key order. Borrowed key/value bytes
+    /// remain valid during the callback, which can stop the scan by returning an error.
+    fn visit_prefix(
+        &self,
+        prefix: &[u8],
+        mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
+    ) -> Result<()>
+    where
+        Self: Sized,
+    {
+        for (key, value) in self.scan_prefix_limited(prefix, None)? {
+            visit(&key, &value)?;
+        }
+        Ok(())
+    }
+
     /// Flush to disk
     fn flush(&self) -> Result<()>;
 }
@@ -305,22 +321,32 @@ impl StorageBackend for RocksDbBackend {
 
     fn count_prefix(&self, prefix: &[u8]) -> Result<u64> {
         let mut count = 0_u64;
-        for item in self.db.prefix_iterator(prefix) {
-            match item {
-                Ok((key, _)) if key.starts_with(prefix) => {
-                    count = count.checked_add(1).ok_or_else(|| {
-                        AkiDbError::StorageError("prefix key count overflowed u64".to_string())
-                    })?;
-                }
-                Ok(_) => break,
-                Err(error) => {
-                    return Err(AkiDbError::StorageError(format!(
-                        "RocksDB prefix count error: {error}"
-                    )));
-                }
-            }
-        }
+        self.visit_prefix(prefix, |_, _| {
+            count = count.checked_add(1).ok_or_else(|| {
+                AkiDbError::StorageError("prefix key count overflowed u64".to_string())
+            })?;
+            Ok(())
+        })?;
         Ok(count)
+    }
+
+    fn visit_prefix(
+        &self,
+        prefix: &[u8],
+        mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
+    ) -> Result<()> {
+        let mut iter = self.db.raw_iterator();
+        iter.seek(prefix);
+        while let Some((key, value)) = iter.item() {
+            if !key.starts_with(prefix) {
+                break;
+            }
+            visit(key, value)?;
+            iter.next();
+        }
+        iter.status()
+            .map_err(|error| AkiDbError::StorageError(format!("RocksDB scan error: {error}")))?;
+        Ok(())
     }
 
     fn flush(&self) -> Result<()> {
@@ -407,9 +433,18 @@ mod tests {
         backend.put(b"prefix:b", b"2").unwrap();
         backend.put(b"prefix:c", b"3").unwrap();
         backend.put(b"other:x", b"4").unwrap();
+        backend.put(b"suffix:x", b"5").unwrap();
 
         let results = backend.scan_prefix(b"prefix:").unwrap();
         assert_eq!(results.len(), 3);
+        let mut visited = Vec::new();
+        backend
+            .visit_prefix(b"prefix:", |key, value| {
+                visited.push((key.to_vec(), value.to_vec()));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(visited, results);
         assert_eq!(backend.count_prefix(b"prefix:").unwrap(), 3);
         assert_eq!(backend.count_prefix(b"missing:").unwrap(), 0);
     }

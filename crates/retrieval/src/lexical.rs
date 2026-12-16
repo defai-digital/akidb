@@ -13,6 +13,7 @@
 //! trade-off is tracked as an open question in the PRD.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use akidb_common::VectorId;
 
@@ -138,20 +139,35 @@ fn split_camel_case(segment: &str) -> Vec<String> {
 pub struct Bm25Index {
     k1: f32,
     b: f32,
-    /// term -> (doc id -> term frequency in that doc)
-    postings: HashMap<String, HashMap<VectorId, u32>>,
-    /// doc id -> total token count (document length)
-    doc_len: HashMap<VectorId, u32>,
-    /// doc id -> the distinct terms it contains (so removal is O(unique terms))
-    doc_terms: HashMap<VectorId, Vec<String>>,
+    /// Cache document length in postings so scoring need not look it up.
+    postings: HashMap<String, HashMap<Arc<VectorId>, Posting>>,
+    documents: HashMap<Arc<VectorId>, Document>,
     /// sum of all document lengths, for the average-document-length term
     total_len: u64,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Posting {
+    frequency: u32,
+    length: u32,
+}
+
+#[derive(Debug, Clone)]
+struct Document {
+    length: u32,
+    /// Distinct terms so removal is O(unique terms).
+    terms: Vec<String>,
+}
+
+struct LexicalCandidate {
+    id: Arc<VectorId>,
+    score: f32,
 }
 
 /// Scored lexical matches whose top results can be selected after releasing
 /// the index read guard.
 #[derive(Default)]
-pub struct Bm25Candidates(Vec<ScoredId>);
+pub struct Bm25Candidates(Vec<LexicalCandidate>);
 
 impl Bm25Candidates {
     /// Return the highest-scoring eligible matches, breaking ties by ID.
@@ -165,7 +181,7 @@ impl Bm25Candidates {
         let mut remaining = self.0.as_mut_slice();
         let mut window_size = top_k;
 
-        let rank = |a: &ScoredId, b: &ScoredId| {
+        let rank = |a: &LexicalCandidate, b: &LexicalCandidate| {
             b.score
                 .partial_cmp(&a.score)
                 .unwrap_or(std::cmp::Ordering::Equal)
@@ -180,7 +196,10 @@ impl Bm25Candidates {
             window.sort_unstable_by(rank);
             for candidate in window {
                 if eligible(&candidate.id) {
-                    results.push(candidate.clone());
+                    results.push(ScoredId::new(
+                        candidate.id.as_ref().clone(),
+                        candidate.score,
+                    ));
                     if results.len() == top_k {
                         return results;
                     }
@@ -214,30 +233,29 @@ impl Bm25Index {
             k1: normalize_k1(k1),
             b: normalize_b(b),
             postings: HashMap::new(),
-            doc_len: HashMap::new(),
-            doc_terms: HashMap::new(),
+            documents: HashMap::new(),
             total_len: 0,
         }
     }
 
     /// Number of documents currently indexed.
     pub fn len(&self) -> usize {
-        self.doc_len.len()
+        self.documents.len()
     }
 
     /// Whether the index holds no documents.
     pub fn is_empty(&self) -> bool {
-        self.doc_len.is_empty()
+        self.documents.is_empty()
     }
 
     /// Whether a document with this id is indexed.
     pub fn contains(&self, id: &VectorId) -> bool {
-        self.doc_len.contains_key(id)
+        self.documents.contains_key(id)
     }
 
     /// Average document length across the index (`0.0` when empty).
     pub fn avgdl(&self) -> f32 {
-        let n = self.doc_len.len();
+        let n = self.documents.len();
         if n == 0 {
             0.0
         } else {
@@ -250,9 +268,7 @@ impl Bm25Index {
     /// Re-inserting an existing id is an upsert: the previous content is removed
     /// first, so document statistics stay correct.
     pub fn insert(&mut self, id: VectorId, text: &str) {
-        if self.contains(&id) {
-            self.remove(&id);
-        }
+        self.remove(&id);
 
         let tokens = tokenize(text);
         if tokens.is_empty() {
@@ -266,34 +282,35 @@ impl Bm25Index {
             *tf.entry(tok).or_insert(0) += 1;
         }
 
+        let id = Arc::new(id);
         let mut terms = Vec::with_capacity(tf.len());
         for (term, freq) in tf {
-            self.postings
-                .entry(term.clone())
-                .or_default()
-                .insert(id.clone(), freq);
+            self.postings.entry(term.clone()).or_default().insert(
+                Arc::clone(&id),
+                Posting {
+                    frequency: freq,
+                    length: len,
+                },
+            );
             terms.push(term);
         }
 
-        self.doc_terms.insert(id.clone(), terms);
-        self.doc_len.insert(id, len);
+        self.documents.insert(id, Document { length: len, terms });
         self.total_len = self.total_len.saturating_add(len as u64);
     }
 
     /// Remove a document from the index. Returns `true` if it was present.
     pub fn remove(&mut self, id: &VectorId) -> bool {
-        let Some(len) = self.doc_len.remove(id) else {
+        let Some(Document { length, terms }) = self.documents.remove(id) else {
             return false;
         };
-        self.total_len = self.total_len.saturating_sub(len as u64);
+        self.total_len = self.total_len.saturating_sub(length as u64);
 
-        if let Some(terms) = self.doc_terms.remove(id) {
-            for term in terms {
-                if let Some(docs) = self.postings.get_mut(&term) {
-                    docs.remove(id);
-                    if docs.is_empty() {
-                        self.postings.remove(&term);
-                    }
+        for term in terms {
+            if let Some(docs) = self.postings.get_mut(&term) {
+                docs.remove(id);
+                if docs.is_empty() {
+                    self.postings.remove(&term);
                 }
             }
         }
@@ -304,7 +321,7 @@ impl Bm25Index {
     /// `ln(1 + (N - df + 0.5) / (df + 0.5))`, which is always non-negative and so
     /// avoids the negative-IDF pathology of the raw Robertson/Spärck-Jones form.
     fn idf(&self, df: usize) -> f64 {
-        let n = self.doc_len.len() as f64;
+        let n = self.documents.len() as f64;
         let df = df as f64;
         (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
     }
@@ -328,26 +345,46 @@ impl Bm25Index {
         }
 
         let query_terms = tokenize(query);
-        if query_terms.is_empty() {
+        let mut terms = query_terms
+            .iter()
+            .filter_map(|term| self.postings.get(term))
+            .peekable();
+        let Some(first) = terms.next() else {
             return Bm25Candidates::default();
-        }
+        };
 
         let avgdl = self.avgdl() as f64;
         let k1 = self.k1 as f64;
         let b = self.b as f64;
+        let score = |posting: Posting, idf: f64| {
+            let tf = posting.frequency as f64;
+            let dl = posting.length as f64;
+            let denom = tf + k1 * (1.0 - b + b * dl / avgdl);
+            idf * (tf * (k1 + 1.0)) / denom
+        };
+
+        if terms.peek().is_none() {
+            let idf = self.idf(first.len());
+            return Bm25Candidates(
+                first
+                    .iter()
+                    .filter_map(|(id, &posting)| {
+                        let contribution = score(posting, idf);
+                        contribution.is_finite().then(|| LexicalCandidate {
+                            id: Arc::clone(id),
+                            score: finite_f32(contribution),
+                        })
+                    })
+                    .collect(),
+            );
+        }
 
         // Accumulate BM25 score per document over the query terms.
-        let mut scores: HashMap<&VectorId, f64> = HashMap::new();
-        for term in &query_terms {
-            let Some(docs) = self.postings.get(term) else {
-                continue;
-            };
+        let mut scores: HashMap<&Arc<VectorId>, f64> = HashMap::new();
+        for docs in std::iter::once(first).chain(terms) {
             let idf = self.idf(docs.len());
-            for (doc_id, &tf) in docs {
-                let tf = tf as f64;
-                let dl = self.doc_len[doc_id] as f64;
-                let denom = tf + k1 * (1.0 - b + b * dl / avgdl);
-                let contribution = idf * (tf * (k1 + 1.0)) / denom;
+            for (doc_id, &posting) in docs {
+                let contribution = score(posting, idf);
                 if !contribution.is_finite() {
                     continue;
                 }
@@ -358,7 +395,10 @@ impl Bm25Index {
         Bm25Candidates(
             scores
                 .into_iter()
-                .map(|(id, score)| ScoredId::new(id.clone(), finite_f32(score)))
+                .map(|(id, score)| LexicalCandidate {
+                    id: Arc::clone(id),
+                    score: finite_f32(score),
+                })
                 .collect(),
         )
     }
@@ -844,5 +884,46 @@ mod tests {
         assert_eq!(doubled[0].id, id("d1"));
         // Doubling the query term roughly doubles each document's score.
         assert!(doubled[0].score > single[0].score);
+    }
+
+    #[test]
+    fn test_candidate_scores_keep_rank_and_length_after_document_replacement() {
+        let mut index = Bm25Index::new();
+        index.insert(id("a"), "alpha beta");
+        index.insert(id("b"), "alpha beta");
+        index.insert(id("c"), "alpha alpha beta beta long");
+        let snapshot = index.score_candidates("absent alpha");
+        let original = index.search("alpha", 3);
+        let both_terms = index.search("alpha beta", 3);
+        assert_eq!(both_terms.len(), original.len());
+        for (single, multi) in original.iter().zip(&both_terms) {
+            assert_eq!(single.id, multi.id);
+            assert_eq!((single.score * 2.0).to_bits(), multi.score.to_bits());
+        }
+
+        index.insert(id("a"), "alpha extra extra extra extra");
+        assert!(index.remove(&id("b")));
+        let updated = index.search("alpha", 3);
+        assert_eq!(
+            updated
+                .iter()
+                .map(|hit| hit.id.as_str())
+                .collect::<Vec<_>>(),
+            ["c", "a"]
+        );
+        assert_ne!(
+            updated.iter().find(|hit| hit.id == id("a")).unwrap().score,
+            original.iter().find(|hit| hit.id == id("a")).unwrap().score
+        );
+
+        let mut checked = Vec::new();
+        let filtered = snapshot.top_k_where(1, |id| {
+            checked.push(id.clone());
+            id != &original[0].id
+        });
+        let expected = &original[1];
+        assert_eq!(filtered[0].id, expected.id);
+        assert_eq!(filtered[0].score.to_bits(), expected.score.to_bits());
+        assert_eq!(checked, [original[0].id.clone(), expected.id.clone()]);
     }
 }
