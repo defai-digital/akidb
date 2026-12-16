@@ -8,10 +8,14 @@ import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { cpus, release, totalmem } from 'node:os';
 import { parseArgs } from 'node:util';
-import { analyze, buildRollup, createAnalyticsRuntime, registerDataset } from '../index.mjs';
+import { analyze, buildRollup, createAnalyticsRuntime } from '../index.mjs';
+import { model, period, plans, seed } from './acceleration-fixture.mjs';
+import { runSQLBaseline } from './sql-baseline.mjs';
 import { loadEngine, withFixture } from '../test/support/duckdb.mjs';
 
-const { values } = parseArgs({ options: { full: { type: 'boolean' } } });
+const { values } = parseArgs({ options: {
+  full: { type: 'boolean' }, baseline: { type: 'boolean' }, rows: { type: 'string' }, clients: { type: 'string' },
+} });
 const repetitions = values.full ? 5 : 1;
 const samples = values.full ? 20 : 2;
 const sizes = values.full ? [1_000_000, 5_000_000] : [100_000];
@@ -21,53 +25,13 @@ const digest = paths => createHash('sha256').update(paths.map(path =>
   readFileSync(new URL(path, import.meta.url), 'utf8')).join('\0')).digest('hex');
 const round = n => Number(n.toFixed(3));
 
-const required = type => ({ type, nullable: false });
-const model = registerDataset({
-  dataset: 'orders', version: 1, grain: ['workspace_id', 'order_id'], time_field: 'placed_at',
-  columns: { workspace_id: required('VARCHAR'), order_id: required('BIGINT'), region: required('VARCHAR'),
-    account: required('BIGINT'), placed_at: required('TIMESTAMP'), amount: required('DECIMAL(18,2)') },
-  dimensions: { region: { version: 1, column: 'region' }, day: { version: 1, column: 'placed_at', bucket: 'day' },
-    month: { version: 1, column: 'placed_at', bucket: 'month' } },
-  metrics: {
-    orders: { version: 1, aggregation: 'count', unit: 'orders' },
-    sales: { version: 1, aggregation: 'sum', column: 'amount', unit: 'USD' },
-    accounts: { version: 1, aggregation: 'count_distinct', column: 'account', unit: 'accounts' },
-    month_sales: { version: 1, aggregation: 'cumulative', unit: 'USD', base: { metric: 'sales', version: 1 },
-      window: { to_date: 'month' } },
-  },
-  rollups: { daily: { version: 1, dimensions: ['region', 'day'], metrics: ['orders', 'sales'] } },
-});
-// Regions are skewed: the first holds about a third of the rows.
-const seed = rows => `CREATE TABLE orders AS SELECT 'cedar' AS workspace_id, i::BIGINT AS order_id,
-  'r' || floor(20 * power((i * 7919 % 1000003) / 1000003, 3))::INTEGER AS region, (i * 31 % 50021)::BIGINT AS account,
-  TIMESTAMP '2025-01-01' + to_seconds(i * 104729 % 31536000) AS placed_at,
-  ((i * 37 % 100000) / 100)::DECIMAL(18,2) AS amount FROM range(${rows}) t(i);`;
-const period = { start: '2025-01-01', end_exclusive: '2026-01-01', timezone: 'UTC' };
-const inYear = "WHERE workspace_id = 'cedar' AND placed_at >= '2025-01-01' AND placed_at < '2026-01-01'";
-const plans = {
-  by_region: { metrics: ['orders', 'sales'], group_by: ['region'],
-    sql: `SELECT region, count(*)::VARCHAR AS orders, sum(amount)::VARCHAR AS sales FROM orders ${inYear}
-      GROUP BY 1 ORDER BY region COLLATE "binary"` },
-  by_region_month: { metrics: ['orders', 'sales'], group_by: ['region', 'month'],
-    sql: `SELECT region, date_trunc('month', placed_at)::DATE::VARCHAR AS month, count(*)::VARCHAR AS orders,
-      sum(amount)::VARCHAR AS sales FROM orders ${inYear} GROUP BY 1, 2 ORDER BY region COLLATE "binary", month` },
-  month_to_date: { metrics: ['month_sales'], group_by: ['day'],
-    sql: `SELECT day::DATE::VARCHAR AS day, (sum(sales) OVER (PARTITION BY date_trunc('month', day) ORDER BY day))::VARCHAR
-      AS month_sales FROM (SELECT date_trunc('day', placed_at) AS day, sum(amount) AS sales FROM orders ${inYear}
-      GROUP BY 1) ORDER BY day` },
-  // No stored cell can answer a distinct count, so this one reads the facts.
-  distinct_accounts: { metrics: ['accounts'], group_by: ['region'],
-    sql: `SELECT region, count(DISTINCT account)::VARCHAR AS accounts FROM orders ${inYear}
-      GROUP BY 1 ORDER BY region COLLATE "binary"` },
-};
-
 const report = {
   workload: 'acceleration-v1', mode: values.full ? 'full' : 'smoke', started: new Date().toISOString(), verified: false,
   machine: { platform: process.platform, arch: process.arch, kernel: release(), cpu: cpus()[0].model,
     cpu_count: cpus().length, memory_bytes: totalmem() },
   versions: { node: process.version, ...engine.versions,
     sdk_sha256: digest(['analysis', 'catalog', 'catalog-query', 'contract', 'execution', 'metrics', 'rollup', 'runtime']
-      .map(name => `../src/${name}.mjs`)), harness_sha256: digest(['./acceleration.mjs']) },
+      .map(name => `../src/${name}.mjs`)), harness_sha256: digest(['./acceleration.mjs', './acceleration-fixture.mjs']) },
   settings, concurrency: 1, result_cache: 'disabled', connection: 'warm', repetitions,
   samples_per_repetition: samples, results: [],
 };
@@ -158,18 +122,23 @@ function summarize(result) {
   }
 }
 
-try {
-  for (const rows of sizes) {
-    const result = { rows, builds: [], rollup_hits: 0, rollup_requests: 0, plans: {} };
-    report.results.push(result);
-    for (let repeat = 0; repeat < repetitions; repeat++) {
-      await withFixture(engine, seed(rows), file => measure(file, rows, result, repeat));
+if (values.baseline) {
+  await runSQLBaseline(engine, values);
+} else {
+  assert.ok(values.rows === undefined && values.clients === undefined, '--rows and --clients require --baseline');
+  try {
+    for (const rows of sizes) {
+      const result = { rows, builds: [], rollup_hits: 0, rollup_requests: 0, plans: {} };
+      report.results.push(result);
+      for (let repeat = 0; repeat < repetitions; repeat++) {
+        await withFixture(engine, seed(rows), file => measure(file, rows, result, repeat));
+      }
+      summarize(result);
     }
-    summarize(result);
+    report.verified = true;
+  } finally {
+    report.finished = new Date().toISOString();
+    report.process_peak_rss_kib = process.resourceUsage().maxRSS;
+    console.log(JSON.stringify(report));
   }
-  report.verified = true;
-} finally {
-  report.finished = new Date().toISOString();
-  report.process_peak_rss_kib = process.resourceUsage().maxRSS;
-  console.log(JSON.stringify(report));
 }

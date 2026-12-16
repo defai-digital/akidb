@@ -23,8 +23,8 @@
     "default": "./index.mjs"
   },
   "scripts": {
-    "test": "node --test test/rollup.test.mjs test/runs.test.mjs test/catalog.test.mjs test/chart-query.test.mjs test/evidence.test.mjs test/import.test.mjs test/mcp.test.mjs test/metrics.test.mjs test/refresh.test.mjs test/runtime.test.mjs test/statistics.test.mjs",
-    "test:types": "tsc --noEmit --strict --target es2022 --module nodenext test/api.mts test/catalog.mts test/refresh.mts test/runtime.mts test/statistics.mts",
+    "test": "node --test test/rollup.test.mjs test/runs.test.mjs test/catalog.test.mjs test/chart-query.test.mjs test/evidence.test.mjs test/import.test.mjs test/mcp.test.mjs test/metrics.test.mjs test/refresh.test.mjs test/runtime.test.mjs test/statistics.test.mjs test/analysis-contracts.test.mjs test/agentic.test.mjs",
+    "test:types": "tsc --noEmit --strict --target es2022 --module nodenext test/api.mts test/catalog.mts test/refresh.mts test/runtime.mts test/statistics.mts test/internal/analysis-contracts.mts",
     "test:duckdb": "node --test test/duckdb.test.mjs test/run-query.test.mjs test/catalog-duckdb.test.mjs test/cli.test.mjs test/import-duckdb.test.mjs test/mcp-duckdb.test.mjs test/metrics-duckdb.test.mjs test/refresh-duckdb.test.mjs test/runtime-duckdb.test.mjs test/snapshot-checks.test.mjs",
     "test:reference": "node --test test/reference.test.mjs test/statistics-reference.test.mjs",
     "test:ax-bi": "node --test test/ax-bi.test.mjs test/ax-bi-runs.test.mjs test/ax-bi-charts.test.mjs test/catalog-duckdb.test.mjs test/metrics-duckdb.test.mjs test/runtime-duckdb.test.mjs test/snapshot-checks.test.mjs",
@@ -33,6 +33,7 @@
     "example:platform": "node examples/platform.mjs",
     "bench": "node bench/counts.mjs",
     "bench:acceleration": "node bench/acceleration.mjs",
+    "bench:agentic": "node bench/agentic.mjs",
     "bench:dashboard": "node bench/dashboard.mjs",
     "bench:load": "node bench/load.mjs",
     "bench:overhead": "node bench/overhead.mjs",

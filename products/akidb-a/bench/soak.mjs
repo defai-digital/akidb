@@ -79,14 +79,15 @@ function machineInfo() {
 
 function manifest(engine) {
   const src = readdirSync(new URL('src/', root), { recursive: true })
-    .filter(name => name.endsWith('.mjs')).map(name => 'src/' + name.replaceAll('\\', '/'));
+    .filter(name => name.endsWith('.mjs') || name.endsWith('.d.mts')).map(name => 'src/' + name.replaceAll('\\', '/'));
   // Detect omissions on the initial scan as well as files removed mid-run.
   const required = [
-    'analysis', 'catalog-query', 'catalog', 'contract', 'evidence', 'execution', 'local',
+    'analysis', 'analysis-contracts', 'catalog-query', 'catalog', 'contract', 'evidence', 'execution', 'local',
     'refresh-store', 'refresh', 'run-query', 'runs', 'runtime', 'series', 'statistics',
   ].map(name => 'src/' + name + '.mjs');
   const sdkNames = [...new Set([
     'index.mjs', 'bin/akidb-a.mjs', 'package.json', 'package-lock.json', ...required, ...src,
+    'src/analysis-contracts.d.mts',
     ...['index', 'catalog', 'evidence', 'refresh', 'runtime', 'statistics'].map(name => name + '.d.mts'),
     ...readdirSync(root).filter(name => name.endsWith('.d.mts')),
   ])].sort();

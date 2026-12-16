@@ -119,6 +119,11 @@ jobs:
           node -e "require('node:assert/strict').equal(require('./dist/smoke.json').before.sdk_sha256, require('./dist/package-receipt.json').sdk_sha256)"
       - run: npm run example
       - run: npm run bench
+      - name: Verify matched DuckDB baselines and the agentic comparison report
+        shell: bash
+        run: |
+          node bench/acceleration.mjs --baseline > dist/agentic-baselines.json
+          node bench/agentic.mjs --native dist/agentic-baselines.json > dist/agentic-comparison.json
       - run: npm run bench:dashboard -- --smoke
       - run: npm run check:scale -- --full
       - name: Include the package checks with the standalone client

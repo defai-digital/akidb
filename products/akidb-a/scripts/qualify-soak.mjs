@@ -18,7 +18,7 @@ const SDK = [
   'index.mjs', 'bin/akidb-a.mjs', 'package.json', 'package-lock.json',
   ...readdirSync(root).filter(k => k.endsWith('.d.mts')),
   ...readdirSync(new URL('src/', root), { recursive: true })
-    .filter(k => k.endsWith('.mjs')).map(k => 'src/' + k.replaceAll('\\', '/')),
+    .filter(k => k.endsWith('.mjs') || k.endsWith('.d.mts')).map(k => 'src/' + k.replaceAll('\\', '/')),
 ].sort();
 const files = Object.fromEntries(
   [...SDK, 'bench/soak.mjs', 'test/support/duckdb.mjs', 'test/support/runs.mjs']

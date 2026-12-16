@@ -241,6 +241,9 @@ The short benchmark checks result parity. The [full baseline](https://github.com
 compares three individual queries with one combined count at three scales,
 both directly and through the AX BI chart owner.
 
+The [agentic analytics M0 guide](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m0.md)
+records the pinned v2.5.0 baseline and the matched DuckDB rollup comparison.
+
 ## AX BI compatibility
 
 Use a built AX BI checkout with `ax-services` dependencies installed. From
