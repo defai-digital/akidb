@@ -37,10 +37,10 @@ file. The earlier counts above describe their original revision.
 ## Published 1.0.0 downloads
 
 AkiDB-S 1.0.0 runs in one application process with multiple connections
-on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-source.tar.gz)
-for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-windows-x64.zip)
+on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-source.tar.gz)
+for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-windows-x64.zip)
 to check a machine without building Rust. The ZIP contains an unsigned
-MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-windows-x64.zip.sha256) before extraction.
+MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-windows-x64.zip.sha256) before extraction.
 
 For the ZIP, put stock `sqlite3.exe` on `PATH` and run the following
 commands from the extracted directory in PowerShell.

@@ -29,7 +29,7 @@ planned unified experience, including task recovery and audit.
 
 Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results.
-[AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)
+[AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)
 includes AkiDB-S 1.0.0 source and three native diagnostics packages.
 
 | Task | Guide |
@@ -60,9 +60,9 @@ includes AkiDB-S 1.0.0 source and three native diagnostics packages.
 
 ## AkiDB-A analytics
 
-AkiDB v2.4.0 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
+AkiDB v2.4.1 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
 and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
-**AkiDB-A 1.0.0-rc.3** retains the count compiler shipped in v2.3.0.
+**AkiDB-A 1.0.0-rc.4** retains the count compiler shipped in v2.3.0.
 
 | Topic | Guide |
 | --- | --- |

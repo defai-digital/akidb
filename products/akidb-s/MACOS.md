@@ -193,7 +193,7 @@ commits across 144 forced exits and checked 108 incomplete journal copies.
 The source manifest matched the [local 1.0.0 runs](#local-apfs-runs-for-100).
 These counts are separate from the package and local results.
 
-The [1.0.0 Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-macos-arm64.zip)
+The [1.0.0 Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-macos-arm64.zip)
 ships a separate build of the default dual-engine utility. Its
 `qualification.json` ties the executable hash and Git revision to the
 probe results, four recovery phases and concurrent workloads. It uses

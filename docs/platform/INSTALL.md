@@ -2,7 +2,7 @@
 
 The release workflow builds, tests, and attests the AkiDB-R archives for
 macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See [platform support](SUPPORT.md)
-for deployment options. The v2.4.0 archives also contain the
+for deployment options. The v2.4.1 archives also contain the
 [AkiDB-A package](../../products/akidb-a/README.md) and
 [AkiDB-S 1.0.0 Rust source](../../products/akidb-s/README.md) under `products/`.
 Choose just the component you need. The installer sets up the AkiDB-R
@@ -23,8 +23,8 @@ test before publication. If you built that tag from source, keep the
 database and its journals together and follow the
 [recovery guidance](../../products/akidb-s/README.md#interrupted-checkpoints).
 
-For embedded SQL alone, download the [standalone source package](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-s-1.0.0-source.tar.gz).
-Verify the checksum, extract it and follow the [1.0.0 Cargo examples](https://github.com/defai-digital/akidb/blob/v2.4.0/products/akidb-s/README.md#install-and-run)
+For embedded SQL alone, download the [standalone source package](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-source.tar.gz).
+Verify the checksum, extract it and follow the [1.0.0 Cargo examples](https://github.com/defai-digital/akidb/blob/v2.4.1/products/akidb-s/README.md#install-and-run)
 from `akidb-s-1.0.0/`. The [Windows build guide](../../products/akidb-s/WINDOWS.md)
 covers MSVC prerequisites and both feature sets.
 
@@ -36,7 +36,7 @@ To test without a Rust toolchain, choose a [diagnostic ZIP](../../products/akidb
 Each ZIP includes the native utility, a JSON report, checksums and `RUN.md`.
 The install script below installs the AkiDB-R CLI on macOS or Linux.
 
-Download the matching `.sha256` file from [v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0).
+Download the matching `.sha256` file from [v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1).
 In a fresh download directory, run `shasum -a 256 -c *.sha256` on macOS
 or `sha256sum -c *.sha256` on Linux. In Windows PowerShell, check the ZIP
 before extraction.
@@ -55,12 +55,12 @@ Expand-Archive -LiteralPath $file -DestinationPath akidb-s-diagnostics
 Use Node.js 24 or later. For a working example, [download and verify
 the chart starter](../development/akidb-a-charts.md#download-a-tested-starter).
 To add the SDK to an existing application, download the
-[1.0.0-rc.3 tarball](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3.tgz)
-and [matching checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.0/akidb-a-1.0.0-rc.3.tgz.sha256).
+[1.0.0-rc.4 tarball](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4.tgz)
+and [matching checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-a-1.0.0-rc.4.tgz.sha256).
 After verifying the file, run the following command in your application.
 
 ```sh
-npm install --ignore-scripts /path/to/akidb-a-1.0.0-rc.3.tgz
+npm install --ignore-scripts /path/to/akidb-a-1.0.0-rc.4.tgz
 ```
 
 Applications with their own read executor can install the SDK alone.
@@ -85,7 +85,7 @@ re-pointing the link.
 
 | Variable | Meaning |
 | --- | --- |
-| `AKIDB_VERSION` | Release tag, for example `v2.4.0` (default: latest) |
+| `AKIDB_VERSION` | Release tag, for example `v2.4.1` (default: latest) |
 | `AKIDB_INSTALL_DIR` | Install prefix (default: `~/.akidb`) |
 | `AKIDB_REPO` | GitHub `owner/name` (default: `defai-digital/akidb`) |
 | `AKIDB_API_URL` | Release API base, for mirrors and tests |
@@ -101,7 +101,7 @@ server, MCP server, and CLI are subcommands of it.
 with both archive URLs and their published SHA-256 values:
 
 ```bash
-scripts/render-homebrew-formula.sh v2.4.0 > Formula/akidb.rb
+scripts/render-homebrew-formula.sh v2.4.1 > Formula/akidb.rb
 ```
 
 Run it after the release workflow finishes, then commit the result to the

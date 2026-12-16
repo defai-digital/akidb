@@ -7,7 +7,7 @@ process can write. Use a single session per worker and trusted SQL. The
 is the upgrade baseline. The SQL package and the parent repository have
 separate versions.
 
-[AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)
+[AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)
 packages the 1.0.0 Rust API and [native diagnostics](README.md#platform-coverage).
 Verify the distribution on each deployment target. The measurements below
 identify the specific builds and platforms tested.

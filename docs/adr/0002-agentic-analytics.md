@@ -5,7 +5,7 @@ boundary. Develop metric semantics, source adapters, statistical methods
 and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
 defines the milestones. AkiDB v2.3.0 shipped `compileCountRollup`
 as the only packaged analytics entry point.
-The [release candidate in v2.4.0](../quality/akidb-a-rc.md) retains the compiler
+The [release candidate in v2.4.1](../quality/akidb-a-rc.md) retains the compiler
 and supplies two typed query routes, bounded statistics and optional local
 acceleration.
 

@@ -1,6 +1,6 @@
-# AkiDB-A 1.0.0-rc.3 qualification
+# AkiDB-A 1.0.0-rc.4 qualification
 
-**Release candidate in [AkiDB v2.4.0](https://github.com/defai-digital/akidb/releases/tag/v2.4.0)** · 16 December 2026
+**Release candidate in [AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)** · 16 December 2026
 
 The [SDK and CLI](../../products/akidb-a/README.md) support embedded,
 host-authorized analytics. The standalone distribution includes a Node.js
@@ -14,7 +14,27 @@ It verifies the packaged CLI against a new DuckDB snapshot. The SDK and
 the separate example planner accept different inputs. A successful example
 does not establish coverage of an application's saved charts.
 
-## Changes in rc.3
+## Changes in rc.4
+
+The [v2.4.0 build](https://github.com/defai-digital/akidb/actions/runs/49790084110)
+was cancelled before publication. Tests of its rc.3 SDK found that two
+equal JavaScript strings could produce different keys in the optional
+runtime cache. A change of data revision could then leave an older entry
+available if the host later approved that earlier revision again.
+
+The [runtime](../../products/akidb-a/src/runtime.mjs) now hashes a
+deterministic representation of typed values. The cache remains local to
+one runtime. No stored chart or database migration is needed. The
+[regressions](../../products/akidb-a/test/runtime.test.mjs) cover equal
+principal and workspace identifiers, changing versions, delayed
+authorizations and typed parameters.
+
+On Apple Silicon with Node.js 24.0.0, 24.24.0 and 26.15.0, the same
+principal supplied as a literal and as an equal substring hit the same
+entry. After the version changed, a new grant for the original version
+required a fresh read. The cache retained just one version throughout.
+
+## Changes introduced in rc.3
 
 - [Full rebuilds](../development/akidb-a-refresh.md) compare the previous
   authorized revision history with the incoming snapshot. Missing
@@ -99,10 +119,10 @@ installed. The SDK source and driver hashes identify the candidate for the
 
 ### Installed package and chart scope
 
-On Apple Silicon, 133 tests passed with Node.js 24.0.0. The full Node.js
-24.24.0 run with AX BI passed 151 tests, including the direct checks.
-Windows 11 Pro x64 passed the same 133 direct tests on Node.js 26.5.1.
-Its 60-second smoke test verified 2,204 requests. An online starter install
+On Apple Silicon, 134 direct tests passed with Node.js 24.0.0. Node.js
+24.24.0 and 26.15.0 each passed 152 tests with AX BI, including the
+direct checks. Windows 11 Pro x64 passed 134 direct tests on Node.js
+26.5.1. Its 60-second smoke test verified 2,196 requests. An online starter install
 and an offline reinstall returned identical results. Installation checks
 cover the SDK without a native peer, the CLI with the pinned DuckDB peer and
 a standalone starter with its own lockfile. This candidate has 25 installed
@@ -111,8 +131,8 @@ inputs, independent of the tarball compression.
 
 | SHA-256 input | Digest |
 | --- | --- |
-| Installed file manifest (`content_sha256`) | `cfae07c74be6581561f13a33b9a224a4b4d20ba27d0c33bd09b69763171f90ab` |
-| SDK files and source lock (`sdk_sha256`) | `c4328057af4f7d65cd6a4ff1c11416235dcb72bb52dd0227024f427a3b53429d` |
+| Installed file manifest (`content_sha256`) | `31cd37d024463bc7c25e630408c0d9b79be884d9a7fc13ed32eb62dc4e35a14e` |
+| SDK files and source lock (`sdk_sha256`) | `9fb6142372967b4dd1ec0e18520077650028d081dfc4bf703b6d36f8836e7c13` |
 
 The [packaging check](../../products/akidb-a/scripts/verify-package.mjs)
 runs the starter in isolation before a parent project installs DuckDB.
