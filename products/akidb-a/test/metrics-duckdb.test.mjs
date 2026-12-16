@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { analyze, buildRollup, createAnalyticsRuntime, registerDataset } from 'akidb-a';
+import { analyze, buildRollup, createAnalyticsRuntime, profileDataset, registerDataset } from 'akidb-a';
 import { common, definition, policy, seed, tables } from './support/catalog.mjs';
 import { loadEngine, withDirect, withFixture, withOwner, withWriter } from './support/duckdb.mjs';
 import { metricDefinition, metricModel as model } from './support/metrics.mjs';
@@ -135,6 +135,60 @@ test('rollup answers equal fact answers over generated plans, filters, periods a
       }
     });
   });
+});
+
+// DuckDB accepts a query whose alias hides a column and returns other numbers.
+test('a fact column may have any name that the generated SQL uses', async t => {
+  const required = type => ({ type, nullable: false });
+  const metric = (aggregation, rest) => ({ version: 1, aggregation, unit: 'USD', ...rest });
+  async function answers(column) {
+    const dataset = registerDataset({
+      dataset: 'facts_under_test', version: 1, grain: ['workspace_id', 'id'], time_field: 'at',
+      columns: { workspace_id: required('VARCHAR'), id: required('BIGINT'), at: required('DATE'), part: required('INTEGER'),
+        [column]: required('INTEGER') },
+      dimensions: { part: { version: 1, column: 'part' }, on: { version: 1, column: 'at', bucket: 'day' },
+        amount: { version: 1, column } },
+      metrics: {
+        total: metric('sum', { column }), mean: metric('avg', { column }), kinds: metric('count_distinct', { column }),
+        share: metric('ratio', { numerator: { aggregation: 'sum', column, filter: { column, op: 'gt', value: '100' } },
+          denominator: { aggregation: 'sum', column } }),
+        to_date: metric('cumulative', { base: { metric: 'total', version: 1 }, window: { to_date: 'month' } }),
+        before: metric('prior_period', { base: { metric: 'total', version: 1 }, offset: { unit: 'bucket', count: 1 } }),
+      },
+      rollups: { stored: { version: 1, dimensions: ['part', 'on'], metrics: ['total', 'mean', 'share'] } },
+    });
+    const sql = [];
+    const results = [];
+    await withFixture(engine, `CREATE TABLE facts_under_test AS SELECT 'cedar' AS workspace_id, i::BIGINT AS id,
+      DATE '2025-11-01' + (i % 5)::INTEGER AS at, (i % 2)::INTEGER AS part, (100 + i)::INTEGER AS "${column}"
+      FROM range(40) r(i)`, file => withWriter(engine, file, async writer => {
+      const record = execute => (text, ...rest) => { sql.push(text); return execute(text, ...rest); };
+      const grant = { ...policy, dataset, metrics: Object.keys(dataset.metrics), dimensions: Object.keys(dataset.dimensions),
+        profiles: ['amount'], constraints: [{ column, op: 'lt', value: '138' }], reuse, read: record(writer.execute) };
+      const owner = overrides => ({ authorize: () => ({ ...grant, ...overrides }) });
+      const receipt = await buildRollup(dataset, { rollup: 'stored', budget: { max_rows: 100, timeout_ms: 5000 } },
+        owner({ transaction: (work, signal) => writer.transaction(execute => work(record(execute)), signal) }));
+      const request = { ...unbounded, dataset: 'facts_under_test', version: 1, period: november };
+      for (const rollups of [undefined, [receipt]]) {
+        for (const plan of [{ metrics: ['total', 'mean', 'share'], group_by: ['part'], grouping: 'rollup' },
+          { metrics: ['total', 'to_date', 'before'], group_by: ['on', 'part'] },
+          { metrics: ['kinds', 'total'], group_by: ['part'], filters: [{ dimension: 'amount', op: 'gt', value: '101' }] }]) {
+          results.push((await analyze(dataset, { ...request, ...plan }, owner({ rollups }))).rows);
+        }
+      }
+      assert.deepEqual(results.slice(3), results.slice(0, 3), column);
+      const { field, ...profile } = await profileDataset(dataset, { ...request, field: 'amount' }, owner());
+      results.push(profile.rows ?? profile.values);
+    }));
+    assert.ok(results.every(Array.isArray));
+    return { sql, results };
+  }
+  const plain = await answers('zz_amount');
+  const names = new Set(plain.sql.join('\n').replaceAll(/'[^']*'/g, '').match(/\b[a-z][a-z0-9_]*\b/g));
+  for (const taken of ['workspace_id', 'grouping_id', 'id', 'at', 'part', 'zz_amount']) names.delete(taken);
+  for (const name of names) assert.deepEqual((await answers(name)).results, plain.results, name);
+  t.diagnostic(`${names.size} names`);
+  assert.ok(names.size > 40 && ['facts', 'population', 'bucket', 'p0', 'v0', 'k0'].every(name => names.has(name)));
 });
 
 test('a rollup serves only its own snapshot, row policy, caller and model', async () => {

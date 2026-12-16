@@ -118,6 +118,20 @@ test('dbt features with another meaning are refused, one metric at a time', () =
     ['revenue_change', m => { m.filter = where(`${status} = 'a'`); }, 'FILTER'],
     ['revenue_change', m => { m.type_params.expr = 'revenue - unknown'; }, 'EXPRESSION'],
     ['revenue_mtd', m => { m.type_params.cumulative_type_params.window = { count: 7, granularity: 'day' }; }, 'WINDOW'],
+    ['revenue_mtd', m => { m.type_params.fill_nulls_with = 0; }, 'NULL_FILL'],
+    ['revenue_mtd', m => { m.type_params.cumulative_type_params.metric = { name: 'revenue', offset_window: { count: 1 } }; },
+      'ATTRIBUTE'],
+    ['revenue_mtd', (m, d) => {
+      // Neither metric names a measure, so nothing says what to accumulate.
+      const { type_params } = d.metrics.find(x => x.name === 'revenue');
+      type_params.metric_aggregation_params = { semantic_model: 'orders', agg: 'sum', agg_time_dimension: 'ordered_at' };
+      type_params.expr = 'amount';
+      type_params.measure = m.type_params.measure = null;
+    }, 'DEPENDENCY'],
+    ['paid_share', m => { m.type_params.fill_nulls_with = 0; }, 'NULL_FILL'],
+    ['paid_share', m => { m.type_params.join_to_timespine = true; }, 'NULL_FILL'],
+    ['paid_share', m => { m.type_params.future_option = 'x'; }, 'ATTRIBUTE'],
+    ['revenue_change', m => { m.type_params.join_to_timespine = true; }, 'NULL_FILL'],
     ['net', (m, d, c) => { c.metrics.net.unit = 'EUR'; }, 'REGISTRATION'],
     ['net', (m, d) => { d.metrics.find(x => x.name === 'revenue').type = 'conversion'; }, 'DEPENDENCY'],
   ]) {
@@ -132,6 +146,14 @@ test('dbt features with another meaning are refused, one metric at a time', () =
   }
   const last = changed('revenue_mtd', m => { m.type_params.cumulative_type_params.period_agg = 'last'; });
   assert.equal('notes' in last, false);
+  for (const [granularity, expected] of [['hour', ['converted', undefined, ['DAY_BUCKETS']]],
+    ['fiscal_week', ['unsupported', 'ATTRIBUTE', undefined]]]) {
+    const document = structuredClone(manifest);
+    document.semantic_models[0].dimensions[0].type_params.time_granularity = granularity;
+    const { report } = importSemanticModel(document, context);
+    const { status, reason, notes } = report.find(entry => entry.name === 'ordered_at');
+    assert.deepEqual([status, reason, notes], expected);
+  }
 });
 
 test('Ossie expressions convert only recognized aggregates of one column', () => {

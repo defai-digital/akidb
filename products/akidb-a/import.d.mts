@@ -28,7 +28,7 @@ export interface ImportEntry {
   /** JSON pointer to the missing item in the context. */
   readonly context?: string;
   /** Converted with a known difference from the source tool, or with text left out. */
-  readonly notes?: readonly ('DESCRIPTION_OMITTED' | 'LEAP_DAY' | 'PERIOD_END' | 'SYNONYMS_OMITTED')[];
+  readonly notes?: readonly ('DAY_BUCKETS' | 'DESCRIPTION_OMITTED' | 'LEAP_DAY' | 'PERIOD_END' | 'SYNONYMS_OMITTED')[];
 }
 export interface ImportResult {
   readonly format: 'ossie' | 'dbt';

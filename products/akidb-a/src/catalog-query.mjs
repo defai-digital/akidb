@@ -247,14 +247,15 @@ export function cellQuery(model, access, keys, leaves) {
   const bindings = [];
   const { ctes, joins } = sources(model, access, bindings, new Set(['facts', ...access.relationships
     .map(key => 'relationship ' + key)]));
-  const names = keys.map((_, i) => 'k' + i);
+  // A leading underscore cannot start a declared column, so a key never hides one.
+  const names = keys.map((_, i) => '__k' + i);
   ctes.push(`population AS (
   SELECT ${[...keys.map((key, i) => dimension(model.dimensions[key], access) + ' AS ' + names[i]), 'f.*'].join(', ')}
   FROM facts f ${joins.join('\n  ')}
 )`);
   const cells = leaves.map((leaf, i) => aggregateFacts(model, leaf, bindings) + ' AS v' + i);
   const sql = `WITH ${ctes.join(',\n')}
-SELECT ${[...names, ...cells].join(', ')} FROM population GROUP BY ${names.join(', ')}`;
+SELECT ${[...names.map((name, i) => name + ' AS k' + i), ...cells].join(', ')} FROM population GROUP BY ${names.join(', ')}`;
   return { sql, bindings };
 }
 

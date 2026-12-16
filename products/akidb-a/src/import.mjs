@@ -23,6 +23,7 @@ const pointer = path => path.map(key => '/' + String(key).replaceAll('~', '~0').
 
 const own = (object, key) => Object.hasOwn(object, key) ? object[key] : undefined;
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const subdaily = ['nanosecond', 'microsecond', 'millisecond', 'second', 'minute', 'hour'];
 const empty = value => value === undefined || value === null || value === false || value === '' ||
   (typeof value === 'object' && !Object.keys(value).length);
 
@@ -185,8 +186,7 @@ function importer(context) {
     const definition = { version, column: column(source, key), ...(relationship && { relationship }), ...result };
     const exposed = prefix ? prefix + '__' + name : name;
     if (!granularity) return add(target, 'dimensions', exposed, definition);
-    const finest = Math.max(0, buckets.indexOf(granularity));
-    for (const bucket of buckets.slice(finest)) add(target, 'dimensions', exposed + '__' + bucket, { ...definition, bucket });
+    for (const bucket of buckets.slice(buckets.indexOf(granularity))) add(target, 'dimensions', exposed + '__' + bucket, { ...definition, bucket });
   }
 
   return {
@@ -216,7 +216,7 @@ function importer(context) {
             ...joined.filter(join => join.to === dimension.source).map(join => [join.from, join.prefix, join.name])];
           if (!uses.length) reject('UNUSED');
           for (const use of uses) attach(...use, ...Array(3 - use.length), dimension);
-          return noted(annotated(dimension).notes);
+          return noted([...dimension.notes ?? [], ...annotated(dimension).notes]);
         });
       }
       return {
@@ -349,10 +349,13 @@ function importDbt(document, context, version) {
       const column = bare(dimension.expr ?? key);
       const time = dimension.type === 'time';
       info.columns.set(key, { column, time });
-      const granularity = time ? dimension.type_params?.time_granularity ?? 'day' : undefined;
+      const declared = time ? dimension.type_params?.time_granularity ?? 'day' : undefined;
+      const finer = subdaily.includes(declared);
+      const granularity = finer ? 'day' : declared;
       dimensions.push({ entry: work.entryOf('dimension', key, ['semantic_models', m, 'dimensions', d]), source: name,
         name: key, column, granularity, description: dimension.description,
-        reason: !column ? 'EXPRESSION' : dimension.type_params?.validity_params ? 'ATTRIBUTE' : undefined });
+        notes: finer ? ['DAY_BUCKETS'] : [], reason: !column ? 'EXPRESSION'
+          : dimension.type_params?.validity_params || time && !buckets.includes(granularity) ? 'ATTRIBUTE' : undefined });
     }
     for (const [e, entity] of entities.entries()) {
       if (entity.type !== 'foreign') continue;
@@ -392,6 +395,7 @@ function importDbt(document, context, version) {
     let source;
     const input = params.measure;
     if (record(input)) {
+      known(input, ['filter', 'alias', 'fill_nulls_with', 'join_to_timespine']);
       source = measures.get(input.name);
       if (!source) reject('DEPENDENCY');
       source.used = true;
@@ -402,7 +406,7 @@ function importDbt(document, context, version) {
         measure: { ...direct, semantic_model: undefined, name: metric.name, expr: params.expr } };
     }
     for (const holder of [params, input ?? {}]) {
-      if (holder.join_to_timespine || !empty(holder.fill_nulls_with) || holder.fill_nulls_with === 0) reject('NULL_FILL');
+      if (holder.join_to_timespine || !empty(holder.fill_nulls_with)) reject('NULL_FILL');
     }
     const { model, measure } = source;
     if (!empty(measure.non_additive_dimension)) reject('AGGREGATION');
@@ -478,9 +482,15 @@ function importDbt(document, context, version) {
     return { source: [...sources][0], notes: [...new Set(notes)], definition: { aggregation: 'derived',
       expression: convertTree(tree, name => refs.get(name)?.ref ?? reject('EXPRESSION')) } };
   }
+  // A setting for empty buckets changes the numbers, whichever metric has it.
+  function plain(params, keys) {
+    if (params.join_to_timespine || !empty(params.fill_nulls_with)) reject('NULL_FILL');
+    known(params, [...keys, 'input_measures', 'is_private']);
+  }
   const additive = ({ definition }) => ['count', 'sum'].includes(definition.aggregation);
 
   function ratio(metric) {
+    plain(metric.type_params, ['numerator', 'denominator']);
     const inputs = [metric.type_params.numerator, metric.type_params.denominator];
     check(inputs.every(record), invalid);
     const direct = inputs.every(input => metrics.get(input.name)?.metric.type === 'simple' && empty(input.offset_window));
@@ -498,14 +508,15 @@ function importDbt(document, context, version) {
   }
 
   function cumulative({ type_params: params, filter }) {
-    known(params, ['measure', 'input_measures', 'cumulative_type_params', 'grain_to_date']);
+    plain(params, ['measure', 'cumulative_type_params', 'grain_to_date']);
+    known(params.cumulative_type_params?.metric ?? {}, ['alias', 'filter']);
     const { metric, grain_to_date = params.grain_to_date, period_agg = 'first', ...rest } = params.cumulative_type_params ?? {};
     const unit = grain_to_date ?? params.grain_to_date;
     if (!empty(rest) && Object.values(rest).some(value => !empty(value))) reject('WINDOW');
     if (!['month', 'quarter', 'year'].includes(unit)) reject('WINDOW');
     if (!empty(filter)) reject('FILTER');
     // The base must exist as a metric, because a cumulative metric refers to one.
-    const name = metric?.name ?? [...metrics].find(([, item]) => item.metric.type === 'simple' &&
+    const name = metric?.name ?? (record(params.measure) ? [...metrics] : []).find(([, item]) => item.metric.type === 'simple' &&
       empty(item.metric.filter) && JSON.stringify(item.metric.type_params.measure) === JSON.stringify(params.measure))?.[0];
     if (!name || !empty(metric?.filter)) reject('DEPENDENCY');
     const { source, ref } = reference({ name }, []);
@@ -523,6 +534,7 @@ function importDbt(document, context, version) {
     if (type === 'cumulative') return cumulative(metric);
     if (type !== 'derived') reject('METRIC_TYPE');
     if (!empty(metric.filter)) reject('FILTER');
+    plain(params, ['metrics', 'expr']);
     return derived(list(params.metrics), text(params.expr));
   }
   for (const name of metrics.keys()) {
