@@ -6,6 +6,8 @@ on:
     paths:
       - 'sdks/**'
       - 'crates/**'
+      - 'products/akidb-s/Cargo.toml'
+      - 'products/akidb-s/src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'config/**'
@@ -14,6 +16,8 @@ on:
     paths:
       - 'sdks/**'
       - 'crates/**'
+      - 'products/akidb-s/Cargo.toml'
+      - 'products/akidb-s/src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'config/**'

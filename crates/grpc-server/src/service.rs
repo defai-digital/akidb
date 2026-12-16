@@ -493,22 +493,21 @@ where
             format!("failed to load persisted vectors for SQL metadata rebuild: {e}")
         })?;
 
-        let mut count = 0usize;
-        for stored in stored_vectors {
-            let vector_id = VectorId::new(&stored.external_id);
-            if self
-                .index_sql_metadata_with_backend(
-                    sql_index.as_ref(),
-                    &vector_id,
+        let mut count = 0;
+        let batch_size = sql_index.preferred_upsert_batch_size().max(1);
+        let mut records = Vec::with_capacity(batch_size.min(stored_vectors.len()));
+        for chunk in stored_vectors.chunks(batch_size) {
+            records.extend(chunk.iter().map(|stored| {
+                self.sql_metadata_record(
+                    &VectorId::new(&stored.external_id),
                     stored.internal_id,
                     &stored.metadata,
                     stored.created_at,
                     stored.updated_at,
                 )
-                .is_ok()
-            {
-                count += 1;
-            }
+            }));
+            count += self.flush_sql_metadata_batch(&records);
+            records.clear();
         }
         if count > 0 {
             info!(
@@ -2306,15 +2305,15 @@ where
     }
 
     fn load_metadata_value(&self, id: &VectorId) -> Option<serde_json::Value> {
-        match self.id_mapping.get_active_metadata(id) {
-            Ok(Some(metadata)) => {
-                if metadata.is_empty() {
-                    Some(serde_json::Value::Null)
-                } else {
-                    serde_json::from_slice(&metadata).ok()
-                }
-            }
-            _ => None,
+        let metadata = self.id_mapping.get_active_metadata(id).ok().flatten()?;
+        Self::decode_metadata(&metadata)
+    }
+
+    fn decode_metadata(metadata: &[u8]) -> Option<serde_json::Value> {
+        if metadata.is_empty() {
+            Some(serde_json::Value::Null)
+        } else {
+            serde_json::from_slice(metadata).ok()
         }
     }
 
@@ -2500,20 +2499,31 @@ where
         )
     }
 
-    fn flush_sql_metadata_batch(&self, records: &[SqlMetadataRecord]) {
+    fn flush_sql_metadata_batch(&self, records: &[SqlMetadataRecord]) -> usize {
         let Some(sql_index) = self.metadata_sql_index.as_deref() else {
-            return;
+            return 0;
         };
-        if let Err(error) = sql_index.upsert_records(records) {
-            warn!(rows = records.len(), %error, "failed to index SQL metadata batch");
-            // The canonical rows are already durable. Retain the prior
-            // per-row best-effort behavior if a batch transaction rolls back.
-            for record in records {
-                if let Err(error) = sql_index.upsert_record(record) {
+        if records.len() > 1 {
+            match sql_index.upsert_records(records) {
+                Ok(()) => return records.len(),
+                Err(error) => {
+                    warn!(rows = records.len(), %error, "failed to index SQL metadata batch");
+                }
+            }
+        }
+
+        // Canonical rows are already durable. Retry records individually
+        // after a rolled-back batch and count only successful projections.
+        let mut count = 0;
+        for record in records {
+            match sql_index.upsert_record(record) {
+                Ok(()) => count += 1,
+                Err(error) => {
                     warn!(vector_id = %record.vector_id, %error, "failed to index SQL metadata");
                 }
             }
         }
+        count
     }
 
     fn index_sql_metadata(&self, vector_id: &VectorId, internal_id: i64, metadata: &[u8]) {
@@ -2758,16 +2768,25 @@ where
         let results: Vec<SearchResult> = ids
             .into_iter()
             .filter_map(|id| {
-                let vector_id = VectorId::new(&id);
+                let metadata = self
+                    .id_mapping
+                    .get_active_metadata(&VectorId::new(&id))
+                    .ok()
+                    .flatten();
                 if let Some(filter) = scoped_filter {
-                    if !self.metadata_matches_filter(&vector_id, filter) {
+                    let value = Self::decode_metadata(metadata.as_deref()?)?;
+                    if !filter.matches(&value) {
                         return None;
                     }
                 }
+                // The response carries the same metadata that passed the
+                // authoritative check, even if the record changes afterward.
                 Some(SearchResult {
                     id,
                     score: 1.0,
-                    metadata: self.load_metadata_string(&vector_id),
+                    metadata: metadata
+                        .and_then(|data| String::from_utf8(data).ok())
+                        .unwrap_or_default(),
                 })
             })
             .take(req.top_k as usize)
@@ -4278,6 +4297,7 @@ mod tests {
     use akidb_faiss::MockIndex;
     use akidb_sql::SqliteMetadataIndex;
     use akidb_storage::RocksDbBackend;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use tempfile::TempDir;
     use tonic::Code;
 
@@ -4291,7 +4311,8 @@ mod tests {
 
     struct FailingBatchMirror {
         sqlite: SqliteMetadataIndex,
-        service: std::sync::Weak<AkiDbService<MockIndex, RocksDbBackend>>,
+        service: Option<std::sync::Weak<AkiDbService<MockIndex, RocksDbBackend>>>,
+        full_batches: AtomicUsize,
     }
 
     impl MetadataSqlIndex for FailingBatchMirror {
@@ -4309,22 +4330,27 @@ mod tests {
         }
 
         fn upsert_records(&self, records: &[SqlMetadataRecord]) -> akidb_sql::Result<()> {
-            // Run a competing same-ID mutation at the final write boundary.
-            let service = self.service.upgrade().unwrap();
-            let competing = std::thread::scope(|scope| {
-                scope
-                    .spawn(|| {
-                        service.insert_inner(Request::new(InsertRequest {
-                            collection: "test".into(),
-                            id: records[0].vector_id.clone(),
-                            vector: vec![1.0, 0.0],
-                            ..Default::default()
-                        }))
-                    })
-                    .join()
-                    .unwrap()
-            });
-            assert_eq!(competing.unwrap_err().code(), Code::Aborted);
+            if records.len() == self.preferred_upsert_batch_size() {
+                self.full_batches.fetch_add(1, Ordering::Relaxed);
+            }
+            if let Some(service) = &self.service {
+                // Run a competing same-ID mutation at the final write boundary.
+                let service = service.upgrade().unwrap();
+                let competing = std::thread::scope(|scope| {
+                    scope
+                        .spawn(|| {
+                            service.insert_inner(Request::new(InsertRequest {
+                                collection: "test".into(),
+                                id: records[0].vector_id.clone(),
+                                vector: vec![1.0, 0.0],
+                                ..Default::default()
+                            }))
+                        })
+                        .join()
+                        .unwrap()
+                });
+                assert_eq!(competing.unwrap_err().code(), Code::Aborted);
+            }
             let mut records = records.to_vec();
             for record in &mut records {
                 if record.vector_id == "reject-sql" {
@@ -4357,7 +4383,8 @@ mod tests {
         let service = Arc::new_cyclic(|service_ref| {
             service.with_metadata_sql_index(Arc::new(FailingBatchMirror {
                 sqlite: SqliteMetadataIndex::in_memory().unwrap(),
-                service: service_ref.clone(),
+                service: Some(service_ref.clone()),
+                full_batches: AtomicUsize::new(0),
             }))
         });
         let vectors = ["good", "bad-vector", "reject-sql", "tail"]
@@ -4395,6 +4422,50 @@ mod tests {
             .unwrap()
             .is_some());
         assert!(service.mutation_locks.is_empty());
+    }
+
+    #[test]
+    fn rebuild_sql_metadata_batches_and_counts_successful_fallback_rows() {
+        let (service, _dir) = test_service();
+        let sql = Arc::new(FailingBatchMirror {
+            sqlite: SqliteMetadataIndex::in_memory().unwrap(),
+            service: None,
+            full_batches: AtomicUsize::new(0),
+        });
+        let service = service.with_metadata_sql_index(sql.clone());
+        for (internal_id, id) in [
+            "alpha",
+            "beta",
+            "delta",
+            "epsilon",
+            "gamma",
+            "reject-sql",
+            "tail",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            service
+                .id_mapping
+                .upsert_with_vector(
+                    &VectorId::new(id),
+                    InternalId(internal_id as i64 + 1),
+                    &[1.0, 0.0],
+                    br#"{"status":"original"}"#,
+                )
+                .unwrap();
+        }
+
+        // The second full batch rolls back. The fallback must restore its two
+        // good rows, skip the rejected row, and still flush the trailing row.
+        assert_eq!(service.rebuild_sql_metadata_index().unwrap(), 6);
+        assert_eq!(sql.full_batches.load(Ordering::Relaxed), 2);
+        let mut mirrored = sql.query_ids(&MetadataQuery::new("test")).unwrap();
+        mirrored.sort_unstable();
+        assert_eq!(
+            mirrored,
+            ["alpha", "beta", "delta", "epsilon", "gamma", "tail"]
+        );
     }
 
     struct BadEmbedder;

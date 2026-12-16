@@ -12,11 +12,13 @@
 
 use std::sync::Arc;
 
+use akidb_common::{InternalId, VectorId};
 use akidb_faiss::{HnswConfig, HnswIndex};
 use akidb_graph::{
     Direction, EdgeKind, GraphEdge, GraphIndex, GraphNode, GraphNodeId, NativeGraphIndex,
     NeighborRequest, NodeKind,
 };
+use akidb_grpc::auth::auth_context;
 use akidb_grpc::proto::akidb_server::Akidb;
 use akidb_grpc::proto::{
     tag_filter::FilterType, tag_value::Value as TagVal, DeleteRequest, InsertBatchRequest,
@@ -24,7 +26,7 @@ use akidb_grpc::proto::{
     UpdateRequest, Vector,
 };
 use akidb_grpc::{AkiDbService, EmbeddingProvider};
-use akidb_sql::SqliteMetadataIndex;
+use akidb_sql::{MetadataSqlIndex, SqliteMetadataIndex};
 use akidb_storage::{IdMapping, RocksDbBackend};
 use tonic::{Code, Request};
 
@@ -1139,68 +1141,93 @@ async fn test_retrieval_mode_sql_pack_builds_context() {
 }
 
 #[tokio::test]
-async fn test_rebuild_sql_metadata_index_removes_deleted_vectors() {
-    let dir = tempfile::tempdir().unwrap().keep();
-    let storage = Arc::new(RocksDbBackend::open(&dir).unwrap());
+async fn test_reopened_sql_metadata_rebuilds_from_authoritative_vectors() {
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Arc::new(RocksDbBackend::open(dir.path().join("rocksdb")).unwrap());
     let id_mapping = Arc::new(IdMapping::new(storage, "test"));
     let index = Arc::new(HnswIndex::new(HnswConfig::new(DIMS)).unwrap());
-    let sql_index = Arc::new(SqliteMetadataIndex::in_memory().unwrap());
+    let sql_path = dir.path().join("metadata.sqlite");
+    let persist = |id: &str, internal_id: i64, metadata: &[u8]| {
+        id_mapping
+            .upsert_with_vector(
+                &VectorId::new(id),
+                InternalId(internal_id),
+                &[1.0, 0.0, 0.0],
+                metadata,
+            )
+            .unwrap();
+    };
+
+    // Write durable payloads directly so the fixture includes pre-ACL data
+    // with absent and JSON-null workspace IDs.
+    persist("legacy-missing", 1, br#"{"repo":"prior"}"#);
+    persist("legacy-null", 2, br#"{"workspace_id":null,"repo":"7"}"#);
+    persist(
+        "separate-workspace",
+        3,
+        br#"{"workspace_id":"other","repo":"7"}"#,
+    );
+    persist("wrong-type", 4, br#"{"repo":7}"#);
+    persist("deleted", 5, br#"{"repo":"7"}"#);
+    persist("changed", 6, br#"{"repo":"7"}"#);
+    {
+        let sql_index = Arc::new(SqliteMetadataIndex::open(&sql_path).unwrap());
+        let svc = AkiDbService::new(index.clone(), id_mapping.clone(), "test")
+            .with_metadata_sql_index(sql_index);
+        assert_eq!(svc.rebuild_sql_metadata_index().unwrap(), 6);
+    }
+
+    // A durable mutation can commit while the SQL projection is unavailable.
+    persist("legacy-missing", 1, br#"{"repo":"7"}"#);
+    persist("changed", 6, br#"{"repo":"prior"}"#);
+    id_mapping.mark_deleted(&VectorId::new("deleted")).unwrap();
+
+    let sql_index = Arc::new(SqliteMetadataIndex::open(&sql_path).unwrap());
     let svc = AkiDbService::new(index, id_mapping.clone(), "test")
         .with_metadata_sql_index(sql_index.clone());
-
-    insert(
-        &svc,
-        "stale-contract",
-        vec![1.0, 0.0, 0.0],
-        "",
-        br#"{"tenant_id":"defai","customer":"HGC","year":2025}"#,
-    )
-    .await;
-
-    id_mapping
-        .mark_deleted(&akidb_common::VectorId::new("stale-contract"))
-        .unwrap();
-
-    assert_eq!(svc.rebuild_sql_metadata_index().unwrap(), 0);
-
-    let resp = svc
-        .text_search(Request::new(TextSearchRequest {
+    let query_ids = async |workspace: &str| {
+        let mut request = Request::new(TextSearchRequest {
             collection: "test".into(),
-            text: "HGC contract amount".into(),
+            text: "registered repositories".into(),
             top_k: 10,
-            nprobe: None,
-            hybrid: false,
-            dense_weight: None,
-            lexical_weight: None,
-            pack: false,
-            pack_token_budget: None,
-            rerank: false,
-            diversity: false,
-            mmr_lambda: None,
-            filter: br#"{"tenant_id":"defai","customer":"HGC","year":2025}"#.to_vec(),
-            tag_filter: None,
+            tag_filter: Some(TagFilter {
+                filter_type: Some(FilterType::Condition(TagCondition {
+                    key: "repo".into(),
+                    value: Some(TagValue {
+                        value: Some(TagVal::Text("7".into())),
+                    }),
+                    op: TagOperator::TagOpEq as i32,
+                })),
+            }),
             retrieval_mode: "sql".into(),
+            ..Default::default()
+        });
+        let mut ctx = auth_context(&request);
+        ctx.workspace_id = workspace.into();
+        request.extensions_mut().insert(ctx);
 
-            score_threshold: None,
-            group_by: String::new(),
-            group_size: None,
-            graph_max_depth: None,
-            graph_per_seed_fanout: None,
-            graph_max_expanded_nodes: None,
-            include_diagnostics: false,
-        }))
-        .await
-        .expect("sql text_search after rebuild should succeed")
-        .into_inner();
+        let mut hits = svc
+            .text_search(request)
+            .await
+            .unwrap()
+            .into_inner()
+            .results
+            .into_iter()
+            .map(|result| result.id)
+            .collect::<Vec<_>>();
+        hits.sort_unstable();
+        hits
+    };
 
-    assert!(
-        resp.results.is_empty(),
-        "SQL rebuild should clear mirror rows for deleted durable vectors, got {:?}",
-        resp.results
-            .iter()
-            .map(|r| r.id.as_str())
-            .collect::<Vec<_>>()
+    assert_eq!(sql_index.stats().unwrap().records, 6);
+    assert_eq!(query_ids("default").await, ["legacy-null"]);
+    assert_eq!(svc.rebuild_sql_metadata_index().unwrap(), 5);
+    assert_eq!(sql_index.stats().unwrap().records, 5);
+    assert_eq!(
+        query_ids("default").await,
+        ["legacy-missing", "legacy-null"]
     );
+    assert_eq!(query_ids("other").await, ["separate-workspace"]);
 }
 
 #[tokio::test]

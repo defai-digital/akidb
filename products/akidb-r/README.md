@@ -142,12 +142,17 @@ candidate pool, whose size depends on `top_k`, grouping, and graph expansion.
 Parent context in a pack must also belong to the caller's workspace when
 workspace ACLs are enabled.
 
-The SQLite metadata adapter uses a composite index for string workspace
-equality and recent-first ordering. For the default workspace, it merges
+The SQLite metadata adapter opens local files through AkiDB-S's bundled
+SQLite WAL mode. Set `sql.sqlite_path` to a local filesystem path. The
+metadata mirror uses `synchronous=NORMAL` and is rebuilt from canonical
+RocksDB records in batches at startup.
+
+The adapter uses composite indexes for workspace and top-level `repo`
+equality with recent-first ordering. For the default workspace, it merges
 explicit default records with legacy records whose workspace is absent or
-JSON null before limiting candidates. An existing SQLite metadata database
-builds the index the first time it opens with this version. The size of the
-metadata mirror determines the one-time startup and disk cost.
+JSON null before limiting candidates. Existing databases build missing
+indexes on the first open. The size of the metadata mirror determines the
+one-time startup and disk cost.
 
 Structured SQL retrieval also applies required typed text equalities on
 simple top-level tag keys before the candidate limit. The full tag expression

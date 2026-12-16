@@ -1,5 +1,6 @@
 [workspace]
 resolver = "2"
+exclude = ["products/akidb-s"]
 members = [
     "crates/common",
     "crates/proto",

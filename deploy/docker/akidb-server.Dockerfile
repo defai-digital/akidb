@@ -25,6 +25,8 @@ RUN apt-get update && apt-get install -y \
 # Copy workspace files
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
+COPY products/akidb-s/Cargo.toml ./products/akidb-s/
+COPY products/akidb-s/src/ ./products/akidb-s/src/
 
 # NumKong 7.7 probes optional ARM extensions successfully with GCC 12, but its
 # combined dispatch translation unit is compiled at the ARMv8 baseline and then

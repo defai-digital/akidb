@@ -4,6 +4,7 @@
 //! AkiDB keeps vector/BM25/graph retrieval in the core path and uses this layer
 //! to answer exact structured filters over chunk metadata.
 
+use akidb_s::rusqlite;
 use rusqlite::{params, params_from_iter, types::Value as SqlValue, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -52,6 +53,7 @@ pub const POSTGRES_BACKEND: &str = "postgres";
 // Keep the indexed expression and the query expression identical. A bound
 // JSON path is safe for generic predicates but cannot use this SQLite index.
 const SQLITE_WORKSPACE_VALUE: &str = "json_extract(metadata_json, '$.workspace_id')";
+const SQLITE_REPO_VALUE: &str = "json_extract(metadata_json, '$.repo')";
 
 /// One chunk/vector metadata record mirrored into SQL.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -212,8 +214,11 @@ pub struct SqliteMetadataIndex {
 impl SqliteMetadataIndex {
     /// Open or create a SQLite metadata index at `path`.
     pub fn open<P: AsRef<Path>>(path: P) -> Result<Self> {
-        let conn = Connection::open(path)?;
-        Self::from_connection(conn)
+        let path = path.as_ref();
+        if path == Path::new(":memory:") {
+            return Self::in_memory();
+        }
+        Self::from_connection(akidb_s::open(path)?)
     }
 
     /// Create an in-memory SQLite metadata index.
@@ -222,7 +227,8 @@ impl SqliteMetadataIndex {
     }
 
     fn from_connection(conn: Connection) -> Result<Self> {
-        conn.pragma_update(None, "journal_mode", "WAL")?;
+        // RocksDB owns durability; this SQLite projection is rebuilt on
+        // startup. Preserve its NORMAL policy after the shared WAL opener.
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.execute_batch(&format!(
             "
@@ -251,6 +257,11 @@ impl SqliteMetadataIndex {
                 ON akidb_chunks(collection, file);
             CREATE INDEX IF NOT EXISTS idx_akidb_chunks_workspace_updated
                 ON akidb_chunks(collection, {SQLITE_WORKSPACE_VALUE}, updated_at_ms DESC, vector_id ASC);
+            CREATE INDEX IF NOT EXISTS idx_akidb_chunks_repo_workspace_updated
+                ON akidb_chunks(
+                    collection, {SQLITE_REPO_VALUE}, {SQLITE_WORKSPACE_VALUE},
+                    updated_at_ms DESC, vector_id ASC
+                ) WHERE {SQLITE_REPO_VALUE} IS NOT NULL;
             ",
         ))?;
         Ok(Self {
@@ -317,7 +328,9 @@ fn execute_sqlite_upsert(
 impl MetadataSqlIndex for SqliteMetadataIndex {
     fn upsert_record(&self, record: &SqlMetadataRecord) -> Result<()> {
         execute_sqlite_upsert(record, |params| {
-            Ok(self.conn()?.execute(SQLITE_METADATA_UPSERT, params)?)
+            let conn = self.conn()?;
+            let mut statement = conn.prepare_cached(SQLITE_METADATA_UPSERT)?;
+            Ok(statement.execute(params)?)
         })
     }
 
@@ -334,7 +347,7 @@ impl MetadataSqlIndex for SqliteMetadataIndex {
         let mut connection = self.conn()?;
         let transaction = connection.transaction()?;
         {
-            let mut statement = transaction.prepare(SQLITE_METADATA_UPSERT)?;
+            let mut statement = transaction.prepare_cached(SQLITE_METADATA_UPSERT)?;
             for record in records {
                 execute_sqlite_upsert(record, |params| Ok(statement.execute(params)?))?;
             }
@@ -371,7 +384,7 @@ impl MetadataSqlIndex for SqliteMetadataIndex {
 
         let (sql, params) = sqlite_query_sql(query)?;
         let conn = self.conn()?;
-        let mut stmt = conn.prepare(&sql)?;
+        let mut stmt = conn.prepare_cached(&sql)?;
         let rows = stmt.query_map(params_from_iter(params), |row| row.get::<_, String>(0))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()
             .map_err(Into::into)
@@ -397,6 +410,12 @@ fn sqlite_query_sql(query: &MetadataQuery) -> Result<(String, Vec<SqlValue>)> {
 
     for predicate in &query.predicates {
         match predicate {
+            MetadataPredicate::Eq { field, value } if value.is_string() && field == "repo" => {
+                sql.push_str(" AND ");
+                sql.push_str(SQLITE_REPO_VALUE);
+                sql.push_str(" = ?");
+                params.push(sql_value(value)?);
+            }
             MetadataPredicate::Eq { field, value }
                 if field == "workspace_id" && value.is_string() =>
             {
@@ -426,6 +445,12 @@ fn sqlite_query_sql(query: &MetadataQuery) -> Result<(String, Vec<SqlValue>)> {
                 sql.push_str(SQLITE_WORKSPACE_VALUE);
                 sql.push_str(" = ? AND json_type(metadata_json, '$.workspace_id') = 'text'");
                 params.push(SqlValue::Text(workspace.clone()));
+            }
+            MetadataPredicate::TagTextEq { key, value } if key == "repo" => {
+                sql.push_str(" AND json_type(metadata_json, '$.repo') = 'text' AND ");
+                sql.push_str(SQLITE_REPO_VALUE);
+                sql.push_str(" = ?");
+                params.push(SqlValue::Text(value.clone()));
             }
             MetadataPredicate::TagTextEq { key, value } => {
                 let path = json_path(key)?;
@@ -755,6 +780,72 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn sqlite_opens_stock_file_with_shared_wal_policy() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("metadata.sqlite");
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .pragma_update(None, "journal_mode", "DELETE")
+            .unwrap();
+        let old_index = SqliteMetadataIndex::from_connection(connection).unwrap();
+        old_index
+            .upsert_record(&SqlMetadataRecord::new(
+                "docs",
+                "stock",
+                1,
+                json!({"repo":"legacy"}),
+                1,
+                1,
+            ))
+            .unwrap();
+        drop(old_index);
+
+        let index = SqliteMetadataIndex::open(&path).unwrap();
+        let conn = index.conn().unwrap();
+        assert_eq!(
+            conn.pragma_query_value(None, "journal_mode", |row| row.get::<_, String>(0))
+                .unwrap(),
+            "wal"
+        );
+        // The mirror retains R's NORMAL sync policy and picks up the
+        // shared opener's busy timeout and foreign-key policy.
+        for (pragma, expected) in [
+            ("synchronous", 1),
+            ("busy_timeout", 5_000),
+            ("foreign_keys", 1),
+        ] {
+            assert_eq!(
+                conn.pragma_query_value(None, pragma, |row| row.get::<_, i64>(0))
+                    .unwrap(),
+                expected,
+                "{pragma}"
+            );
+        }
+        drop(conn);
+        assert_eq!(
+            index
+                .query_ids(&MetadataQuery::new("docs").with_eq("repo", json!("legacy")))
+                .unwrap(),
+            ["stock"]
+        );
+    }
+
+    #[test]
+    fn sqlite_open_keeps_memory_alias_and_rejects_uri_for_local_files() {
+        let index = SqliteMetadataIndex::open(":memory:").unwrap();
+        assert_eq!(index.stats().unwrap().records, 0);
+
+        let directory = tempfile::tempdir().unwrap();
+        let target = directory.path().join("metadata.sqlite");
+        let uri = format!("file:{}", target.display());
+        assert!(matches!(
+            SqliteMetadataIndex::open(uri),
+            Err(SqlMetadataError::Sqlite(rusqlite::Error::InvalidPath(_)))
+        ));
+        assert!(!target.exists());
+    }
+
+    #[test]
     fn sqlite_metadata_batch_rolls_back_on_invalid_row() {
         let index = SqliteMetadataIndex::in_memory().unwrap();
         let first = SqlMetadataRecord::new("docs", "first", 1, json!({}), 0, 1);
@@ -898,6 +989,59 @@ mod tests {
             "{plan}"
         );
         assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+    }
+
+    #[test]
+    fn repo_index_keeps_json_semantics_and_merges_workspace_ranges_in_order() {
+        let index = SqliteMetadataIndex::in_memory().unwrap();
+        for (id, metadata, updated) in [
+            ("outside", json!({"workspace_id":"other", "repo":"[]"}), 100),
+            ("array", json!({"workspace_id":"default", "repo":[]}), 40),
+            ("b", json!({"repo":"[]"}), 30),
+            ("a", json!({"workspace_id":"default", "repo":"[]"}), 30),
+            ("older", json!({"workspace_id":null, "repo":"[]"}), 20),
+            ("empty", json!({"repo":""}), 10),
+            ("nested", json!({"nested":{"repo":"[]"}}), 60),
+        ] {
+            index
+                .upsert_record(&SqlMetadataRecord::new("docs", id, 1, metadata, 0, updated))
+                .unwrap();
+        }
+
+        let query = MetadataQuery::new("docs")
+            .with_workspace_scope("default")
+            .with_limit(2);
+        let legacy = query.clone().with_eq("repo", json!("[]"));
+        let typed = query.clone().with_text_tag("repo", "[]");
+        // SQLite's scalar extraction can compare a JSON array to its
+        // serialized text. Typed tags still match only JSON strings.
+        assert_eq!(index.query_ids(&legacy).unwrap(), ["array", "a"]);
+        assert_eq!(index.query_ids(&typed).unwrap(), ["a", "b"]);
+        assert_eq!(
+            index.query_ids(&query.with_text_tag("repo", "")).unwrap(),
+            ["empty"]
+        );
+
+        let connection = index.conn().unwrap();
+        for query in [legacy, typed] {
+            let (sql, bindings) = sqlite_query_sql(&query).unwrap();
+            let mut statement = connection
+                .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                .unwrap();
+            let plan = statement
+                .query_map(params_from_iter(bindings), |row| row.get::<_, String>(3))
+                .unwrap()
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .unwrap()
+                .join("\n");
+            assert_eq!(
+                plan.matches("idx_akidb_chunks_repo_workspace_updated")
+                    .count(),
+                2,
+                "{plan}"
+            );
+            assert!(!plan.contains("TEMP B-TREE"), "{plan}");
+        }
     }
 
     #[test]

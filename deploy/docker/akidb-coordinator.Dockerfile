@@ -23,6 +23,8 @@ RUN apt-get update && apt-get install -y \
 # Copy workspace files
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
+COPY products/akidb-s/Cargo.toml ./products/akidb-s/
+COPY products/akidb-s/src/ ./products/akidb-s/src/
 
 # Build release binary
 RUN cargo build --release --locked -p akidb-coordinator

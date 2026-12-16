@@ -5,14 +5,20 @@ on:
     branches: [main]
     paths:
       - 'crates/**'
+      - 'products/akidb-s/Cargo.toml'
+      - 'products/akidb-s/src/**'
       - 'deploy/docker/**'
+      - 'deploy/compose/ingestion/Dockerfile'
       - 'Cargo.toml'
       - 'Cargo.lock'
   pull_request:
     branches: [main]
     paths:
       - 'crates/**'
+      - 'products/akidb-s/Cargo.toml'
+      - 'products/akidb-s/src/**'
       - 'deploy/docker/**'
+      - 'deploy/compose/ingestion/Dockerfile'
       - 'Cargo.toml'
       - 'Cargo.lock'
   workflow_dispatch:
