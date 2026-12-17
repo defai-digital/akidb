@@ -200,6 +200,50 @@ test('seasonal phase follows the full baseline and a null breaks a directional r
   assert.deepEqual(detectAnomalies({ baseline, values: values.slice(0, 5), season_length: 2 }).changes, []);
 });
 
+test('seasonal deviations agree with sorting all distances for tied and skewed baselines', () => {
+  function median(xs) {
+    const sorted = xs.toSorted((a, b) => a - b);
+    const middle = Math.floor(xs.length / 2);
+    return xs.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  }
+  let seed = 0x12345678;
+  function sample() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed % 21 - 10;
+  }
+  for (let n = 5; n <= 40; n++) {
+    const ramp = Array.from({ length: n }, (_, i) => i - Math.floor(n / 2));
+    const tied = ramp.map(x => Math.floor(x / 2));
+    for (const baseline of [
+      ramp, ramp.toReversed(), tied, tied.toReversed(), Array(n).fill(7),
+      ramp.map((_, i) => i < 2 ? -100 : i), ramp.map((_, i) => i >= n - 2 ? 100 : i),
+      Array.from({ length: n }, sample),
+    ]) {
+      const center = median(baseline);
+      const mad = median(baseline.map(x => Math.abs(x - center)));
+      const result = detectAnomalies({ baseline: Object.freeze(baseline), values: [1] });
+      assert.deepEqual(result.phases, [{ phase: 0, n, median: center, mad }]);
+    }
+  }
+});
+
+test('point and shift thresholds remain independent across missing or unscorable phases', () => {
+  const baseline = [0, 1, 2, 3, 4];
+  const values = [6, 6, 6, 6, null, -2, -2, -2];
+  const score = 4 * 0.6744897501960817;
+  const points = detectAnomalies({ baseline, values, threshold: 2, shift_threshold: score });
+  assert.deepEqual(points.anomalies.map(a => a.index), [0, 1, 2, 3, 5, 6, 7]);
+  assert.deepEqual(points.changes, []);
+  const shifts = detectAnomalies({ baseline, values, threshold: score, shift_threshold: 2 });
+  assert.deepEqual(shifts.anomalies, []);
+  assert.deepEqual(shifts.changes, [
+    { start: 0, confirmed_at: 2, direction: 'up' }, { start: 5, confirmed_at: 7, direction: 'down' },
+  ]);
+  const sparse = detectAnomalies({ baseline: baseline.flatMap(x => [x, null]), values, season_length: 2 });
+  assert.deepEqual([sparse.baseline_missing, sparse.missing, sparse.n, sparse.assessed], [5, 1, 7, 3]);
+  assert.deepEqual(sparse.changes, []);
+});
+
 test('a half-unit seasonal median at a large offset does not create alerts or change points', () => {
   for (const sign of [-1, 1]) {
     const shift = x => sign * (2 ** 52 + x);

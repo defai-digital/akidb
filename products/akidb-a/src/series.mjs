@@ -243,16 +243,41 @@ export function comparePeriods(input) {
     lag, window, duplicates, repeated, missing, n: observations.length - missing, rows, warnings: [...warnings] };
 }
 
-function median(values) {
-  values.sort((a, b) => a - b);
-  const middle = Math.floor(values.length / 2);
-  if (values.length % 2) return { center: values[middle], remainder: 0 };
-  const pair = values[middle - 1] + values[middle];
+function midpoint(left, right) {
+  const pair = left + right;
   const center = pair / 2;
   check(center * 2 === pair, 'INVALID_RESULT');
   // Two exact readings can have a midpoint between adjacent doubles.
-  const remainder = sum([values[middle - 1], values[middle], -pair]) / 2;
+  const remainder = sum([left, right, -pair]) / 2;
   return { center, remainder };
+}
+
+function seasonalMedian(sample) {
+  sample.sort((a, b) => a - b);
+  const middle = Math.floor(sample.length / 2);
+  const odd = sample.length % 2;
+  const { center, remainder } = odd ? { center: sample[middle], remainder: 0 }
+    : midpoint(sample[middle - 1], sample[middle]);
+
+  // Each half is already ordered by distance when read from the center
+  // outwards. Merge only as far as the middle deviation, including the
+  // central zero once for an odd sample.
+  let left = middle - 1;
+  let right = middle;
+  let previous, current;
+  for (let i = 0; i <= middle; i++) {
+    const a = left >= 0 ? Math.abs(sample[left] - center - remainder) : Infinity;
+    const b = right < sample.length ? Math.abs(sample[right] - center - remainder) : Infinity;
+    previous = current;
+    if (a <= b) {
+      current = a;
+      left--;
+    } else {
+      current = b;
+      right++;
+    }
+  }
+  return { center, remainder, mad: odd ? current : midpoint(previous, current).center };
 }
 
 /** Compare a series with disjoint, fixed seasonal reference observations. */
@@ -266,12 +291,16 @@ export function detectAnomalies(input) {
   check(positive(change_window) && change_window >= 2 && change_window <= 366);
   check(Number.isFinite(threshold) && threshold > 0 && Number.isFinite(shift_threshold) && shift_threshold > 0);
   check(Number.isFinite(minimum_deviation) && minimum_deviation >= 0);
-  const baseline = list(input.baseline).map(numeric);
-  const values = list(input.values).map(numeric);
+  const baseline = list(input.baseline);
   const samples = Array.from({ length: season_length }, () => []);
-  for (const [i, value] of baseline.entries()) {
-    if (value !== null) samples[i % season_length].push(value);
+  let baseline_missing = 0;
+  for (let i = 0; i < baseline.length; i++) {
+    const value = numeric(baseline[i]);
+    if (value === null) baseline_missing++;
+    else samples[i % season_length].push(value);
   }
+  const values = list(input.values);
+  values.forEach(numeric);
   const warnings = new Set();
   const remainders = [];
   const phases = samples.map((sample, phase) => {
@@ -280,9 +309,8 @@ export function detectAnomalies(input) {
       warnings.add('INSUFFICIENT_BASELINE');
       return { phase, n, median: null, mad: null };
     }
-    const { center, remainder } = median(sample);
+    const { center, remainder, mad } = seasonalMedian(sample);
     remainders[phase] = remainder;
-    const { center: mad } = median(sample.map(x => Math.abs(x - center - remainder)));
     if (!mad) warnings.add('ZERO_MAD');
     return { phase, n, median: center, mad };
   });
@@ -291,8 +319,11 @@ export function detectAnomalies(input) {
   let run = 0;
   let side = null;
   let assessed = 0;
-  for (const [index, value] of values.entries()) {
+  let missing = 0;
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index];
     const { phase, median, mad } = phases[(baseline.length + index) % season_length];
+    if (value === null) missing++;
     if (value === null || median === null) {
       run = 0;
       continue;
@@ -303,14 +334,12 @@ export function detectAnomalies(input) {
     const factor = 0.6744897501960817;
     const score = mad ? finite(Math.abs(delta) < 2 ** -1022
       ? delta / mad * factor : factor * delta / mad) : null;
-    const exceeds = limit => Math.abs(delta) > minimum_deviation && (!mad || Math.abs(score) > limit);
-    if (exceeds(threshold)) anomalies.push({ index, phase, direction, score });
-    run = exceeds(shift_threshold) ? (side === direction ? run + 1 : 1) : 0;
+    const eligible = Math.abs(delta) > minimum_deviation;
+    if (eligible && (!mad || Math.abs(score) > threshold)) anomalies.push({ index, phase, direction, score });
+    run = eligible && (!mad || Math.abs(score) > shift_threshold) ? (side === direction ? run + 1 : 1) : 0;
     side = direction;
     if (run === change_window) changes.push({ start: index - run + 1, confirmed_at: index, direction });
   }
-  const missing = values.filter(x => x === null).length;
-  const baseline_missing = baseline.filter(x => x === null).length;
   if (missing || baseline_missing) warnings.add('MISSING_OBSERVATIONS');
   if (!assessed) warnings.add('NO_ASSESSABLE_OBSERVATIONS');
   return { version: seasonalMad.version, method: seasonalMad.name, season_length, threshold, shift_threshold, change_window,
