@@ -226,6 +226,92 @@ for group in zip(*(r["results"] for r in runs)):
 PY
 ```
 
+## Exact seasonal trend latency at dba0565
+
+The [trend estimator](../../products/akidb-a/src/trend.mjs) now selects the
+middle slopes in place. The 33 sampled values determine only the pivot.
+The answer still uses every observed same-phase pair and both middle ranks
+for even counts. After at most four passes' worth of partition work, a
+large remaining range uses the previous cancellable merge.
+
+We compared `152c715` with `dba0565` on the same Apple M5 Max running
+macOS arm64. Other paced recovery trials shared the machine. For each
+Node.js version, four fresh processes each ran eight warmup pairs and 40
+measured pairs. The two arms took turns going first. We reversed the
+initial order in processes two and three. Each saving is the median of
+160 paired percentages. A positive number means a shorter time.
+
+### In-memory estimation
+
+The [estimator benchmark](../../products/akidb-a/bench/trend-latency.mjs)
+includes pair generation, selection and cancellation checkpoints.
+It checks each result against the parent outside the timer. The times
+below are medians per call in microseconds. The weekly case has seven
+phases and skips every 17th observation starting at index zero. Other
+cases have one phase. The column for calls gives the batch size per arm.
+
+| Series | Buckets | Slopes | Calls | Node 24.16.0 before / after (µs) | Saving | Node 26.14.0 before / after (µs) | Saving |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Daily | 24 | 276 | 128 | 3.827 / 3.850 | -0.64% | 3.688 / 3.736 | -0.78% |
+| Daily | 128 | 8,128 | 8 | 217.490 / 41.185 | 79.45% | 233.294 / 52.253 | 76.38% |
+| Daily | 181 | 16,290 | 4 | 614.146 / 198.823 | 66.57% | 617.609 / 208.860 | 65.13% |
+| Daily | 182 | 16,471 | 4 | 800.839 / 142.198 | 82.00% | 809.625 / 144.427 | 81.93% |
+| Daily | 365 | 66,430 | 2 | 3,707.854 / 839.969 | 77.33% | 3,645.250 / 848.490 | 76.70% |
+| Daily | 995 | 494,515 | 1 | 40,981.729 / 6,860.896 | 83.08% | 38,741.750 / 6,905.417 | 82.21% |
+| Weekly | 960 | 57,792 | 2 | 3,197.229 / 595.396 | 81.40% | 3,146.104 / 595.427 | 81.03% |
+| Repeated | 995 | 494,515 | 1 | 26,988.500 / 2,965.938 | 89.04% | 25,797.959 / 2,934.000 | 88.65% |
+| Linear | 995 | 494,515 | 1 | 18,890.708 / 2,839.875 | 84.60% | 16,784.813 / 2,773.542 | 83.17% |
+
+The 24-bucket control still sorts directly. Its median increased by less
+than 0.05 µs on both runtimes. The candidate was faster in 65 and 67 of
+160 pairs respectively. For every other row it was faster in 160 of 160
+pairs on each runtime. At 995 daily buckets, p95 fell from 42.773 to
+8.251 ms on Node.js 24 and from 40.591 to 7.880 ms on Node.js 26.
+
+### Full SDK analysis
+
+The [session benchmark](../../products/akidb-a/bench/trend-session.mjs)
+times `startAnalysis` through the terminal result for `discover_anomaly`.
+Both versions share a warm read-only DuckDB connection using the locked
+distribution, two threads, 128 MiB and no spill. Each call uses a fresh
+runtime with caching disabled. The interval includes three authorization
+calls, two SQL queries, trend calculation and result publication. Setup,
+runtime creation, teardown and independent result checks are outside it.
+
+| Node.js | Parent median / p95 ms | Candidate median / p95 ms | Paired saving | Faster pairs |
+| --- | ---: | ---: | ---: | ---: |
+| 24.16.0 | 54.573 / 58.136 | 16.721 / 20.298 | 69.13% | 160/160 |
+| 26.14.0 | 49.285 / 52.188 | 16.716 / 18.992 | 66.09% | 160/160 |
+
+A five-day baseline leaves 995 daily assessment buckets. All 1,000
+decimal sums must match the generated amounts exactly. A paid sale from
+a case-mismatched workspace and an unpaid sale stay out of the result.
+The slope must match a separate full sort of 494,515 values. An additional
+integer-cents check gave the rational median 117/76,000. This synthetic
+example exercises the calendar limit. It gives no new detection score
+and does not compare native engines.
+
+Run with the locked dependencies installed in `products/akidb-a`.
+The parent archive only supplies JS source and metadata. Both scripts
+import trusted local code. Repeat on each Node.js version.
+
+```sh
+out=$(mktemp -d)
+git -C ../.. archive 152c715:products/akidb-a | tar -xf - -C "$out"
+for n in 1 2 3 4; do
+  order=
+  case "$n" in 2|3) order=--reverse ;; esac
+  for b in trend-latency trend-session; do
+    node "bench/$b.mjs" --reference "$out" $order > "$out/$b-$n.json"
+  done
+done
+```
+
+Each sample lists parent nanoseconds first, independent of timing order.
+The tables round decimal ties up. Pool `samples_ns` by shape and runtime. Take the median of
+`100 * (parent - candidate) / parent` across pairs. For p95, take the
+152nd smallest time for each arm independently.
+
 ## Recheck after the local cancellation fix
 
 At `fc65342`, both routes repeated the 122 expected grades on three local
