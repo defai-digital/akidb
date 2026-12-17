@@ -1,10 +1,20 @@
 # AkiDB-A verified analytics evaluation
 
-**Release decision remains open.** Both local routes returned the expected
-result on 122 of 122 tasks. Only 93 of the 108 answerable tasks completed
-with a verified result (86.11%, below 90%). The other 15 correctly reported
-missing observations. A second, noisier fixture missed the point detection
-targets. Keep both failures visible when comparing future candidates.
+**M2 Verified Analytics Preview.** Both the SDK and local MCP passed the
+[preview evaluation and the separate confirmation](akidb-a-verified-preview.md).
+Each route completed **160/168** answerable tasks with verified evidence
+(95.24%) and handled **20/20** negative controls correctly in each run.
+The eight incomplete series remain partial. The results apply to the
+declared sales tasks and bounded-noise signals. The
+[statistical references](../development/akidb-a-statistics.md#reproduce-the-checks)
+and the [replay checks](akidb-a-verified-preview.md#evidence-and-replay)
+cover the two M2 deliverables.
+
+**The stable release decision remains open.** On the original 122 tasks
+both routes returned all expected answers, including 15 missing-day
+warnings. Only **93/108** answerable tasks completed with a verified
+result (86.11%, below 90%). The separate noisy meter test missed its
+detection targets. Both strict checks still fail.
 
 ## Check the completion target before a run
 
@@ -24,11 +34,10 @@ The full report includes the same limit alongside observed scores.
 Each cohort's `partial` count describes observed statuses, regardless of
 grading accuracy.
 
-Keep this fixture and strict result for regression testing. A future
-qualification run needs a separately frozen set of at least 100
-answerable tasks with sufficient observations to meet the stated target.
-Check feasibility before collecting any results on that set and retain
-missing-data checks in the evaluation.
+Keep this fixture and strict result for regression testing. The preview
+uses a separately frozen set of more than 100 answerable tasks. Its
+feasibility check runs before any SQL. Missing observations remain part
+of the evaluation.
 
 ## Preview qualification protocol
 
@@ -121,6 +130,9 @@ denominators, missed dates, uncertainty intervals and simulation seeds.
 ```sh
 npm run test:reference
 npm run test:duckdb
+npm run --silent bench:preview -- --check-completion-limit
+npm run --silent bench:preview > preview.json
+node --test bench/verified-replay.test.mjs
 npm run --silent bench:verified > sales.json
 npm run --silent bench:controls > meters.json
 npm run --silent bench:calibration -- --full > calibration.json
@@ -519,13 +531,13 @@ The two-group alternative contains no true null.
 The low power under unequal variances limits the conclusions available
 from a non-significant test. These results assume independent units.
 
-## Open comparisons
+## Comparison scope and remaining limitations
 
 The [M0 baseline](akidb-a-agentic-m0.md) defines the comparison groups.
-The [offline handoff](akidb-a-verified-handoff.md) exports the same 122 goals
-without the grading labels or answer keys. Both local B4 routes now also
-pass the external business-answer scorer on all 122 tasks. The native
-manifest, graph and numeric checks still run independently.
+The [offline handoff](akidb-a-verified-handoff.md) exports either the
+122 original goals or the 188 preview goals without grading labels or
+answer keys. Both local B4 routes pass the business-answer scorer on
+each set. The native manifest, graph and numeric checks run independently.
 
 The [offline model comparison](akidb-a-local-comparison.md) includes
 matched B2 and B3 observations, token usage, owner reads, file I/O and

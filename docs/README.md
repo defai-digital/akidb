@@ -99,7 +99,7 @@ exposes the same named metrics on loopback gRPC. See the
 | Answer from stored totals on a larger table | [Optional rollups](development/akidb-a-rollups.md) |
 | Compare the pinned agentic baseline | [M0 measurements](quality/akidb-a-agentic-m0.md) |
 | Check session results and contribution ranking cost | [M1 validation](quality/akidb-a-agentic-m1.md) |
-| Grade frozen answers, evidence, and noisy controls | [M2 evaluation](quality/akidb-a-agentic-m2.md) |
+| Grade frozen answers, evidence, and noisy controls | [M2 preview results](quality/akidb-a-verified-preview.md), [protocol and limitations](quality/akidb-a-agentic-m2.md) |
 | Evaluate the release candidate | [Qualification](quality/akidb-a-1.1-rc.md), [duration checks](development/akidb-a-soak.md) |
 | Compare measurements | [Count baseline](quality/akidb-a-counts.md), [uncached overhead](quality/akidb-a-overhead.md), [SF1 and SF10](quality/akidb-a-tpch.md) |
 
