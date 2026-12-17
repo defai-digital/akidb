@@ -1,0 +1,155 @@
+# AkiDB-A verified analytics evaluation
+
+**Release decision remains open.** Both local routes returned the expected
+result on 122 of 122 tasks. Only 93 of the 108 answerable tasks completed
+with a verified result (86.11%, below 90%). The other 15 correctly reported
+missing observations. A second, noisier fixture missed the point detection
+targets. Keep both failures visible when comparing future candidates.
+
+## Reproduce
+
+Run from `products/akidb-a` with the locked dependencies, Node.js 24 and
+Python 3. The JSON reports contain the individual task timings, detection
+denominators, missed dates, uncertainty intervals and simulation seeds.
+
+```sh
+npm run test:reference
+npm run test:duckdb
+npm run --silent bench:verified > sales.json
+npm run --silent bench:controls > meters.json
+npm run --silent bench:calibration -- --full > calibration.json
+npm run --silent bench:seasonal -- --full > sensitivity.json
+```
+
+The default sales command requires correct answers, evidence, read counts
+and sales detection. The default meter command checks the structural
+controls. The two additional checks below each produced a JSON report and
+exited with code 1 on this checkout.
+
+```sh
+npm run --silent bench:verified -- --require-completion
+npm run --silent bench:controls -- --require-detection
+```
+
+See the [SDK and replay contract](../development/akidb-a-statistics.md#trace-and-replay-a-published-analysis)
+and [package guide](../../products/akidb-a/README.md) for the host grants,
+MCP session lifetime and replay limitations. A result digest verifies
+consistency with the recorded payload. To check the underlying source,
+replay against freshly authorized immutable facts.
+
+## Frozen sales workflow
+
+The sales fixture fixes the dataset, policies, requests, cohort labels,
+answers and SQL together. The independent grader reconstructs the expected
+query fingerprints and claim links, checks exact decimals, and uses absolute
+bounds of 1e-12 for series scores and slopes. Mutating the answer and
+rehashing it cannot by itself satisfy these checks.
+
+| Input | Value |
+| --- | --- |
+| Sales seed | `0x51a7c0de` |
+| Sales SHA-256 | `54562e266193434dfa0d96cb30ace9156232c4fe502a1a1cc2ed6e61e5b8f35d` |
+| Model SHA-256 | `fcf6915994b4d48de1a390896b64c45b1d6c451ec541a36cb84358ff40a353ae` |
+| Meter seed | `0xac9b40ef` |
+| Meter SHA-256 | `05a0d19bc2d72f3b88f82066e86bc5e09bdcc1ba00fad6c56e3efa5ccee38417` |
+
+One deterministic B4 run on Apple M5 Max, macOS arm64, Node.js 24.16.0,
+DuckDB 2.0.0 and `@duckdb/node-api` 2.0.0-r.1 alternated route order
+per task. Both routes shared one local read-only connection. Each task
+started a new SDK runtime or MCP session with result reuse disabled.
+Nearest-rank timings cover the start call through the terminal response,
+including 5 ms polling on MCP. They exclude fixture creation, initialization,
+grading and network transport. One sample per task measures a workload mix.
+
+| Route | Correct | Full verified answers | Correct negative responses | p50 ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SDK | 122/122 | 93/108 | 14/14 | 7.224 | 14.460 | 15.182 |
+| Local MCP handler | 122/122 | 93/108 | 14/14 | 10.706 | 16.460 | 21.165 |
+
+The answerable cases cover 47 diagnostics, 44 series and 17 quality
+profiles. Each partial series lacks one assessment day. The negative cases
+include nine insufficient-data results, three expected partials, one denied
+dimension and one invalid grain. MCP conceals a denied dimension as
+`UNKNOWN_DIMENSION`. The report keeps that wire code and separately grades
+the known policy denial.
+
+Each route made 515 owner calls, including one failure, and verified 514
+query evidence records. All 579 numerical records matched the frozen
+answers, including 212 claims, 74 remainders, 38 quality windows, 35
+dimension profiles, 46 series summaries, 46 method records, 72 point
+alerts, 12 changes and 44 trends. Both routes found 72 true positives,
+zero false positives, zero misses and 1,365 true negatives on the sales
+series. These synthetic injections are conspicuous.
+
+## Independent meter controls
+
+All 13 structural checks passed, including independent Welch intervals
+(absolute tolerance 2e-9), overlap rejection, low support, observation
+coverage, budget limits and ratio residuals. Five series also test detection
+on noisy observations. Each observed assessment slot counts once.
+
+| Series | True positives | False positives | Misses | True negatives | False-positive rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Daily null | 0 | 0 | 0 | 48 | 0.00% |
+| Weekly null | 0 | 6 | 0 | 40 | 13.04% |
+| Daily weak spikes | 0 | 0 | 3 | 43 | 0.00% |
+| Weekly shifts | 6 | 1 | 4 | 35 | 2.78% |
+| Weekly mixed | 3 | 1 | 3 | 41 | 2.38% |
+| Total | 9 | 8 | 10 | 207 | 3.72% |
+
+Point precision was 52.94% and recall was 47.37%, below 85% and 80%.
+Only one of three changes matched the exact onset and confirmation.
+One reported change overlapped the injected window but started late.
+All three weak daily spikes had absolute robust scores below 3.5. The
+weekly null series has higher assessment dispersion than its baseline.
+Keep the holdout fixed and use separate development data for any tuning.
+
+## Sensitivity under Gaussian noise
+
+The supplementary simulation used seed `0x6178c321`, design SHA-256
+`3572c57cee11c38be7016d857601612de07084dd9b5b5c4f358ed7f6c5dd3055`.
+Each cell has 1,000 independent series with 48 assessment slots. Null,
+two opposite spikes, and two 4σ sustained shift variants share innovations.
+Spike sizes and assessment scale are in units of baseline standard deviation.
+The report includes 2,000 paired whole-series bootstrap resamples per cell.
+The oracle uses the known phase means and assessment scale. Its null
+false-positive rates ranged from 0.03% to 0.05%.
+
+| Season | History per phase | Scale | Null FPR | Spike precision | 2σ recall | 4σ recall | 3-slot exact recall | 6-slot overlap recall |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 12 | 1 | 2.59% | 43.37% | 21.80% | 68.50% | 80.80% | 96.90% |
+| 1 | 12 | 1.3 | 5.11% | 28.38% | 25.10% | 67.80% | 69.70% | 93.70% |
+| 1 | 48 | 1 | 0.31% | 85.04% | 10.80% | 70.50% | 89.40% | 99.10% |
+| 1 | 48 | 1.3 | 1.61% | 52.73% | 16.50% | 66.60% | 73.20% | 96.90% |
+| 7 | 12 | 1 | 2.53% | 43.82% | 20.70% | 69.40% | 81.10% | 99.10% |
+| 7 | 12 | 1.3 | 5.36% | 27.67% | 25.80% | 68.00% | 68.80% | 96.90% |
+| 7 | 48 | 1 | 0.28% | 85.79% | 11.70% | 68.00% | 89.00% | 99.30% |
+| 7 | 48 | 1.3 | 1.61% | 52.35% | 17.10% | 64.30% | 74.10% | 97.40% |
+
+## Group comparison calibration
+
+Two-sided Welch tests use a Bonferroni adjustment over the predeclared
+family of pairs. Eight independent normal simulation conditions used
+10,000 trials each with seeds 20261219 through 20261226. All seven
+conditions with a true null met the prespecified rule that the upper 95%
+Wilson bound on family-wise error must be at most 6% for nominal 5%.
+The two-group alternative contains no true null.
+
+| Design | Global null error | Partial null error | Family power under shift |
+| --- | ---: | ---: | ---: |
+| Balanced pair | 5.12% | N/A | 92.06% |
+| Balanced | 4.14% | 2.18% | 92.81% |
+| Unbalanced | 3.94% | 2.28% | 68.13% |
+| Unequal variances | 3.47% | 1.97% | 7.26% |
+
+The low power under unequal variances limits the conclusions available
+from a non-significant test. These results assume independent units.
+
+## Open comparisons
+
+The [M0 baseline](akidb-a-agentic-m0.md) defines the comparison groups.
+Matched B2 and B3 runs over these same tasks are unavailable. Relative
+accuracy, model tokens, bytes scanned and the target 30% reduction in
+queries against B3 remain unmeasured. The [M1 planner timings](akidb-a-agentic-m1.md)
+cover a separate in-memory workload. This evaluation also leaves production
+traffic, human document review and per-platform 24-hour stability open.

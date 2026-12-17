@@ -90,7 +90,8 @@ breakdown. Enabling three levels requires up to four more period reads.
 
 ## Remaining gates
 
-The benchmark exercises a narrow planner workload. Release qualification
-still needs independent task accuracy and evidence grading, matched model
-workflows, statistical calibration and 24-hour native stability evidence on
-each supported platform.
+The benchmark exercises a narrow planner workload. The
+[M2 evaluation](akidb-a-agentic-m2.md) adds task and evidence grading,
+matched statistical references and noisy-series controls. Release
+qualification still needs matched model workflows and 24-hour native
+stability evidence on each supported platform.

@@ -313,6 +313,10 @@ npm run bench
 npm run bench:acceleration
 npm run bench:dashboard -- --smoke
 npm run check:scale
+npm run bench:verified
+npm run bench:controls
+npm run bench:calibration -- --full
+npm run bench:seasonal -- --full
 ```
 
 `test:reference` needs Python 3 (standard library only) and the repository
@@ -327,3 +331,10 @@ compares three individual queries with one combined count at three scales.
 
 The [agentic analytics M0 guide](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m0.md)
 records the pinned v2.5.0 baseline and the matched DuckDB rollup comparison.
+The [M2 evaluation](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m2.md)
+reports sales tasks, meter controls, independent group calibration and
+seasonal detection sensitivity separately. Run `npm run bench:verified -- --require-completion`
+to count only fully verified answers and `npm run bench:controls -- --require-detection`
+to enforce the noisy-series precision and recall goals. Both strict checks
+currently fail. The default commands enforce the frozen answers and their
+evidence, including expected partial results.
