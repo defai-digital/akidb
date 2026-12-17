@@ -133,11 +133,13 @@ async function measure(engine, file, rows, finalRows, expectedBefore, expectedAf
     const { ms: append_ms } = await timed(() => read(appendFacts(rows, finalRows)));
     const { ms: append_checkpoint_ms } = await timed(() => read('CHECKPOINT'));
     assert.equal((await read('SELECT count(*) AS n FROM orders'))[0].n, BigInt(finalRows));
-    await query('by_region_month', host(2, [initial.receipt]), expectedAfter, staleRoute);
     const maintenance = await rebuild(2, [initial.receipt], expectedAfter);
     assert.notEqual(maintenance.name, initial.name);
     assert.notEqual(maintenance.receipt.id, initial.receipt.id);
     const fresh = host(2, [maintenance.receipt]);
+    // Run fallback proofs after timing maintenance. A stale receipt forces
+    // a full fact scan which would prewarm the replacement differently.
+    await query('by_region_month', host(2, [initial.receipt]), expectedAfter, staleRoute);
     await query('distinct_accounts', fresh, expectedAfter, ineligibleRoute);
     const mismatched = host(2, [{ ...maintenance.receipt, version: maintenance.receipt.version + 1 }]);
     await query('by_region_month', mismatched, expectedAfter, staleRoute);
@@ -209,7 +211,7 @@ export async function runRollupWorkload({ rows = 100_000, samples = 10, repetiti
       query: 'Elapsed SDK query on a warm native DuckDB connection; matching snapshot reuse; result cache disabled; oracle checks excluded.',
       percentile: 'Nearest rank, milliseconds. Alternating fact/rollup pairs after one warmup pair per plan and repetition.',
       build: 'SDK validation and materialization transaction plus explicit CHECKPOINT. Fact append is timed separately.',
-      maintenance: 'Full rollup replacement after an actual append and new snapshot. No incremental refresh.',
+      maintenance: 'Full replacement after a checkpointed append and row count, before fallback scans. Same connection and buffer pool throughout.',
       space: 'Whole DuckDB main file length immediately after CHECKPOINT; separate zero-byte WAL. File growth includes catalog pages and can hide reused blocks.',
       blocks: 'Distinct persistent data blocks referenced by the rollup times block size; may include shared blocks, excludes catalog and WAL.',
       advisory_horizon: 'Fixed synthetic horizon with 60 region/month requests, 12 sparse requests and one full replacement.',

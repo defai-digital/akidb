@@ -182,6 +182,7 @@ does not preserve the ability to replay it.
 | [Define filtered ratios, arithmetic, running totals and prior periods](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | `registerDataset` |
 | [Validate a snapshot once](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md#reuse-snapshot-checks-11) | `createAnalyticsRuntime` |
 | [Answer from stored totals on larger tables, optional](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md) | `buildRollup` |
+| [Choose rollups under a build and storage budget in this checkout](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md#choose-rollups-for-a-measured-workload) | `adviseRollups` |
 | [Import dbt or Ossie definitions](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-import.md) | `akidb-a import`, `importSemanticModel` |
 
 ## Counting agent runs
@@ -314,6 +315,7 @@ npm run bench:acceleration
 npm run bench:dashboard -- --smoke
 npm run check:scale
 npm run bench:verified
+npm run bench:rollup-workload -- --full
 npm run bench:controls
 npm run bench:calibration -- --full
 npm run bench:seasonal -- --full

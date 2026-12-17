@@ -104,10 +104,10 @@ policy, hardware, validation strategy and cache settings.
 const advice = adviseRollups(model, {
   workload: [{
     id: 'regional-sales', request, executions: 60,
-    raw_us: 11972, rollup_us: { daily: 2503 },
+    raw_us: 12172, rollup_us: { daily: 2725 },
   }],
   candidates: [{
-    rollup: 'daily', storage_bytes: 262144, build_us: 36358, maintenance_us: 38152,
+    rollup: 'daily', storage_bytes: 262144, build_us: 36546, maintenance_us: 39444,
   }],
   budget: { max_bytes: 67108864, max_build_us: 5000000 },
 });
