@@ -53,6 +53,19 @@ test('measure each real DuckDB read once, including multi-query legacy tools', a
   }));
 });
 
+test('file reads and scanned rows count different work across repeated aggregates', async () => {
+  const events = [];
+  const setup = 'CREATE TABLE items AS SELECT hash(i) AS value FROM range(1000000) t(i)';
+  await withFixture(engine, setup, file => withMeasuredRead({ ...engine, limits }, file,
+    row => events.push(row), async read => {
+      const sql = 'SELECT SUM(value) FROM items';
+      assert.deepEqual(await read(sql, []), await read(sql, []));
+    }));
+  assert.deepEqual(events.map(e => e.rows_scanned), [1_000_000, 1_000_000]);
+  assert.ok(events[0].physical_read_bytes > 0);
+  assert.equal(events[1].physical_read_bytes, 0);
+});
+
 test('a failed statement cannot inherit native counters from the prior query', async () => {
   const events = [];
   await withFixture(engine, seedSql, file => withMeasuredRead({ ...engine, limits }, file,
