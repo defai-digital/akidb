@@ -5,7 +5,7 @@ import { addAbortListener } from 'node:events';
 import {
   copyAnalysisGoal, isAnalysisSessionFailure, sessionPlan, validateAnalysisRequest, validateAnalysisSession,
 } from './analysis-contracts.mjs';
-import { claimGraph, resultFingerprint } from './analysis-fingerprint.mjs';
+import { claimGraph, resultFingerprint, sealAnalysisDraft } from './analysis-fingerprint.mjs';
 import { createAnalysisHistory, evidenceContext, historyFor, preflight, replayContext } from './analysis-replay.mjs';
 import { sealAnomalyResult } from './anomaly-method.mjs';
 import { catalogPlan, requireModel } from './catalog.mjs';
@@ -194,6 +194,7 @@ async function beginAnalysis(model, goal, host, prior) {
         state = record('verifying');
         const publication = { ...result, claim_graph: claimGraph(result), manifest };
         manifest.result_fingerprint = resultFingerprint(request, publication);
+        sealAnalysisDraft(request, publication);
         const next = record(result.outcome === 'partial' ? 'partial' : 'completed', { result: publication });
         check(Buffer.byteLength(JSON.stringify(next)) <= maxBytes, 'LIMIT_EXCEEDED');
         active();

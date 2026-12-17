@@ -3,6 +3,30 @@
 import { check } from './contract.mjs';
 import { digest } from './runtime.mjs';
 
+const draftProofs = new WeakMap();
+
+function draftIdentity({ manifest, evidence }) {
+  const { result_fingerprint, manifest_id, replay_of, replay_unavailable } = manifest;
+  const identity = [result_fingerprint, manifest_id, replay_of, replay_unavailable];
+  for (const { evidence_id, query_id } of evidence) identity.push(evidence_id, query_id);
+  return identity;
+}
+
+// Bind the fingerprint to its in-process authorization and the original IDs
+// that the public, replay-stable fingerprint deliberately leaves out.
+export function sealAnalysisDraft(request, draft) {
+  check(!draftProofs.has(request), 'INVALID_RESULT');
+  draftProofs.set(request, draftIdentity(draft));
+}
+
+export function verifyAnalysisDraft(request, draft) {
+  const expected = draftProofs.get(request);
+  if (!expected && draft.manifest.planner_version < 9) return;
+  const actual = draftIdentity(draft);
+  check(expected?.length === actual.length && expected.every((value, index) => value === actual[index]),
+    'INVALID_RESULT');
+}
+
 function evidenceLinks(evidence) {
   const byId = new Map();
   for (const [index, { evidence_id }] of evidence.entries()) {

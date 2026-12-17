@@ -148,6 +148,12 @@ test('a passing gate does not replace the independent authorized anomaly queries
     changed.manifest.result_fingerprint = resultFingerprint(request, changed);
     assert.throws(() => validateAnalysisSession({ session_id, status, budget_usage, result: changed }, request),
       { code: 'INVALID_RESULT' });
+
+    const inflated = structuredClone(result);
+    inflated.population.assessment.row_count = '22';
+    inflated.manifest.result_fingerprint = resultFingerprint(request, inflated);
+    assert.throws(() => validateAnalysisSession({ session_id, status, budget_usage, result: inflated }, request),
+      { code: 'INVALID_RESULT' });
   });
 });
 

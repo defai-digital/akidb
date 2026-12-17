@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compareGroups, registerDataset, startAnalysis } from 'akidb-a';
 import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { welchInference } from '../src/statistics.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
@@ -95,6 +96,28 @@ const samples = {
   orders: { A: [1, 2, 4], B: [3, 5, 7], C: [2, 1, 3, 2] },
   revenue: { A: [1.25, 1.5, 5], B: [7.5, 2.5, 8.75], C: [-1, 4.25, 1.5, 3.5] },
 };
+
+test('group comparison publication requires statistics computed from the authorized units', async () => {
+  await withSales(async read => {
+    const { request, schema_version, ...record } = await run(goal, host(read));
+    assert.equal(record.status, 'completed');
+    assert.deepEqual(validateAnalysisSession(structuredClone(record), request).result, record.result);
+    const draft = structuredClone(record);
+    Object.assign(draft.result.comparison, compareGroups({ design: 'independent', groups: goal.groups.map(name => ({
+      name, values: name === 'B' ? [13, 15, 17] : samples.orders[name],
+    })) }));
+    draft.result.claim_graph = claimGraph(draft.result);
+    draft.result.manifest.result_fingerprint = resultFingerprint(request, draft.result);
+    assert.throws(() => validateAnalysisSession(draft, request), { code: 'INVALID_RESULT' });
+
+    for (const field of ['query_id', 'manifest_ref']) {
+      const relabeled = structuredClone(record);
+      relabeled.result.evidence[0][field] += '-replaced';
+      assert.equal(resultFingerprint(request, relabeled.result), record.result.manifest.result_fingerprint);
+      assert.throws(() => validateAnalysisSession(relabeled, request), { code: 'INVALID_RESULT' });
+    }
+  });
+});
 
 for (const [route, engine, connect] of routes) {
   test(route + ' compares complete count and sum cohorts from one bounded owner read', async () => {

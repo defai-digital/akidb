@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { anomalyBucketStarts, bucketDistance, bucketStart, maxAnomalyBuckets } from './analysis-calendar.mjs';
-import { claimGraph, resultFingerprint } from './analysis-fingerprint.mjs';
+import { claimGraph, resultFingerprint, verifyAnalysisDraft } from './analysis-fingerprint.mjs';
 import { planDetails, plannerVersion } from './analysis-manifest.mjs';
 import { validateSeasonalMadMethod, verifyAnomalyResult } from './anomaly-method.mjs';
 import { requireModel } from './catalog.mjs';
@@ -730,6 +730,7 @@ function sessionOf(input, request) {
     verified.claim_graph = graph;
     check(manifest.result_fingerprint === resultFingerprint(request, verified));
   } else check(!has(result, 'claim_graph'));
+  verifyAnalysisDraft(request, verified);
   return { ...state, result: verified };
 }
 

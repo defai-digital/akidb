@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerDataset, startAnalysis } from 'akidb-a';
 import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
@@ -159,6 +160,21 @@ test('published profiles require attainable distances, valid populations and cor
       mutate(changed.result.quality);
       assert.throws(() => validateAnalysisSession(changed, request), { code: 'INVALID_RESULT' });
     }
+  });
+});
+
+test('quality publication requires the distance computed from the authorized profiles', async () => {
+  await withSales(async read => {
+    const { request, schema_version, ...record } = await run(goal, owner(read, goal));
+    assert.equal(record.status, 'completed');
+    assert.deepEqual(validateAnalysisSession(structuredClone(record), request).result, record.result);
+    const draft = structuredClone(record);
+    const shift = draft.result.quality.dimensions[0].distribution_shift;
+    assert.deepEqual([shift.numerator, shift.denominator], ['7', '12']);
+    Object.assign(shift, { numerator: '1', denominator: '2' });
+    draft.result.claim_graph = claimGraph(draft.result);
+    draft.result.manifest.result_fingerprint = resultFingerprint(request, draft.result);
+    assert.throws(() => validateAnalysisSession(draft, request), { code: 'INVALID_RESULT' });
   });
 });
 

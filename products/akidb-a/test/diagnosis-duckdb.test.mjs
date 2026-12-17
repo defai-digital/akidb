@@ -5,7 +5,8 @@ import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { analyze, createAnalyticsRuntime, registerDataset, startAnalysis } from 'akidb-a';
-import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
@@ -75,6 +76,41 @@ const open = async (input, owner) => {
 };
 const byRegion = claims => claims.filter(claim => Object.hasOwn(claim.group, 'region'));
 const values = claims => byRegion(claims).map(claim => [claim.group.region, claim.delta, claim.total_delta]);
+
+test('diagnosis publication requires amounts from the authorized totals and groups', async () => {
+  await withSales(async read => {
+    const { request, schema_version, ...record } = await open(goal, host(read));
+    assert.equal(record.status, 'completed');
+    assert.deepEqual(validateAnalysisSession(structuredClone(record), request).result, record.result);
+    const draft = structuredClone(record);
+    for (const claim of draft.result.claims) {
+      claim.delta = (2 * Number(claim.delta)).toFixed(2);
+      claim.total_delta = (2 * Number(claim.total_delta)).toFixed(2);
+    }
+    draft.result.claim_graph = claimGraph(draft.result);
+    draft.result.manifest.result_fingerprint = resultFingerprint(request, draft.result);
+    assert.throws(() => validateAnalysisSession(draft, request), { code: 'INVALID_RESULT' });
+
+    const independentlyResolved = validateAnalysisRequest(goal, policy);
+    assert.deepEqual(independentlyResolved, request);
+    assert.throws(() => validateAnalysisSession(record, independentlyResolved), { code: 'INVALID_RESULT' });
+
+    const counterfeitReplay = structuredClone(record);
+    delete counterfeitReplay.result.manifest.replay_unavailable;
+    counterfeitReplay.result.manifest.replay_of = 'other-session';
+    assert.equal(resultFingerprint(request, counterfeitReplay.result), record.result.manifest.result_fingerprint);
+    assert.throws(() => validateAnalysisSession(counterfeitReplay, request), { code: 'INVALID_RESULT' });
+
+    const legacy = structuredClone(record);
+    legacy.result.manifest.planner_version = 8;
+    delete legacy.result.manifest.source.coverage;
+    delete legacy.result.manifest.semantics;
+    delete legacy.result.manifest.result_fingerprint;
+    delete legacy.result.claim_graph;
+    assert.deepEqual(validateAnalysisSession(legacy, independentlyResolved).result, legacy.result);
+    assert.throws(() => validateAnalysisSession(legacy, request), { code: 'INVALID_RESULT' });
+  });
+});
 
 for (const [name, engine, connect] of routes) {
   test(name + ' publishes exact sales changes and evidence from one authorized snapshot', async () => {
