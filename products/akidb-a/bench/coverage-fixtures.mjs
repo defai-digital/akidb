@@ -3,7 +3,7 @@
 // A separate matched experiment. The release holdout keeps its original
 // labels, including the fifteen partial answers in its completion denominator.
 import { createHash } from 'node:crypto';
-import { definition, freeze, policy, salesSql } from './verified-fixtures.mjs';
+import { definition, freeze, policy, salesSql, trendReference } from './verified-fixtures.mjs';
 
 export const fixtureVersion = 'akidb-a-day-coverage-v1';
 export const seed = 0x7a632d11;
@@ -13,30 +13,6 @@ const date = day => new Date(Date.UTC(1972, 1, day + 1)).toISOString().slice(0, 
 const money = cents => (cents / 100).toFixed(2);
 const rows = [];
 export const pairs = [];
-
-// Sort slopes as rational numbers so the reference keeps exact calendar
-// distances and makes just one conversion to a floating-point estimate.
-function trendReference(cents, dates, phases) {
-  const groups = Array.from({ length: phases }, () => []);
-  const slopes = [];
-  for (let i = 0; i < cents.length; i++) {
-    if (cents[i] === null) continue;
-    const group = groups[i % phases];
-    for (const j of group) slopes.push([BigInt(cents[i] - cents[j]), 100n * BigInt(i - j)]);
-    group.push(i);
-  }
-  const counts = groups.map(group => group.length);
-  if (counts.some(count => count < 5)) throw new Error('Underpopulated trend fixture');
-  slopes.sort(([a, b], [c, d]) => a * d < c * b ? -1 : a * d > c * b ? 1 : 0);
-  const [a, b] = slopes[Math.floor((slopes.length - 1) / 2)];
-  const [c, d] = slopes[Math.floor(slopes.length / 2)];
-  const numerator = a * d + c * b;
-  const slope = Number(numerator) / Number(2n * b * d);
-  const observed = dates.filter((_, i) => cents[i] !== null);
-  return { direction: numerator > 0n ? 'up' : numerator < 0n ? 'down' : 'flat',
-    first_period: observed[0], last_period: observed.at(-1), observations: observed.length, pairs: slopes.length,
-    phases, phase_observations: counts, slope_min: slope - 1e-12, slope_max: slope + 1e-12 };
-}
 
 function addPair(phases, kind, sign, strength, omission) {
   const first = pairs.length * 112;

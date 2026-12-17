@@ -30,6 +30,58 @@ answerable tasks with sufficient observations to meet the stated target.
 Check feasibility before collecting any results on that set and retain
 missing-data checks in the evaluation.
 
+## Preview qualification protocol
+
+The original sales fixture still requires 98 verified answers, although
+its labels allow only 93. Preserve every task, missing observation, digest,
+threshold and strict failure. Use a second, separately scored population
+for the M2 preview as specified above. Never pool the two completion rates.
+
+Freeze [the preview generator](../../products/akidb-a/bench/preview-fixtures.mjs),
+its expected answers and this protocol in Git before either route or any
+model sees the new workload. The first four bytes of the SHA-256 of
+`AkiDB-A Verified Analytics Preview v1` give seed `0x43098335`.
+The SHA-256 of the ordered version, seed, model, policy, tasks and SQL is
+`87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73`.
+Reject a different digest. The new 17,597 rows use disjoint periods and
+include one wrong workspace, one excluded sale and one unrelated scenario
+per task. The two workspaces differ only by case on a case-insensitive
+column. Owner filters must match the exact bytes.
+
+| Cohort | Tasks | Design |
+| --- | ---: | --- |
+| Change diagnosis | 72 | Orders, revenue and price per unit, 24 each. Cross independent and nested breakdowns with rotating dimension order, refunds, entering and exiting groups, volume and mix changes, and top 1 to 4. |
+| Quality profile | 32 | Vary window length, missing days, null regions, support and frequency shifts over two or three dimensions. |
+| Seasonal analysis | 64 | Daily or weekly, quiet, pulse, four-day shift or trend, eight repetitions per combination. Keep one missing first day per combination. |
+| Negative controls | 20 | Denied scope, duplicate grain, absent or stale coverage, depth and query limits, zero or unauthorized ratios, a non-additive metric, empty or capped profiles. |
+
+Use the same independent answer, plan, graph, numerical, scope and query
+graders on SDK and local MCP. Run each task once per route with fresh
+sessions, alternating route order. Precheck feasibility without opening a
+database. Require at least **152 of 168** answerable tasks to complete
+correctly with a verified result on **each** route. The eight gaps stay
+in the denominator, so the ceiling is 160. Require at least 95% correct
+negatives, all deterministic grades, matching read counts, 100% of
+published query and numerical evidence and correct business answers.
+A partial response can pass a grade but never counts as completed.
+
+The detector uses 11 reference observations per phase with a one-dollar
+MAD. Each 42-day assessment has uniform integer noise from −70 to 70 cents.
+Pulses and shifts add or subtract 650 or 1,050 cents. A trend changes by
+two cents per day. Require point precision of at least 85% and recall of
+at least 80% overall and in each positive season, size and pattern stratum.
+Report false-positive rates for null strata as well. These are identifiable
+signals under bounded noise. Retain the independent weak meter injections
+and Gaussian sensitivity results separately, including any failures.
+This preview cannot establish general performance on noisy measurements.
+
+For the B2 and B3 comparison, freeze the existing offline model, greedy
+decoding, JSON stop, common prompt, four turns, token and tool budgets
+from the [second local capture](akidb-a-local-comparison.md#follow-up-with-a-json-stop-condition).
+Use fresh blinded IDs, alternate B2 and B3 order and record one attempt
+per goal. Publish paired business-answer outcomes, including losses.
+Keep model comparison separate from B4 evidence grading.
+
 ## Reproduce
 
 Run from `products/akidb-a` with the locked dependencies, Node.js 24 and

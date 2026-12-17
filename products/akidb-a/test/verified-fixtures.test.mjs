@@ -63,3 +63,44 @@ test('matched coverage pairs remove one day without moving any other observation
   assert.equal(hidden, 24);
   assert.equal(broken, 8);
 });
+
+test('the preview freezes a separate task population and keeps every answerable gap', async () => {
+  const preview = await import('../bench/preview-fixtures.mjs');
+  const { cases: tasks, seed, fixtureSha256: sha, pinnedPreview } = preview;
+  assert.equal(preview.fixtureVersion, 'akidb-a-verified-preview-v1');
+  assert.equal(seed, 0x43098335);
+  assert.equal(sha, '87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73');
+  assert.equal(sha, pinnedPreview);
+  assert.equal(tasks.length, 188);
+  assert.ok(Object.isFrozen(tasks));
+  assert.equal(new Set([...tasks, ...cases].map(entry => entry.id)).size, tasks.length + cases.length);
+  assert.equal(new Set([...tasks, ...cases].map(entry => JSON.stringify(entry.goal))).size, tasks.length + cases.length);
+  const { answerable, negative } = Object.groupBy(tasks, entry => entry.cohort);
+  assert.equal(negative.length, 20);
+  assert.equal(answerable.length, 168);
+  const byGoal = Object.groupBy(answerable, entry => entry.goal.goal);
+  assert.equal(byGoal.diagnose_change.length, 72);
+  assert.equal(byGoal.profile_quality.length, 32);
+  assert.equal(byGoal.discover_anomaly.length, 64);
+  assert.equal(answerable.filter(({ expected }) => expected.status === 'completed' && expected.outcome === 'verified').length, 160);
+  for (const { grant, goal, expected } of tasks) {
+    assert.ok(Object.isFrozen(grant) && Object.isFrozen(goal) && Object.isFrozen(expected));
+    assert.equal(goal.baseline_period.end_exclusive, goal.period.start);
+    if (expected.series) {
+      assert.equal(expected.status === 'partial', expected.series.assessment_missing === 1);
+      assert.equal(expected.series.eligible.length, 42 - expected.series.assessment_missing);
+    }
+  }
+  for (const phases of [1, 7]) {
+    const series = byGoal.discover_anomaly.filter(entry => entry.goal.season_length === phases);
+    assert.equal(series.length, 32);
+    assert.equal(series.filter(entry => entry.expected.status === 'partial').length, 4);
+    for (const kind of ['pulse', 'shift']) {
+      for (const strength of ['moderate', 'strong']) {
+        const points = series.filter(entry => entry.stratum === `day/${phases}/${strength}/${kind}`);
+        assert.equal(points.length, 4);
+        assert.equal(points.flatMap(entry => entry.expected.series.anomalies).length, kind === 'pulse' ? 8 : 16);
+      }
+    }
+  }
+});

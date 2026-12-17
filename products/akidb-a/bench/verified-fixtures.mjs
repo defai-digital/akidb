@@ -38,7 +38,7 @@ const abs = value => value < 0n ? -value : value;
 const asDate = day => new Date(Date.UTC(2020, 0, day + 1)).toISOString().slice(0, 10);
 const span = (day, length) => ({ start: asDate(day), end_exclusive: asDate(day + length) });
 
-function decimal(value, digits) {
+export function decimal(value, digits) {
   if (!digits) return String(value);
   const raw = String(abs(value)).padStart(digits + 1, '0');
   return `${value < 0n ? '-' : ''}${raw.slice(0, -digits)}.${raw.slice(-digits)}`;
@@ -94,7 +94,7 @@ function diagnosisRows(dates, index, ratio) {
 }
 
 /** Exact oracle derived from authorized facts, using the two ratio update orders. */
-function diagnosis(rows, dates, metric, dimensions, { top_k = 10, max_queries = 40, max_depth = 3 } = {}, nested = false) {
+export function diagnosis(rows, dates, metric, dimensions, { top_k = 10, max_queries = 40, max_depth = 3 } = {}, nested = false) {
   const ratio = metric === 'unit_price';
   const count = metric === 'orders';
   const take = records => count ? BigInt(records.length) : sum(records.map(record => record.amount));
@@ -261,6 +261,59 @@ function gcd(a, b) {
   return a;
 }
 
+// Sort slopes as rational numbers so the reference keeps exact calendar
+// distances and makes just one conversion to a floating-point estimate.
+export function trendReference(cents, dates, phases) {
+  const groups = Array.from({ length: phases }, () => []);
+  const slopes = [];
+  for (let i = 0; i < cents.length; i++) {
+    if (cents[i] === null) continue;
+    const group = groups[i % phases];
+    for (const j of group) slopes.push([BigInt(cents[i] - cents[j]), 100n * BigInt(i - j)]);
+    group.push(i);
+  }
+  const counts = groups.map(group => group.length);
+  if (counts.some(count => count < 5)) throw new Error('Underpopulated trend fixture');
+  slopes.sort(([a, b], [c, d]) => a * d < c * b ? -1 : a * d > c * b ? 1 : 0);
+  const [a, b] = slopes[Math.floor((slopes.length - 1) / 2)];
+  const [c, d] = slopes[Math.floor(slopes.length / 2)];
+  const numerator = a * d + c * b;
+  const slope = Number(numerator) / Number(2n * b * d);
+  const observed = dates.filter((_, i) => cents[i] !== null);
+  return { direction: numerator > 0n ? 'up' : numerator < 0n ? 'down' : 'flat',
+    first_period: observed[0], last_period: observed.at(-1), observations: observed.length, pairs: slopes.length,
+    phases, phase_observations: counts, slope_min: slope - 1e-12, slope_max: slope + 1e-12 };
+}
+
+export function qualityReference(byPeriod, dates, allowed, { empty = false, capped = false } = {}) {
+  const [base, end] = byPeriod.map(period => BigInt(period.length));
+  const population = (period, i) => ({ row_count: String(period.length), buckets: dates[i].length,
+    missing_buckets: dates[i].length - new Set(period.map(item => item.day)).size });
+  const dimensions = (empty ? [] : allowed.slice(0, capped ? 1 : allowed.length)).map(dimension => {
+    const [a, b] = byPeriod.map(period => Map.groupBy(period, record => record[dimension]));
+    const product = base * end;
+    let overlap = 0n;
+    for (const [key, left] of a) {
+      const w0 = BigInt(left.length) * end;
+      const w1 = BigInt(b.get(key)?.length ?? 0) * base;
+      overlap += w0 < w1 ? w0 : w1;
+    }
+    const divisor = gcd(product - overlap, product);
+    const summarize = (frequencies, count) => ({ row_count: String(count), missing: String(frequencies.get(null)?.length ?? 0),
+      distinct: String(frequencies.size - Number(frequencies.has(null))) });
+    return { dimension, baseline: summarize(a, base), assessment: summarize(b, end), distribution_shift: {
+      method: 'total_variation', numerator: String((product - overlap) / divisor), denominator: String(product / divisor),
+    } };
+  });
+  const baseline = population(byPeriod[0], 0);
+  const assessment = population(byPeriod[1], 1);
+  return { status: capped ? 'partial' : 'completed',
+    outcome: empty ? 'insufficient_data' : capped ? 'partial' : 'verified', queries: 2 + 2 * dimensions.length,
+    warnings: [...(baseline.missing_buckets || assessment.missing_buckets ? ['MISSING_BUCKETS'] : []),
+      ...(empty ? ['EMPTY_ASSESSMENT'] : []), ...(capped ? ['QUERY_BUDGET_LIMIT'] : [])],
+    quality: { time_dimension: 'day', bucket: 'day', baseline, assessment, dimensions } };
+}
+
 function qualityCase(index, { empty = false, capped = false } = {}) {
   const goal = { goal: 'profile_quality', metric: 'orders', time_dimension: 'day', allowed_dimensions: cuts.slice(0, 2),
     ...(capped && { budget: { max_queries: 4 } }) };
@@ -272,30 +325,8 @@ function qualityCase(index, { empty = false, capped = false } = {}) {
         [[null, 'North', 'South', 'Other'][(random(13) + side * (index % 3)) % 4], (i + j + side) % 2 ? 'Web' : 'Store', 'Core'],
         100n + BigInt(random(500))));
     }));
-    const [base, end] = byPeriod.map(period => BigInt(period.length));
-    const population = (period, i) => ({ row_count: String(period.length), buckets: dates[i].length,
-      missing_buckets: dates[i].length - new Set(period.map(item => item.day)).size });
-    const dimensions = (empty ? [] : goal.allowed_dimensions.slice(0, capped ? 1 : 2)).map(dimension => {
-      const [a, b] = byPeriod.map(period => Map.groupBy(period, record => record[dimension]));
-      const product = base * end;
-      let overlap = 0n;
-      for (const [key, left] of a) {
-        const w0 = BigInt(left.length) * end;
-        const w1 = BigInt(b.get(key)?.length ?? 0) * base;
-        overlap += w0 < w1 ? w0 : w1;
-      }
-      const divisor = gcd(product - overlap, product);
-      const summarize = (frequencies, count) => ({ row_count: String(count), missing: String(frequencies.get(null)?.length ?? 0),
-        distinct: String(frequencies.size - Number(frequencies.has(null))) });
-      return { dimension, baseline: summarize(a, base), assessment: summarize(b, end), distribution_shift: {
-        method: 'total_variation', numerator: String((product - overlap) / divisor), denominator: String(product / divisor),
-      } };
-    });
-    return { rows: byPeriod.flat(), expected: { status: capped ? 'partial' : 'completed',
-      outcome: empty ? 'insufficient_data' : capped ? 'partial' : 'verified', queries: 2 + 2 * dimensions.length,
-      warnings: ['MISSING_BUCKETS', ...(empty ? ['EMPTY_ASSESSMENT'] : []), ...(capped ? ['QUERY_BUDGET_LIMIT'] : [])],
-      quality: { time_dimension: 'day', bucket: 'day', baseline: population(byPeriod[0], 0),
-        assessment: population(byPeriod[1], 1), dimensions } } };
+    const expected = qualityReference(byPeriod, dates, goal.allowed_dimensions, { empty, capped });
+    return { rows: byPeriod.flat(), expected };
   }, { negative: empty || capped });
 }
 
