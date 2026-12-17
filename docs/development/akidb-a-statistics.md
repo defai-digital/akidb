@@ -99,7 +99,7 @@ and an estimated start, without a probability or an exact change date.
 
 ### Profile and assess an authorized series
 
-![Analysis session. The host authorizes one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. diagnose_change reconciles an additive or allowed ratio change. discover_anomaly scores a UTC series with seasonal MAD. The claim graph cites the authorized queries. Replay reads the retained snapshot again.](../images/analysis-workflow.svg)
+![Analysis session. The host authorizes one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. diagnose_change reconciles an additive or allowed ratio change. discover_anomaly scores a UTC series with seasonal MAD. series.trend is a bounded Theil–Sen slope. The claim graph cites the authorized queries. Replay reads the retained snapshot again.](../images/analysis-workflow.svg)
 
 The SDK `discover_anomaly` goal uses the fixed historical detector and
 reads one registered `count`, `sum` or `ratio_of_sums` on a UTC day or month

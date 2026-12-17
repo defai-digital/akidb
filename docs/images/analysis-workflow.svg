@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1120" viewBox="0 0 960 1120" role="img">
   <title>AkiDB-A analysis session</title>
-  <desc>An agent or application asks diagnose_change or discover_anomaly. The trusted host authorizes the plan and certifies one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. The SDK reads a registered metric, reconciles an additive or ratio change, or scores a seasonal series, then returns a claim graph for the authorized queries. Replay reads the retained snapshot again.</desc>
+  <desc>An agent or application asks diagnose_change or discover_anomaly. The trusted host authorizes the plan and certifies one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. The SDK reads a registered metric, reconciles an additive or ratio change, or scores a seasonal series. series.trend is a bounded Theil-Sen slope. The result returns a claim graph for the authorized queries. Replay reads the retained snapshot again.</desc>
   <rect width="960" height="1120" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Analysis session</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">AkiDB-A. The host owns the snapshot, the policy, and the read-only executor.</text>
@@ -39,8 +39,8 @@
   <text x="512" y="408" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Missing buckets stay null. The two windows</text>
   <text x="512" y="432" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">meet at one boundary and cover whole buckets.</text>
   <text x="512" y="468" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Seasonal MAD</text>
-  <text x="512" y="496" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Each phase uses its own baseline. A phase</text>
-  <text x="512" y="520" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">needs five historical readings before it scores.</text>
+  <text x="512" y="496" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Each phase needs five historical readings.</text>
+  <text x="512" y="520" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">series.trend is a bounded Theil–Sen slope.</text>
 
   <path d="M246 564 V590" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
   <path d="M714 564 V590" fill="none" stroke="#94a3b8" stroke-width="1.5"/>

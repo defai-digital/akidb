@@ -13,9 +13,9 @@ them and controls what data each one can see.
 
 | Start with | What you can do today | How it runs |
 | --- | --- | --- |
-| [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Choose SQLite WAL or Turso MVCC. This checkout can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
+| [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Choose SQLite WAL or Turso MVCC. The 1.1.0 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
-| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. This checkout can also diagnose a change, score a seasonal series, and serve named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. |
+| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. The 1.1.0-rc.2 candidate diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK, a local CLI, and loopback gRPC. |
 
 **[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)**
 ships the AkiDB-R tools, AkiDB-S 1.1.0 Rust source and the standalone
@@ -29,15 +29,15 @@ See the [platform matrix](docs/platform/SUPPORT.md),
 
 | Component | Since v2.5.0 |
 | --- | --- |
-| AkiDB-A | Bounded diagnosis sessions, ratio-of-sums contributions when the host allows them, and seasonal anomaly discovery on an authorized UTC day or month series. A population gate holds a missing or undersized calendar bucket out of the business findings. A published summary carries a claim graph for the permitted plan and its ordered evidence. Replay reads that snapshot again when the host retains it. `akidb-a serve` exposes the same named metrics on loopback gRPC. See the [analysis session](products/akidb-a/README.md#run-an-analysis-session-from-source) and the [analytics interface](docs/development/product-interfaces.md#akidb-a). |
-| AkiDB-R | Graph walks obey the RPC deadline, rank neighbors by weight, and can resume an interrupted generation shadow from its journal. A non-deadline seed error returns the rest of the result with `degraded_mode`. Unresolved graph hits do not fill a result slot. MMR and grouping walk the live candidate pool only when the request asks. Startup can repair scoped graph links and leave valid references in place. The v1 HNSW fingerprint is unchanged. Diagrams are in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). |
-| AkiDB-S | Inside one transaction, a later write can reuse a foreign-key check for tables that triggers and foreign-key actions cannot change. Conflicting batch retries queue on that file. A held writer can still outlast the retry budget. The Node.js preview closes sessions and waits for admitted work before it releases the native handle. `akidb-s` can verify a backup or serve registered reads of a pinned snapshot over the CLI, MCP, and loopback gRPC. Those reads do not open the live file. See the [snapshot interface](docs/development/product-interfaces.md#akidb-s). |
+| AkiDB-A | Bounded diagnosis sessions, ratio-of-sums contributions when the host allows them, and seasonal anomaly discovery on an authorized UTC day or month series. `series.trend` is a bounded Theil–Sen slope. A population gate holds a missing or undersized calendar bucket out of the business findings. A published summary carries a claim graph for the permitted plan and its ordered evidence. Replay reads that snapshot again when the host retains it. `adviseRollups` chooses exact rollups under measured limits, and `analyzeRunsWithEvidence` checks cited runs in the same call. `akidb-a serve` exposes the same named metrics on loopback gRPC. See the [analysis session](products/akidb-a/README.md#run-an-analysis-session) and the [analytics interface](docs/development/product-interfaces.md#akidb-a). |
+| AkiDB-R | An expired search deadline fails the call and does not return a partial pack. Graph walks rank neighbors by weight and can resume an interrupted generation shadow from its journal. A non-deadline seed error returns the rest of the result with `degraded_mode`. Unresolved graph hits do not fill a result slot. MMR and grouping walk the live candidate pool only when the request asks. Startup can repair scoped graph links, check stale references against canonical records, and leave valid references in place. The v1 HNSW fingerprint is unchanged. Diagrams are in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). |
+| AkiDB-S | Inside one transaction, a later write can reuse a foreign-key check for tables that triggers and foreign-key actions cannot change. Conflicting batch retries queue on that file. A held writer can still outlast the retry budget. When only a minority of batches conflict, a bounded number of first attempts can proceed; immediate writers, foreign-key reservations, and final retries keep exclusive slots. The Node.js preview closes sessions and waits for admitted work before it releases the native handle. `akidb-s` can verify a backup or serve registered reads of a pinned snapshot over the CLI, MCP, and loopback gRPC. Those reads reuse one read-only connection, do not open the live file, and a later call can see Busy while a cancelled reader stops. See the [snapshot interface](docs/development/product-interfaces.md#akidb-s). |
 
 ## Diagrams
 
 ### Three databases
 
-![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses one engine, SQLite WAL or Turso MVCC, and keeps the live file in that process. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns. This checkout can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](docs/images/three-systems.svg)
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses one engine, SQLite WAL or Turso MVCC, and keeps the live file in that process. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns. v2.6.1 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](docs/images/three-systems.svg)
 
 ### AkiDB-S architecture
 
@@ -45,13 +45,13 @@ See the [platform matrix](docs/platform/SUPPORT.md),
 
 ### AkiDB-R architecture
 
-![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. Optional rerank, MMR, and grouping run only when asked. Only active chunks fill a result slot. The default store is RocksDB plus an HNSW snapshot, and a repair can keep valid graph links. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](docs/images/system-block.svg)
+![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. An expired search returns no partial pack. Optional rerank, MMR, and grouping run only when asked. Only active chunks fill a result slot. The default store is RocksDB plus an HNSW snapshot, and a repair can keep valid graph links. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](docs/images/system-block.svg)
 
 ### AkiDB-A architecture
 
-![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R.](docs/images/akidb-a-architecture.svg)
+![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.2.](docs/images/akidb-a-architecture.svg)
 
-Request paths for search, writes, and published generations stay in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). The analysis session stays in the [AkiDB-A guide](products/akidb-a/README.md#run-an-analysis-session-from-source). Loopback listeners for this checkout are in the [command and service interfaces](docs/development/product-interfaces.md).
+Request paths for search, writes, and published generations stay in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). The analysis session stays in the [AkiDB-A guide](products/akidb-a/README.md#run-an-analysis-session). Loopback listeners are in the [command and service interfaces](docs/development/product-interfaces.md).
 
 ### Where the components fit together
 
@@ -92,11 +92,11 @@ the MCP `pack` tool.
 ## Try AkiDB-S
 
 **Embed SQL in a Rust app.** Use `products/akidb-s/` as a Cargo path
-dependency to evaluate 1.0.1. The [Rust guide](products/akidb-s/README.md#install-and-run)
-has examples for both engines. The [1.0 support scope](products/akidb-s/GA.md)
+dependency to evaluate 1.1.0. The [Rust guide](products/akidb-s/README.md#install-and-run)
+has examples for both engines. The [1.x support scope](products/akidb-s/GA.md)
 covers one application process with multiple connections on local storage.
 
-**Evaluate a move to 1.0.** [Rehearse the upgrade](products/akidb-s/README.md#upgrading-from-030)
+**Move an existing database.** [Rehearse the upgrade](products/akidb-s/README.md#upgrading-from-030)
 on copies. Use `open_existing` for routine startup and `restore` to verify
 and restore a backup to a new path. Managed schema changes exclude active
 operations. For decisions that depend on several rows, configure the shared
@@ -127,10 +127,11 @@ Keep each database on private local storage. Review the
 [transaction and file guidance](products/akidb-s/README.md#transactions-and-isolation)
 before storing application data.
 
-**Read a pinned snapshot from this checkout.** The embedded library still
-owns the live file. Build `akidb-s` with the `interfaces` feature to verify
-a backup, or to run a named read over the CLI, MCP, or loopback gRPC. The
-listener uses a pinned SQLite copy. See the
+**Read a pinned snapshot.** The embedded library still owns the live file.
+Build `akidb-s` with the `interfaces` feature to verify a backup, or to run
+a named read over the CLI, MCP, or loopback gRPC. The listener reuses one
+read-only connection on a pinned SQLite copy. A later call can see Busy
+while a cancelled reader stops. See the
 [snapshot interface](docs/development/product-interfaces.md#akidb-s).
 
 ## Try AkiDB-A
@@ -169,7 +170,7 @@ npm --prefix products/akidb-a run example:diagnosis
 npm --prefix products/akidb-a run example:anomaly
 ```
 
-The [analysis session](products/akidb-a/README.md#run-an-analysis-session-from-source)
+The [analysis session](products/akidb-a/README.md#run-an-analysis-session)
 shows which work the host must authorize. The [three-database diagram](#three-databases)
 shows that this call does not open the other two engines.
 

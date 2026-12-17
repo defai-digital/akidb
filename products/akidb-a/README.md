@@ -6,7 +6,7 @@ Ask for a named metric over an authorized snapshot, inspect the definition
 and reproduce the result. Agents submit structured requests. The application
 chooses the source, permission policy and resource limits.
 
-![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R.](../../docs/images/akidb-a-architecture.svg)
+![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.2.](../../docs/images/akidb-a-architecture.svg)
 
 | Version | API |
 | --- | --- |
@@ -92,12 +92,12 @@ Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
 Check method, warnings and sample counts before interpreting an estimate.
 
-## Run an analysis session from source
+## Run an analysis session
 
 The SDK supports diagnosis, seasonal discovery, group comparison and data
 quality sessions. The source examples below use a disposable database.
 
-![Analysis session. The host authorizes one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The claim graph cites the authorized queries. Replay reads the retained snapshot again.](../../docs/images/analysis-workflow.svg)
+![Analysis session. The host authorizes one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. series.trend is a bounded Theil–Sen slope. The claim graph cites the authorized queries. Replay reads the retained snapshot again.](../../docs/images/analysis-workflow.svg)
 
 Run `npm run example:diagnosis` from `products/akidb-a` with the locked
 DuckDB peer installed. The example compares two sales periods on a disposable
@@ -196,8 +196,14 @@ does not preserve the ability to replay it.
 | [Define filtered ratios, arithmetic, running totals and prior periods](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | `registerDataset` |
 | [Validate a snapshot once](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md#reuse-snapshot-checks-11) | `createAnalyticsRuntime` |
 | [Answer from stored totals on larger tables, optional](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md) | `buildRollup` |
-| [Choose rollups under a build and storage budget in this checkout](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md#choose-rollups-for-a-measured-workload) | `adviseRollups` |
 | [Import dbt or Ossie definitions](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-import.md) | `akidb-a import`, `importSemanticModel` |
+
+## Also in 1.1.0-rc.2
+
+| Task | Entry point |
+| --- | --- |
+| [Choose rollups under a build and storage budget](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md#choose-rollups-for-a-measured-workload) | `adviseRollups` |
+| Check cited runs and document bytes with the chart | `analyzeRunsWithEvidence` |
 
 ## Counting agent runs
 
@@ -231,7 +237,7 @@ Counts are strings. The rate is an eight-place decimal string, or `null`
 for an empty population. `profileRuns` returns the frequency table for one
 permitted dimension, missing and distinct counts, and date quartiles for `day`.
 
-This checkout adds `analyzeRunsWithEvidence({ request, evidence }, host)`.
+`analyzeRunsWithEvidence({ request, evidence }, host)` is in 1.1.0-rc.2.
 It verifies each cited run in the chart and checks document versions and
 byte ranges. Two references to one run leave the denominator unchanged.
 The host supplies both grants and the maximum observation gap. The SDK

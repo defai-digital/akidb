@@ -7,7 +7,7 @@ in one process against private local storage. The live file does not need
 a server or a cloud account. Use managed Turso MVCC sessions for concurrent
 writes to independent rows. Choose SQLite WAL for native file compatibility.
 
-![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the AkiDB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. Live writes stay in that process. The library does not call AkiDB-R or AkiDB-A. Registered snapshot reads use a pinned copy.](../../docs/images/akidb-s-architecture.svg)
+![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the AkiDB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. Live writes stay in that process. The library does not call AkiDB-R or AkiDB-A. Registered snapshot reads reuse one pinned copy.](../../docs/images/akidb-s-architecture.svg)
 
 In 1.0, applications can require an existing database at startup, reserve
 the writer for cross-row decisions and restore a verified backup to a new
@@ -24,7 +24,7 @@ Keep verified backups. Physical power interruption, shared storage and
 simultaneous MVCC access by separate processes remain outside the
 qualification scope.
 
-Build the optional [operator CLI and snapshot services](../../docs/development/product-interfaces.md#akidb-s) from source to verify backups or expose registered snapshot reads through CLI, MCP, and gRPC.
+Build the optional [operator CLI and snapshot services](../../docs/development/product-interfaces.md#akidb-s) with the `interfaces` feature to verify backups or expose registered snapshot reads through CLI, MCP, and gRPC. Those reads reuse one read-only connection on a pinned copy. A later call can see Busy while a cancelled reader stops.
 
 ## Using SQL for agent state
 
