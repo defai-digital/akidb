@@ -528,6 +528,50 @@ async fn graph_delete_failure_after_commit_blocks_serving() {
         .unwrap()
         .is_some());
     assert_eq!(fixture.mapping.pending_graph_deletes().unwrap().len(), 1);
+    assert!(!fixture.service.reconcile_projections(true).graph_repaired);
+    assert!(graph
+        .get_node(&GraphNodeId::new("chunk:existing"))
+        .unwrap()
+        .is_some());
+    fixture.service.recover_graph_deletes().unwrap();
+    assert!(graph
+        .get_node(&GraphNodeId::new("chunk:existing"))
+        .unwrap()
+        .is_none());
+}
+
+#[tokio::test]
+async fn reconciliation_retries_after_incomplete_scan_and_failed_write() {
+    let (fixture, graph) = Fixture::open().with_graph();
+    fixture.seed().await;
+    let id = GraphNodeId::new("chunk:existing");
+    graph.delete_node(&id).unwrap();
+
+    // A partial canonical scan cannot establish that a projection is absent.
+    fixture.storage.put(b"g:node:zzz", b"bad json").unwrap();
+    assert!(!fixture.service.reconcile_projections(true).graph_repaired);
+    assert!(graph.get_node(&id).unwrap().is_none());
+    fixture.storage.delete(b"g:node:zzz").unwrap();
+
+    fixture
+        .storage
+        .fail_projection_write
+        .store(true, Ordering::Release);
+    assert!(!fixture.service.reconcile_projections(true).graph_repaired);
+    assert!(graph.get_node(&id).unwrap().is_none());
+    assert!(fixture.service.reconcile_projections(true).graph_repaired);
+    assert!(graph.get_node(&id).unwrap().is_some());
+    assert!(!fixture.service.reconcile_projections(true).graph_repaired);
+
+    // A tombstoned, fully projected chunk without a replay marker can be
+    // retired. An unresolved reference alone must never trigger this removal.
+    fixture
+        .mapping
+        .mark_deleted(&VectorId::new("existing"))
+        .unwrap();
+    assert!(fixture.service.reconcile_projections(true).graph_repaired);
+    assert!(graph.get_node(&id).unwrap().is_none());
+    assert!(!fixture.service.reconcile_projections(true).graph_repaired);
 }
 
 #[tokio::test]

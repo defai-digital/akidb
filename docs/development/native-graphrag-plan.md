@@ -58,6 +58,20 @@ journal/outbox, writes remain idempotent, each chunk records its last edge IDs,
 failures are retryable, and operators can rebuild the graph from durable local
 records.
 
+The standalone startup check compares active, workspace-scoped chunk IDs
+against canonical graph nodes. Each materialized chunk carries a projection
+edge list, even when empty. A reference-only node can share the target's ID
+without that list. Extra references are valid, and matching node counts can
+still hide a missing projection. The check restores missing links from
+healthy owners before projecting missing targets. It removes a surplus
+materialized chunk only with a matching durable tombstone in the same
+workspace. This check does not verify every edge or arbitrary node property.
+
+On snapshot reopen, the read-only comparison can overlap HNSW validation.
+If the RocksDB sequence changes before recovery completes, the service
+rescans before repairing. Disabling optional reconciliation leaves recovery
+of committed writes enabled.
+
 In immutable generation mode, the logical bundle binds records, graph nodes,
 and graph edges to the same workspace, collection, source versions, embedding
 model, and generation. A shadow build is either verified and atomically

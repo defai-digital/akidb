@@ -41,6 +41,9 @@ use tonic::{Request, Response, Status};
 use tracing::{debug, info, instrument, warn};
 
 mod document;
+mod reconciliation;
+
+pub use reconciliation::ProjectionSnapshot;
 
 const MAX_PACK_TOKEN_BUDGET: u32 = 100_000;
 const MAX_SQL_POSTFILTER_CANDIDATES: usize = 100_000;
@@ -53,6 +56,13 @@ const MAX_GRAPH_EXPANDED_NODES: u32 = 1_024;
 const MAX_GRAPH_SEEDS: usize = 16;
 const GRAPH_HOP_DECAY: f32 = 0.85;
 const GRAPH_PROJECTION_EDGE_IDS: &str = "_projection_edge_ids";
+const CHUNK_EDGE_FIELDS: [(&str, EdgeKind); 5] = [
+    ("imports", EdgeKind::Imports),
+    ("calls", EdgeKind::Calls),
+    ("depends_on", EdgeKind::DependsOn),
+    ("tests", EdgeKind::Tests),
+    ("tested_by", EdgeKind::TestedBy),
+];
 
 #[derive(Default)]
 struct InsertBatchTiming {
@@ -164,7 +174,7 @@ pub struct ReconcileReport {
     pub hnsw_active: u64,
     /// Documents in the rebuilt lexical index / document store.
     pub lexical_documents: u64,
-    /// Chunk projection nodes in the native graph index.
+    /// Chunk nodes before repair, including unresolved graph references.
     pub graph_chunk_nodes: u64,
     /// Whether a graph projection drift was repaired during reconciliation.
     pub graph_repaired: bool,
@@ -595,7 +605,7 @@ where
     }
 
     /// Replay committed point deletes before serving, regardless of the
-    /// optional count-based reconciliation setting.
+    /// optional projection reconciliation setting.
     pub fn recover_graph_deletes(&self) -> Result<(), AkiDbError> {
         let Some(graph) = &self.graph_index else {
             return Ok(());
@@ -640,82 +650,6 @@ where
                 })?;
         }
         self.id_mapping.finish_graph_refresh(vector_id)
-    }
-
-    /// Reconcile durable vector storage against the derived projections
-    /// (HNSW, lexical, graph) at startup, repairing drift when asked.
-    ///
-    /// RocksDB is the source of truth; every projection is rebuildable
-    /// derived data. A mismatch means a previous run died between the synced
-    /// vector write and a projection update. HNSW drift is already handled by
-    /// snapshot validation earlier in startup; the graph check here covers the
-    /// case where a non-empty but stale graph survived (the empty-graph
-    /// bootstrap only fires when the graph has no nodes at all).
-    pub fn reconcile_projections(&self, repair_graph: bool) -> ReconcileReport {
-        match self.id_mapping.load_active_vectors().map(|rows| rows.len() as u64) {
-            Ok(count) => self.reconcile_projections_from_count(count, repair_graph),
-            Err(error) => {
-                warn!(%error, "could not validate durable vector count for reconciliation");
-                self.reconcile_projections_from_count(0, false)
-            }
-        }
-    }
-
-    /// Compare projections to the active count verified when constructing the
-    /// index. Call before allowing any writes to the shard.
-    pub fn reconcile_projections_from_count(
-        &self,
-        durable_vectors: u64,
-        repair_graph: bool,
-    ) -> ReconcileReport {
-        let hnsw_active = self.index.stats().active_vectors;
-        let lexical_documents = self.documents.read().len() as u64;
-        let graph_chunk_nodes = self.graph_index.as_ref().and_then(|graph| {
-            match graph.count_nodes_of_kind(akidb_graph::NodeKind::Chunk) {
-                Ok(count) => Some(count),
-                Err(error) => {
-                    warn!(%error, "failed to count graph chunks for reconciliation");
-                    None
-                }
-            }
-        });
-
-        if hnsw_active != durable_vectors {
-            warn!(
-                durable_vectors,
-                hnsw_active, "HNSW/durable count mismatch survived startup validation"
-            );
-        }
-
-        let mut graph_repaired = false;
-        if let Some(graph_chunk_nodes) = graph_chunk_nodes.filter(|count| *count != durable_vectors)
-        {
-            warn!(
-                durable_vectors,
-                graph_chunk_nodes, "graph projection drift detected at startup"
-            );
-            if repair_graph {
-                match self.rebuild_graph_index() {
-                    Ok(chunks) => {
-                        info!(chunks, "repaired graph projection drift");
-                        graph_repaired = true;
-                    }
-                    Err(e) => {
-                        warn!(error = %e, "failed to repair graph projection drift");
-                    }
-                }
-            }
-        }
-
-        let report = ReconcileReport {
-            durable_vectors,
-            hnsw_active,
-            lexical_documents,
-            graph_chunk_nodes: graph_chunk_nodes.unwrap_or_default(),
-            graph_repaired,
-        };
-        info!(?report, "startup projection reconciliation");
-        report
     }
 
     /// Create a new service instance from SloConfig
@@ -3081,7 +3015,7 @@ where
     }
 
     fn chunk_node_id(workspace_id: &str, vector_id: &VectorId) -> GraphNodeId {
-        Self::scoped_graph_node_id(workspace_id, format!("chunk:{}", vector_id.as_str()))
+        Self::graph_node_id(workspace_id, NodeKind::Chunk, vector_id.as_str())
     }
 
     fn graph_edge_evidence(edge: &GraphEdge) -> GraphEdgeEvidence {
@@ -3386,6 +3320,28 @@ where
             return Ok(());
         };
 
+        let (chunk_node_id, mut batch) = Self::graph_chunk_projection(vector_id, metadata);
+        match Self::stored_graph_projection_edge_ids(graph.as_ref(), &chunk_node_id, vector_id)? {
+            Some(edge_ids) => batch.delete_edges.extend(edge_ids),
+            None => {
+                if let Some(previous_metadata) = previous_metadata {
+                    batch
+                        .delete_edges
+                        .extend(Self::graph_edge_ids_from_metadata(
+                            vector_id,
+                            previous_metadata,
+                        ));
+                }
+            }
+        }
+
+        graph.upsert_batch(batch)
+    }
+
+    fn graph_chunk_projection(
+        vector_id: &VectorId,
+        metadata: &[u8],
+    ) -> (GraphNodeId, GraphMutationBatch) {
         let metadata = String::from_utf8_lossy(metadata);
         let metadata_json = serde_json::from_str::<serde_json::Value>(&metadata).ok();
         let workspace_id = Self::workspace_id_from_metadata_value(metadata_json.as_ref());
@@ -3416,19 +3372,6 @@ where
             }
         }
         let mut batch = GraphMutationBatch::new().with_replaced_node(chunk_node);
-        match Self::stored_graph_projection_edge_ids(graph.as_ref(), &chunk_node_id, vector_id)? {
-            Some(edge_ids) => batch.delete_edges.extend(edge_ids),
-            None => {
-                if let Some(previous_metadata) = previous_metadata {
-                    batch
-                        .delete_edges
-                        .extend(Self::graph_edge_ids_from_metadata(
-                            vector_id,
-                            previous_metadata,
-                        ));
-                }
-            }
-        }
 
         if let Some(parent_id) = Self::parent_id_from_metadata_value(metadata_json.as_ref()) {
             let parent_vector_id = VectorId::new(parent_id);
@@ -3530,14 +3473,7 @@ where
             batch.edges.push(reverse_edge);
         }
 
-        let chunk_edge_fields = [
-            ("imports", EdgeKind::Imports),
-            ("calls", EdgeKind::Calls),
-            ("depends_on", EdgeKind::DependsOn),
-            ("tests", EdgeKind::Tests),
-            ("tested_by", EdgeKind::TestedBy),
-        ];
-        for (field, edge_kind) in chunk_edge_fields {
+        for (field, edge_kind) in CHUNK_EDGE_FIELDS {
             for target_id in Self::metadata_string_values(metadata_json.as_ref(), field) {
                 let target_vector_id = VectorId::new(target_id);
                 let target_node_id = Self::chunk_node_id(workspace_id, &target_vector_id);
@@ -3680,7 +3616,7 @@ where
             );
         }
 
-        graph.upsert_batch(batch)
+        (chunk_node_id, batch)
     }
 
     fn graph_edge_ids_from_metadata(vector_id: &VectorId, metadata: &[u8]) -> Vec<GraphEdgeId> {
@@ -3712,14 +3648,7 @@ where
             )));
         }
 
-        let chunk_edge_fields = [
-            ("imports", EdgeKind::Imports),
-            ("calls", EdgeKind::Calls),
-            ("depends_on", EdgeKind::DependsOn),
-            ("tests", EdgeKind::Tests),
-            ("tested_by", EdgeKind::TestedBy),
-        ];
-        for (field, edge_kind) in chunk_edge_fields {
+        for (field, edge_kind) in CHUNK_EDGE_FIELDS {
             for target_id in Self::metadata_string_values(metadata_json.as_ref(), field) {
                 let target_node_id = Self::chunk_node_id(workspace_id, &VectorId::new(target_id));
                 edge_ids.push(GraphEdgeId::new(Self::graph_edge_id(

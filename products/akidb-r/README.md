@@ -78,6 +78,14 @@ the HNSW graph is rebuilt from those vectors. A rebuild syncs changed internal
 ID assignments in batches and preserves existing source timestamps. The
 lexical index is rebuilt in memory from the persisted records.
 
+On a snapshot reopen, AkiDB-R can check native graph projections while loading
+HNSW. It compares each active chunk's workspace and ID with its graph node
+and projection manifest. References to unwritten chunks can add nodes, so a
+larger graph alone does not trigger a rebuild. Startup replays pending writes
+before applying repairs and discards a check if the database changed.
+Setting `index.rebuild.reconcile_at_startup = false` skips the optional check.
+Committed document, delete and refresh operations still replay.
+
 **Published generations are optional and off by default.** AX Fabric publishes
 an immutable, checksum-addressed knowledge generation. AkiDB builds a local
 projection in a shadow directory, verifies it, and then switches the serving
