@@ -99,6 +99,19 @@ test('accept optional ascending group order only when it matches the full projec
   assert.equal(plan({ ...total, orderby: [first] }), null);
 });
 
+test('translate the neutral defaults emitted in a sealed Rails chart query', () => {
+  const normalized = {
+    ...total, filters: [paid], orderby: [], row_limit: 1000,
+    row_offset: 0, is_rowcount: false, result_type: 'full', extras: {}, time_range: 'No filter',
+  };
+  assert.deepEqual(plan(normalized), plan({ ...total, filters: [paid] }));
+  reject('row_offset', [1, -1, -0, '0', null]);
+  reject('is_rowcount', [true, 0, null]);
+  reject('result_type', ['results', 'query', 'samples', null]);
+  reject('time_range', ['2026-01-01 : 2026-02-01', 'Last day', '', null]);
+  reject('extras', [{ where: 'false' }, { having: 'false' }, { time_grain_sqla: 'P1D' }, [], null]);
+});
+
 test('refuse raw plans, extra fields, non-data objects and malformed lists', () => {
   for (const query of [null, undefined, true, 1, 'query', [], () => groups, {}, { columns: [] },
     { metrics: ['orders'] }, Object.create(groups), { ...common, group_by: [], metrics: ['orders'] }]) {
@@ -157,9 +170,11 @@ test('never invoke request getters or callbacks, including nested list entries a
   let calls = 0;
   const callback = () => { calls++; };
   const getter = (target, key) => Object.defineProperty(target, key, { get: callback });
-  for (const key of ['columns', 'metrics', 'filters', 'orderby', 'row_limit']) {
+  for (const key of ['columns', 'metrics', 'filters', 'orderby', 'row_limit', 'extras',
+    'row_offset', 'is_rowcount', 'result_type', 'time_range']) {
     assert.equal(plan(getter({ ...groups }, key)), null);
   }
+  reject('extras', [getter({}, 'where'), new Proxy({}, { ownKeys: callback })]);
   for (const key of ['max_rows', 'timeout_ms']) {
     assert.equal(planChart(model, total, getter({ ...common.budget }, key)), null);
   }

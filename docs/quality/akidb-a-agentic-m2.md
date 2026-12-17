@@ -523,6 +523,49 @@ false-positive rates ranged from 0.03% to 0.05%.
 | 7 | 48 | 1 | 0.28% | 85.79% | 11.70% | 68.00% | 89.00% | 99.30% |
 | 7 | 48 | 1.3 | 1.61% | 52.35% | 17.10% | 64.30% | 74.10% | 97.40% |
 
+### Pooling equally noisy seasonal phases
+
+The [reference-only comparison](../../products/akidb-a/bench/seasonal-robustness.mjs)
+keeps each phase median and pools the absolute residuals from reference
+buckets to estimate one scale. Both arms use the same point and shift
+thresholds. The candidate falls back to the default detector when the
+pooled scale is zero.
+
+The design digest is
+`d24c747895bab9f61a1c10fe1b31e740b0e3d20b32840e0afbbeee7f86708676`.
+The development and confirmation seeds are `0x248ad71f` and `0x39d1b6c5`.
+Each split uses 12,000 independent series across 12 cells. Each candidate
+and baseline pair shares the same reference and assessment measurements.
+The split covers common variance, unequal phase variance and integer
+quantization, with and without an increase in assessment noise. In the
+unequal cells, the injected changes are fixed in common reference units,
+so their signal-to-noise ratios differ by phase. The unchanged Gaussian
+diagnostic, sales fixtures and meter controls have separate results.
+
+```sh
+cd products/akidb-a
+node bench/seasonal-robustness.mjs --pooling development --full > pooling-dev.json
+node bench/seasonal-robustness.mjs --pooling confirmation --full > pooling-confirmation.json
+```
+
+Selected confirmation cells report the default detector followed by pooling.
+
+| Profile | History per phase | Assessment scale | Null FPR | Point precision | Weak spike recall | Strong spike recall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Common scale | 12 | 1 | 2.60% → 0.55% | 43.82% → 78.70% | 21.1% → 15.5% | 72.2% → 79.1% |
+| Common scale | 12 | 1.3 | 5.38% → 2.57% | 27.14% → 43.92% | 22.7% → 20.7% | 69.8% → 72.5% |
+| Unequal scale | 12 | 1 | 2.39% → 3.49% | 46.91% → 38.97% | 6.4% → 26.7% | 90.7% → 72.1% |
+| Quantized | 12 | 1 | 10.13% → 0.89% | 13.59% → 53.26% | 23.0% → 9.5% | 50.2% → 37.1% |
+| Quantized | 48 | 1 | 2.37% → 0.00% | 13.89% → 100.00% | 4.7% → 0.1% | 12.8% → 6.5% |
+
+At common scale with 12 reference buckets per phase, the paired 95%
+bootstrap interval for the change in null FPR was −2.23 to −1.86
+percentage points. With unequal scale it was +0.89 to +1.32 points.
+Pooling found only 66 of 2,000 labeled spikes in the last quantized cell.
+The improvement depends on the phase-scale assumption and the alert
+prevalence. Keep pooling as a diagnostic comparator. The SDK continues
+to use the per-phase detector, and the original meter gates remain open.
+
 ## Group comparison calibration
 
 Two-sided Welch tests use a Bonferroni adjustment over the predeclared

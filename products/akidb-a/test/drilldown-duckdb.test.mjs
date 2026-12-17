@@ -215,6 +215,47 @@ test('preserve entrant and exit claims and follow dimensions in the requested or
   });
 });
 
+test('an authorized second branch reveals offsetting child changes outside the leading path', async () => {
+  const sql = seed + `
+    DELETE FROM sales;
+    INSERT INTO sales VALUES
+      ('cedar', 1, '2026-01-01', 'North', 'web', 'a', '', 100, 1, true),
+      ('cedar', 2, '2026-01-04', 'North', 'web', 'a', '', 112, 1, true),
+      ('cedar', 3, '2026-01-01', 'South', 'web', 'b', '', 100, 1, true),
+      ('cedar', 4, '2026-01-04', 'South', 'web', 'b', '', 130, 1, true),
+      ('cedar', 5, '2026-01-01', 'South', 'store', 'c', '', 100, 1, true),
+      ('cedar', 6, '2026-01-04', 'South', 'store', 'c', '', 76, 1, true),
+      ('CEDAR', 7, '2026-01-04', 'South', 'foreign', 'foreign', '', 500, 1, true),
+      ('cedar', 8, '2026-01-04', 'South', 'void', 'void', '', 500, 1, false);
+  `;
+  await withSales(async read => {
+    const request = { ...goal, allowed_dimensions: ['region', 'channel'], budget: { top_k: 2 } };
+    const originalPlans = [];
+    const leading = await run(request, owner(read, originalPlans));
+    assert.equal(leading.status, 'completed');
+    assert.deepEqual(leading.result.claims.map(({ group, delta }) => [group, delta]), [
+      [{}, '18.00'], [{ region: 'North' }, '12.00'], [{ region: 'South' }, '6.00'],
+      [{ region: 'North', channel: 'web' }, '12.00'],
+    ]);
+    assert.deepEqual(originalPlans.slice(-2), Array.from({ length: 2 }, () => [
+      ['channel'], [{ dimension: 'region', op: 'eq', value: 'North' }],
+    ]));
+    assert.equal(leading.budget_usage.queries, 6);
+
+    const secondPlans = [];
+    const second = await run({ ...request, allowed_dimensions: ['channel'] }, owner(read, secondPlans, () => ({
+      constraints: [...grant.constraints, { column: 'region', op: 'eq', value: 'South' }],
+    })));
+    assert.equal(second.status, 'completed');
+    assert.equal(second.result.manifest.source.snapshot_id, leading.result.manifest.source.snapshot_id);
+    assert.deepEqual(second.result.claims.map(({ group, delta, total_delta }) => [group, delta, total_delta]), [
+      [{}, '6.00', '6.00'], [{ channel: 'web' }, '30.00', '6.00'], [{ channel: 'store' }, '-24.00', '6.00'],
+    ]);
+    assert.equal(second.budget_usage.queries, 4);
+    assert.deepEqual(secondPlans.map(([group]) => group), [[], [], ['channel'], ['channel']]);
+  }, direct, withDirect, sql);
+});
+
 test('the default diagnosis keeps independent dimensions and no parent filters', async () => {
   await withSales(async read => {
     const { drill_down, ...independent } = goal;

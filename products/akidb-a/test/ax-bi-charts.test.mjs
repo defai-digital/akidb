@@ -329,8 +329,10 @@ test('the sealed AX BI chart_data route serves one scoped KPI during shadow and 
   const { sealEnvelope } = require('./dist/warehouse/sealing.js');
   const token = 'a'.repeat(48);
   const key = Buffer.alloc(32, 0x2a);
-  const goal = chart([], ['orders'], categoryFilter);
-  const emptyGoal = chart([], ['orders'], [{ col: 'category', op: '==', val: 'missing' }]);
+  // Use the normalized query shape sent by Rails in the sealed request.
+  const goal = { ...chart([], ['orders'], categoryFilter),
+    row_offset: 0, is_rowcount: false, result_type: 'full', extras: {}, time_range: 'No filter' };
+  const emptyGoal = { ...goal, filters: [{ col: 'category', op: '==', val: 'missing' }] };
   const scope = { workspace_id: 'store', snapshot };
   const httpSeed = `${seed}\nINSERT INTO chart_sales VALUES ('other',3,'Hidden','Q',99999);`;
 

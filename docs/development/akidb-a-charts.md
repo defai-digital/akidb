@@ -258,14 +258,24 @@ AX_BI_ROOT=/path/to/built/ax-bi \
 
 The [warehouse request test](../../products/akidb-a/test/ax-bi-charts.test.mjs)
 uses Fastify's HTTP injection to send a sealed `chart_data` request through
-the real warehouse operation and native SQL guard. The fixture has rows
-from two workspaces and one saved count query. The candidate uses an
-independent owner on a copy of the committed fixture. Check that the
-scoped count is two and the empty input returns zero. The unauthorized
-request never reaches the operation,
-the granted shadow matches, a denied candidate performs no read and
-switching off shadow preserves the original response bytes. The HTTP test
-is skipped if neither guard setting is supplied.
+the real warehouse operation and native SQL guard. The query includes the
+neutral defaults added by Rails to a saved count chart. The adapter accepts
+only a zero offset, disabled row count, full results, empty extras and
+`No filter` for the time range when Rails supplies those fields.
+The fixture has rows from two workspaces. The candidate uses an independent
+owner on a copy of the committed fixture. Check that the scoped count is
+two and the empty input returns zero. The unauthorized request never
+reaches the operation. The granted shadow matches, a denied candidate
+performs no read and switching off shadow preserves the original response
+bytes. The HTTP test is skipped if neither guard setting is supplied.
+
+A separate local Rails rehearsal signed in two fixture users and requested
+the same saved chart through `GET /api/v1/chart/:id/data/`. The permitted
+user's row policy reached the real worker and the result was two with
+shadow disabled, enabled and disabled again. The enabled comparison
+matched with one candidate read. The hidden chart returned 404 to the
+second user before a worker request. The rehearsal used a disposable
+metadata database and DuckDB snapshot.
 
 For an AX BI trial, record the deployment revision, one compatible saved
 KPI and the versioned definition of its count. Keep Rails responsible for

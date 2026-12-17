@@ -103,15 +103,15 @@ export function createChartShadow({ model, candidateHost, budget, sample_rate_bp
         async authorize(...args) {
           const grant = await candidateHost.authorize(...args);
           if (!grant) return grant;
-          const captured = { ...grant, snapshot: structuredClone(grant.snapshot),
-            constraints: structuredClone(grant.constraints) };
+          const { read, snapshot, constraints, ...rest } = grant;
+          const captured = { ...rest, snapshot: structuredClone(snapshot), constraints: structuredClone(constraints) };
           if (pinScope(captured)?.identity !== scope.identity) {
             scopeChanged = true;
             return null;
           }
-          if (typeof grant.read === 'function') {
+          if (typeof read === 'function') {
             captured.read = (...readArgs) => {
-              const pending = Promise.resolve(grant.read(...readArgs));
+              const pending = Promise.resolve(read.call(grant, ...readArgs));
               pendingReads.add(pending);
               const release = () => pendingReads.delete(pending);
               pending.then(release, release);

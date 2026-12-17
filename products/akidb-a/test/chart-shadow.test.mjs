@@ -109,6 +109,33 @@ test('leave baseline failures untouched and refuse candidate denial or mismatche
   }
 });
 
+test('dispatch the reader captured at authorization when the host later replaces it', async () => {
+  let originalReads = 0;
+  let replacementReads = 0;
+  const grant = Object.assign(Object.create({
+    read() {
+      assert.equal(this, grant);
+      originalReads++;
+      return raw();
+    },
+  }), {
+    dataset: model, dimensions: ['region'], metrics: ['orders'], ...scope,
+    budget: { ...budget, max_bytes: 65_536 },
+  });
+  const { shadow, run } = prepare({ authorize() {
+    // Run after the wrapper has copied the grant and before the catalog reads.
+    queueMicrotask(() => queueMicrotask(() => {
+      grant.read = () => { replacementReads++; return raw('2'); };
+    }));
+    return grant;
+  } });
+  shadow.setEnabled(true);
+  assert.equal(await run(), answer);
+  await shadow.drain();
+  assert.deepEqual([originalReads, replacementReads], [1, 0]);
+  assert.equal(shadow.status().matched, 1);
+});
+
 test('kill immediately, keep the owner slot until interrupted work drains, and leave new baselines live', async () => {
   const entered = Promise.withResolvers();
   const stopped = Promise.withResolvers();

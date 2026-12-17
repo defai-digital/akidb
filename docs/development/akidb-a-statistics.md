@@ -323,6 +323,21 @@ with the reconciled levels. An empty ranking or zero leading contribution
 stops further drill-down with `NO_DISPLAYED_CONTRIBUTION`. A nonzero ratio
 leader rounded to zero stops with `LEADER_BELOW_DISPLAY_PRECISION`.
 
+The [DuckDB drill-down fixture](../../products/akidb-a/test/drilldown-duckdb.test.mjs)
+shows how a smaller net change can contain larger opposing movements.
+The overall revenue change is USD 18.00. The first level ranks North at
+USD 12.00 and South at USD 6.00. The six-read plan follows North.
+A fresh session authorized for South alone uses four more reads on the
+same snapshot and reconciles USD 30.00 from web and −USD 24.00 from
+stores to South's USD 6.00. The fixture excludes another workspace and
+unpaid rows on both paths.
+
+Use these values to check a future two-branch plan. With two reads per
+baseline and assessment pair, one shared total, one regional breakdown
+and two channel breakdowns would use eight reads before any fallback.
+Each child must cite its own branch reads and reconcile to its parent.
+Reconcile ratios using the original full-period weights.
+
 ## Describe associations and compare independent means
 
 ```js

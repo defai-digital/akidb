@@ -8,6 +8,8 @@ const ops = {
   '==': 'eq', '!=': 'neq', '<': 'lt', '<=': 'lte', '>': 'gt', '>=': 'gte',
   'IS NULL': 'is_null', 'IS NOT NULL': 'not_null',
 };
+// These defaults are materialized by the AX BI Rails query normalizer.
+const workerDefaults = { row_offset: 0, is_rowcount: false, result_type: 'full', time_range: 'No filter' };
 const has = (object, key) => typeof key === 'string' && Object.hasOwn(object, key);
 function unsupported() { throw new TypeError('Unsupported chart request'); }
 
@@ -70,7 +72,11 @@ export function planChart(model, query, budget) {
   try {
     const { dataset, version, dimensions, metrics: available } = model;
     const limits = budgetOf(budget);
-    exact(query, ['columns', 'metrics'], ['filters', 'orderby', 'row_limit']);
+    exact(query, ['columns', 'metrics'], ['filters', 'orderby', 'row_limit', 'extras', ...Object.keys(workerDefaults)]);
+    for (const [key, value] of Object.entries(workerDefaults)) {
+      if (Object.hasOwn(query, key) && !Object.is(data(query, key), value)) unsupported();
+    }
+    if (Object.hasOwn(query, 'extras')) exact(data(query, 'extras'), []);
     const group_by = projection(query.columns, 6, dimensions);
     const metrics = projection(query.metrics, 12, available);
     if (!metrics.length) return null;

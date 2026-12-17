@@ -5,7 +5,9 @@ import { execFile } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { runSeasonalRobustness, seasonalRobustnessDesign, seasonalRobustnessSha256 } from '../bench/seasonal-robustness.mjs';
+import {
+  runSeasonalPooling, runSeasonalRobustness, seasonalPoolingSha256, seasonalRobustnessDesign, seasonalRobustnessSha256,
+} from '../bench/seasonal-robustness.mjs';
 
 const frozenSha256 = '3572c57cee11c38be7016d857601612de07084dd9b5b5c4f358ed7f6c5dd3055';
 
@@ -67,4 +69,31 @@ test('the CLI runs the bounded smoke configuration by default', async () => {
   assert.equal(report.total_independent_windows, 800);
   assert.equal(report.resource_bounds.external_traffic, false);
   assert.ok(Number.isFinite(report.elapsed_ms));
+});
+
+test('evaluate reference-only pooling on disjoint seeded windows with unchanged score thresholds', () => {
+  assert.equal(seasonalPoolingSha256, 'd24c747895bab9f61a1c10fe1b31e740b0e3d20b32840e0afbbeee7f86708676');
+  assert.throws(() => runSeasonalPooling({ split: 'toString' }), RangeError);
+  assert.throws(() => runSeasonalPooling({ split: ['development'] }), RangeError);
+  const development = runSeasonalPooling({ split: 'development', trials: 8 });
+  const confirmation = runSeasonalPooling({ split: 'confirmation', trials: 8 });
+  assert.equal(development.reference_design, seasonalRobustnessDesign);
+  assert.equal(confirmation.design.reference_design_sha256, frozenSha256);
+  assert.equal(confirmation.total_independent_windows, 96);
+  assert.deepEqual(confirmation, runSeasonalPooling({ split: 'confirmation', trials: 8 }));
+  assert.deepEqual([...new Set(confirmation.cells.map(cell => cell.profile))],
+    ['common_scale', 'unequal_scale', 'quantized']);
+  const cells = [...development.cells, ...confirmation.cells];
+  assert.equal(new Set(cells.map(cell => cell.seed)).size, 24);
+  assert.equal(new Set(cells.map(cell => cell.bootstrap_seed)).size, 24);
+  assert.ok(cells.some(cell => cell.pooled_minus_detector.null_point_fpr.estimate !== 0));
+  for (const { trials, detector, pooled_mad, pooled_minus_detector } of cells) {
+    for (const measured of [detector, pooled_mad]) {
+      assert.equal(measured.null_points.fp + measured.null_points.tn, trials * 48);
+      assert.equal(measured.mixed_points.tp + measured.mixed_points.fn, trials * 2);
+    }
+    assert.equal(pooled_minus_detector.null_point_fpr.estimate,
+      pooled_mad.rates.null_point_fpr.estimate - detector.rates.null_point_fpr.estimate);
+    assert.equal(pooled_minus_detector.null_point_fpr.resamples, seasonalRobustnessDesign.bootstrap_resamples);
+  }
 });
