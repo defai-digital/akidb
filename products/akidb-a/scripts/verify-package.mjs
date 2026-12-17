@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { loadEngine, withFixture } from '../test/support/duckdb.mjs';
 import { chart, definition, policy, seed } from '../test/support/catalog.mjs';
+import { withGrpcServer } from '../test/support/grpc.mjs';
 import metadata from '../package.json' with { type: 'json' };
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -104,10 +105,10 @@ try {
   assert.deepEqual(paths, [
     'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'import.d.mts', 'refresh.d.mts',
     'runtime.d.mts', 'statistics.d.mts', 'analysis-session.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
-    'src/analysis-contracts.d.mts',
+    'src/analysis-contracts.d.mts', 'src/proto/analytics.proto',
     ...['analysis', 'analysis-contracts', 'analysis-session', 'anomaly-method', 'catalog', 'catalog-query', 'contract',
       'comparison-contract', 'contribution-ranking', 'data-quality', 'diagnosis',
-      'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'import', 'local',
+      'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'grpc', 'import', 'local', 'local-analytics',
       'mcp', 'mcp-sessions', 'metrics', 'observations', 'ratio-change', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs',
       'runtime', 'series', 'session-comparison', 'statistics', 'trend']
       .map(key => 'src/' + key + '.mjs'),
@@ -178,19 +179,33 @@ try {
       input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: call }) + '\n', timeout: 20_000 });
     assert.equal(mcp.status, 0, mcp.stderr);
     assert.equal(JSON.parse(mcp.stdout).result.structuredContent.rows[0].sales, '3.00');
+    await withGrpcServer(file, join(consumer, 'policy.json'), async request => {
+      const result = await request('queryMetrics', call.arguments);
+      assert.equal(result.rows[0].sales, '3.00');
+    }, { bin, cwd: consumer, env });
   });
 
   const bom = JSON.parse(npm(root, 'sbom', '--package-lock-only', '--sbom-format=cyclonedx'));
+  // Optional gRPC tooling adds these exact BSD-3-Clause and ISC components.
+  // Keep the gate for every other change to the SBOM.
+  const grpcLicenses = {
+    'BSD-3-Clause': new Set(['protobufjs', '@protobufjs/aspromise', '@protobufjs/base64',
+      '@protobufjs/codegen', '@protobufjs/eventemitter', '@protobufjs/fetch', '@protobufjs/float',
+      '@protobufjs/path', '@protobufjs/pool', '@protobufjs/utf8']),
+    ISC: new Set(['cliui', 'get-caller-file', 'y18n', 'yargs-parser']),
+  };
   for (const component of bom.components) {
     assert.ok(component.licenses?.length);
     for (const entry of component.licenses) {
-      assert.ok(['MIT', 'Apache-2.0'].includes(entry.license?.id), 'Review dependency licenses');
+      const license = entry.license?.id;
+      assert.ok(['MIT', 'Apache-2.0'].includes(license) || grpcLicenses[license]?.has(component.name),
+        `Review dependency license for ${component.name} ${component.version}: ${license}`);
     }
   }
   const report = { name: packed.name, version: packed.version, node: process.version, os: process.platform,
     arch: process.arch, sha256: digest, ...fingerprints, integrity: packed.integrity, filename: packed.filename,
     size: packed.size, files: packed.files.length, exports, components: bom.components.length,
-    reproducible: true, peer_free_sdk: true, installed_cli: true, installed_mcp: true, starter_verified: true, verified: true };
+    reproducible: true, peer_free_sdk: true, installed_cli: true, installed_mcp: true, installed_grpc: true, starter_verified: true, verified: true };
   if (values.output !== undefined) {
     assert.ok(values.output.trim(), 'Choose an empty output directory');
     const output = resolve(values.output);

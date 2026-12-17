@@ -1,0 +1,76 @@
+syntax = "proto3";
+
+package akidb.analytics.v1;
+
+import "google/protobuf/struct.proto";
+
+service AnalyticsService {
+  rpc ListMetrics(ListMetricsRequest) returns (AnalyticsResult);
+  rpc QueryMetrics(QueryMetricsRequest) returns (AnalyticsResult);
+  rpc ProfileDimension(ProfileDimensionRequest) returns (AnalyticsResult);
+}
+
+message ListMetricsRequest {}
+
+message Period {
+  string start = 1;
+  string end_exclusive = 2;
+}
+
+enum FilterOperator {
+  FILTER_OPERATOR_UNSPECIFIED = 0;
+  FILTER_OPERATOR_EQ = 1;
+  FILTER_OPERATOR_NEQ = 2;
+  FILTER_OPERATOR_LT = 3;
+  FILTER_OPERATOR_LTE = 4;
+  FILTER_OPERATOR_GT = 5;
+  FILTER_OPERATOR_GTE = 6;
+  FILTER_OPERATOR_IS_NULL = 7;
+  FILTER_OPERATOR_NOT_NULL = 8;
+}
+
+message Filter {
+  string dimension = 1;
+  FilterOperator operator = 2;
+  optional string value = 3;
+}
+
+message Budget {
+  optional uint32 max_rows = 1;
+  optional uint32 timeout_ms = 2;
+}
+
+enum Grouping {
+  GROUPING_UNSPECIFIED = 0;
+  GROUPING_DETAIL = 1;
+  GROUPING_ROLLUP = 2;
+  GROUPING_CUBE = 3;
+}
+
+message TopK {
+  string metric = 1;
+  uint32 limit = 2;
+}
+
+message QueryMetricsRequest {
+  repeated string metrics = 1;
+  repeated string group_by = 2;
+  Grouping grouping = 3;
+  Period period = 4;
+  repeated Filter filters = 5;
+  Budget budget = 6;
+  TopK top_k = 7;
+}
+
+message ProfileDimensionRequest {
+  string dimension = 1;
+  Period period = 2;
+  repeated Filter filters = 3;
+  Budget budget = 4;
+}
+
+message AnalyticsResult {
+  // Names and types come from the registered model. Exact numerics are
+  // represented as decimal strings, as in the SDK.
+  google.protobuf.Struct result = 1;
+}
