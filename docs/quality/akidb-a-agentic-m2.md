@@ -157,6 +157,44 @@ true positives, eight false positives and ten misses on the meter fixture.
 The two strict gates remain open. See the
 [SDK and engine checks](akidb-a-agentic-m4.md#local-cancellation-and-recovery-at-fc65342).
 
+## Matched day coverage experiment
+
+This supplemental B4 experiment tests the effect of removing exactly one
+assessment day. It has its own inputs and reports. Keep all 122 original
+grades, the 93/108 completion result and the independent noisy meter controls
+in the release assessment. Never pool the two experiments or use a complete
+member of a pair to replace a partial answer in the original holdout.
+
+The [fixture](../../products/akidb-a/bench/coverage-fixtures.mjs) has seed
+`0x7a632d11` and SHA-256
+`ea9cf4d36a8206be82a20ec0902791b643fef27b54bec1f06ac6210475681edf`.
+The digest covers both sets of labels, the dataset definition, policy and
+SQL seed. Freeze these inputs and the following rules before scoring.
+
+- Evaluate 120 distinct 42-day goals twice per route. Keep the dates and goal
+  fixed within each pair and grant a separate snapshot for each member.
+  In the second dataset remove both authorized facts for one day. Retain a
+  foreign workspace and an excluded sale on that day in both datasets.
+- Cross daily and weekly seasonality with level, pulse, reversal, three-day
+  shift and linear trend patterns. Cross two directions, two sizes and
+  three omissions (first, interior or last day). Each reference phase has
+  nine observations and a median absolute deviation of one dollar.
+  Pulse and shift sizes are 6 and 12 dollars. Slopes are 1 and 2 cents a day.
+  Rank within-phase slopes as exact rational numbers at their original
+  calendar distances. Allow absolute error of 1e-12 on scores and slopes.
+- Require a verified result for every complete series and a partial result
+  with `MISSING_OBSERVATIONS` for every gap. Never count a partial result
+  as a verified completion. The omissions remove 24 of 144 injected
+  alerts and break eight of 24 runs of three consecutive high scores.
+- Use the same independent evidence and business-answer graders on both
+  SDK and local MCP. Alternate which member and which route runs first.
+  Require two reads per task, both evidence records verified, all numerical
+  records checked, and all 120 pairs correct on both routes. Retain the
+  failure IDs, raw latencies and detection counts separately for each member.
+
+The constructed signals are large relative to the reference dispersion.
+This diagnostic cannot estimate performance on weak or noisy signals.
+
 ## Sensitivity under Gaussian noise
 
 The supplementary simulation used seed `0x6178c321`, design SHA-256

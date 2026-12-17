@@ -350,13 +350,18 @@ function sqlLiteral(value) {
   if (typeof value !== 'string') return String(value);
   return `'${value.replaceAll("'", "''")}'`;
 }
-export const seedSql = `CREATE TABLE ${dataset}(workspace_id VARCHAR COLLATE NOCASE, id BIGINT, sold_on DATE,
+
+export function salesSql(records) {
+  return `CREATE TABLE ${dataset}(workspace_id VARCHAR COLLATE NOCASE, id BIGINT, sold_on DATE,
   scenario VARCHAR, included BOOLEAN, region VARCHAR, channel VARCHAR, product VARCHAR, amount DECIMAL(24,2), units BIGINT);
-INSERT INTO ${dataset} VALUES\n${tuples.map(tuple => `(${tuple.map(sqlLiteral).join(',')})`).join(',\n')};`;
+INSERT INTO ${dataset} VALUES\n${records.map(tuple => `(${tuple.map(sqlLiteral).join(',')})`).join(',\n')};`;
+}
+
+export const seedSql = salesSql(tuples);
 export const fixtureSha256 = createHash('sha256')
   .update(JSON.stringify({ fixtureVersion, seed, definition, policy, cases, seedSql })).digest('hex');
 
-function freeze(value) {
+export function freeze(value) {
   if (value !== null && typeof value === 'object') {
     for (const child of Object.values(value)) freeze(child);
     Object.freeze(value);
