@@ -16,9 +16,8 @@ See the [installation guide](INSTALL.md) for downloads and checksum verification
 The [AkiDB-A release candidate](../quality/akidb-a-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
-11 x64. AX BI shadow comparisons use Apple Silicon. Stable coverage requires
+11 x64. Stable coverage requires
 [24-hour evidence](../development/akidb-a-soak.md) on each claimed platform.
-Production AX BI routing remains unchanged.
 
 For AkiDB-S 1.0.1, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A

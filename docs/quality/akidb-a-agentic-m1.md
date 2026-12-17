@@ -7,8 +7,7 @@ uses the upstream DuckDB binding pinned in the package lock.
 ## Validate the three goals
 
 Run these commands in `products/akidb-a` with Node.js 24 and the locked
-dependencies installed. Set `AX_BI_ROOT` to the compatible, built sibling
-checkout to include the managed owner in the native tests.
+dependencies installed.
 
 ```sh
 npm test
@@ -79,5 +78,4 @@ workflow improvement.
 The benchmark exercises a narrow planner workload. Release qualification
 still needs independent task accuracy and evidence grading, matched model
 workflows, statistical calibration and 24-hour native stability evidence on
-each supported platform. The managed-owner tests leave AX BI production
-routing unchanged.
+each supported platform.

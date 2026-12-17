@@ -171,14 +171,9 @@ decimals. A cast can change totals or ranking.
 
 ## Integration boundary
 
-AkiDB-A does not install a chart route into AX BI. The [owner comparison](../../products/akidb-a/test/ax-bi-runs.test.mjs)
-feeds a synthetic snapshot to a built AX BI checkout. The
-[mapped-query tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)
-exercise both the direct and optional host paths. The
-[warehouse comparison](../../products/akidb-a/test/ax-bi-charts.test.mjs)
-checks 80 compatible synthetic queries, three denied grants and a return
-to the original path. One filtered count also passes through the warehouse
-response formatter on both paths. The comparison excludes display SQL.
+AkiDB-A does not install itself into another application's chart route.
+The [mapped-query tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)
+exercise the direct DuckDB path and do not check displayed SQL.
 This leaves the full HTTP request, rendered chart, desktop CSV path and
 other application templates to qualify separately.
 

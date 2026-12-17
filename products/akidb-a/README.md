@@ -15,8 +15,7 @@ chooses the source, permission policy and resource limits.
 | [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) · **1.1.0-rc.1** | Composable metrics, reusable snapshot checks, optional rollups, MCP and model import. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/quality/akidb-a-1.1-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
-executor. The CLI opens a local DuckDB snapshot read-only. Production AX BI
-charts still use their existing queries.
+executor. The CLI opens a local DuckDB snapshot read-only.
 
 ## Try the release candidate
 
@@ -32,7 +31,7 @@ npm test
 
 The starter checks **USD 90.10 across three paid orders**. The first
 install downloads the pinned DuckDB binding for your machine unless it
-is already cached. No AkiDB server or AX BI checkout is required.
+is already cached. No AkiDB server is required.
 
 From the repository root with Node.js 24 or later, run the
 [local example](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/examples/agent-runs.mjs)
@@ -286,33 +285,12 @@ npm run check:scale
 `test:reference` needs Python 3 (standard library only) and the repository
 docs. It checks the published definitions and examples, then compares
 992 run plans, 96 run profiles, 120 catalog plans, 18 catalog profiles and
-statistical estimates to independent calculations. Set `AX_BI_ROOT` to
-check both direct and managed reads. `check:upgrade` needs the Git history
+statistical estimates to independent calculations. `check:upgrade` needs the Git history
 of v2.3.0. The [soak guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-soak.md)
 distinguishes a smoke check from the 24-hour qualification on each platform.
 
 The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-counts.md)
-compares three individual queries with one combined count at three scales,
-both directly and through the AX BI chart owner.
+compares three individual queries with one combined count at three scales.
 
 The [agentic analytics M0 guide](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m0.md)
 records the pinned v2.5.0 baseline and the matched DuckDB rollup comparison.
-
-## AX BI compatibility
-
-Use a built AX BI checkout with `ax-services` dependencies installed. From
-the AkiDB repository root, run the HTTP contract and chart-owner checks.
-The synthetic shadow comparison uses separate reference queries with
-independent arithmetic. It covers actual NULLs, cancellation, 64-bit
-cutoffs, empty input and switching off the candidate read. Concurrent
-charts check workspace isolation and the `OWNER_BUSY` response when
-the owner declines a read. The SDK does not retry automatically.
-The suite also compares 80 synthetic warehouse queries and a formatted
-saved count. An application needs to qualify its own templates before
-serving results from the SDK.
-
-```bash
-AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run test:ax-bi
-AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run test:reference
-AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run check:scale -- --full --ax-bi
-```

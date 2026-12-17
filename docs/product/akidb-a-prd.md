@@ -13,7 +13,7 @@ release criteria remain separate from measured results.
 An agent should be able to ask how often a task succeeded, inspect the
 definition of success and reproduce the result from identified inputs.
 It should be able to cite a relevant document without changing the number.
-The first evaluation will use one authorized AX BI chart and compare it
+The first evaluation will use one authorized chart and compare it
 with the existing route before changing what users see.
 
 | Capability | First priority | What the first implementation must show |
@@ -30,15 +30,14 @@ The upgrade baseline is AkiDB-A 0.1.0 from AkiDB v2.3.0.
 The Node.js package retains [`compileCountRollup`](../../products/akidb-a/index.mjs)
 with a [TypeScript declaration](../../products/akidb-a/index.d.mts). It
 generates one DuckDB `GROUPING SETS` query over a trusted SELECT. The
-[AX BI test](../../products/akidb-a/test/ax-bi.test.mjs) compares Arrow results
-with separate queries using the existing owner. It checks bindings, integer
-width, actual NULLs, subtotals and an empty total on synthetic data.
+owner comparison checks bindings, integer width, actual NULLs, subtotals
+and an empty total on synthetic data.
 
 The [M0 count baseline](../quality/akidb-a-counts.md) measures one synthetic
 chart on macOS. The [run SDK](../development/akidb-a-runs.md)
 checks the v1 `agent_runs` schema,
 resolves revisions, computes `run_count` and `success_rate`, and profiles
-one permitted dimension. The [AX BI shadow test](../../products/akidb-a/test/ax-bi-runs.test.mjs)
+one permitted dimension. The shadow comparison
 compares the candidate with independent queries and switches it off again.
 The [reference suite](../../products/akidb-a/test/reference.test.mjs) runs
 the examples in sections 7 and 8 and checks shuffled run histories against
@@ -68,7 +67,7 @@ reuse, optional pre-aggregation, a named-metric MCP server and model import.
 
 | Consumer | Decision the product should support |
 | --- | --- |
-| AX BI team | Can one chart use a shared definition and return exactly the same authorized figures as the existing route? |
+| Application owner | Can one chart use a shared definition and return exactly the same authorized figures as the existing route? |
 | Agent developer | Can a typed request return a result, the method, its limits and a verifiable source without executing generated code? |
 | AX Code and AutomatosX candidates | Can operators compare outcomes, latency and metered cost across runs while separating retries and workspaces? |
 | Local application | Can the same metric run offline over an approved file with bounded resource use and no other AkiDB service? |
@@ -88,7 +87,7 @@ general ETL from the first release.
 ## 5. Architecture
 
 The [analytics decision](../adr/0002-agentic-analytics.md) keeps the current
-TypeScript interface and AX BI executor. The SDK design accepts named
+TypeScript interface and the host executor. The SDK design accepts named
 datasets, metrics, dimensions, periods and limits. The host resolves
 permissions. AkiDB-A validates a typed plan, selects operators and generates
 parameterized SQL. The host runs it through an authorized DuckDB connection.
@@ -112,7 +111,7 @@ and do not change the 1.0 candidate.
 | A04 | P0 | Check count, sum, mean, extrema, distinct counts, ratios of sums, rollups, cubes, top K and time buckets against direct queries. Distinguish real NULLs from totals. |
 | A05 | P0 | Profile row count, missingness, distinct values, ranges, quantiles and distributions. Label sampling, approximation, uncertainty and insufficient input. Limit samples to permitted fields. |
 | A06 | P0 | Enforce workspace, row and column policy, read-only access, timeouts, cancellation and output limits. Return source and metric versions with a redacted plan. |
-| A07 | P0 | Compare one AX BI detail and subtotal chart through the managed owner. Require parity in shadow mode and verify the switch back to the original path. |
+| A07 | P0 | Compare one detail and subtotal chart through the managed owner. Require parity in shadow mode and verify the switch back to the original path. |
 | A08 | P0 | Read an authorized committed S snapshot. Attach bounded R evidence by stable identifiers. Expose separate versions, times and freshness gaps. |
 | A09 | P1 | Reuse compatible results within a storage budget. Vary each [reuse key](../adr/0002-agentic-analytics.md#reuse-invalidation-and-recovery) field individually and require a miss. Test correction, deletion and revoked access even when the query is unchanged. |
 | A10 | P1 | Compare periods and moving averages across time zones, missing intervals, repeated timestamps and zero denominators. |
@@ -175,7 +174,7 @@ grant, validate on every query as today.
 
 | Test | Pass condition |
 | --- | --- |
-| Same answer | All catalog reference plans return identical results with reuse off, on a first check and on a reused check, through both the direct and AX BI owners. |
+| Same answer | All catalog reference plans return identical results with reuse off, on a first check and on a reused check, through the direct owner. |
 | One check | Two different queries on one identity scan for duplicate keys once. Verify with the generated SQL and runtime counters. |
 | Identity | Changing each identity field individually forces a new check. Two principals share a check only when every field matches. |
 | Failures | Duplicate keys, an invalid lookup or a wrong type fail on every attempt. A failed, cancelled or timed-out check is never stored. |
@@ -420,10 +419,10 @@ Require native Windows x64 qualification before claiming stable coverage.
 
 | Phase | Exit criteria |
 | --- | --- |
-| M0 · Baseline | Reproducible direct DuckDB and AX BI comparisons, pinned inputs and versions, a documented result contract and known limitations. |
+| M0 · Baseline | Reproducible direct DuckDB comparisons, pinned inputs and versions, a documented result contract and known limitations. |
 | M1 · Core beta | A01–A08 pass. Start with one versioned metric and one reversible shadow chart. Complete policy, numerical, source and platform tests before beta. |
 | M2 · Release candidate | A09–A15 pass. Verify refresh and invalidation, diagnostics and statistics. Freeze the public API and publish operations guidance. |
-| M3 · Stable 1.0 | Verify the independent SDK, platform matrix, 24-hour runs, recovery, AX BI integration and upgrade policy. Resolve severe defects. |
+| M3 · Stable 1.0 | Verify the independent SDK, platform matrix, 24-hour runs, recovery and upgrade policy. Resolve severe defects. |
 | 1.1 · Adoption | Each shipped item among A19–A23 passes its tests on the claimed platforms. Keep [ADR-0002](../adr/0002-agentic-analytics.md) current for reused checks and rollups. Repeat the 24-hour run on the 1.1 candidate. |
 | M4 · Advanced | Evaluate A16–A18 separately, with independent accuracy and performance evidence. |
 
@@ -451,7 +450,7 @@ incidents have been reported.
 
 Keep DuckDB upstream. Build reusable metric semantics, source contracts,
 statistical tools and workload optimization around it. Begin with a direct
-reference query, the success-rate fixtures and a shadow AX BI chart. Require
+reference query, the success-rate fixtures and a shadow chart. Require
 measured parity and an exercised rollback before routing user traffic.
 
 ## 15. References

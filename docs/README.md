@@ -14,7 +14,7 @@ planned unified experience, including task recovery and audit.
 | Save task state and commit related changes together | [AkiDB-S embedded SQL for Rust](../products/akidb-s/README.md) |
 | Return cited knowledge to an agent | [AkiDB-R retrieval](../products/akidb-r/README.md) and [first context pack](development/quickstart.md) |
 | Evaluate a versioned memory ledger | [AkiDB-R Memory developer preview](development/authoritative-memory-preview.md) |
-| Count outcomes over an authorized data set | [AkiDB-A DuckDB rollups](../products/akidb-a/README.md) and [AX BI compatibility](../products/akidb-a/README.md#ax-bi-compatibility) |
+| Count outcomes over an authorized data set | [AkiDB-A DuckDB rollups](../products/akidb-a/README.md) |
 | Report success rates and profile runs from a snapshot | [AkiDB-A run SDK](development/akidb-a-runs.md) and [local example](../products/akidb-a/examples/agent-runs.mjs) |
 | Define metrics or query an orders snapshot | [Dataset and CLI tutorial](development/akidb-a-catalog.md) |
 | Try an installed chart client and check compatibility | [Chart starter and integration limits](development/akidb-a-charts.md) |

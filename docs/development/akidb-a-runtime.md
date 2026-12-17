@@ -159,16 +159,10 @@ after draining. Open a fresh owner and runtime, verify an authorized result
 against an uncached read and resume traffic. A process restart also starts
 with an empty cache. The [runtime integration tests](../../products/akidb-a/test/runtime-duckdb.test.mjs)
 exercise this handoff using a fresh runtime, a burst of 16 submissions and
-same-cutoff corrections and deletions. Run them from `products/akidb-a`
-with a built AX BI checkout to include its read-only chart operation.
-
-The AX BI database owner also supports writes. Each chart read has its own
-transaction, so the tests keep the source data unchanged throughout each
-analysis. These checks exercise local compatibility. They do not establish
-that AX BI routes production charts through AkiDB-A.
+same-cutoff corrections and deletions. Run them from `products/akidb-a`.
 
 ```sh
-AX_BI_ROOT="$HOME/code/ax-bi" node --test test/runtime*.test.mjs
+node --test test/runtime*.test.mjs
 ```
 
 ## Rehearse an upgrade and rollback
@@ -186,18 +180,17 @@ The [upgrade rehearsal](../../products/akidb-a/bench/upgrade.mjs) reads the
 released AkiDB-A 0.1.0 compiler from the local Git object for
 [AkiDB v2.3.0](https://github.com/defai-digital/akidb/tree/001021e6b4b7065780a3e35b4ec3ed95fc1afa32/products/akidb-a).
 It checks the pinned source digest before loading the module. Use a
-checkout containing that commit and run from `products/akidb-a`. Omit
-`--ax-bi` for the direct route alone.
+checkout containing that commit and run from `products/akidb-a`.
 
 ```sh
-AX_BI_ROOT="$HOME/code/ax-bi" node bench/upgrade.mjs --ax-bi > upgrade.json
+node bench/upgrade.mjs > upgrade.json
 ```
 
 The rehearsal reopens the same unchanged chart file for the old compiler,
 the current SDK and the old compiler again. It verifies the source file
 digest after rollback. The 2026-12-16 macOS ARM64 check against 1.0.0-rc.2
 matched all 3,378 expected output rows from 100,000 synthetic inputs on
-both routes. The candidate tested the existing compiler and the registered
+the direct DuckDB route. The candidate tested the existing compiler and the registered
 dataset API. A cold request and a reauthorized hit required one catalog
 owner read. The next deliberate denial incremented `failed` once, cleared
 the cache and did no SQL. This exercise covers an application package
@@ -210,21 +203,18 @@ Run the [load driver](../../products/akidb-a/bench/load.mjs) from
 `products/akidb-a` after `npm ci`. Each command writes one JSON document
 to standard output. It includes the machine, engine, SDK and query
 fingerprints, per-trial diagnostics and samples for every client count.
-The AX BI route requires a local build of AX BI.
 
 ```sh
 node bench/load.mjs > load-direct.json
-AX_BI_ROOT="$HOME/code/ax-bi" node bench/load.mjs --ax-bi > load-ax-bi.json
 ```
 
 Each route reads a fixed dataset of 100,000 synthetic runs with unique
 run IDs and an 80/20 model split. A single query returns the two model
 groups and a grand total. Every response must match the known counts and
-success rates. Result caching is off. Both routes verify two DuckDB threads,
+success rates. Result caching is off. The direct route verifies two DuckDB threads,
 a 128 MiB buffer manager limit and disabled spill, extension loading and
 external access. The driver configures the AkiDB-A runtime for one active
-request and 15 queue slots on the direct route, or three active requests
-and 13 queue slots on the AX BI route. These limits apply to this test.
+request and 15 queue slots. These limits apply to this test.
 
 Each of 1, 4, 8 and 16 clients submits another request as soon as the
 previous result is checked. There are five fresh processes per client
@@ -245,11 +235,11 @@ paths independently.
 
 ### macOS ARM64 results
 
-On 2026-12-16 an Apple M5 Max with 128 GiB of memory completed all 8,320
-measured requests with matching results, zero failures, zero cancellations
+On 2026-12-16 an Apple M5 Max with 128 GiB of memory completed the 4,160
+direct requests with matching results, zero failures, zero cancellations
 and zero observed temporary file bytes. The run used Node.js 24.24.0,
-DuckDB 2.0.0, `@duckdb/node-api` 2.0.0-r.1 and Arrow 21.2.0 on the AX BI
-route. Latency and queue wait are in milliseconds.
+DuckDB 2.0.0 and `@duckdb/node-api` 2.0.0-r.1. Latency and queue wait
+are in milliseconds.
 
 | Read route | Clients | p50 | p95 | p99 | Queue p95 | Peak RSS, KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -257,10 +247,6 @@ route. Latency and queue wait are in milliseconds.
 | Direct | 4 | 46.60 | 50.16 | 54.14 | 37.48 | 147,808 |
 | Direct | 8 | 93.12 | 100.96 | 106.65 | 88.25 | 145,968 |
 | Direct | 16 | 186.04 | 192.92 | 194.49 | 180.83 | 139,088 |
-| AX BI | 1 | 12.31 | 13.13 | 13.83 | 0.00 | 161,728 |
-| AX BI | 4 | 18.58 | 19.70 | 22.92 | 5.18 | 194,752 |
-| AX BI | 8 | 36.79 | 38.88 | 42.27 | 24.42 | 191,776 |
-| AX BI | 16 | 73.69 | 78.34 | 82.26 | 63.81 | 201,024 |
 
 This workload measures a warm local rollup with bounded clients. It does
 not establish a production concurrency limit, a matched baseline comparison,

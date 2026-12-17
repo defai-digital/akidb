@@ -15,7 +15,7 @@ them and controls what data each one can see.
 | --- | --- | --- |
 | [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Choose SQLite WAL or Turso MVCC. | Embedded Rust library. One process owns the local database and opens a session per worker. |
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
-| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. This checkout can also diagnose a change and score a seasonal series. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. AX BI keeps its existing production route. |
+| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. This checkout can also diagnose a change and score a seasonal series. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. |
 
 **[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)**
 ships the AkiDB-R tools, AkiDB-S 1.0.1 Rust source and the standalone
@@ -195,7 +195,7 @@ JS
 ```
 
 See the [package guide](products/akidb-a/README.md) and
-[direct DuckDB and AX BI measurements](docs/quality/akidb-a-counts.md).
+[direct DuckDB measurements](docs/quality/akidb-a-counts.md).
 
 ## Deploy AkiDB-R
 
@@ -210,9 +210,8 @@ See the [package guide](products/akidb-a/README.md) and
 ## Validation
 
 - **AkiDB-R** has [retrieval tests and benchmarks](products/akidb-r/README.md#validation).
-- **AkiDB-A** has [independent reference tests](products/akidb-a/README.md#testing),
-  [AX BI owner checks](products/akidb-a/README.md#ax-bi-compatibility) and
-  [release evidence](docs/quality/akidb-a-rc.md).
+- **AkiDB-A** has [independent reference tests](products/akidb-a/README.md#testing)
+  and [release evidence](docs/quality/akidb-a-rc.md).
 - **AkiDB-S** uses a [separate Cargo workspace](products/akidb-s/README.md#qualification).
   See the [platform coverage](products/akidb-s/README.md#platform-coverage)
   for Windows, macOS and Linux.
@@ -223,7 +222,7 @@ See the [package guide](products/akidb-a/README.md) and
 ```text
 products/
   akidb-r/   Retrieval guide and release entry points
-  akidb-a/   DuckDB package and AX BI compatibility tests
+  akidb-a/   DuckDB analytics package and its tests
   akidb-s/   Embedded SQL library and engine qualification
 crates/      Rust workspace for the retrieval runtime and tooling
 sdks/        Python and TypeScript retrieval clients

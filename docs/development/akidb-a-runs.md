@@ -130,7 +130,7 @@ On 16 December 2026 (Tokyo), a local Apple M5 Max with DuckDB 2.0.0,
 two threads, a 128 MiB engine budget and spill disabled could process one
 million simple run states in a single pass. Two million exhausted that
 budget. The [scale check](../../products/akidb-a/bench/runs.mjs) used 16
-partitions. Both direct reads and the AX BI owner matched independent
+partitions. Direct reads matched independent
 counts on these synthetic inputs.
 
 | Deliveries | Visible runs | Success rate | Input pattern |
@@ -142,7 +142,6 @@ counts on these synthetic inputs.
 cd products/akidb-a
 npm ci --ignore-scripts
 npm run check:scale -- --full
-AX_BI_ROOT="$HOME/code/ax-bi" npm run check:scale -- --full --ax-bi
 ```
 
 This is a correctness check. The [M0 timings](../quality/akidb-a-counts.md)
@@ -154,7 +153,7 @@ package directory with Python 3 installed. The [independent reference](../../pro
 resolves the latest revision in a dictionary, rounds ratios with `Decimal`
 and selects quartiles from individual observations. It checks all grouping
 orders, both metric orders and subsets, eight cutoffs, and profiles of
-each dimension. Set `AX_BI_ROOT` to repeat the checks through AX BI.
+each dimension.
 
 ## 5. Check a report across the three components
 
@@ -170,12 +169,7 @@ npm --prefix products/akidb-a run example:platform
 ```
 
 To use an existing CLI, append `-- --binary /absolute/path/to/akidb`
-to the final command. With a built AX BI checkout, run the same report
-through the managed chart owner.
-
-```sh
-AX_BI_ROOT="$HOME/code/ax-bi" npm --prefix products/akidb-a run example:platform -- --ax-bi
-```
+to the final command.
 
 1. The [onboarding check](../../scripts/qa_adoption.py) starts an isolated
    AkiDB-R process and a deterministic local embedding stub. Two BM25

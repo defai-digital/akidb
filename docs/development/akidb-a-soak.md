@@ -3,8 +3,8 @@
 The [soak driver](../../products/akidb-a/bench/soak.mjs) exercises the
 local Node SDK, read-only DuckDB route and private
 [run materialization](akidb-a-refresh.md) in a single process. It uses
-temporary synthetic data. It needs no credentials, remote services,
-AX BI installation or network access during execution.
+temporary synthetic data. It needs no credentials, remote services
+or network access during execution.
 
 ## Prepare an isolated copy
 
@@ -138,7 +138,7 @@ exceptions. Controlled failures return a nonzero status and a failure
 phase. A missing report, interrupted run or changed manifest requires a
 fresh run after investigation. A passing report establishes evidence for
 this local route only. Review the remaining release criteria, including
-AX BI integration, upgrades, recovery and outstanding defects, separately.
+upgrades, recovery and outstanding defects, separately.
 
 ## Verify receipts against the checkout
 

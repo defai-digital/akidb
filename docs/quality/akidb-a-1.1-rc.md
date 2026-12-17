@@ -16,9 +16,7 @@ development dependency inventory. Node.js 24 or later is required.
 
 The release workflow verifies the installable package and a fresh chart
 starter. The AkiDB-A CI jobs exercise the direct route on Apple Silicon,
-Ubuntu AMD64 and Windows x64. The separate [AX BI tests](../../products/akidb-a/README.md#ax-bi-compatibility)
-exercise the existing DuckDB owner on controlled snapshots. Production AX BI
-charts continue to use their existing route.
+Ubuntu AMD64 and Windows x64.
 
 ## Stable promotion
 

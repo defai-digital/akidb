@@ -1,6 +1,6 @@
 # ADR-0002 public summary — Agentic analytics over DuckDB
 
-**Decision** · Retain upstream DuckDB and the existing AX BI execution
+**Decision** · Retain upstream DuckDB and the host's execution
 boundary. Develop metric semantics, source adapters, statistical methods
 and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
 defines the milestones. AkiDB v2.3.0 shipped `compileCountRollup`
@@ -25,7 +25,7 @@ references still counts once.
 
 ```mermaid
 flowchart TD
-    request["Agent or AX BI requests a named metric"] --> host["Host checks access and resource limits"]
+    request["Agent requests a named metric"] --> host["Host checks access and resource limits"]
     host --> plan["AkiDB-A validates metric version, grain and joins"]
     plan -->|SQL and bindings| db["Host executes with DuckDB"]
     facts["Authorized AkiDB-S snapshot or host dataset"] --> db
@@ -39,8 +39,8 @@ flowchart TD
    missing joins and ambiguous cardinality. Generate SQL from approved
    expressions and preserve bound values. Keep evidence joins outside the
    aggregate unless their declared cardinality preserves the metric.
-3. The host executes the plan on its managed DuckDB connection. AX BI keeps
-   admission, file lifecycle, cancellation, Arrow encoding and UI. A local
+3. The host executes the plan on its managed DuckDB connection. The host
+   keeps admission, file lifecycle, cancellation and presentation. A local
    SDK can use another host with the same responsibilities.
 4. AkiDB-A returns the metric version, units, snapshot positions, method,
    uncertainty where applicable and authorized evidence references with
@@ -134,7 +134,7 @@ that cannot promise this omits `reuse` and validates on every query.
 
 ## Adoption and alternatives
 
-Keep the existing AX BI route authoritative during shadow comparisons.
+Keep the current route authoritative during shadow comparisons.
 Run the candidate on the same permitted snapshot and compare typed outputs
 including NULLs, subtotals, empty input, decimals and 64-bit integers.
 Keep a route switch for rollback. A fallback must enforce the same policy

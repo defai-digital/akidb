@@ -31,8 +31,7 @@ without starting the other components.
 contains the [AkiDB-S 1.0.1 Rust library](../../products/akidb-s/GA.md)
 and the [AkiDB-A 1.1.0-rc.1 SDK and CLI](../../products/akidb-a/README.md).
 The Python and TypeScript clients in `sdks/` target
-AkiDB-R. AX BI has tested the count query through its DuckDB owner. Its
-production chart queries still use their existing route.
+AkiDB-R.
 
 In this checkout, the [three-component example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 checks a small part of the workflow. A host stages authorized, committed
