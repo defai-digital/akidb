@@ -11,8 +11,9 @@ const mergePerTurn = 2_048;
 const smallSortPairs = 512;
 
 function midpoint(lower, upper) {
-  // Halve first so averaging cannot overflow or subtract opposite signs.
-  return lower / 2 + upper / 2;
+  // Observations are bounded by MAX_SAFE_INTEGER, so the sum of two
+  // slopes cannot overflow. Add before halving to preserve subnormals.
+  return (lower + upper) / 2;
 }
 
 async function mergeToRank(slopes, middle, odd, signal) {
@@ -97,7 +98,7 @@ async function median(slopes, signal) {
     // [start, left) < pivot, [left, right) == pivot, [right, end) > pivot.
     if (lower < left) end = Math.max(left, upper + 1);
     else if (upper >= right) start = Math.min(right, lower);
-    else return odd ? pivot : midpoint(pivot, pivot);
+    else return pivot;
   }
   const slice = slopes.subarray(start, end);
   if (slice.length > remaining) {

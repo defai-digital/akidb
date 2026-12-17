@@ -40,6 +40,17 @@ test('constant values stay flat at safe magnitude even with one maximal spike', 
   assert.equal(result.pairs, 21);
 });
 
+test('preserve the direction of tied subnormal slopes for even pair counts', async () => {
+  for (const count of [5, 33]) {
+    for (const step of [Number.MIN_VALUE, -Number.MIN_VALUE]) {
+      const values = Array.from({ length: count }, (_, index) => index * step);
+      const result = await estimateSeasonalTrend(values, 5, [5]);
+      assert.equal(result.slope_per_bucket, step);
+      assert.equal(result.direction, step > 0 ? 'up' : 'down');
+    }
+  }
+});
+
 test('omit trend when any phase lacks the reference or assessment sample floor', async () => {
   const values = Array.from({ length: 10 }, (_, i) => i);
   assert.equal(await estimateSeasonalTrend(values, 9, [5, 4]), undefined);
@@ -80,7 +91,7 @@ function sortedMedian(values, step) {
   }
   const sorted = Float64Array.from(slopes).sort();
   const k = sorted.length >> 1;
-  const value = slopes.length % 2 ? sorted[k] : sorted[k - 1] / 2 + sorted[k] / 2;
+  const value = slopes.length % 2 ? sorted[k] : (sorted[k - 1] + sorted[k]) / 2;
   return { count: slopes.length, value: value === 0 ? 0 : value };
 }
 
@@ -91,7 +102,7 @@ test('match both middle ranks around the sort boundary, including ties and oppos
       i => (i % 2 ? 1 : -1) * (Number.MAX_SAFE_INTEGER - i % 19),
       i => (i % 5 === 3 ? 9 : 7) + (i % 11 === 0 ? i : 0),
       i => 3 - i / 4,
-      i => i * Number.MIN_VALUE, // Halving tied subnormal slopes can round to zero.
+      i => i * Number.MIN_VALUE,
       () => 42,
     ]) {
       const values = Array.from({ length: n }, (_, i) => shape(i));
