@@ -12,7 +12,7 @@ import { qualificationManifest } from '../../scripts/qualification-manifest.mjs'
 import { limits, loadEngine, withDirect, withFixture } from '../../test/support/duckdb.mjs';
 import { isEntry } from '../entry.mjs';
 import { gradeAnswer, projectAnswer } from '../verified-answer.mjs';
-import { definition, policy, seedSql } from '../verified-fixtures.mjs';
+import { definition, policy } from '../verified-fixtures.mjs';
 import { gradeSession } from '../verified-grader.mjs';
 import { recoverHandoff, scoreHandoff } from '../verified-handoff.mjs';
 import { runSdk } from '../verified.mjs';
@@ -122,7 +122,7 @@ function readCapture(directory) {
   }
   const file = (name, digest) => JSON.parse(bytes(name, digest));
   const operator = file('operator.json');
-  const { entries, challenge } = recoverHandoff(operator);
+  const { entries, challenge, fixture } = recoverHandoff(operator);
   assert.deepEqual(file('challenge.json'), challenge);
   const { profile } = operator;
   assert.equal(profile.model, 'local-mlx');
@@ -139,7 +139,7 @@ function readCapture(directory) {
   assert.deepEqual(runtime.limits, limits);
   assert.equal(runtime.node, process.version);
   // The source list is local. A transcript cannot supply a file to read.
-  assert.deepEqual(runtime.files, sourceDigests());
+  assert.deepEqual(runtime.files, sourceDigests(fixture.preview));
   const batches = ['B2', 'B3'].map(group => {
     const name = group.toLowerCase();
     assert.deepEqual(file(group + '-tools.json', profile[name + '_tools_sha256']), {
@@ -155,7 +155,7 @@ function readCapture(directory) {
   assert.deepEqual(scores, file('scores.json'));
   const sdk = file('B4.json');
   assert.equal(sdk.length, challenge.tasks.length);
-  return { file, scores, challenge, entries, profile, runtime, batches, sdk, prompt: prompt.toString('utf8') };
+  return { file, scores, challenge, entries, fixture, profile, runtime, batches, sdk, prompt: prompt.toString('utf8') };
 }
 
 function totals(rows) {
@@ -171,13 +171,13 @@ function totals(rows) {
 }
 
 async function audit(directory) {
-  const { file, scores, challenge, entries, profile, runtime, batches, sdk, prompt } = readCapture(directory);
+  const { file, scores, challenge, entries, fixture, profile, runtime, batches, sdk, prompt } = readCapture(directory);
   const engine = loadEngine();
   const dataset = registerDataset(definition);
   const report = { challenge_sha256: challenge.challenge_sha256, model_revision: profile.model_revision,
     json_stop: runtime.model.json_stop ?? null, scores };
   const arms = batches.map(batch => ({ batch, rows: [], diagnoses: [], reasons: new Map(), model_ms: 0, tool_ms: 0 }));
-  await withLegacy(legacy => withFixture(engine, seedSql, db => withDirect(engine, db, async read => {
+  await withLegacy(legacy => withFixture(engine, fixture.seedSql, db => withDirect(engine, db, async read => {
     const native = loadedNative(await nativeSource(read, engine.versions.duckdb));
     assert.ok(isPinnedEngine(native));
     assert.deepEqual(runtime.native, native);

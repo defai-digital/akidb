@@ -17,8 +17,8 @@ import { qualificationManifest } from '../../scripts/qualification-manifest.mjs'
 import { limits, loadEngine, withFixture } from '../../test/support/duckdb.mjs';
 import { isEntry } from '../entry.mjs';
 import { gradeAnswer, projectAnswer } from '../verified-answer.mjs';
-import { definition, policy, seedSql } from '../verified-fixtures.mjs';
-import { gradeSession } from '../verified-grader.mjs';
+import { definition, policy } from '../verified-fixtures.mjs';
+import { gradeSession, salesFixture } from '../verified-grader.mjs';
 import { prepareHandoff, recoverHandoff, scoreHandoff } from '../verified-handoff.mjs';
 import { runSdk } from '../verified.mjs';
 import { withMeasuredRead } from './measured-read.mjs';
@@ -30,9 +30,10 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const prompt = source('prompt.md').toString('utf8');
 export const parameters = Object.freeze({ repetitions: 1, max_tokens: 24_576, timeout_ms: 120_000 });
 
-export function sourceDigests() {
+export function sourceDigests(preview = false) {
   const files = ['run.mjs', 'workflow.mjs', 'generate.py', 'measured-read.mjs', '../entry.mjs', '../verified.mjs',
     '../verified-fixtures.mjs', '../verified-handoff.mjs', '../verified-answer.mjs', '../verified-grader.mjs'];
+  if (preview) files.push('../preview-fixtures.mjs');
   return Object.fromEntries(files.map(name => [name, sha(source(name))]));
 }
 
@@ -70,11 +71,11 @@ async function withModel(folder, jsonStop, run) {
   return result;
 }
 
-function prepare(save, model, versions, native) {
+function prepare(save, model, versions, native, preview) {
   const hardware = { platform: process.platform, arch: process.arch, kernel: release(),
     cpu: cpus()[0].model, processors: cpus().length, memory_bytes: totalmem() };
   const runtime = { ...versions, native, limits, generation, node: process.version, model, sdk_sha256: qualificationManifest().sdk_sha256,
-    files: sourceDigests() };
+    files: sourceDigests(preview) };
   const toolHash = group => save(group + '-tools.json', { tools: tools[group],
     implementation: group === 'B2' ? 'bounded-duckdb-sql' : legacyCommit,
     adapter_sha256: sha(source('tools-' + group.toLowerCase() + '.mjs')) });
@@ -82,7 +83,7 @@ function prepare(save, model, versions, native) {
     hardware_sha256: save('hardware.json', hardware), runtime_sha256: save('runtime.json', runtime),
     prompt_sha256: save('prompt.md', prompt), b2_tools_sha256: toolHash('B2'), b3_tools_sha256: toolHash('B3'),
     ...parameters };
-  const { challenge, operator } = prepareHandoff(profile);
+  const { challenge, operator } = prepareHandoff(profile, { preview });
   save('challenge.json', challenge);
   save('operator.json', operator);
   const batch = group => ({ format: 'akidb-a-verified-observations-v1', challenge_sha256: challenge.challenge_sha256,
@@ -113,7 +114,7 @@ async function observeSdk(entry, dataset, grant, read) {
   return { answer, correct, verified: grade.correct, measures: { queries, workflow_ms: elapsed_ms } };
 }
 
-async function capture(output, model, generate, legacy) {
+async function capture(output, model, generate, legacy, fixture) {
   const save = (name, value) => {
     const bytes = typeof value === 'string' ? value : JSON.stringify(value) + '\n';
     writeFileSync(join(output, name), bytes, { flag: 'wx', mode: 0o600 });
@@ -121,11 +122,11 @@ async function capture(output, model, generate, legacy) {
   };
   const { api, versions } = loadEngine();
   const dataset = registerDataset(definition);
-  return withFixture({ api }, seedSql, async file => {
+  return withFixture({ api }, fixture.seedSql, async file => {
     const id = await withMeasuredRead({ api, limits }, file, () => {}, read => nativeSource(read, versions.duckdb));
     const native = loadedNative(id);
     assert.ok(isPinnedEngine(native));
-    const { challenge, operator, batches } = prepare(save, model, versions, native);
+    const { challenge, operator, batches } = prepare(save, model, versions, native, fixture.preview);
     const { entries } = recoverHandoff(operator);
     const sdk = [];
     try {
@@ -159,15 +160,17 @@ async function capture(output, model, generate, legacy) {
 
 if (isEntry(import.meta)) {
   const { positionals: [folder, output, ...extra], values } = parseArgs({
-    options: { 'json-stop': { type: 'boolean', default: false } }, allowPositionals: true,
+    options: { 'json-stop': { type: 'boolean', default: false }, preview: { type: 'boolean', default: false } },
+    allowPositionals: true,
   });
   if (!folder || !output || extra.length) {
-    console.error('Usage: node bench/capture/run.mjs [--json-stop] LOCAL_MLX_MODEL NEW_DIRECTORY');
+    console.error('Usage: node bench/capture/run.mjs [--preview] [--json-stop] LOCAL_MLX_MODEL NEW_DIRECTORY');
     process.exitCode = 2;
   } else {
+    const fixture = salesFixture(values.preview);
     mkdirSync(output, { mode: 0o700 });
     const result = await withLegacy(legacy => withModel(folder, values['json-stop'],
-      (model, generate) => capture(output, model, generate, legacy)));
+      (model, generate) => capture(output, model, generate, legacy, fixture)));
     console.log(JSON.stringify(result));
   }
 }

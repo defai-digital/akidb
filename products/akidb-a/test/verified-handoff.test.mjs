@@ -19,8 +19,8 @@ const release = '55d87e4214205b9e5c98d4f27b237ff9397dc2ea';
 const correctCases = new Set(['dimension-denied', 'diagnosis-capped', 'orders-1']);
 const businessAnswer = ({ expected: { queries, ...answer } }) => structuredClone(answer);
 
-function setup(runProfile = profile) {
-  const { challenge, operator } = prepareHandoff(runProfile);
+function setup(runProfile = profile, options) {
+  const { challenge, operator } = prepareHandoff(runProfile, options);
   const { entries } = recoverHandoff(operator);
   function batch(group) {
     return { format: 'akidb-a-verified-observations-v1', challenge_sha256: challenge.challenge_sha256, group,
@@ -130,6 +130,32 @@ test('prepare fresh files and withhold pairing before both complete receipts arr
   const invalid = run('score', 'new/operator.json', 'broken.json');
   assert.equal(invalid.status, 2);
   assert.doesNotMatch(invalid.stderr + invalid.stdout, /private-text|broken\.json|operator\.json/);
+});
+
+test('preview binds frozen goals across the operator and both blinded receipts', async () => {
+  const { fixtureVersion: version, fixtureSha256: sha256, cases: preview } = await import('../bench/preview-fixtures.mjs');
+  const { challenge, operator, entries, batch } = setup(profile, { preview: true });
+  assert.deepEqual(operator.fixture, { version, sha256 });
+  assert.equal(entries.size, preview.length);
+  assert.deepEqual(new Set(entries.values()), new Set(preview));
+  assert.equal(challenge.tasks.length, preview.length);
+  assert.doesNotMatch(JSON.stringify(challenge), /"(?:fixture|expected|warnings|cohort|stratum|grant|constraints|snapshot|policy|workspace_id|nonce)"\s*:/);
+  const scores = scoreHandoff(operator, [batch('B2'), batch('B3')]);
+  assert.equal(scores.fixture_sha256, sha256);
+  assert.equal(scores.paired, true);
+  assert.deepEqual(scores.answer_pairs, { B2_only: 0, B3_only: 0, both: 0, neither: 188 });
+  assert.equal(scores.groups.B2.negatives, 20);
+  assert.equal(scores.groups.B3.answerable, 168);
+  const legacy = setup();
+  assert.throws(() => scoreHandoff(legacy.operator, [batch('B2')]), /MISMATCHED_CAPTURE/);
+  assert.throws(() => scoreHandoff(operator, [legacy.batch('B3')]), /MISMATCHED_CAPTURE/);
+  const { fixture, ...unmarked } = operator;
+  for (const invalid of [unmarked, { ...legacy.operator, fixture },
+    { ...operator, fixture: { ...fixture, version: 'different' } },
+    { ...operator, fixture: { ...fixture, sha256: sha('different') } },
+    { ...operator, fixture: { ...fixture, module: './foreign.mjs' } }]) {
+    assert.throws(() => recoverHandoff(invalid), /FIXTURE_CHANGED|CHALLENGE_CHANGED/);
+  }
 });
 
 test('reject altered provenance, invalid counters, extra fields and duplicate or unknown observation slots', () => {

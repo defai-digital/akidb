@@ -219,4 +219,3 @@ freeze(cases);
 export const seedSql = salesSql(tuples);
 export const fixtureSha256 = createHash('sha256')
   .update(JSON.stringify({ fixtureVersion, seed, definition, policy, cases, seedSql })).digest('hex');
-export const pinnedPreview = '87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73';

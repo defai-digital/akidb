@@ -45,6 +45,7 @@
     "bench:overhead": "node bench/overhead.mjs",
     "bench:snapshot-checks": "node bench/snapshot-checks.mjs",
     "bench:verified": "node bench/verified.mjs",
+    "bench:preview": "node bench/verified.mjs --preview",
     "bench:handoff": "node bench/verified-handoff.mjs",
     "bench:rollup-workload": "node bench/rollup-workload.mjs",
     "bench:seasonal": "node bench/seasonal-robustness.mjs",

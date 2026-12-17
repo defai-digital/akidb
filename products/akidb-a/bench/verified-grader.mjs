@@ -1,13 +1,34 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { isDeepStrictEqual as equal } from 'node:util';
-import { definition, policy } from './verified-fixtures.mjs';
+import * as sales from './verified-fixtures.mjs';
+
+const { definition, policy } = sales;
+const require = createRequire(import.meta.url);
 
 export const pinnedFixture = '54562e266193434dfa0d96cb30ace9156232c4fe502a1a1cc2ed6e61e5b8f35d';
+export const pinnedPreview = '87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73';
 
 const id = value => typeof value === 'string' && value.length > 0;
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+
+// The runner, blinded handoff and capture can only select a built-in,
+// pinned fixture. Never use an operator field as a file or module name.
+export function salesFixture(preview = false) {
+  if (typeof preview !== 'boolean') throw new Error('INVALID_FIXTURE');
+  const fixture = preview ? require('./preview-fixtures.mjs') : sales;
+  const { cases, seed, seedSql, fixtureSha256: sha256, fixtureVersion: version } = fixture;
+  if (sha256 !== (preview ? pinnedPreview : pinnedFixture)) throw new Error('FIXTURE_CHANGED');
+  if (preview && (version !== 'akidb-a-verified-preview-v1' || cases.length !== 188 ||
+      cases.filter(entry => entry.cohort === 'answerable').length !== 168 ||
+      cases.filter(entry => entry.cohort === 'negative').length !== 20)) {
+    throw new Error('FIXTURE_CHANGED');
+  }
+  return { preview, cases, seed, seedSql, identity: { version, sha256 } };
+}
+
 const fieldsMatch = (actual, expected) => actual != null &&
   Object.entries(expected).every(([key, value]) => equal(actual[key], value));
 const exactFields = (actual, expected, extra = []) => fieldsMatch(actual, expected) &&

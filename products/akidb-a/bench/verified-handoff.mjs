@@ -5,11 +5,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { isEntry } from './entry.mjs';
 import { gradeAnswer } from './verified-answer.mjs';
-import { cases, definition, fixtureSha256 } from './verified-fixtures.mjs';
-import { pinnedFixture } from './verified-grader.mjs';
+import { definition } from './verified-fixtures.mjs';
+import { salesFixture } from './verified-grader.mjs';
 
 const release = '55d87e4214205b9e5c98d4f27b237ff9397dc2ea';
 const groups = ['B2', 'B3'];
@@ -29,8 +29,7 @@ function fields(record, names) {
     Object.keys(record).length === names.length && names.every(key => Object.hasOwn(record, key));
 }
 
-function build(profile, nonce) {
-  check(fixtureSha256 === pinnedFixture, 'FIXTURE_CHANGED');
+function build(profile, nonce, { cases, identity, preview }) {
   check(digest(nonce) && fields(profile, profileKeys) &&
     [profile.model, profile.model_revision].every(name => typeof name === 'string' && name.length <= 256 &&
       name.trim().length > 0 && name.trim() === name) &&
@@ -42,7 +41,8 @@ function build(profile, nonce) {
   // Randomize the order and strip the descriptive case IDs, cohort, row
   // predicates, snapshot IDs and goldens. Only the operator can map a
   // token to the original access policy for that task.
-  const entries = new Map(cases.map((entry, index) => [hash([nonce, fixtureSha256, index]), entry])
+  const binding = preview ? identity : identity.sha256;
+  const entries = new Map(cases.map((entry, index) => [hash([nonce, binding, index]), entry])
     .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
   const tasks = Array.from(entries, ([task_id, { goal }]) => ({
     task_id, goal, metric: definition.metrics[goal.metric], max_queries: goal.budget?.max_queries ?? 40,
@@ -53,17 +53,24 @@ function build(profile, nonce) {
   return { entries, challenge: { ...body, challenge_sha256: hash(body) } };
 }
 
-export function prepareHandoff(profile) {
+export function prepareHandoff(profile, { preview = false } = {}) {
+  const fixture = salesFixture(preview);
   const nonce = randomBytes(32).toString('hex');
-  const { challenge } = build(profile, nonce);
-  return { challenge, operator: { profile: structuredClone(profile), nonce, challenge_sha256: challenge.challenge_sha256 } };
+  const { challenge } = build(profile, nonce, fixture);
+  return { challenge, operator: { profile: structuredClone(profile), nonce, challenge_sha256: challenge.challenge_sha256,
+    ...(preview && { fixture: fixture.identity }) } };
 }
 
 export function recoverHandoff(operator) {
-  check(fields(operator, ['profile', 'nonce', 'challenge_sha256']), 'INVALID_OPERATOR');
-  const result = build(operator.profile, operator.nonce);
+  const preview = Object.hasOwn(operator ?? {}, 'fixture');
+  const names = ['profile', 'nonce', 'challenge_sha256'];
+  if (preview) names.push('fixture');
+  check(fields(operator, names), 'INVALID_OPERATOR');
+  const fixture = salesFixture(preview);
+  check(!preview || isDeepStrictEqual(operator.fixture, fixture.identity), 'FIXTURE_CHANGED');
+  const result = build(operator.profile, operator.nonce, fixture);
   check(operator.challenge_sha256 === result.challenge.challenge_sha256, 'CHALLENGE_CHANGED');
-  return result;
+  return { ...result, fixture };
 }
 
 function scoreGroup(operator, entries, batch) {
@@ -116,7 +123,7 @@ function scoreGroup(operator, entries, batch) {
   }
   const expected = entries.size * profile.repetitions;
   const missing = expected - observed.size;
-  const answerable = cases.filter(entry => entry.cohort === 'answerable').length * profile.repetitions;
+  const answerable = entries.values().filter(entry => entry.cohort === 'answerable').toArray().length * profile.repetitions;
   latencies.sort((a, b) => a - b);
   const percentile = quantile => latencies[Math.ceil(latencies.length * quantile) - 1] ?? null;
   return { observed, summary: {
@@ -141,15 +148,15 @@ function pair(left, right, first, second) {
 }
 
 function grade(operator, batches) {
-  const { entries } = recoverHandoff(operator);
+  const { entries, fixture } = recoverHandoff(operator);
   check(Array.isArray(batches) && batches.length <= 2 && batches.every(batch => groups.includes(batch?.group)) &&
     new Set(batches.map(batch => batch.group)).size === batches.length, 'INVALID_GROUPS');
   const [b2, b3] = groups.map(group => scoreGroup(operator, entries, batches.find(batch => batch.group === group)));
   const paired = [b2, b3].every(group => group.summary.status === 'complete');
   const report = { format: 'akidb-a-verified-scores-v1', challenge_sha256: operator.challenge_sha256,
-    fixture_sha256: fixtureSha256, groups: { B2: b2.summary, B3: b3.summary }, paired,
+    fixture_sha256: fixture.identity.sha256, groups: { B2: b2.summary, B3: b3.summary }, paired,
     answer_pairs: paired ? pair(b2.observed, b3.observed, 'B2', 'B3') : null, comparison_to_B4: 'unavailable' };
-  return { report, entries, b2, b3 };
+  return { report, entries, fixture, b2, b3 };
 }
 
 export function scoreHandoff(operator, batches) {
@@ -159,14 +166,14 @@ export function scoreHandoff(operator, batches) {
 // Compare business answers on identical tasks. Run B4 once per task and
 // route. Never infer trace validity, a model cost or a speedup from a hash.
 async function compare(operator, batches) {
-  const { report, entries, b2, b3 } = grade(operator, batches);
+  const { report, entries, fixture, b2, b3 } = grade(operator, batches);
   if (!report.paired) return report;
-  const { runVerifiedReport } = await import('./verified.mjs');
-  const local = await runVerifiedReport();
-  check(local.fixture.sha256 === fixtureSha256 && local.run.duckdb === 'v2.0.0' &&
-    local.run.duckdb_node_api === '2.0.0-r.1', 'MISMATCHED_ENGINE');
+  const { runPreviewReport, runVerifiedReport } = await import('./verified.mjs');
+  const local = await (fixture.preview ? runPreviewReport() : runVerifiedReport());
+  check(isDeepStrictEqual(local.fixture, { ...fixture.identity, seed: fixture.seed, tasks: entries.size }), 'FIXTURE_CHANGED');
+  check(local.run.duckdb === 'v2.0.0' && local.run.duckdb_node_api === '2.0.0-r.1', 'MISMATCHED_ENGINE');
   check(local.run.repetitions_per_task_per_route === 1 && fields(local.routes, ['sdk', 'mcp']), 'INVALID_B4_ROUTES');
-  const ids = new Set(cases.map(entry => entry.id));
+  const ids = new Set(entries.values().map(entry => entry.id));
   const comparison = { scope: 'business_answers_only', b4_repetitions_per_route: 1,
     b4_completion_limit: local.completion_limit,
     b4_deterministic_gates_met: local.deterministic_gates_met, b4_measured_gates_met: local.measured_gates_met };
@@ -195,20 +202,23 @@ function readJson(path) {
 if (isEntry(import.meta)) {
   const [command, file, ...args] = process.argv.slice(2);
   try {
-    if (command === 'prepare' && file && args.length === 1) {
-      const handoff = prepareHandoff(readJson(file));
-      mkdirSync(args[0], { mode: 0o700 });
+    if (command === 'prepare' && file) {
+      const { positionals: [profile, output, ...extra], values } = parseArgs({ args: [file, ...args], allowPositionals: true,
+        options: { preview: { type: 'boolean', default: false } } });
+      check(profile && output && extra.length === 0, 'INVALID_ARGUMENTS');
+      const handoff = prepareHandoff(readJson(profile), { preview: values.preview });
+      mkdirSync(output, { mode: 0o700 });
       for (const [name, value] of Object.entries(handoff)) {
-        writeFileSync(join(args[0], name + '.json'), JSON.stringify(value) + '\n', { flag: 'wx', mode: 0o600 });
+        writeFileSync(join(output, name + '.json'), JSON.stringify(value) + '\n', { flag: 'wx', mode: 0o600 });
       }
-      console.log(JSON.stringify({ challenge_sha256: handoff.challenge.challenge_sha256, tasks: cases.length }));
+      console.log(JSON.stringify({ challenge_sha256: handoff.challenge.challenge_sha256, tasks: handoff.challenge.tasks.length }));
     } else if (['score', 'compare'].includes(command) && file && args.length <= 2) {
       const evaluate = command === 'compare' ? compare : scoreHandoff;
       const report = await evaluate(readJson(file), args.map(readJson));
       console.log(JSON.stringify(report));
       if (!report.paired) process.exitCode = 1;
     } else {
-      console.error('Usage: node bench/verified-handoff.mjs prepare PROFILE NEW_DIRECTORY | score|compare OPERATOR [B2] [B3]');
+      console.error('Usage: node bench/verified-handoff.mjs prepare [--preview] PROFILE NEW_DIRECTORY | score|compare OPERATOR [B2] [B3]');
       if (command !== '--help') process.exitCode = 2;
     }
   } catch {

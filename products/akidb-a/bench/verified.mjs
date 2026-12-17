@@ -12,8 +12,8 @@ import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession } from '../src/mcp.mjs';
 import { modelDigest } from '../src/runtime.mjs';
 import { isEntry } from './entry.mjs';
-import { cases, definition, fixtureSha256, fixtureVersion, policy, seed, seedSql } from './verified-fixtures.mjs';
-import { expectedMethod, gradeSession, pinnedFixture } from './verified-grader.mjs';
+import { definition, policy } from './verified-fixtures.mjs';
+import { expectedMethod, gradeSession, salesFixture } from './verified-grader.mjs';
 import { gradeAnswer, projectAnswer } from './verified-answer.mjs';
 
 const require = createRequire(import.meta.url);
@@ -193,12 +193,7 @@ export function completionLimit(entries) {
     maximum_rate: ratio(maximum_verified, answerable), attainable: answerable > 0 && maximum_verified >= minimum_verified };
 }
 
-function frozenCompletionLimit() {
-  if (fixtureSha256 !== pinnedFixture) throw new Error('The frozen sales fixture has changed');
-  return completionLimit(cases);
-}
-
-function summarize(trials) {
+function summarize(trials, cases) {
   if (trials.length !== cases.length || trials.some((trial, i) =>
     trial.entry !== cases[i] || trial.id !== cases[i].id || trial.cohort !== cases[i].cohort || trial.stratum !== cases[i].stratum ||
     trial.goal !== cases[i].goal.goal)) {
@@ -300,7 +295,7 @@ export async function measureSalesCases({ tasks, sql, command, summarize }) {
       for (const route of routes) trials[route].push(await runTrial(route === 'sdk' ? runSdk : runMcp, entry, model, read, version));
     }
   });
-  const routes = { sdk: summarize(trials.sdk), mcp: summarize(trials.mcp) };
+  const routes = { sdk: summarize(trials.sdk, tasks), mcp: summarize(trials.mcp, tasks) };
   return {
     routes,
     model: { dataset: model.dataset, version: model.version, sha256: modelDigest(model), llm: null },
@@ -314,12 +309,20 @@ export async function measureSalesCases({ tasks, sql, command, summarize }) {
   };
 }
 
-export async function runVerifiedReport() {
-  const completion_limit = frozenCompletionLimit();
-  const { model, run, routes } = await measureSalesCases({ tasks: cases, sql: seedSql, command, summarize });
+export const runVerifiedReport = () => measureFixture(salesFixture());
+export const runPreviewReport = () => measureFixture(salesFixture(true));
+
+async function measureFixture({ preview, identity, cases, seed, seedSql }) {
+  const completion_limit = completionLimit(cases);
+  if (preview && !completion_limit.attainable) {
+    throw new Error('UNATTAINABLE_PREVIEW');
+  }
+  const { model, run, routes } = await measureSalesCases({
+    tasks: cases, sql: seedSql, command: preview ? command + ' --preview' : command, summarize,
+  });
   return {
     format: 'akidb-a-verified-report-v1', group: 'B4', mode: 'deterministic',
-    fixture: { version: fixtureVersion, sha256: fixtureSha256, seed, tasks: cases.length },
+    fixture: { ...identity, seed, tasks: cases.length },
     completion_limit,
     model, run,
     measurement: {
@@ -343,25 +346,29 @@ export async function runVerifiedReport() {
 
 if (isEntry(import.meta)) {
   const args = process.argv.slice(2);
+  const preview = args[0] === '--preview';
+  if (preview) args.shift();
   const strict = args.length === 1 && args[0] === '--require-completion';
   const checkOnly = args.length === 1 && args[0] === '--check-completion-limit';
-  const usage = `Usage: ${command} [--require-completion | --check-completion-limit]`;
+  const usage = `Usage: ${command} [--preview] [--require-completion | --check-completion-limit]`;
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
     console.log(`${usage}\n\nRun the frozen local B4 evaluation over SDK and MCP. Add --require-completion to enforce the full completion goal.
-Use --check-completion-limit alone to check whether the frozen labels permit that goal without running either route.`);
+Use --preview for the independently frozen M2 tasks. This always enforces completion.
+Use --check-completion-limit to check feasibility without running either route.`);
   } else if (args.length && !strict && !checkOnly) {
     console.error(usage);
     process.exitCode = 1;
   } else {
     try {
       if (checkOnly) {
-        const completion_limit = frozenCompletionLimit();
-        console.log(JSON.stringify({ fixture_sha256: fixtureSha256, completion_limit }, null, 2));
+        const { cases, identity } = salesFixture(preview);
+        const completion_limit = completionLimit(cases);
+        console.log(JSON.stringify({ fixture_sha256: identity.sha256, completion_limit }, null, 2));
         if (!completion_limit.attainable) process.exitCode = 1;
       } else {
-        const report = await runVerifiedReport();
+        const report = await (preview ? runPreviewReport() : runVerifiedReport());
         console.log(JSON.stringify(report, null, 2));
-        if (!report.deterministic_gates_met || (strict && !report.measured_gates_met)) process.exitCode = 1;
+        if (!report.deterministic_gates_met || ((strict || preview) && !report.measured_gates_met)) process.exitCode = 1;
       }
     } catch {
       console.error('The local B4 evaluation could not complete.');

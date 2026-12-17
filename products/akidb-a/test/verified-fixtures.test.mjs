@@ -66,7 +66,8 @@ test('matched coverage pairs remove one day without moving any other observation
 
 test('the preview freezes a separate task population and keeps every answerable gap', async () => {
   const preview = await import('../bench/preview-fixtures.mjs');
-  const { cases: tasks, seed, fixtureSha256: sha, pinnedPreview } = preview;
+  const { pinnedPreview } = await import('../bench/verified-grader.mjs');
+  const { cases: tasks, seed, fixtureSha256: sha } = preview;
   assert.equal(preview.fixtureVersion, 'akidb-a-verified-preview-v1');
   assert.equal(seed, 0x43098335);
   assert.equal(sha, '87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73');

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { pairedCost, replayTrace } from './audit.mjs';
 import { cases, definition, policy } from '../verified-fixtures.mjs';
+import { sourceDigests } from './run.mjs';
 import { workflow } from './workflow.mjs';
 
 const MAX = Number.MAX_SAFE_INTEGER;
@@ -12,6 +13,14 @@ const pair = (baseline, candidate, bothCorrectAndInBudget = true) => ({ baseline
 const empty = { count: 0,
   queries: { baseline: 0, candidate: 0 }, scanned_bytes: { baseline: 0, candidate: 0 }, workflow_ms: { baseline: 0, candidate: 0 },
   query_saving: null, query_wins: 0, query_ties: 0, query_losses: 0 };
+
+test('the preview runtime additionally fingerprints the frozen preview source', () => {
+  const legacy = sourceDigests();
+  const { '../preview-fixtures.mjs': preview, ...shared } = sourceDigests(true);
+  assert.match(preview, /^[a-f0-9]{64}$/);
+  assert.notEqual(preview, legacy['../verified-fixtures.mjs']);
+  assert.deepEqual(shared, legacy);
+});
 
 test('empty input yields zeroed subsets and null saving', () => {
   assert.deepEqual(pairedCost([]), { all: empty, both_correct_and_in_budget: empty });
