@@ -30,16 +30,46 @@ pub struct MetadataFilter {
     extra: Option<Box<(MetadataFilter, MetadataFilter)>>,
     /// Workspace scope: missing/`null` metadata is treated as workspace `"default"`.
     workspace_scope: Option<String>,
+    /// Top-level inputs to the root predicate. Wide filters use full decoding.
+    fields: Option<Vec<String>>,
+}
+
+// Bound both the per-key comparisons and the extra storage for a filter.
+const MAX_PROJECTED_FIELDS: usize = 8;
+
+fn include_field(fields: &mut Option<Vec<String>>, key: &str) {
+    let Some(keys) = fields else { return };
+    if keys.iter().any(|k| k == key) {
+        return;
+    }
+    if keys.len() == MAX_PROJECTED_FIELDS {
+        *fields = None;
+    } else {
+        keys.push(key.to_owned());
+    }
 }
 
 impl MetadataFilter {
     /// Logical AND of two compiled filters (both must match).
-    pub fn and(left: Self, right: Self) -> Self {
+    pub fn and(mut left: Self, mut right: Self) -> Self {
+        // Only the root decodes bytes. Children evaluate the same JSON value.
+        let fields = left
+            .fields
+            .take()
+            .zip(right.fields.take())
+            .and_then(|(mut a, b)| {
+                if a.len() + b.len() > MAX_PROJECTED_FIELDS {
+                    return None;
+                }
+                a.extend(b);
+                Some(a)
+            });
         Self {
             legacy: None,
             tag: None,
             extra: Some(Box::new((left, right))),
             workspace_scope: None,
+            fields,
         }
     }
 
@@ -50,6 +80,7 @@ impl MetadataFilter {
             tag: None,
             extra: None,
             workspace_scope: Some(workspace_id.into()),
+            fields: Some(vec![crate::acl::WORKSPACE_KEY.to_owned()]),
         }
     }
 
@@ -76,8 +107,14 @@ impl MetadataFilter {
 
         // An empty tag filter (no `filter_type`) is treated as "no tag filter".
         let tag = tag_filter.filter(|t| t.filter_type.is_some());
+        let mut fields = Some(Vec::new());
+        if let Some(legacy) = &legacy {
+            for key in legacy.keys().take(MAX_PROJECTED_FIELDS + 1) {
+                include_field(&mut fields, key);
+            }
+        }
         if let Some(tag) = &tag {
-            validate_tag_filter(tag)?;
+            validate_tag_filter(tag, &mut fields)?;
         }
 
         if legacy.is_none() && tag.is_none() {
@@ -88,8 +125,38 @@ impl MetadataFilter {
                 tag,
                 extra: None,
                 workspace_scope: None,
+                fields,
             }))
         }
+    }
+
+    /// Evaluate a live mapping without materializing unrelated JSON fields.
+    /// Invalid metadata never matches.
+    pub(crate) fn matches_bytes(&self, raw: &[u8]) -> bool {
+        if raw.is_empty() {
+            return self.matches(&Value::Null);
+        }
+        if let Self {
+            workspace_scope: Some(workspace),
+            legacy: None,
+            tag: None,
+            extra: None,
+            ..
+        } = self
+        {
+            return akidb_common::json::object_field(raw, crate::acl::WORKSPACE_KEY)
+                .is_ok_and(|field| crate::acl::workspace_matches(field.as_ref(), workspace));
+        }
+        // Compact objects such as a workspace and a flag often contain
+        // only the requested fields. Comparing each key then costs more
+        // than decoding the entire object.
+        let decoded = match &self.fields {
+            Some(keys) if keys.len() <= 1 || raw.len() >= 64 => {
+                akidb_common::json::object_for_fields(raw, keys)
+            }
+            _ => serde_json::from_slice(raw),
+        };
+        decoded.is_ok_and(|value| self.matches(&value))
     }
 
     /// Whether `metadata` (a candidate vector's stored metadata JSON) satisfies
@@ -121,18 +188,32 @@ impl MetadataFilter {
     }
 }
 
-fn validate_tag_filter(filter: &TagFilter) -> Result<(), String> {
+fn validate_tag_filter(filter: &TagFilter, fields: &mut Option<Vec<String>>) -> Result<(), String> {
     match filter.filter_type.as_ref() {
-        Some(FilterType::And(and)) => and.filters.iter().try_for_each(validate_tag_filter),
-        Some(FilterType::Or(or)) => or.filters.iter().try_for_each(validate_tag_filter),
+        Some(FilterType::And(and)) => and
+            .filters
+            .iter()
+            .try_for_each(|f| validate_tag_filter(f, fields)),
+        Some(FilterType::Or(or)) => or
+            .filters
+            .iter()
+            .try_for_each(|f| validate_tag_filter(f, fields)),
         Some(FilterType::Not(not)) => not
             .filter
             .as_deref()
-            .map(validate_tag_filter)
+            .map(|f| validate_tag_filter(f, fields))
             .unwrap_or(Ok(())),
-        Some(FilterType::Condition(cond)) => TagOperator::try_from(cond.op)
-            .map(|_| ())
-            .map_err(|_| format!("unknown tag operator: {}", cond.op)),
+        Some(FilterType::Condition(cond)) => {
+            TagOperator::try_from(cond.op)
+                .map_err(|_| format!("unknown tag operator: {}", cond.op))?;
+            // metadata_field prefers a literal dotted key (including null)
+            // over nested lookup. Keep both inputs to that decision.
+            include_field(fields, &cond.key);
+            if let Some((root, _)) = cond.key.split_once('.') {
+                include_field(fields, root);
+            }
+            Ok(())
+        }
         None => Ok(()),
     }
 }
@@ -642,6 +723,130 @@ mod tests {
         assert!(MetadataFilter::build(&[], Some(empty_tag))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn byte_filters_preserve_workspace_and_user_constraints() {
+        let cases: &[&[u8]] = &[
+            b"",
+            b"null",
+            b"42",
+            b"[]",
+            b"{}",
+            br#"{"workspace_id":null}"#,
+            br#"{"workspace_id":false}"#,
+            br#"{"workspace_id":["default"]}"#,
+            br#"{"workspace_id":"hidden","workspace_id":"default"}"#,
+            br#"{"workspace_id":"default","\u0077orkspace_id":"hidden","tier":1}"#,
+            br#"{"workspace_id":"hidden","tier":2,"other":{"workspace_id":"default"}}"#,
+            br#"{"$serde_json::private::RawValue":"{\"workspace_id\":\"hidden\"}"}"#,
+            br#"{"workspace_id":"default","bad":1e999}"#,
+            br#"{"workspace_id":"hidden"} trailing"#,
+            b"{\"workspace_id\":\"default\",\"bad\":\"\xff\"}",
+        ];
+        for workspace in ["default", "hidden"] {
+            let scope = MetadataFilter::workspace_scope(workspace);
+            let user = MetadataFilter::build(br#"{"tier":1}"#, None)
+                .unwrap()
+                .unwrap();
+            let combined = MetadataFilter::and(user.clone(), scope.clone());
+            for filter in [scope, combined, user] {
+                for &raw in cases {
+                    let decoded = if raw.is_empty() {
+                        Some(Value::Null)
+                    } else {
+                        serde_json::from_slice(raw).ok()
+                    };
+                    assert_eq!(
+                        filter.matches_bytes(raw),
+                        decoded.is_some_and(|v| filter.matches(&v)),
+                        "{raw:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn projected_filters_match_full_json_for_nested_tags_and_scoped_subsets() {
+        let denied = cond("policy.deny", TagOperator::TagOpExists, text(""));
+        let choices = vec![
+            cond("room.zone", TagOperator::TagOpEq, text("public")),
+            cond("room..zone", TagOperator::TagOpEq, text("public")),
+        ];
+        let tag = TagFilter {
+            filter_type: Some(FilterType::And(AndFilter {
+                filters: vec![
+                    TagFilter {
+                        filter_type: Some(FilterType::Or(OrFilter { filters: choices })),
+                    },
+                    TagFilter {
+                        filter_type: Some(FilterType::Not(Box::new(NotFilter {
+                            filter: Some(Box::new(denied)),
+                        }))),
+                    },
+                ],
+            })),
+        };
+        let user = MetadataFilter::build(br#"{"meta":{"ids":[1,2]}}"#, Some(tag))
+            .unwrap()
+            .unwrap();
+        let filter = MetadataFilter::and(user, MetadataFilter::workspace_scope("default"));
+        assert!(filter.fields.is_some());
+        let prefix = r#"{"meta":{"ids":[1,2],"extra":true},"room":{"zone":"public"}"#;
+        for (suffix, expected) in [
+            ("}", true),
+            (r#","room.zone":null}"#, false),
+            (r#","room.zone":"private","room..zone":"public"}"#, true),
+            (r#","room":{"zone":"private"}}"#, false),
+            (r#","policy":{"deny":false}}"#, false),
+            (r#","policy":{"deny":false},"policy.deny":null}"#, true),
+            (r#","policy.deny":1}"#, false),
+            (r#","meta":{"ids":[2,1]}}"#, false),
+            (r#","workspace_id":"other","workspace_id":null}"#, true),
+            (r#","workspace_id":null,"workspace_id":"other"}"#, false),
+            (r#","workspace_id":false}"#, false),
+            (r#","\u0077orkspace_id":"other"}"#, false),
+            (r#","$key":1,"workspace_id":"other"}"#, false),
+            (r#","unrelated":[1e999]}"#, false),
+            ("} trailing", false),
+        ] {
+            let raw = format!("{prefix}{suffix}");
+            let full = serde_json::from_str(&raw).is_ok_and(|v| filter.matches(&v));
+            assert_eq!(full, expected, "{raw}");
+            assert_eq!(filter.matches_bytes(raw.as_bytes()), full, "{raw}");
+        }
+    }
+
+    #[test]
+    fn wide_filters_keep_all_predicates_and_validate_late_operators() {
+        let mut conditions: Vec<_> = (0..=MAX_PROJECTED_FIELDS)
+            .map(|i| cond(&format!("key{i}"), TagOperator::TagOpExists, text("")))
+            .collect();
+        let conjunction = |filters| TagFilter {
+            filter_type: Some(FilterType::And(AndFilter { filters })),
+        };
+        let user = MetadataFilter::build(b"", Some(conjunction(conditions.clone())))
+            .unwrap()
+            .unwrap();
+        let filter = MetadataFilter::and(MetadataFilter::workspace_scope("team"), user);
+        assert!(filter.fields.is_none());
+        let mut row = json!({"workspace_id":"team"});
+        for i in 0..MAX_PROJECTED_FIELDS {
+            row[format!("key{i}")] = json!(true);
+        }
+        assert!(!filter.matches_bytes(&serde_json::to_vec(&row).unwrap()));
+        row[format!("key{MAX_PROJECTED_FIELDS}")] = json!(true);
+        assert!(filter.matches_bytes(&serde_json::to_vec(&row).unwrap()));
+        row["workspace_id"] = json!("other");
+        assert!(!filter.matches_bytes(&serde_json::to_vec(&row).unwrap()));
+        conditions.push(TagFilter {
+            filter_type: Some(FilterType::Condition(TagCondition {
+                op: i32::MAX,
+                ..Default::default()
+            })),
+        });
+        assert!(MetadataFilter::build(b"", Some(conjunction(conditions))).is_err());
     }
 
     #[test]

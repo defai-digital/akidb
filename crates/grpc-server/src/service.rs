@@ -104,7 +104,43 @@ struct PreparedTextSearch {
     requested_mode: Option<RetrievalMode>,
     planner_trace: PlannerTrace,
     query_vector: Option<Vec<f32>>,
-    deadline: Option<Instant>,
+    deadline: SearchDeadline,
+}
+
+/// One absolute deadline covers admission, embedding, retrieval and packing.
+/// Boolean predicates can stop doing I/O, but their caller must still check
+/// the deadline before it can return a successful (possibly empty) response.
+#[derive(Clone, Copy, Default)]
+struct SearchDeadline(Option<Instant>);
+
+impl SearchDeadline {
+    fn new(received: Instant, timeout: Option<Duration>) -> Self {
+        Self(timeout.and_then(|limit| received.checked_add(limit)))
+    }
+
+    fn expired(self) -> bool {
+        self.0.is_some_and(|end| Instant::now() >= end)
+    }
+
+    fn read<T>(self, lock: &RwLock<T>) -> Result<parking_lot::RwLockReadGuard<'_, T>, Status> {
+        let Some(end) = self.0 else {
+            return Ok(lock.read());
+        };
+        let guard = lock
+            .try_read_until(end)
+            .ok_or_else(admission::deadline_exceeded)?;
+        self.check()?;
+        Ok(guard)
+    }
+
+    fn check(self) -> Result<(), Status> {
+        if self.expired() {
+            return Err(Status::deadline_exceeded(
+                "grpc deadline expired during search",
+            ));
+        }
+        Ok(())
+    }
 }
 
 const FILE_REFERENCE_SUFFIXES: &[&str] = &[
@@ -898,6 +934,7 @@ where
     fn search_inner(
         &self,
         request: Request<SearchRequest>,
+        deadline: SearchDeadline,
     ) -> Result<Response<SearchResponse>, Status> {
         let start = Instant::now();
         let ctx = self.request_auth_context(&request);
@@ -922,10 +959,10 @@ where
             search_k
         };
         let params = SearchParams::new(fetch_k).with_optional_nprobe(req.nprobe);
-        let params = self.attach_metadata_predicate(params, metadata_filter);
+        let params = self.attach_metadata_predicate(params, metadata_filter, deadline);
         let window = self
             .index
-            .search_window(&req.query, &params)
+            .search_window_until(&req.query, &params, deadline.0)
             .map_err(Self::to_status)?;
 
         let elapsed = start.elapsed();
@@ -937,11 +974,12 @@ where
             .into_iter()
             .map(|r| ScoredId::new(r.id, r.score));
         let response_results = Self::group_results(
-            self.hydrate_results(ranked, req.score_threshold),
+            self.hydrate_results(ranked, req.score_threshold, deadline),
             top_k,
             &req.group_by,
             req.group_size,
         );
+        deadline.check()?;
         let candidate_limited = scan_limited && response_results.len() < top_k;
 
         info!(
@@ -1463,7 +1501,7 @@ where
                 requested_mode,
                 planner_trace,
                 query_vector,
-                deadline: client_timeout.and_then(|timeout| received.checked_add(timeout)),
+                deadline: SearchDeadline::new(received, client_timeout),
             })
         })
     }
@@ -1483,7 +1521,13 @@ where
             deadline,
         } = search;
         if matches!(planner_trace.mode, RetrievalMode::StructuredSql) {
-            return self.sql_metadata_text_search(&req, start, metadata_filter.as_deref(), &ctx);
+            return self.sql_metadata_text_search(
+                &req,
+                start,
+                metadata_filter.as_deref(),
+                &ctx,
+                deadline,
+            );
         }
         debug!(
             mode = ?planner_trace.mode,
@@ -1519,14 +1563,14 @@ where
 
         let dense = if let Some(query_vector) = query_vector {
             let params = SearchParams::new(search_k).with_optional_nprobe(req.nprobe);
-            let params = self.attach_metadata_predicate(params, metadata_filter.clone());
+            let params = self.attach_metadata_predicate(params, metadata_filter.clone(), deadline);
 
             // Drop only truly non-finite scores (NaN, inf, -inf) from the
             // raw index output. Zero-score hits are kept here so dense-only
             // and lexical-fusion paths can still surface them.
             let dense_window = self
                 .index
-                .search_window(&query_vector, &params)
+                .search_window_until(&query_vector, &params, deadline.0)
                 .map_err(Self::to_status)?;
             let mut dense_hits = dense_window.results;
             dense_candidate_limited = dense_window.candidate_limited;
@@ -1546,19 +1590,22 @@ where
                 };
             // Score under the lexical guard and release it before reading
             // durable metadata. Ineligible hits never take a slot in RRF.
-            let candidates = self.lexical.read().score_candidates(&req.text);
-            candidates.top_k_where(lexical_k, |id| {
+            let candidates = deadline.read(&self.lexical)?.score_candidates(&req.text);
+            deadline.check()?;
+            candidates.try_top_k_where(lexical_k, |id| {
+                deadline.check()?;
                 let eligible = metadata_filter
                     .as_deref()
                     .is_none_or(|filter| self.metadata_matches_filter(id, filter));
                 if !eligible && req.include_diagnostics {
                     filtered_ids.insert(id.clone());
                 }
-                eligible
-            })
+                Ok::<_, Status>(eligible)
+            })?
         } else {
             Vec::new()
         };
+        deadline.check()?;
         let dense_candidate_count = dense.len();
         let lexical_candidate_count = lexical.len();
 
@@ -1591,6 +1638,9 @@ where
 
         if let Some(metadata_filter) = &metadata_filter {
             ranked.retain(|s| {
+                if deadline.expired() {
+                    return false;
+                }
                 let eligible = self.metadata_matches_filter(&s.id, metadata_filter);
                 if !eligible && req.include_diagnostics {
                     filtered_ids.insert(s.id.clone());
@@ -1599,6 +1649,7 @@ where
             });
         }
 
+        deadline.check()?;
         let graph_depth = req
             .graph_max_depth
             .unwrap_or_else(|| u32::from(planner_trace.graph_depth.max(DEFAULT_GRAPH_DEPTH as u8)))
@@ -1613,14 +1664,6 @@ where
 
         if planner_trace.graph_enabled {
             if let Some(graph) = &self.graph_index {
-                let check_graph_deadline = || {
-                    if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-                        return Err(Status::deadline_exceeded(
-                            "grpc deadline expired during graph retrieval",
-                        ));
-                    }
-                    Ok(())
-                };
                 let mut rank_positions: HashMap<_, _> = ranked
                     .iter()
                     .enumerate()
@@ -1662,6 +1705,7 @@ where
                     .max(graph_max_expanded_nodes);
 
                 for (node_id, seed_id, seed_score) in query_seeds.chain(result_seeds) {
+                    deadline.check()?;
                     if graph_truncated && remaining_candidates == 0 {
                         break;
                     }
@@ -1694,16 +1738,15 @@ where
                         };
                         // A relationship may lead through an unresolved or retired chunk.
                         // Only live vectors can take a slot in the result window.
-                        if !relevant {
+                        if !relevant || deadline.expired() {
                             return false;
                         }
                         self.id_mapping
                             .with_active_metadata(id, |metadata| {
                                 metadata.is_some_and(|raw| {
-                                    metadata_filter.as_deref().is_none_or(|filter| {
-                                        Self::decode_metadata(raw)
-                                            .is_some_and(|value| filter.matches(&value))
-                                    })
+                                    metadata_filter
+                                        .as_deref()
+                                        .is_none_or(|filter| filter.matches_bytes(raw))
                                 })
                             })
                             .unwrap_or_else(|error| {
@@ -1717,9 +1760,9 @@ where
                         &mut remaining_candidates,
                         &eligible,
                         can_revisit.then_some(&revisit as &dyn Fn(&VectorId) -> bool),
-                        deadline,
+                        deadline.0,
                     );
-                    check_graph_deadline()?;
+                    deadline.check()?;
                     if let Some(error) = lookup_failure.into_inner() {
                         graph_failed = true;
                         warn!(seed = %node_id, %error, "graph candidate lookup failed");
@@ -1778,23 +1821,24 @@ where
                         .unwrap_or(std::cmp::Ordering::Equal)
                         .then_with(|| a.id.as_str().cmp(b.id.as_str()))
                 });
-                check_graph_deadline()?;
+                deadline.check()?;
             }
         }
 
         // Optional reranking (RET-005): re-score candidates by query-text
         // relevance over their stored source text.
         if req.rerank {
-            let docs = self.documents.read();
-            let items: Vec<RerankItem> = ranked
-                .iter()
-                .map(|s| {
-                    let text = docs.get(&s.id).cloned().unwrap_or_default();
-                    RerankItem::new(s.id.clone(), text, s.score)
-                })
-                .collect();
+            let docs = deadline.read(&self.documents)?;
+            let mut items = Vec::with_capacity(ranked.len());
+            for hit in ranked {
+                deadline.check()?;
+                let text = docs.get(&hit.id).cloned().unwrap_or_default();
+                items.push(RerankItem::new(hit.id, text, hit.score));
+            }
             drop(docs);
+            deadline.check()?;
             ranked = LexicalOverlapReranker.rerank(&req.text, items);
+            deadline.check()?;
         }
 
         let (response_results, pack_candidates) =
@@ -1815,7 +1859,8 @@ where
                 Some(&graph_expanded_ids),
                 req.pack_token_budget.unwrap_or(1024) as usize,
                 candidate_limited,
-            ))
+                deadline,
+            )?)
         } else {
             None
         };
@@ -1876,6 +1921,7 @@ where
             graph_expansions,
         });
 
+        deadline.check()?;
         let elapsed = start.elapsed();
         let latency_us = elapsed.as_micros() as u64;
 
@@ -1901,10 +1947,11 @@ where
             candidate_limited: Some(candidate_limited),
         }))
     }
-    #[instrument(skip(self, request))]
+    #[instrument(skip(self, request, deadline))]
     fn search_batch_inner(
         &self,
         request: Request<SearchBatchRequest>,
+        deadline: SearchDeadline,
     ) -> Result<Response<SearchBatchResponse>, Status> {
         let start = Instant::now();
         let ctx = self.request_auth_context(&request);
@@ -1917,32 +1964,30 @@ where
 
         let metadata_filter = self.compile_search_filter(&[], None, &ctx)?.map(Arc::new);
         let params = SearchParams::new(req.top_k as usize).with_optional_nprobe(req.nprobe);
-        let params = self.attach_metadata_predicate(params, metadata_filter);
+        let params = self.attach_metadata_predicate(params, metadata_filter, deadline);
 
         let mut results = Vec::with_capacity(req.queries.len());
 
         for query in req.queries {
+            deadline.check()?;
             Self::validate_query_vector(&query.vector)?;
             let search_start = Instant::now();
 
             let search_window = self
                 .index
-                .search_window(&query.vector, &params)
+                .search_window_until(&query.vector, &params, deadline.0)
                 .map_err(Self::to_status)?;
 
             let latency_us = search_start.elapsed().as_micros() as u64;
 
             let candidate_limited =
                 search_window.candidate_limited && search_window.results.len() < req.top_k as usize;
-            let response_results: Vec<SearchResult> = search_window
+            let ranked = search_window
                 .results
                 .into_iter()
-                .map(|r| SearchResult {
-                    id: r.id.to_string(),
-                    score: r.score,
-                    metadata: self.load_metadata_string(&r.id),
-                })
-                .collect();
+                .map(|r| ScoredId::new(r.id, r.score));
+            let response_results = self.hydrate_results(ranked, None, deadline).collect();
+            deadline.check()?;
 
             results.push(SearchResponse {
                 results: response_results,
@@ -2181,15 +2226,17 @@ where
         &self,
         mut params: SearchParams,
         metadata_filter: Option<Arc<MetadataFilter>>,
+        deadline: SearchDeadline,
     ) -> SearchParams {
         if let Some(metadata_filter) = metadata_filter {
             let id_mapping = self.id_mapping.clone();
             params = params.with_filter(Arc::new(move |id: &VectorId| {
+                if deadline.expired() {
+                    return false;
+                }
                 id_mapping
                     .with_active_metadata(id, |metadata| {
-                        metadata
-                            .and_then(Self::decode_metadata)
-                            .is_some_and(|meta| metadata_filter.matches(&meta))
+                        metadata.is_some_and(|raw| metadata_filter.matches_bytes(raw))
                     })
                     .unwrap_or(false)
             }));
@@ -2239,21 +2286,16 @@ where
         ranked: Vec<ScoredId>,
         pool_cap: usize,
         graph_expanded_ids: &HashSet<VectorId>,
-        deadline: Option<Instant>,
+        deadline: SearchDeadline,
     ) -> Result<(Vec<SearchResult>, Option<Vec<SearchResult>>), Status> {
         let top_k = req.top_k as usize;
         // Keep every candidate as input to MMR. Its output is consumed one
         // pick at a time so even a filtered or grouped page can stop early.
-        let expired = || deadline.is_some_and(|end| Instant::now() >= end);
         let mut items = Vec::new();
         if req.diversity {
             items.reserve(ranked.len());
             for hit in &ranked {
-                if expired() {
-                    return Err(Status::deadline_exceeded(
-                        "grpc deadline expired during diversity ranking",
-                    ));
-                }
+                deadline.check()?;
                 if let Ok(Some(entry)) = self.id_mapping.get_vector(&hit.id) {
                     items.push(MmrItem::new(hit.id.clone(), hit.score, entry.vector));
                 }
@@ -2268,7 +2310,7 @@ where
         let mut evidence_left = graph_expanded_ids.len();
         let mut original = ranked.into_iter();
         let mut picks = std::iter::from_fn(|| {
-            if expired() {
+            if deadline.expired() {
                 return None;
             }
             match &mut selection {
@@ -2283,7 +2325,7 @@ where
             }
         });
         let results = Self::group_results(
-            self.hydrate_results(page, req.score_threshold),
+            self.hydrate_results(page, req.score_threshold, deadline),
             top_k,
             &req.group_by,
             req.group_size,
@@ -2300,7 +2342,7 @@ where
             let evidence = picks
                 .filter(|hit| graph_expanded_ids.contains(&hit.id))
                 .take(limit);
-            let tail = self.hydrate_results(evidence, req.score_threshold);
+            let tail = self.hydrate_results(evidence, req.score_threshold, deadline);
             Some(Self::group_results(
                 results.iter().cloned().chain(tail),
                 pool_cap,
@@ -2310,11 +2352,7 @@ where
         } else {
             None
         };
-        if expired() {
-            return Err(Status::deadline_exceeded(
-                "grpc deadline expired during result selection",
-            ));
-        }
+        deadline.check()?;
         Ok((results, pack_candidates))
     }
 
@@ -2324,9 +2362,11 @@ where
         &'a self,
         ranked: impl Iterator<Item = ScoredId> + 'a,
         score_threshold: Option<f32>,
+        deadline: SearchDeadline,
     ) -> impl Iterator<Item = SearchResult> + 'a {
         let min_score = score_threshold.filter(|score| score.is_finite());
         ranked
+            .take_while(move |_| !deadline.expired())
             .filter(move |r| min_score.is_none_or(|min| r.score.is_finite() && r.score >= min))
             .map(move |r| SearchResult {
                 metadata: self.load_metadata_string(&r.id),
@@ -2367,15 +2407,10 @@ where
         if metadata.is_empty() {
             return String::new();
         }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(metadata) else {
-            return String::new();
-        };
-        match value.get(key) {
-            Some(serde_json::Value::String(s)) => s.clone(),
-            Some(serde_json::Value::Number(n)) => n.to_string(),
-            Some(serde_json::Value::Bool(b)) => b.to_string(),
-            Some(other) => other.to_string(),
-            None => String::new(),
+        match akidb_common::json::object_field(metadata.as_bytes(), key) {
+            Ok(Some(serde_json::Value::String(s))) => s,
+            Ok(Some(other)) => other.to_string(),
+            _ => String::new(),
         }
     }
 
@@ -2464,8 +2499,11 @@ where
     }
 
     fn metadata_matches_filter(&self, id: &VectorId, filter: &MetadataFilter) -> bool {
-        self.load_metadata_value(id)
-            .is_some_and(|metadata| filter.matches(&metadata))
+        self.id_mapping
+            .with_active_metadata(id, |metadata| {
+                metadata.is_some_and(|raw| filter.matches_bytes(raw))
+            })
+            .unwrap_or(false)
     }
 
     fn citation_for_vector(id: &VectorId, metadata: &serde_json::Value) -> Citation {
@@ -2783,26 +2821,32 @@ where
         graph_expanded_ids: Option<&HashSet<VectorId>>,
         budget: usize,
         candidate_limited: bool,
-    ) -> ContextPackV1 {
+        deadline: SearchDeadline,
+    ) -> Result<ContextPackV1, Status> {
+        deadline.check()?;
         let direct_metadata: HashMap<&str, &str> = response_results
             .iter()
             .map(|result| (result.id.as_str(), result.metadata.as_str()))
             .collect();
-        let docs = self.documents.read();
+        let docs = deadline.read(&self.documents)?;
         let matched: Vec<MatchedChunk> = response_results
             .iter()
             .map(|r| {
+                deadline.check()?;
                 let parent_id = Self::parent_id_from_metadata(&r.metadata);
                 let id = VectorId::new(&r.id);
                 let text = docs.get(&id).cloned().unwrap_or_default();
-                MatchedChunk::new(id, parent_id, text, r.score)
+                Ok(MatchedChunk::new(id, parent_id, text, r.score))
             })
-            .collect();
+            .collect::<Result<_, Status>>()?;
 
         // Parents must pass their own workspace check. Siblings can share the
         // same canonical read, including a missing or ineligible parent.
         let mut parents = HashMap::new();
         let mut passages = expand_to_parents(&matched, |pid| {
+            if deadline.expired() {
+                return None;
+            }
             let id = VectorId::new(pid);
             let text = docs.get(&id)?;
             let metadata = parents
@@ -2816,12 +2860,14 @@ where
         });
         drop(docs);
         drop(matched);
+        deadline.check()?;
         passages.retain(|p| !p.text.is_empty());
 
         // The rendered citation and its wire counterpart use the same metadata
         // that qualified this hit. Avoid rereading each vector for both forms.
         let mut citations = Vec::with_capacity(passages.len());
         for passage in &mut passages {
+            deadline.check()?;
             let metadata = parents.remove(&passage.id).flatten().unwrap_or_else(|| {
                 let raw = direct_metadata
                     .get(passage.id.as_str())
@@ -2855,7 +2901,8 @@ where
                 })
             })
             .collect();
-        ContextPackV1 {
+        deadline.check()?;
+        Ok(ContextPackV1 {
             schema_version: "akidb.context-pack.v1".to_string(),
             items,
             token_budget: u32::try_from(budget).unwrap_or(u32::MAX),
@@ -2864,7 +2911,7 @@ where
             text: packed.text,
             token_counter: TOKEN_COUNTER_CONSERVATIVE_V1.to_string(),
             candidate_limited,
-        }
+        })
     }
 
     fn sql_metadata_text_search(
@@ -2873,6 +2920,7 @@ where
         started_at: Instant,
         scoped_filter: Option<&MetadataFilter>,
         ctx: &AuthContext,
+        deadline: SearchDeadline,
     ) -> Result<Response<SearchResponse>, Status> {
         let Some(sql_index) = &self.metadata_sql_index else {
             return Err(Status::unavailable(
@@ -2907,6 +2955,7 @@ where
                 query = query.with_text_tag(key, value);
             }
         }
+        deadline.check()?;
         let ids = sql_index.query_ids(&query).map_err(|e| match e {
             // A filter that the adapter cannot push down is a caller-input
             // problem, so it must not be reported as a server fault: the same
@@ -2920,26 +2969,25 @@ where
 
         let mut results = Vec::with_capacity(ids.len().min(req.top_k as usize));
         for id in ids {
+            deadline.check()?;
             let Some(metadata) = self
                 .id_mapping
-                .get_active_metadata(&VectorId::new(&id))
+                .with_active_metadata(&VectorId::new(&id), |metadata| {
+                    let raw = metadata?;
+                    if scoped_filter.is_some_and(|filter| !filter.matches_bytes(raw)) {
+                        return None;
+                    }
+                    // Copy only accepted rows, from the same canonical read.
+                    Some(std::str::from_utf8(raw).unwrap_or_default().to_owned())
+                })
                 .map_err(Self::to_status)?
             else {
                 continue;
             };
-            if let Some(filter) = scoped_filter {
-                let Some(value) = Self::decode_metadata(&metadata) else {
-                    continue;
-                };
-                if !filter.matches(&value) {
-                    continue;
-                }
-            }
-            // Return the same metadata snapshot that passed the canonical check.
             results.push(SearchResult {
                 id,
                 score: 1.0,
-                metadata: String::from_utf8(metadata).unwrap_or_default(),
+                metadata,
             });
             if results.len() == req.top_k as usize {
                 break;
@@ -2954,7 +3002,8 @@ where
                 None,
                 req.pack_token_budget.unwrap_or(1024) as usize,
                 candidate_limited,
-            ))
+                deadline,
+            )?)
         } else {
             None
         };
@@ -2962,6 +3011,7 @@ where
             .as_ref()
             .map(|pack| pack.text.clone())
             .unwrap_or_default();
+        deadline.check()?;
         let latency_us = started_at.elapsed().as_micros() as u64;
 
         Ok(Response::new(SearchResponse {
@@ -3023,8 +3073,10 @@ where
     }
 
     fn parent_id_from_metadata(metadata: &str) -> Option<String> {
-        let metadata = serde_json::from_str::<serde_json::Value>(metadata).ok();
-        Self::parent_id_from_metadata_value(metadata.as_ref()).map(str::to_owned)
+        match akidb_common::json::object_field(metadata.as_bytes(), "parent_id") {
+            Ok(Some(serde_json::Value::String(id))) if !id.is_empty() => Some(id),
+            _ => None,
+        }
     }
 
     fn parent_id_from_metadata_value(metadata: Option<&serde_json::Value>) -> Option<&str> {
@@ -4030,7 +4082,7 @@ where
                 AdmissionClass::Search,
                 access_start,
                 client_timeout,
-                |svc| svc.search_inner(request),
+                |svc| svc.search_inner(request, SearchDeadline::new(access_start, client_timeout)),
             )
             .await;
         self.emit_access_record(
@@ -4268,7 +4320,12 @@ where
                 AdmissionClass::Search,
                 access_start,
                 client_timeout,
-                |svc| svc.search_batch_inner(request),
+                |svc| {
+                    svc.search_batch_inner(
+                        request,
+                        SearchDeadline::new(access_start, client_timeout),
+                    )
+                },
             )
             .await;
         self.emit_access_record(
@@ -4624,6 +4681,32 @@ mod tests {
     }
 
     #[test]
+    fn context_packing_deadline_bounds_wait_for_document_updates() {
+        let (service, _dir) = test_service();
+        let writer = service.documents.write();
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let deadline = SearchDeadline::new(Instant::now(), Some(Duration::from_millis(20)));
+                let result = service.build_context_pack(&[], "default", None, 100, false, deadline);
+                send.send(result).unwrap();
+            });
+            let result = receive.recv_timeout(Duration::from_secs(1));
+            drop(writer);
+            assert_eq!(
+                result
+                    .expect("reader waited for the writer")
+                    .unwrap_err()
+                    .code(),
+                Code::DeadlineExceeded
+            );
+        });
+        assert!(service
+            .build_context_pack(&[], "default", None, 100, false, SearchDeadline::default())
+            .is_ok());
+    }
+
+    #[test]
     fn rebuild_sql_metadata_batches_and_counts_successful_fallback_rows() {
         let (service, _dir) = test_service();
         let sql = Arc::new(FailingBatchMirror {
@@ -4761,17 +4844,20 @@ mod tests {
             .unwrap();
         insert_text(&service, "bare", vec![0.0, 1.0], "no source").await;
 
-        let pack = service.build_context_pack(
-            &["cited", "bare"].map(|id| SearchResult {
-                id: id.to_string(),
-                score: 1.0,
-                metadata: service.load_metadata_string(&VectorId::new(id)),
-            }),
-            "default",
-            None,
-            32,
-            true,
-        );
+        let pack = service
+            .build_context_pack(
+                &["cited", "bare"].map(|id| SearchResult {
+                    id: id.to_string(),
+                    score: 1.0,
+                    metadata: service.load_metadata_string(&VectorId::new(id)),
+                }),
+                "default",
+                None,
+                32,
+                true,
+                SearchDeadline::default(),
+            )
+            .unwrap();
         assert_eq!(pack.token_counter, TOKEN_COUNTER_CONSERVATIVE_V1);
         assert!(pack.candidate_limited);
         assert_eq!(pack.items.len(), 2);
@@ -4796,7 +4882,9 @@ mod tests {
             score: 1.0,
             metadata: serde_json::json!({"source_uri": format!("{id}.txt")}).to_string(),
         });
-        let pack = service.build_context_pack(&hits, "default", None, 16, false);
+        let pack = service
+            .build_context_pack(&hits, "default", None, 16, false, SearchDeadline::default())
+            .unwrap();
         assert!(pack.truncated);
         assert_eq!(pack.items.len(), 2);
         assert_eq!(pack.items[0].text, "first");
@@ -4829,7 +4917,16 @@ mod tests {
             metadata: r#"{"parent_id":"parent"}"#.into(),
             score: 1.0,
         }];
-        let pack = service.build_context_pack(&child, "default", None, 128, false);
+        let pack = service
+            .build_context_pack(
+                &child,
+                "default",
+                None,
+                128,
+                false,
+                SearchDeadline::default(),
+            )
+            .unwrap();
         assert_eq!(pack.items.len(), 1);
         assert_eq!(pack.items[0].chunk_id, "child");
         assert_eq!(pack.items[0].text, "Child passage");

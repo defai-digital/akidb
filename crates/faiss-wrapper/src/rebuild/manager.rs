@@ -685,6 +685,15 @@ impl<I: VectorIndex + 'static> VectorIndex for RebuildManager<I> {
         self.primary().search_window(query, params)
     }
 
+    fn search_window_until(
+        &self,
+        query: &[f32],
+        params: &SearchParams,
+        deadline: Option<Instant>,
+    ) -> Result<SearchWindow> {
+        self.primary().search_window_until(query, params, deadline)
+    }
+
     fn search_batch(
         &self,
         queries: &[Vec<f32>],

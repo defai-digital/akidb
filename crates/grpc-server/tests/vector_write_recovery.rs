@@ -9,7 +9,8 @@ use akidb_faiss::{HnswConfig, HnswIndex, VectorIndex};
 use akidb_graph::{EdgeKind, GraphEdge, GraphIndex, GraphNodeId, NativeGraphIndex};
 use akidb_grpc::proto::{
     akidb_server::Akidb, DeleteRequest, DeleteStatus, GetRequest, HealthRequest,
-    InsertBatchRequest, InsertRequest, SearchRequest, TextSearchRequest, UpdateRequest, Vector,
+    InsertBatchRequest, InsertRequest, Query, SearchBatchRequest, SearchRequest, TextSearchRequest,
+    UpdateRequest, Vector,
 };
 use akidb_grpc::AkiDbService;
 use akidb_sql::{MetadataQuery, MetadataSqlIndex, SqliteMetadataIndex};
@@ -31,7 +32,9 @@ struct FaultingStorage {
     fail_next_read: AtomicBool,
     fail_next_scan: AtomicBool,
     delay_next_graph_scan: AtomicBool,
+    shorten_next_graph_batch: AtomicBool,
     fail_next_mapping_read: AtomicBool,
+    delay_mapping_read: AtomicUsize,
     delay_next_vector_read: AtomicBool,
     vector_reads: AtomicUsize,
     mapping_reads: AtomicUsize,
@@ -41,12 +44,20 @@ impl FaultingStorage {
     fn reject_next(&self, failure: Failure) {
         self.failure.store(failure as u8, Ordering::Release);
     }
+
+    fn delay_mapping(&self, nth: usize) {
+        self.mapping_reads.store(0, Ordering::Relaxed);
+        self.delay_mapping_read.store(nth, Ordering::Release);
+    }
 }
 
 impl StorageBackend for FaultingStorage {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
         if key.starts_with(b"id:") {
-            self.mapping_reads.fetch_add(1, Ordering::Relaxed);
+            let read = self.mapping_reads.fetch_add(1, Ordering::Relaxed) + 1;
+            if self.delay_mapping_read.load(Ordering::Acquire) == read {
+                std::thread::sleep(Duration::from_millis(150));
+            }
             if self.fail_next_mapping_read.swap(false, Ordering::AcqRel) {
                 return Err(AkiDbError::StorageError(
                     "injected mapping read failure".into(),
@@ -66,6 +77,18 @@ impl StorageBackend for FaultingStorage {
 
     fn put(&self, key: &[u8], value: &[u8]) -> Result<()> {
         self.inner.put(key, value)
+    }
+
+    fn preferred_get_batch_size(&self) -> usize {
+        self.inner.preferred_get_batch_size()
+    }
+
+    fn get_batch(&self, keys: &[Vec<u8>]) -> Vec<Result<Option<Vec<u8>>>> {
+        let mut slots: Vec<_> = keys.iter().map(|key| self.get(key)).collect();
+        if self.shorten_next_graph_batch.swap(false, Ordering::AcqRel) {
+            slots.pop();
+        }
+        slots
     }
 
     fn delete(&self, key: &[u8]) -> Result<()> {
@@ -147,7 +170,9 @@ impl Fixture {
             fail_next_read: AtomicBool::new(false),
             fail_next_scan: AtomicBool::new(false),
             delay_next_graph_scan: AtomicBool::new(false),
+            shorten_next_graph_batch: AtomicBool::new(false),
             fail_next_mapping_read: AtomicBool::new(false),
+            delay_mapping_read: AtomicUsize::new(0),
             delay_next_vector_read: AtomicBool::new(false),
             vector_reads: AtomicUsize::new(0),
             mapping_reads: AtomicUsize::new(0),
@@ -907,6 +932,187 @@ async fn graph_lookup_error_is_degraded_but_a_missing_reference_is_not() {
         assert_eq!(response.candidate_limited, Some(false));
         assert!(!response.diagnostics.unwrap().graph_truncated);
     }
+}
+
+#[tokio::test]
+async fn a_short_graph_batch_degrades_the_whole_seed_and_recovers_on_retry() {
+    let (fixture, _) = Fixture::open().with_graph();
+    let calls: Vec<_> = (0..12).map(|i| format!("other-{i}")).collect();
+    for id in &calls {
+        let mut target = insert_request([0.0, 1.0], "{}", "target");
+        target.get_mut().id = id.clone();
+        fixture.service.insert(target).await.unwrap();
+    }
+    let metadata = serde_json::json!({"calls":calls}).to_string();
+    fixture
+        .service
+        .insert(insert_request([1.0, 0.0], &metadata, "original"))
+        .await
+        .unwrap();
+    fixture
+        .storage
+        .shorten_next_graph_batch
+        .store(true, Ordering::Release);
+    for (degraded, count) in [(true, 1), (false, 13)] {
+        let mut request = text_request("graph");
+        request.get_mut().top_k = 13;
+        request.get_mut().graph_max_depth = Some(1);
+        request.get_mut().include_diagnostics = true;
+        let response = fixture
+            .service
+            .text_search(request)
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(response.degraded_mode, degraded);
+        assert_eq!(response.results.len(), count);
+        assert_eq!(response.candidate_limited, Some(false));
+        assert!(!response.diagnostics.unwrap().graph_truncated);
+    }
+    fixture.assert_ready(true).await;
+}
+
+#[tokio::test]
+async fn expired_lexical_filter_stops_at_the_slow_read() {
+    let fixture = Fixture::open();
+    for i in 0..6 {
+        let mut insert = insert_request([1.0, i as f32], "{}", "original");
+        insert.get_mut().id = format!("hit-{i}");
+        fixture.service.insert(insert).await.unwrap();
+    }
+    // First lexical check, first ranked recheck, and first result hydration.
+    for slow_read in [1, 7, 13] {
+        let mut request = text_request("bm25");
+        request.get_mut().top_k = 6;
+        let retry = Request::new(request.get_ref().clone());
+        request.set_timeout(Duration::from_millis(100));
+        fixture.storage.delay_mapping(slow_read);
+        let error = fixture.service.text_search(request).await.unwrap_err();
+        assert_eq!(error.code(), Code::DeadlineExceeded);
+        assert_eq!(
+            fixture.storage.mapping_reads.load(Ordering::Relaxed),
+            slow_read
+        );
+        fixture.assert_ready(true).await;
+        let response = fixture
+            .service
+            .text_search(retry)
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(response.results.len(), 6);
+    }
+}
+
+#[tokio::test]
+async fn expired_parent_expansion_discards_the_pack_and_stops_reading() {
+    let mut fixture = Fixture::open();
+    fixture.service = fixture.service.with_acl(AclConfig {
+        enforce_workspace: false,
+        ..Default::default()
+    });
+    for i in 0..3 {
+        let mut parent = insert_request([1.0, 0.0], "{}", "parent");
+        parent.get_mut().id = format!("parent-{i}");
+        fixture.service.insert(parent).await.unwrap();
+        let metadata = format!(r#"{{"parent_id":"parent-{i}"}}"#);
+        let mut child = insert_request([0.0, 1.0], &metadata, "original");
+        child.get_mut().id = format!("child-{i}");
+        fixture.service.insert(child).await.unwrap();
+    }
+    let mut request = text_request("bm25");
+    request.get_mut().top_k = 3;
+    request.get_mut().pack = true;
+    let retry = Request::new(request.get_ref().clone());
+    request.set_timeout(Duration::from_millis(100));
+    // Three direct hits, then the first parent.
+    fixture.storage.delay_mapping(4);
+    let error = fixture.service.text_search(request).await.unwrap_err();
+    assert_eq!(error.code(), Code::DeadlineExceeded);
+    assert_eq!(fixture.storage.mapping_reads.load(Ordering::Relaxed), 4);
+    fixture.assert_ready(true).await;
+    let response = fixture
+        .service
+        .text_search(retry)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.context_pack_v1.unwrap().items.len(), 3);
+}
+
+#[tokio::test]
+async fn expired_sql_recheck_stops_before_the_next_mapping() {
+    let (fixture, _) = Fixture::open_with_unscoped_sql();
+    fixture.seed().await;
+    let mut later = insert_request([0.0, 1.0], "{}", "original");
+    later.get_mut().id = "later".into();
+    fixture.service.insert(later).await.unwrap();
+    let mut request = text_request("structured_sql");
+    request.get_mut().top_k = 2;
+    let retry = Request::new(request.get_ref().clone());
+    request.set_timeout(Duration::from_millis(100));
+    fixture.storage.delay_mapping(1);
+    let error = fixture.service.text_search(request).await.unwrap_err();
+    assert_eq!(error.code(), Code::DeadlineExceeded);
+    assert_eq!(fixture.storage.mapping_reads.load(Ordering::Relaxed), 1);
+    fixture.assert_ready(true).await;
+    let response = fixture
+        .service
+        .text_search(retry)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.results.len(), 2);
+}
+
+#[tokio::test]
+async fn expired_vector_search_and_batch_stop_after_the_current_read() {
+    let fixture = Fixture::open();
+    fixture.seed().await;
+    let mut later = insert_request([0.0, 1.0], "{}", "original");
+    later.get_mut().id = "later".into();
+    fixture.service.insert(later).await.unwrap();
+    let mut request = Request::new(SearchRequest {
+        collection: "test".into(),
+        query: vec![1.0, 0.0],
+        top_k: 2,
+        ..Default::default()
+    });
+    request.set_timeout(Duration::from_millis(100));
+    fixture.storage.delay_mapping(1);
+    let error = fixture.service.search(request).await.unwrap_err();
+    assert_eq!(error.code(), Code::DeadlineExceeded);
+    assert_eq!(fixture.storage.mapping_reads.load(Ordering::Relaxed), 1);
+
+    let mut batch = Request::new(SearchBatchRequest {
+        collection: "test".into(),
+        queries: vec![
+            Query {
+                vector: vec![1.0, 0.0]
+            };
+            3
+        ],
+        top_k: 2,
+        ..Default::default()
+    });
+    let retry = Request::new(batch.get_ref().clone());
+    batch.set_timeout(Duration::from_millis(100));
+    fixture.storage.delay_mapping(1);
+    let error = fixture.service.search_batch(batch).await.unwrap_err();
+    assert_eq!(error.code(), Code::DeadlineExceeded);
+    assert_eq!(fixture.storage.mapping_reads.load(Ordering::Relaxed), 1);
+    fixture.assert_ready(true).await;
+    let response = fixture
+        .service
+        .search_batch(retry)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.results.len(), 3);
+    assert!(response
+        .results
+        .iter()
+        .all(|result| result.results.len() == 2));
 }
 
 #[tokio::test]

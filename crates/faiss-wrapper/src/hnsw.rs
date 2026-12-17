@@ -9,13 +9,14 @@ use crate::snapshot;
 use crate::snapshot::{durable_vector_fingerprint, DurableVectorRef};
 use crate::{
     allocate_internal_id,
-    index::{IndexStats, SearchParams, SearchWindow, VectorIndex},
+    index::{IndexStats, SearchDeadline, SearchParams, SearchWindow, VectorIndex},
     tombstone::TombstoneBitset,
     validate_finite_vector_values, AkiDbError, InternalId, Result, SearchResult, VectorId,
 };
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::time::Instant;
 use tracing::{debug, warn};
 use usearch::{Index, IndexOptions, MetricKind, ScalarKind};
 
@@ -57,6 +58,13 @@ fn next_candidate_count(current: usize, limit: usize) -> usize {
         .saturating_mul(2)
         .max(current.saturating_add(1))
         .min(limit)
+}
+
+fn read_until<T>(lock: &RwLock<T>, deadline: SearchDeadline) -> Result<RwLockReadGuard<'_, T>> {
+    match deadline.end {
+        Some(end) => lock.try_read_until(end).ok_or_else(|| deadline.timeout()),
+        None => Ok(lock.read()),
+    }
 }
 
 struct ExpansionSearchReset<'a> {
@@ -361,6 +369,7 @@ impl HnswIndex {
         params: &SearchParams,
         mut search_count: usize,
         candidate_limit: usize,
+        deadline: SearchDeadline,
     ) -> Result<SearchWindow> {
         // Only negative decisions are memoized: never reuse an earlier ACL
         // approval after metadata changes. This set is local to one query,
@@ -372,25 +381,40 @@ impl HnswIndex {
             // guard through the native call and restore the configured value
             // before running application predicates or exact reranking.
             let matches = if breadth == self.ef_search {
-                let _guard = self.ef_search_lock.read();
+                let _guard = read_until(&self.ef_search_lock, deadline)?;
+                deadline.check()?;
                 self.index.search::<f32>(query, search_count)
             } else {
-                let _guard = self.ef_search_lock.write();
+                let _guard = match deadline.end {
+                    Some(end) => self
+                        .ef_search_lock
+                        .try_write_until(end)
+                        .ok_or_else(|| deadline.timeout())?,
+                    None => self.ef_search_lock.write(),
+                };
+                deadline.check()?;
                 self.index.change_expansion_search(breadth);
                 let _reset = ExpansionSearchReset {
                     index: &self.index,
                     default: self.ef_search,
                 };
                 self.index.search::<f32>(query, search_count)
-            }
-            .map_err(|error| {
+            };
+            deadline.check()?;
+            let matches = matches.map_err(|error| {
                 AkiDbError::InvalidParameter(format!("HNSW search failed: {error}"))
             })?;
 
-            let reverse = self.reverse_mapping.read();
+            let reverse = read_until(&self.reverse_mapping, deadline)?;
             let rerank = self.precision == VectorPrecision::I8;
             let mut hits = Vec::with_capacity(params.top_k);
-            for (key, distance) in matches.keys.iter().zip(matches.distances.iter()) {
+            // Tombstones and cached rejections bypass the per-predicate check.
+            for (position, (key, distance)) in
+                matches.keys.iter().zip(&matches.distances).enumerate()
+            {
+                if position % 64 == 0 {
+                    deadline.check()?;
+                }
                 let internal_id = *key as i64;
 
                 if self.tombstones.is_deleted(InternalId(internal_id)) {
@@ -401,6 +425,7 @@ impl HnswIndex {
                         if params.cache_filter_rejections && rejected.contains(&internal_id) {
                             continue;
                         }
+                        deadline.check()?;
                         if !filter(ext_id) {
                             if params.cache_filter_rejections {
                                 rejected.insert(internal_id);
@@ -418,17 +443,22 @@ impl HnswIndex {
                 }
             }
             drop(reverse);
+            deadline.check()?;
             if rerank {
-                let exact = self.exact_vectors.read();
+                let exact = read_until(&self.exact_vectors, deadline)?;
                 for (internal_id, result) in &mut hits {
+                    deadline.check()?;
                     if let Some(Some(vector)) = exact.get(*internal_id as usize) {
                         result.score = self.exact_score(query, vector);
                     }
                 }
+                drop(exact);
+                deadline.check()?;
                 hits.sort_by(|left, right| right.1.score.total_cmp(&left.1.score));
                 hits.truncate(params.top_k);
             }
             let results: Vec<SearchResult> = hits.into_iter().map(|(_, result)| result).collect();
+            deadline.check()?;
 
             if results.len() >= params.top_k || search_count >= candidate_limit {
                 let candidate_limited = params.filter.is_some()
@@ -533,6 +563,17 @@ impl VectorIndex for HnswIndex {
     }
 
     fn search_window(&self, query: &[f32], params: &SearchParams) -> Result<SearchWindow> {
+        self.search_window_until(query, params, None)
+    }
+
+    fn search_window_until(
+        &self,
+        query: &[f32],
+        params: &SearchParams,
+        deadline: Option<Instant>,
+    ) -> Result<SearchWindow> {
+        let deadline = SearchDeadline::new(deadline);
+        deadline.check()?;
         if query.len() != self.dimensions {
             return Err(AkiDbError::DimensionMismatch {
                 expected: self.dimensions,
@@ -554,6 +595,7 @@ impl VectorIndex for HnswIndex {
             params.filter.is_some(),
         );
         if search_count == 0 {
+            deadline.check()?;
             return Ok(SearchWindow {
                 results: Vec::new(),
                 candidate_limited: false,
@@ -575,7 +617,7 @@ impl VectorIndex for HnswIndex {
         };
         search_count = search_count.min(candidate_limit);
 
-        self.search_candidate_window(query, params, search_count, candidate_limit)
+        self.search_candidate_window(query, params, search_count, candidate_limit, deadline)
     }
 
     fn search_batch(
@@ -810,6 +852,8 @@ impl HnswIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{atomic::AtomicUsize, Arc};
+    use std::time::Duration;
 
     fn create_test_config() -> HnswConfig {
         HnswConfig {
@@ -824,6 +868,75 @@ mod tests {
 
     fn create_random_vector(dim: usize, seed: f32) -> Vec<f32> {
         (0..dim).map(|i| ((i as f32 + seed) * 0.1).sin()).collect()
+    }
+
+    #[test]
+    fn search_deadline_stops_filters_through_rebuild_manager_and_recovers() {
+        let index = Arc::new(HnswIndex::new(create_test_config()).unwrap());
+        for row in 0..64 {
+            index
+                .insert(
+                    &VectorId::new(row.to_string()),
+                    &create_random_vector(128, row as f32),
+                )
+                .unwrap();
+        }
+        let manager = crate::RebuildManager::new(index.clone(), Default::default());
+        let query = create_random_vector(128, 0.0);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let observed = calls.clone();
+        let end = Instant::now() + Duration::from_millis(100);
+        let params = SearchParams::new(1)
+            .with_nprobe(128)
+            .with_filter(Arc::new(move |_| {
+                observed.fetch_add(1, Ordering::Relaxed);
+                std::thread::sleep(end.saturating_duration_since(Instant::now()));
+                false
+            }));
+        assert!(matches!(
+            manager.search_window_until(&query, &params, Some(Instant::now())),
+            Err(AkiDbError::Timeout(_))
+        ));
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        assert!(matches!(
+            manager.search_window_until(&query, &params, Some(end)),
+            Err(AkiDbError::Timeout(_))
+        ));
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert_eq!(index.index.expansion_search(), index.ef_search);
+        assert_eq!(
+            manager.search(&query, &SearchParams::new(1)).unwrap().len(),
+            1
+        );
+    }
+
+    #[test]
+    fn search_deadline_bounds_breadth_mapping_and_rerank_lock_waits() {
+        fn check<T>(index: &HnswIndex, lock: &RwLock<T>, query: &[f32], nprobe: Option<u32>) {
+            std::thread::scope(|scope| {
+                let _guard = lock.write();
+                let (tx, rx) = std::sync::mpsc::channel();
+                scope.spawn(move || {
+                    let params = SearchParams::new(1).with_optional_nprobe(nprobe);
+                    let end = Instant::now() + Duration::from_millis(10);
+                    tx.send(index.search_window_until(query, &params, Some(end)))
+                        .unwrap();
+                });
+                assert!(matches!(
+                    rx.recv_timeout(Duration::from_secs(2)),
+                    Ok(Err(AkiDbError::Timeout(_)))
+                ));
+            });
+        }
+        let mut config = create_test_config();
+        config.precision = VectorPrecision::I8;
+        let index = HnswIndex::new(config).unwrap();
+        let query = create_random_vector(128, 0.0);
+        index.insert(&VectorId::new("row"), &query).unwrap();
+        check(&index, &index.ef_search_lock, &query, None);
+        check(&index, &index.ef_search_lock, &query, Some(128));
+        check(&index, &index.reverse_mapping, &query, None);
+        check(&index, &index.exact_vectors, &query, None);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Vector index trait and types
 
-use crate::{InternalId, Result, SearchResult, VectorId};
+use crate::{AkiDbError, InternalId, Result, SearchResult, VectorId};
 use std::sync::Arc;
+use std::time::Instant;
 
 pub type SearchFilter = Arc<dyn Fn(&VectorId) -> bool + Send + Sync>;
 
@@ -147,6 +148,36 @@ pub struct SearchWindow {
     pub candidate_limited: bool,
 }
 
+/// Remaining budget on entry to this vector search. The caller may already
+/// have spent part of its RPC deadline on admission or query embedding.
+#[derive(Clone, Copy)]
+pub(crate) struct SearchDeadline {
+    pub(crate) end: Option<Instant>,
+    budget_ms: u64,
+}
+
+impl SearchDeadline {
+    pub(crate) fn new(end: Option<Instant>) -> Self {
+        let budget_ms = end.map_or(0, |end| {
+            u64::try_from(end.saturating_duration_since(Instant::now()).as_millis())
+                .unwrap_or(u64::MAX)
+        });
+        Self { end, budget_ms }
+    }
+
+    pub(crate) fn timeout(self) -> AkiDbError {
+        AkiDbError::Timeout(self.budget_ms)
+    }
+
+    #[inline]
+    pub(crate) fn check(self) -> Result<()> {
+        if self.end.is_some_and(|end| Instant::now() >= end) {
+            return Err(self.timeout());
+        }
+        Ok(())
+    }
+}
+
 /// Trait for vector index implementations
 ///
 /// This trait abstracts over different FAISS backends (CPU, GPU) and allows
@@ -173,6 +204,21 @@ pub trait VectorIndex: Send + Sync {
             results: self.search(query, params)?,
             candidate_limited: false,
         })
+    }
+
+    /// Search under an absolute deadline. The default checks before and after
+    /// a backend call. Backends with iterative work can stop between steps.
+    fn search_window_until(
+        &self,
+        query: &[f32],
+        params: &SearchParams,
+        deadline: Option<Instant>,
+    ) -> Result<SearchWindow> {
+        let deadline = SearchDeadline::new(deadline);
+        deadline.check()?;
+        let result = self.search_window(query, params);
+        deadline.check()?;
+        result
     }
 
     /// Search for similar vectors in batch
@@ -247,6 +293,28 @@ pub trait VectorIndexAsync: VectorIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_search_window_checks_deadline_before_and_after_backend_call() {
+        let index = crate::MockIndex::new(2, 1);
+        let query = [1.0, 0.0];
+        index.insert(&VectorId::new("row"), &query).unwrap();
+        let expired = SearchParams::new(1).with_filter(Arc::new(|_| panic!("expired search")));
+        assert!(matches!(
+            index.search_window_until(&query, &expired, Some(Instant::now())),
+            Err(AkiDbError::Timeout(_))
+        ));
+
+        let end = Instant::now() + std::time::Duration::from_millis(10);
+        let slow = SearchParams::new(1).with_filter(Arc::new(move |_| {
+            std::thread::sleep(end.saturating_duration_since(Instant::now()));
+            true
+        }));
+        assert!(matches!(
+            index.search_window_until(&query, &slow, Some(end)),
+            Err(AkiDbError::Timeout(_))
+        ));
+    }
 
     #[test]
     fn test_search_params_default() {

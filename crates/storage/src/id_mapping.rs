@@ -4,8 +4,7 @@ use crate::{backend::BatchOperation, backend::StorageBackend, AkiDbError, Result
 use akidb_common::{InternalId, VectorId};
 use akidb_invariants::debug_invariant;
 use parking_lot::Mutex;
-use serde::{Deserialize, Serialize};
-use std::io::Cursor;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::debug;
 
@@ -117,7 +116,8 @@ fn current_timestamp_ms() -> u64 {
 /// ID mapping manager
 pub struct IdMapping<S: StorageBackend> {
     storage: Arc<S>,
-    collection: String,
+    collection_component: Vec<u8>,
+    collection_hash: u64,
     /// FIX BUG-HUNT-001: Striped locks to prevent TOCTOU race in create/update/delete
     /// Each stripe is a Mutex<()> - we only use it for synchronization, not data
     lock_stripes: Arc<[Mutex<()>; LOCK_STRIPE_COUNT]>,
@@ -126,32 +126,31 @@ pub struct IdMapping<S: StorageBackend> {
 impl<S: StorageBackend> IdMapping<S> {
     /// Create a new ID mapping manager
     pub fn new(storage: Arc<S>, collection: impl Into<String>) -> Self {
+        const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
+        let collection = collection.into();
         // FIX BUG-HUNT-001: Initialize lock stripes
         // Using array initialization with const fn would be cleaner but Mutex::new isn't const
         let stripes: [Mutex<()>; LOCK_STRIPE_COUNT] = std::array::from_fn(|_| Mutex::new(()));
         Self {
             storage,
-            collection: collection.into(),
+            collection_component: format!("{}:{collection}", collection.len()).into_bytes(),
+            collection_hash: Self::stripe_hash(FNV_OFFSET_BASIS, collection.as_bytes()),
             lock_stripes: Arc::new(stripes),
         }
     }
 
-    /// FIX BUG-HUNT-001: Hash external ID to get stripe index
-    /// Uses FNV-1a for fast, well-distributed hashing
-    fn stripe_index(&self, external_id: &VectorId) -> usize {
-        const FNV_OFFSET_BASIS: u64 = 0xcbf29ce484222325;
+    fn stripe_hash(mut hash: u64, bytes: &[u8]) -> u64 {
         const FNV_PRIME: u64 = 0x100000001b3;
+        for byte in bytes {
+            hash ^= *byte as u64;
+            hash = hash.wrapping_mul(FNV_PRIME);
+        }
+        hash
+    }
 
-        let mut hash = FNV_OFFSET_BASIS;
-        // Include collection in hash to ensure different collections use different stripes
-        for byte in self.collection.as_bytes() {
-            hash ^= *byte as u64;
-            hash = hash.wrapping_mul(FNV_PRIME);
-        }
-        for byte in external_id.as_str().as_bytes() {
-            hash ^= *byte as u64;
-            hash = hash.wrapping_mul(FNV_PRIME);
-        }
+    /// Continue the collection's FNV-1a hash with the external ID.
+    fn stripe_index(&self, external_id: &VectorId) -> usize {
+        let hash = Self::stripe_hash(self.collection_hash, external_id.as_str().as_bytes());
         (hash as usize) % LOCK_STRIPE_COUNT
     }
 
@@ -165,28 +164,16 @@ impl<S: StorageBackend> IdMapping<S> {
     ///   collection="foo", id="bar:baz" -> "id:3:foobar:baz"
     ///   collection="foo:bar", id="baz" -> "id:7:foo:barbaz" (no collision)
     fn make_key_with_prefix(&self, prefix: &[u8], external_id: &VectorId) -> Vec<u8> {
-        let collection_len = self.collection.len();
-        let len_str = collection_len.to_string();
-        let mut key = Vec::with_capacity(
-            prefix.len() + len_str.len() + 1 + collection_len + external_id.as_str().len(),
-        );
-        key.extend_from_slice(prefix);
-        key.extend_from_slice(len_str.as_bytes());
-        key.push(b':');
-        key.extend_from_slice(self.collection.as_bytes());
-        key.extend_from_slice(external_id.as_str().as_bytes());
-        key
+        [
+            prefix,
+            &self.collection_component,
+            external_id.as_str().as_bytes(),
+        ]
+        .concat()
     }
 
     fn make_collection_prefix(&self, prefix: &[u8]) -> Vec<u8> {
-        let collection_len = self.collection.len();
-        let len_str = collection_len.to_string();
-        let mut key = Vec::with_capacity(prefix.len() + len_str.len() + 1 + collection_len);
-        key.extend_from_slice(prefix);
-        key.extend_from_slice(len_str.as_bytes());
-        key.push(b':');
-        key.extend_from_slice(self.collection.as_bytes());
-        key
+        [prefix, &self.collection_component].concat()
     }
 
     fn make_key(&self, external_id: &VectorId) -> Vec<u8> {
@@ -282,18 +269,18 @@ impl<S: StorageBackend> IdMapping<S> {
         bincode::serialize(entry).map_err(|e| AkiDbError::SerializationError(e.to_string()))
     }
 
-    fn deserialize_mapping(data: &[u8]) -> Result<IdMappingEntry> {
+    fn deserialize_record<T: DeserializeOwned>(data: &[u8]) -> Result<T> {
         bincode::deserialize(data).map_err(|e| AkiDbError::SerializationError(e.to_string()))
+    }
+
+    fn read_record<T: DeserializeOwned>(&self, key: &[u8]) -> Result<Option<T>> {
+        self.storage
+            .with_value(key, |data| data.map(Self::deserialize_record).transpose())
     }
 
     /// Get the mapping entry for an external ID
     pub fn get(&self, external_id: &VectorId) -> Result<Option<IdMappingEntry>> {
-        let key = self.make_key(external_id);
-        self.storage
-            .get(&key)?
-            .as_deref()
-            .map(Self::deserialize_mapping)
-            .transpose()
+        self.read_record(&self.make_key(external_id))
     }
 
     /// Create a new mapping (fails if ID already exists and is not deleted)
@@ -313,7 +300,7 @@ impl<S: StorageBackend> IdMapping<S> {
         let key = self.make_key(external_id);
 
         // Check if exists (now safe under lock)
-        if let Some(existing) = self.get(external_id)? {
+        if let Some(existing) = self.read_record::<IdMappingEntry>(&key)? {
             if existing.deleted {
                 // ID was deleted, cannot reuse
                 return Err(AkiDbError::IdReuseForbidden(external_id.to_string()));
@@ -362,7 +349,7 @@ impl<S: StorageBackend> IdMapping<S> {
 
         let key = self.make_key(external_id);
 
-        let mut entry = match self.get(external_id)? {
+        let mut entry = match self.read_record::<IdMappingEntry>(&key)? {
             Some(e) => {
                 if e.deleted {
                     return Err(AkiDbError::IdReuseForbidden(external_id.to_string()));
@@ -429,7 +416,7 @@ impl<S: StorageBackend> IdMapping<S> {
 
         let key = self.make_key(external_id);
 
-        let mut entry = match self.get(external_id)? {
+        let mut entry = match self.read_record::<IdMappingEntry>(&key)? {
             Some(e) => e,
             None => return Ok(None), // Not found, nothing to delete
         };
@@ -444,14 +431,7 @@ impl<S: StorageBackend> IdMapping<S> {
 
         let data = Self::serialize_mapping(&entry)?;
         let vector_key = self.make_vector_key(external_id);
-        let vector_update = self
-            .storage
-            .get(&vector_key)?
-            .map(|data| {
-                bincode::deserialize::<StoredVectorEntry>(&data)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))
-            })
-            .transpose()?;
+        let vector_update = self.read_record::<StoredVectorEntry>(&vector_key)?;
 
         let mut operations = vec![BatchOperation::Put { key, value: data }];
         if let Some(mut vector_entry) = vector_update {
@@ -621,10 +601,8 @@ impl<S: StorageBackend> IdMapping<S> {
         let vector_key = self.make_vector_key(external_id);
         let now = current_timestamp_ms();
 
-        let entry = match self.storage.get(&mapping_key)? {
-            Some(data) => {
-                let mut entry: IdMappingEntry = bincode::deserialize(&data)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+        let entry = match self.read_record::<IdMappingEntry>(&mapping_key)? {
+            Some(mut entry) => {
                 if entry.deleted {
                     return Err(AkiDbError::IdReuseForbidden(external_id.to_string()));
                 }
@@ -699,17 +677,17 @@ impl<S: StorageBackend> IdMapping<S> {
         let result = self
             .storage
             .with_value(&self.make_key(external_id), |value| {
-                let Some(value) = value else {
+                let Some(mut value) = value else {
                     return Ok(Some(read(None)));
                 };
-                let mut reader = Cursor::new(value);
-                let mapping: IdMappingEntry = bincode::deserialize_from(&mut reader)
+                // Reading through the slice leaves just the optional metadata trailer.
+                let mapping: IdMappingEntry = bincode::deserialize_from(&mut value)
                     .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
                 if mapping.deleted {
                     return Ok(Some(read(None)));
                 }
 
-                match value[reader.position() as usize..].split_first() {
+                match value.split_first() {
                     None => Ok(None),
                     Some((&MAPPING_METADATA_VERSION, bytes)) => {
                         let Some((length, metadata)) = bytes.split_first_chunk::<8>() else {
@@ -745,19 +723,9 @@ impl<S: StorageBackend> IdMapping<S> {
             return Ok(None);
         }
 
-        let key = self.make_vector_key(external_id);
-        match self.storage.get(&key)? {
-            Some(data) => {
-                let entry: StoredVectorEntry = bincode::deserialize(&data)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
-                if entry.deleted {
-                    Ok(None)
-                } else {
-                    Ok(Some(entry))
-                }
-            }
-            None => Ok(None),
-        }
+        Ok(self
+            .get_vector_including_deleted(external_id)?
+            .filter(|entry| !entry.deleted))
     }
 
     /// Load the durable vector payload even when it is tombstoned.
@@ -768,14 +736,7 @@ impl<S: StorageBackend> IdMapping<S> {
         &self,
         external_id: &VectorId,
     ) -> Result<Option<StoredVectorEntry>> {
-        let key = self.make_vector_key(external_id);
-        self.storage
-            .get(&key)?
-            .map(|data| {
-                bincode::deserialize(&data)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))
-            })
-            .transpose()
+        self.read_record(&self.make_vector_key(external_id))
     }
 
     /// Load all active durable vector payloads for this collection.
@@ -812,14 +773,13 @@ impl<S: StorageBackend> IdMapping<S> {
             &vector_prefix,
             &mapping_prefix,
             |data| {
-                let entry: StoredVectorEntry = bincode::deserialize(data)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+                let entry: StoredVectorEntry = Self::deserialize_record(data)?;
                 Ok((!entry.deleted).then_some(entry))
             },
             |entry| entry.external_id.as_bytes(),
             |entry, matched| {
                 if let Some(data) = matched {
-                    let mapping = Self::deserialize_mapping(data)?;
+                    let mapping: IdMappingEntry = Self::deserialize_record(data)?;
                     if !mapping.deleted {
                         visit(entry, InternalId(mapping.internal_id));
                     }
@@ -901,6 +861,57 @@ mod tests {
     fn create_test_storage() -> Arc<RocksDbBackend> {
         let dir = tempdir().unwrap();
         Arc::new(RocksDbBackend::open(dir.path()).unwrap())
+    }
+
+    #[test]
+    fn collection_component_preserves_existing_byte_keys() {
+        let storage = create_test_storage();
+        let mapping = IdMapping::new(storage.clone(), "é:本");
+        let id = VectorId::new(":x");
+        assert_eq!(mapping.make_key(&id), "id:6:é:本:x".as_bytes());
+        assert_eq!(mapping.make_vector_key(&id), "vec:6:é:本:x".as_bytes());
+        assert_eq!(
+            mapping.make_collection_prefix(TEXT_PREFIX),
+            "txt:6:é:本".as_bytes()
+        );
+        assert_eq!(IdMapping::new(storage, "").make_key(&id), b"id:0::x");
+    }
+
+    #[test]
+    fn vector_reads_reject_corrupt_payloads_only_for_live_mappings() {
+        let storage = create_test_storage();
+        let mapping = IdMapping::new(storage.clone(), "test");
+        let id = VectorId::new("bad-payload");
+        let key = mapping.make_key(&id);
+        let mut entry = IdMappingEntry::new(1);
+        storage.put(&mapping.make_vector_key(&id), &[0]).unwrap();
+        assert!(mapping.get_vector(&id).unwrap().is_none());
+        storage
+            .put(&key, &bincode::serialize(&entry).unwrap())
+            .unwrap();
+        assert!(matches!(
+            mapping.get_vector(&id),
+            Err(AkiDbError::SerializationError(_))
+        ));
+        assert!(matches!(
+            mapping.get_active_metadata(&id),
+            Err(AkiDbError::SerializationError(_))
+        ));
+        entry.mark_deleted();
+        storage
+            .put(&key, &bincode::serialize(&entry).unwrap())
+            .unwrap();
+        assert!(mapping.get_vector(&id).unwrap().is_none());
+        assert!(mapping.get_active_metadata(&id).unwrap().is_none());
+        assert!(matches!(
+            mapping.get_vector_including_deleted(&id),
+            Err(AkiDbError::SerializationError(_))
+        ));
+        storage.put(&key, &[0]).unwrap();
+        assert!(matches!(
+            mapping.get(&id),
+            Err(AkiDbError::SerializationError(_))
+        ));
     }
 
     #[test]
