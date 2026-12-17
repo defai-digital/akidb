@@ -157,7 +157,7 @@ async function beginAnalysis(model, goal, host, prior) {
       session_id: id, status, budget_usage: usage(), ...detail,
     }, request);
     async function analyze() {
-      const remainingQueries = () => request.budget.max_queries - execution.usage().queries;
+      const { remainingQueries } = execution;
       const options = { coverageWarning: warning, signal, remainingQueries };
       if (!request.population_gate) return analyzeGoal(model, request, execution.execute, options);
       // A withheld analysis never reaches the detector. Protect the reasons

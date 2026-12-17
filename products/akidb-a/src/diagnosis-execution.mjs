@@ -22,16 +22,20 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
   const controller = new AbortController();
   const activeSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   const { max_queries, timeout_ms } = request.budget;
-  let queries = 0;
+  // Keep the original planning boundary during replay, even when a
+  // failed materialization no longer costs an extra database read.
+  let charged = 0;
+  let skipped = 0;
   let depth = 0;
   let running = false;
   let queryCapReached = false;
+  const remainingQueries = () => max_queries - charged;
   function chargeQuery(code) {
-    if (queries === max_queries) {
+    if (remainingQueries() === 0) {
       queryCapReached = true;
       throw new AnalysisError(code);
     }
-    queries++;
+    charged++;
   }
 
   const elapsed = () => performance.now() - started;
@@ -91,7 +95,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
     running = true;
     let readCount = 0;
     let grantFailure;
-    let observed;
+    let step;
     const guarded = inheritRuntimeHost(host, {
       signal: activeSignal,
       async authorize(plan, querySignal, operation) {
@@ -103,7 +107,23 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
           const pinned = pinnedAccess(model, request, plan, grant);
           check(pinned.identity === identity, 'ACCESS_DENIED');
           const { access } = pinned;
-          observed = history?.approved(plan, operation, access, grant);
+          step = history?.approved(plan, operation, access, grant);
+          // Reapply the original planning cost after the fresh authorization.
+          // Keep internal budget/receipt errors out of the owner error mapper.
+          if (step?.replayFallback) {
+            chargeQuery('INVALID_RESULT');
+            skipped++;
+          }
+          if (step?.replayLimit) {
+            // No rows were observed. Retrying a now-available branch would
+            // add new findings to a previously partial analysis.
+            if (step.replayLimit === 'budget') {
+              check(remainingQueries() === 0, 'INVALID_RESULT');
+              queryCapReached = true;
+            }
+            skipped++;
+            throw new AnalysisError('LIMIT_EXCEEDED');
+          }
           const snapshot = { ...grant.snapshot };
           if (snapshot.coverage !== undefined) snapshot.coverage = { ...snapshot.coverage };
           return {
@@ -118,6 +138,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
               if (readCount++) {
                 // analyze may fall back from a failed rollup to facts.
                 chargeQuery('CAPACITY');
+                step?.recordFallback();
               }
               return access.read(sql, bindings, readSignal);
             },
@@ -146,7 +167,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
         source.complete === true, 'INVALID_SOURCE');
       check(result.exact === true && (profile ? plan.field === group_by[0]
         : plan.metrics.length === 1 && plan.metrics[0] === metric), 'INVALID_RESULT');
-      observed?.(result);
+      step?.observe(result);
       const query_fingerprint = digest([
         plan, source, result.schema, result.method, result.exact, ...(filters ? [filters] : []),
       ]);
@@ -160,6 +181,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
     } catch (error) {
       active();
       if (grantFailure && error?.code === 'ACCESS_DENIED') throw grantFailure;
+      if (error?.code === 'LIMIT_EXCEEDED') step?.recordLimit(queryCapReached);
       throw error;
     } finally {
       running = false;
@@ -168,8 +190,9 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
 
   return {
     execute,
+    remainingQueries,
     queryCapReached: () => queryCapReached,
-    usage: () => ({ queries, elapsed_ms: elapsed(), depth }),
+    usage: () => ({ queries: charged - skipped, elapsed_ms: elapsed(), depth }),
     close() {
       clearTimeout(timer);
       controller.abort(new AnalysisError('CANCELLED'));

@@ -49,6 +49,14 @@ export function historyFor(model, session, evidenceId) {
   return { session, receipt, evidence };
 }
 
+// A retained step has either an authorized input digest or a limit that
+// prevented observation. Never treat absent data as a successful read.
+function validStep(step) {
+  return typeof step.fallback === 'boolean' && (step.limit === null
+    ? typeof step.input === 'string'
+    : (step.limit === 'budget' || step.limit === 'capacity') && step.input === undefined);
+}
+
 // Authorize the entire published path before replay can dispatch even the
 // first query. The executor also checks the grant again at each actual read.
 export async function preflight(model, prior, access, grant, plan, authorize) {
@@ -58,6 +66,7 @@ export async function preflight(model, prior, access, grant, plan, authorize) {
   check(plan.plan_fingerprint === session.result.manifest.plan_fingerprint, 'ACCESS_DENIED');
   for (const entry of receipt.steps) {
     if (evidence && entry.id !== evidence.evidence_id) continue;
+    if (!evidence) check(validStep(entry), 'INVALID_RESULT');
     const current = await authorize(entry.plan, entry.operation);
     const authorized = authorizeDataset(model, entry.plan, current);
     if (!evidence) check(reusable(current.reuse), 'REPLAY_UNAVAILABLE');
@@ -83,25 +92,35 @@ export function createAnalysisHistory(model, input, access, grant, retain, prior
         check(expected && expected.operation === operation && digest(plan) === digest(expected.plan), 'INVALID_RESULT');
         match(scope, expected.pin);
       }
-      const step = { plan, operation, pin: scope };
+      const step = { plan, operation, pin: scope, fallback: expected?.fallback ?? false, limit: expected?.limit ?? null };
       steps.push(step);
-      return result => {
-        step.id = result.query_id;
-        if (retained) {
-          // The catalog fixes row and column order. Include unreported cells
-          // and exact ratio components even if a rounded answer is unchanged.
-          step.input = createHash('sha256').update(JSON.stringify([
-            result.rows, result.ratio_components, result.profile,
-          ])).digest('hex');
-          if (prior) check(step.input === expected.input, 'INVALID_RESULT');
-        }
+      return {
+        replayFallback: expected?.fallback,
+        replayLimit: expected?.limit,
+        recordFallback() { step.fallback = true; },
+        recordLimit(capped) { step.limit = capped ? 'budget' : 'capacity'; },
+        observe(result) {
+          step.id = result.query_id;
+          if (retained) {
+            // The catalog fixes row and column order. Include unreported cells
+            // and exact ratio components even if a rounded answer is unchanged.
+            step.input = createHash('sha256').update(JSON.stringify([
+              result.rows, result.ratio_components, result.profile,
+            ])).digest('hex');
+            if (prior) check(step.input === expected.input, 'INVALID_RESULT');
+          }
+        },
       };
     },
     publish(session) {
       const { manifest, evidence } = session.result;
+      if (retained) check(steps.every(validStep), 'INVALID_RESULT');
       if (prior) {
         check(retained && steps.length === prior.receipt.steps.length &&
-          steps.every((step, index) => step.input === prior.receipt.steps[index].input) &&
+          steps.every((step, index) => {
+            const expected = prior.receipt.steps[index];
+            return step.input === expected.input && step.fallback === expected.fallback && step.limit === expected.limit;
+          }) &&
           manifest.result_fingerprint === prior.session.result.manifest.result_fingerprint, 'INVALID_RESULT');
       }
       const ids = new Set(steps.map(step => step.id));

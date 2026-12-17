@@ -2,8 +2,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createAnalyticsRuntime, getAnalysisEvidence, registerDataset, replayAnalysis, startAnalysis } from 'akidb-a';
-import { loadEngine, withDirect, withFixture } from './support/duckdb.mjs';
+import { buildRollup, createAnalyticsRuntime, getAnalysisEvidence, registerDataset, replayAnalysis, startAnalysis } from 'akidb-a';
+import { loadEngine, withDirect, withFixture, withWriter } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
 const definition = {
@@ -340,5 +340,125 @@ test('cancellation retains no draft and does not invalidate an already published
     assert.equal(retry.status, 'completed');
     assert.equal(retry.result.manifest.replay_of, original.session_id);
     assert.equal(retry.result.manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+  });
+});
+
+async function withMissingRollup(runTest) {
+  const catalog = registerDataset({ ...definition, rollups: {
+    daily: { version: 1, dimensions: ['day', 'region', 'channel'], metrics: ['revenue'] },
+  } });
+  await withFixture(engine, seed, file => withWriter(engine, file, async writer => {
+    const permit = { ...owner(writer.execute).host.authorize({}, undefined, 'analyze'), dataset: catalog };
+    const rollup = await buildRollup(catalog, { rollup: 'daily', budget: { max_rows: 100, timeout_ms: 5000 } }, {
+      authorize: () => ({ ...permit, transaction: writer.transaction }),
+    });
+    await writer.execute(`DROP TABLE main."akidb_a_${rollup.id.slice(0, 40)}"`);
+    await runTest(catalog, writer, permit, rollup);
+  }));
+}
+
+test('replay preserves the partial query boundary when the original rollup failed', async t => {
+  await withMissingRollup(async (catalog, writer, permit, rollup) => {
+    let physicalReads = 0;
+    const host = { retain_for_replay: true, authorize: () => ({ ...permit, rollups: [rollup],
+      read(...args) { physicalReads++; return writer.execute(...args); },
+    }) };
+    for (const [description, limit, originalReads, replayReads] of [
+      ['no credits remain to start a dimension pair', 4, 4, 2],
+      ['only one credit remains before a dimension pair', 5, 4, 2],
+      ['the first dimension read consumes the final two credits', 6, 6, 3],
+      ['the cap blocks a fallback within a dimension pair', 7, 7, 3],
+      ['the second dimension cannot start', 8, 8, 4],
+    ]) {
+      await t.test(description, async () => {
+        physicalReads = 0;
+        const source = { ...diagnosis, budget: { ...diagnosis.budget, max_queries: limit } };
+        const original = await (await startAnalysis(catalog, source, host)).result;
+        assert.equal(original.status, 'partial');
+        assert.deepEqual(original.result.warnings, limit === 8
+          ? ['TOP_K_TRUNCATED', 'QUERY_BUDGET_LIMIT'] : ['QUERY_BUDGET_LIMIT']);
+        assert.equal(original.budget_usage.queries, originalReads);
+        assert.equal(physicalReads, originalReads);
+        let previous = original;
+        for (let i = 1; i <= 2; i++) {
+          const replay = await (await replayAnalysis(catalog, previous, host)).result;
+          assert.equal(replay.status, 'partial');
+          assert.equal(replay.budget_usage.queries, replayReads);
+          assert.equal(replay.result.manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+          assert.equal(replay.result.manifest.replay_of, previous.session_id);
+          assert.equal(physicalReads, originalReads + i * replayReads);
+          previous = replay;
+        }
+      });
+    }
+  });
+});
+
+test('replay preserves an unobserved dimension after owner capacity recovers', async t => {
+  await withMissingRollup(async (catalog, writer, permit, rollup) => {
+    for (const fallback of [false, true]) {
+      for (const logical of [3, 4]) {
+        await t.test(`${fallback ? 'fallback' : 'direct'} stops on dimension read ${logical - 2}`, async () => {
+          const limit = logical * (fallback ? 2 : 1);
+          let reads = 0;
+          let authorized = 0;
+          let deny = false;
+          const host = { retain_for_replay: true, authorize(plan, signal, operation, context) {
+            if (context?.purpose === 'replay' && plan.group_by.includes('region')) {
+              authorized++;
+              if (deny) return null;
+            }
+            return { ...permit, ...(fallback && { rollups: [rollup] }),
+              read(...args) {
+                if (++reads === limit) throw Object.assign(new Error('capacity'), { code: 'CAPACITY' });
+                return writer.execute(...args);
+              },
+            };
+          } };
+          const original = await (await startAnalysis(catalog, diagnosis, host)).result;
+          assert.equal(original.status, 'partial');
+          assert.deepEqual(original.result.warnings, ['DIMENSION_CELL_LIMIT']);
+          assert.equal(original.budget_usage.queries, limit);
+          let previous = original;
+          for (let i = 1; i <= 2; i++) {
+            const replay = await (await replayAnalysis(catalog, previous, host)).result;
+            assert.equal(replay.status, 'partial', replay.error);
+            assert.equal(replay.result.manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+            assert.equal(replay.budget_usage.queries, logical - 1);
+            assert.equal(reads, limit + i * (logical - 1));
+            assert.equal(authorized, 2 * i * (logical - 2));
+            previous = replay;
+          }
+          deny = true;
+          await assert.rejects(replayAnalysis(catalog, previous, host), { code: 'ACCESS_DENIED' });
+          assert.equal(reads, limit + 2 * (logical - 1));
+        });
+      }
+    }
+  });
+});
+
+test('a partial replay still verifies the observed half of an unpublished pair', async () => {
+  await withSales(async read => {
+    function stopAt(limit) {
+      let calls = 0;
+      return owner((...args) => {
+        if (++calls === limit) throw Object.assign(new Error('capacity'), { code: 'CAPACITY' });
+        return read(...args);
+      });
+    }
+    const original = await run(diagnosis, stopAt(4).host);
+    assert.equal(original.status, 'partial');
+    assert.equal(original.result.evidence.length, 2);
+    assert.equal(original.budget_usage.queries, 4);
+    async function rejectDrift({ host, reads }) {
+      const replay = await (await replayAnalysis(model, original, host)).result;
+      assert.deepEqual([replay.status, replay.error, replay.result], ['failed', 'INVALID_RESULT', undefined]);
+      assert.equal(reads.length, 3);
+    }
+    // A new capacity failure on a previously measured step cannot be skipped.
+    await rejectDrift(stopAt(3));
+    // Renaming a group leaves the published totals unchanged.
+    await withSales(changed => rejectDrift(owner(changed)), "UPDATE sales SET region = 'North' WHERE region = 'West';");
   });
 });
