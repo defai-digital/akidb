@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { cpus, release, totalmem } from 'node:os';
-import { integrityQuery, validateIntegrity } from '../src/catalog-query.mjs';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { cpus, release, tmpdir, totalmem } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { baselinePlans, dailyRollup, expectedRows, fixtureId, model, period, scales, seed } from './acceleration-fixture.mjs';
 import { withFixture } from '../test/support/duckdb.mjs';
 
@@ -19,12 +20,34 @@ const settings = { threads: '2', memory_limit: '4GiB', temp_directory: '', max_t
   enable_external_access: 'false', autoload_known_extensions: 'false', autoinstall_known_extensions: 'false',
   lock_configuration: 'true' };
 const observedSettings = { ...settings, memory_limit: '4.0 GiB', max_temp_directory_size: '0 bytes' };
-const integrity = integrityQuery(model, { workspace: 'cedar', constraints: [], relationships: [] });
 const rollupRowsSQL = `SELECT region, day::VARCHAR AS day, orders::VARCHAR AS orders, sales::VARCHAR AS sales
   FROM reference_daily ORDER BY region COLLATE "binary", day`;
 const digest = data => createHash('sha256').update(data).digest('hex');
 const fileDigest = paths => digest(paths.map(path => readFileSync(new URL(path, import.meta.url))).join('\0'));
 const milliseconds = value => Number(value.toFixed(6));
+
+function releaseBlob(path) {
+  return execFileSync('git', ['--no-replace-objects', 'cat-file', 'blob',
+    `${releasePin.commit}:products/akidb-a/${path}`], { cwd: new URL('..', import.meta.url), timeout: 5_000 });
+}
+
+async function releaseValidator() {
+  const names = ['catalog-query.mjs', 'catalog.mjs', 'contract.mjs', 'metrics.mjs'];
+  const sources = names.map(name => releaseBlob(`src/${name}`));
+  const sha256 = digest(sources.join('\0'));
+  assert.equal(sha256, releasePin.validator_sha256, 'Unexpected AkiDB v2.5.0 snapshot validator');
+  const scratch = await mkdtemp(join(tmpdir(), 'akidb-a-baseline-'));
+  try {
+    for (const [index, name] of names.entries()) {
+      await writeFile(join(scratch, name), sources[index], { flag: 'wx' });
+    }
+    const { integrityQuery, validateIntegrity } = await import(pathToFileURL(join(scratch, 'catalog-query.mjs')).href);
+    const integrity = integrityQuery(model, { workspace: 'cedar', constraints: [], relationships: [] });
+    return { sha256, integrity, validateIntegrity };
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
 
 async function read(connection, sql, bindings = []) {
   const result = await connection.run(sql, bindings);
@@ -52,7 +75,7 @@ async function timed(fn) {
   return { value, ms: milliseconds(performance.now() - start) };
 }
 
-async function build(engine, file, dailyExpected) {
+async function build(engine, file, dailyExpected, { integrity, validateIntegrity }) {
   return withDatabase(engine, file, 'READ_WRITE', database => withConnections(database, 1, async ([connection]) => {
     await read(connection, 'CHECKPOINT');
     const bytesBefore = (await stat(file)).size;
@@ -170,8 +193,7 @@ export async function runSQLBaseline(engine, { full, rows: selected, clients: cl
     (selected === undefined || selected === String(counts[0])), '--rows must be 100000, 1000000, 5000000, or 10000000');
   const lock = readFileSync(new URL('../package-lock.json', import.meta.url));
   const package_lock_sha256 = digest(lock);
-  const releaseLock = execFileSync('git', ['cat-file', 'blob',
-    releasePin.commit + ':products/akidb-a/package-lock.json'], { cwd: new URL('..', import.meta.url) });
+  const releaseLock = releaseBlob('package-lock.json');
   assert.equal(digest(releaseLock), releasePin.lock_sha256, 'Unexpected AkiDB v2.5.0 dependency lock');
   const pinned = JSON.parse(releaseLock).packages;
   const installed = JSON.parse(lock).packages;
@@ -184,9 +206,8 @@ export async function runSQLBaseline(engine, { full, rows: selected, clients: cl
   }
   const locked = pinned['node_modules/@duckdb/node-api'].version;
   assert.equal(engine.versions.node_api, locked, 'Install the DuckDB version in the release lock');
-  const validator_sha256 = fileDigest(['catalog-query', 'catalog', 'contract', 'metrics']
-    .map(name => `../src/${name}.mjs`));
-  assert.equal(validator_sha256, releasePin.validator_sha256, 'Use the v2.5.0 snapshot validator');
+  const validator = await releaseValidator();
+  const { integrity, sha256: validator_sha256 } = validator;
   const repetitions = full ? 5 : 1;
   const waves = full ? Math.ceil(20 / clients) : 2;
   const report = {
@@ -217,13 +238,13 @@ export async function runSQLBaseline(engine, { full, rows: selected, clients: cl
         await withFixture(engine, async connection => {
           generation = await timed(() => read(connection, fixtureSQL));
         }, async file => {
-          const b1 = await build(engine, file, expected.daily);
+          const b1 = await build(engine, file, expected.daily, validator);
           const record = { repetition: repeat + 1, generation_ms: generation.ms, b1 };
           result.builds.push(record);
           const bytes = await withDatabase(engine, file, 'READ_ONLY', database =>
             measure(database, result, expected, clients, waves, repeat));
           result.spills.push(bytes);
-          record.maintenance = await build(engine, file, expected.daily);
+          record.maintenance = await build(engine, file, expected.daily, validator);
         });
         process.stderr.write(`${rows} rows, ${clients} client(s), B0/B1 repetition ${repeat + 1}/${repetitions} verified\n`);
       }
