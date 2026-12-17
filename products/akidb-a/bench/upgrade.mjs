@@ -12,6 +12,7 @@ import { analyze, createAnalyticsRuntime, registerDataset } from '../index.mjs';
 import { bindings, canonicalCounts, combined, countFixture, expectedCounts } from '../test/support/counts.mjs';
 import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
 import { qualificationManifest } from '../scripts/qualification-manifest.mjs';
+import { isPinnedEngine, loadedNative, nativeSource } from '../scripts/native-engine.mjs';
 
 const { values } = parseArgs({ options: { 'ax-bi': { type: 'boolean' } } });
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -113,6 +114,9 @@ async function rehearse(open, file) {
 
 try {
   await withFixture(engine, seed, async file => {
+    const source = await withDirect(engine, file, read => nativeSource(read, engine.api.version()));
+    report.versions.native = loadedNative(source);
+    report.pinned_engine = isPinnedEngine(report.versions.native);
     report.routes.direct = await rehearse(withDirect, file);
     if (values['ax-bi']) {
       const owner = resolve(process.env.AX_BI_ROOT, 'ax-services/dist/native/localDuckDbOwner.js');
@@ -121,6 +125,7 @@ try {
     }
   });
   const after = qualificationManifest();
+  assert.deepEqual(loadedNative(report.versions.native.source_id), report.versions.native);
   assert.equal(after.sdk_sha256, sdk_sha256);
   assert.equal(after.package_lock_sha256, package_lock_sha256);
   report.verified = true;

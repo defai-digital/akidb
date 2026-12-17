@@ -123,6 +123,9 @@ jobs:
           const smoke = require('./dist/smoke.json');
           const installed = require('./dist/package-receipt.json');
           assert.equal(upgrade.verified, true);
+          assert.equal(upgrade.pinned_engine, true);
+          assert.equal(smoke.pinned_engine, true);
+          assert.deepEqual(upgrade.versions.native, smoke.before.versions.native);
           assert.equal(upgrade.sdk_sha256, installed.sdk_sha256);
           assert.equal(smoke.before.sdk_sha256, installed.sdk_sha256);
           assert.equal(upgrade.package_lock_sha256, smoke.before.package_lock_sha256);

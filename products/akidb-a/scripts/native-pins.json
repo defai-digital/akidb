@@ -1,0 +1,42 @@
+{
+  "darwin-arm64": {
+    "addon_sha256": "0b275625bd5f7664aa6b7802fc77785327ff0120249d6bea8df4b2de373a3902",
+    "integrity": "sha512-vay0TmtEaUM7Dm7z1nXlxy2KOcwlY3Xq+wAHRbkuOYmJu//qjcZBT7ijT4qE6m5qGyuLSOiq3w36ShCYApL4yg==",
+    "library_sha256": "72b50268165284d321ec0263b39fafa9551379e72558e443d4b4f1eeb4f4042c"
+  },
+  "darwin-x64": {
+    "addon_sha256": "102e5a9eb6a01426d65d5765f2bcad70ac6353ba84c72d277d51507bd8aa0c68",
+    "integrity": "sha512-mkPKjf7YR6xk8r5nVyHYjbybrQxMW+mfXJwl2otSKi8bireJV+xaOodyxqzP2cqPB95rpIg1owfYjFfUyLi7NQ==",
+    "library_sha256": "7ca435043015f7d9a98333b5a9bd269216b253aa7d6a1dcd99d4aa281394bf14"
+  },
+  "linux-arm64": {
+    "addon_sha256": "409c2b67e9498f77a1a6ee579f34301031f8200d07218b0d2e801bd54a1cc279",
+    "integrity": "sha512-V+oOWVY8qq7t5Uh+j8Hf+iwb4pLx2GsxAso1oGBP7ubf38QN1FGoPclJ8ByZob+ZcLdSDgwlS7QUbMB9pnCi2A==",
+    "library_sha256": "e81ab176315947cc2000328571cf372f07071bb472f6d54abf8e61c530be4624"
+  },
+  "linux-arm64-musl": {
+    "addon_sha256": "15a3dcb967502c6b5377e66050ef3f9d0a98d238d804e01f0235c269718e922e",
+    "integrity": "sha512-AAmQa/uI4LDfyY7zldUwU0Qnpv+yjQPxr0k2uJQylo0tyXWzQ1O0bBWfnDmN0ulym124gFRwr+fzlHyvxCt1FA==",
+    "library_sha256": "892478434dfd6d91aed1564db9a03249b5f52c4ff9fae0cc388ca245538f31d9"
+  },
+  "linux-x64": {
+    "addon_sha256": "b7b5aac3daf3aecdd83608a7df7bab58445ab456cc32585e69618e167635d112",
+    "integrity": "sha512-0VdXZQlCnD6oWwJABkp3ihZGBic/6Ora4PQekHv9jwa4Fe2OVcgm0hGtn6yyNGhURVDzZllMITEF98zdo6ussQ==",
+    "library_sha256": "1f425596ada498cf1703d98768ba833d79254394c3581e5022b270ec7c2dee07"
+  },
+  "linux-x64-musl": {
+    "addon_sha256": "f284b60ea3953da613a77ec10e4213566c5171563b778776f9839e3a0536df7e",
+    "integrity": "sha512-8GCE/ye+w5GJsCgAk2owUyQA55rtoiBRe2T8A42CaqGbNNZm9hOj3C96d6flT82p7YhQVA8AzA40k9Pn30kJDg==",
+    "library_sha256": "25c79704a038b3f3c52598edb8e86449a5f15c35c9087e076a9e3bf21702dc64"
+  },
+  "win32-arm64": {
+    "addon_sha256": "c7162c78dcb5665472fc4c49162f87ce53eea7ac39985a8613e0737a2ca0baa9",
+    "integrity": "sha512-k47ASHylCPfUe7H+MvaNqsSwXGv8fjxixMF0vqJghp/wUUdAERMi1WNkPIjOj31cJ+O0x+Srdlfe4N0Diofm7Q==",
+    "library_sha256": "2046e745df3524dbba6dd97a86c29c81a9e474e422edb51f8d7e9a44b72f8097"
+  },
+  "win32-x64": {
+    "addon_sha256": "c704a3013536579f1a38fcd47c37bc30e1e631af8fa211d4b8550588fc07fc8b",
+    "integrity": "sha512-8moS6xWPmM4UahiUhkfNSPFQG+7kpN2zu8w39C+K9Xgn8Z4Ctu5jOSTdXlybYrLofLH8jwgoNFiUOLMXLD4giw==",
+    "library_sha256": "8785bcbb0f4570c9662c4c890f9fa5c7cfb3239ce25e589c29693ce2139f9897"
+  }
+}

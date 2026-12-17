@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { createHistogram } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { isPinnedEngine, loadedNative, nativeSource, requireDurationTarget } from '../scripts/native-engine.mjs';
 import { qualificationManifest } from '../scripts/qualification-manifest.mjs';
 import { limits, loadEngine, withDirect, withFixture } from '../test/support/duckdb.mjs';
 import { expected, host, request, seed, snapshot } from '../test/support/runs.mjs';
@@ -22,7 +23,7 @@ const capacity = { max_concurrent: 1, max_queued: 3, cache_bytes: 65_536 };
 const period = 60_000;
 const pace = 100;
 const evidence = {
-  workload: 'embedded-run-soak-v2', route: 'local DuckDB and private run materialization',
+  workload: 'embedded-run-soak-v3', route: 'local DuckDB and private run materialization',
   verified: false, completed_24h: false, capacity, wave_interval_ms: pace, probe_interval_ms: period,
 };
 const counts = evidence.counts = {
@@ -80,12 +81,12 @@ function machineInfo() {
   return info;
 }
 
-function manifest(engine) {
+function manifest(engine, source) {
   const { files, sdk_sha256, package_lock_sha256 } = qualificationManifest();
   const version = file => JSON.parse(readFileSync(file, 'utf8')).version;
   const api = createRequire(import.meta.url).resolve('@duckdb/node-api/package.json');
   const versions = {
-    node: process.version, sqlite: process.versions.sqlite, duckdb: engine.api.version(),
+    node: process.version, sqlite: process.versions.sqlite, duckdb: engine.api.version(), native: loadedNative(source),
     node_api: version(api), sdk: version(new URL('package.json', root)), process: { ...process.versions },
   };
   assert.equal(versions.node_api, engine.versions.node_api);
@@ -285,7 +286,8 @@ async function soak(engine, file, read, progress) {
       const cold = tick >= nextProbe;
       if (cold) {
         phase = 'manifest';
-        assert.equal(manifest(engine).sha256, evidence.before.sha256);
+        const source = await nativeSource(read, engine.api.version());
+        assert.equal(manifest(engine, source).sha256, evidence.before.sha256);
         phase = 'refresh-probe';
         await probe(file + '.sqlite', read);
         evidence.peak_store_bytes = Math.max(evidence.peak_store_bytes, statSync(file + '.sqlite').size);
@@ -309,12 +311,15 @@ async function soak(engine, file, read, progress) {
       const next = tick + pace;
       let rest;
       while (!interrupted && (rest = next - offset()) > 0) await delay(Math.ceil(rest));
-    } while (offset() < evidence.requested_ms || Date.now() - started < evidence.requested_ms);
+      // Even a short smoke must exercise a hit after the initial cold probe.
+    } while (counts.waves <= counts.probes ||
+      offset() < evidence.requested_ms || Date.now() - started < evidence.requested_ms);
   } finally {
     const end = Date.now();
     evidence.finished = new Date(end).toISOString();
     evidence.elapsed_wall_ms = end - started;
     evidence.elapsed_monotonic_ms = offset();
+    evidence.last_wave_end_ms = last;
     evidence.cpu_us = process.cpuUsage(usage);
     evidence.peak_rss_kib = process.resourceUsage().maxRSS;
     evidence.wave_ms = { n: latency.count, total: Number(totalWaveNs) / 1e6,
@@ -360,15 +365,26 @@ async function run() {
   evidence.machine = machineInfo();
   const engine = loadEngine();
   phase = 'manifest';
-  evidence.before = manifest(engine);
+  const initial = qualificationManifest();
+  sdk = await import('../index.mjs');
+  phase = 'fixture';
   try {
-    sdk = await import('../index.mjs');
-    phase = 'fixture';
     await withFixture(engine, initialize, file =>
-      withDirect(engine, file, read => soak(engine, file, read, progress)));
+      withDirect(engine, file, async read => {
+        phase = 'manifest';
+        const source = await nativeSource(read, engine.api.version());
+        evidence.before = manifest(engine, source);
+        assert.deepEqual(evidence.before.files, initial.files);
+        phase = 'native-engine';
+        evidence.pinned_engine = isPinnedEngine(evidence.before.versions.native);
+        if (evidence.mode === 'candidate-24h') requireDurationTarget(evidence.machine, evidence.before.versions.native);
+        await soak(engine, file, read, progress);
+      }));
   } finally {
-    evidence.after = manifest(engine);
-    evidence.unchanged = evidence.before.sha256 === evidence.after.sha256;
+    if (evidence.before) {
+      evidence.after = manifest(engine, evidence.before.versions.native.source_id);
+      evidence.unchanged = evidence.before.sha256 === evidence.after.sha256;
+    }
   }
   phase = 'manifest';
   assert.ok(evidence.unchanged && !interrupted);

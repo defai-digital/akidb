@@ -9,10 +9,29 @@ import { join } from 'node:path';
 import { createHistogram } from 'node:perf_hooks';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { isPinnedEngine } from '../scripts/native-engine.mjs';
+import pins from '../scripts/native-pins.json' with { type: 'json' };
+import lock from '../package-lock.json' with { type: 'json' };
 
 const driver = fileURLToPath(new URL('../bench/soak.mjs', import.meta.url));
 const verifier = fileURLToPath(new URL('../scripts/qualify-soak.mjs', import.meta.url));
 const invoke = (path, ...args) => spawnSync(process.execPath, [path, ...args], { encoding: 'utf8', timeout: 30_000 });
+
+test('offline verification covers each locked build and distinguishes a rebuild of the same source', () => {
+  const prefix = 'node_modules/@duckdb/node-bindings-';
+  const targets = Object.keys(lock.packages).filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length));
+  assert.deepEqual(Object.keys(pins).sort(), targets.sort());
+  for (const target of targets) {
+    const platform = target.replace(/-musl$/, '');
+    const { addon_sha256, library_sha256 } = pins[target];
+    const native = { target, source_id: 'd54cbbe3df', addon_sha256, library_sha256 };
+    assert.equal(isPinnedEngine(native, platform), true);
+    assert.equal(isPinnedEngine({ ...native, source_id: '0000000000' }, platform), false);
+    assert.equal(isPinnedEngine({ ...native, library_sha256: '0'.repeat(64) }, platform), false);
+    assert.equal(isPinnedEngine({ ...native, addon_sha256: '0'.repeat(64) }, platform), false);
+    assert.throws(() => isPinnedEngine(native, platform + '-other'));
+  }
+});
 
 test('soak inspection rejects internally contradictory duration and engine receipts', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'akidb-a-qualification-'));
@@ -21,7 +40,12 @@ test('soak inspection rejects internally contradictory duration and engine recei
   assert.equal(run.status, 0, run.stderr || run.stdout);
   const path = join(directory, 'receipt.json');
   const original = JSON.parse(run.stdout);
-  assert.equal(original.workload, 'embedded-run-soak-v2');
+  assert.equal(original.workload, 'embedded-run-soak-v3');
+  const native = original.before.versions.native;
+  assert.equal(original.pinned_engine, isPinnedEngine(native));
+  assert.match(original.before.files['scripts/native-engine.mjs'], /^[a-f0-9]{64}$/);
+  assert.match(original.before.files['scripts/native-pins.json'], /^[a-f0-9]{64}$/);
+  assert.ok(!run.stdout.includes('node_modules'));
   assert.equal(original.counts.analysis_sessions, 2);
   assert.equal(original.counts.analysis_sql_reads, 8);
   assert.equal(original.counts.denied_replays, 1);
@@ -32,6 +56,9 @@ test('soak inspection rejects internally contradictory duration and engine recei
   await writeFile(path, run.stdout);
   const inspection = invoke(verifier, '--inspect', path);
   assert.equal(inspection.status, 0, inspection.stderr);
+  const [summary] = JSON.parse(inspection.stdout).reports;
+  assert.equal(summary.pinned_engine, original.pinned_engine);
+  assert.deepEqual(summary.native, native);
 
   function moduleVersions(report, edit) {
     const { files, versions } = report.before;
@@ -40,7 +67,85 @@ test('soak inspection rejects internally contradictory duration and engine recei
     report.after = structuredClone(report.before);
   }
 
+  await t.test('a local rebuild can be inspected separately without mixing engine identities', async () => {
+    const local = structuredClone(original);
+    moduleVersions(local, v => { v.native.library_sha256 = 'a'.repeat(64); });
+    local.pinned_engine = false;
+    const rebuilt = join(directory, 'rebuild.json');
+    await writeFile(rebuilt, JSON.stringify(local));
+    const result = invoke(verifier, '--inspect', rebuilt);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).reports[0].pinned_engine, false);
+    assert.equal(invoke(verifier, '--inspect', path, rebuilt).status, 1);
+    assert.equal(invoke(verifier, '--inspect', rebuilt, path).status, 1);
+  });
+
+  await t.test('the offline matrix requires the exact pinned build on each native target', async () => {
+    // Synthetic verifier inputs exist only in the test directory and never qualify a real host.
+    const waves = 864_000, probes = 1_440;
+    const bin = createHistogram();
+    bin.record(10_000_000);
+    const ms = bin.max / 1e6;
+    async function fixture(name, platform, arch, os, target = platform + '-' + arch, rebuilt = false) {
+      const r = structuredClone(original);
+      r.mode = 'candidate-24h';
+      r.completed_24h = true;
+      r.requested_ms = r.elapsed_wall_ms = r.elapsed_monotonic_ms = 86_400_000;
+      r.finished = new Date(Date.parse(r.started) + r.requested_ms).toISOString();
+      Object.assign(r.machine, { platform, arch, os });
+      r.pinned_engine = !rebuilt;
+      r.last_wave_end_ms = r.elapsed_monotonic_ms - 90;
+      r.max_wave_gap_ms = 100;
+      r.wave_ms = { n: waves, total: waves * 10, p50: ms, p95: ms, p99: ms, max: ms };
+      Object.assign(r.runtime, { completed: 4 * waves, misses: 2 * probes, hits: 2 * (waves - probes) });
+      for (const key of Object.keys(r.counts)) r.counts[key] *= probes;
+      Object.assign(r.counts, { waves, wave_grants: 4 * waves, wave_sql_reads: 2 * waves + 2 * probes });
+      moduleVersions(r, v => {
+        const { addon_sha256, library_sha256 } = pins[target];
+        v.native = { target, source_id: 'd54cbbe3df', addon_sha256, library_sha256 };
+        if (rebuilt) v.native.library_sha256 = 'f'.repeat(64);
+      });
+      const file = join(directory, name + '.json');
+      await writeFile(file, JSON.stringify(r));
+      return file;
+    }
+    const mac = await fixture('apple', 'darwin', 'arm64', 'macOS 26.0');
+    const linux = await fixture('linux', 'linux', 'x64', 'Ubuntu 24.04.1 LTS');
+    const win = await fixture('windows', 'win32', 'x64', 'Windows Server 2025');
+    for (const files of [[mac, linux, win], [win, linux, mac]]) {
+      const result = invoke(verifier, ...files);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout).platform_durations_verified, true);
+    }
+    for (const other of [
+      await fixture('wrong', 'linux', 'x64', 'Ubuntu 24.04', 'win32-x64'),
+      await fixture('unsupported', 'linux', 'x64', 'Ubuntu 22.04'),
+      await fixture('musl', 'linux', 'x64', 'Ubuntu 24.04', 'linux-x64-musl'),
+      await fixture('rebuilt', 'linux', 'x64', 'Ubuntu 24.04', 'linux-x64', true),
+      mac,
+    ]) assert.equal(invoke(verifier, mac, other, win).status, 1);
+    const oldOS = await fixture('old', 'darwin', 'arm64', 'macOS 15.0');
+    assert.equal(invoke(verifier, '--inspect', oldOS).status, 1);
+  });
+
   for (const [name, edit] of [
+    ['an older workload without binary provenance', r => { r.workload = 'embedded-run-soak-v2'; }],
+    ['missing last completion time', r => { delete r.last_wave_end_ms; }],
+    ['last completion after shutdown', r => { r.last_wave_end_ms = r.elapsed_monotonic_ms + 1; }],
+    ['an unmeasured pause after the final wave', r => {
+      r.elapsed_wall_ms += 30_000;
+      r.elapsed_monotonic_ms += 30_000;
+      r.finished = new Date(Date.parse(r.finished) + 30_000).toISOString();
+      r.max_wave_gap_ms = r.last_wave_end_ms;
+    }],
+    ['missing engine verdict', r => { delete r.pinned_engine; }],
+    ['an incorrect pin verdict', r => { r.pinned_engine = !r.pinned_engine; }],
+    ['a missing engine identity', r => moduleVersions(r, v => { delete v.native; })],
+    ['native code changed during run', r => { r.after.versions.native.source_id = 'aaaaaaaaaa'; }],
+    ...[
+      ['source_id', 'bad-id'], ['target', 'constructor'], ['target', [native.target]],
+      ['addon_sha256', 'a'.repeat(63)], ['library_sha256', ['a'.repeat(64)]], ['path', '/private/path'],
+    ].map(([key, value]) => ['invalid native ' + key, r => moduleVersions(r, v => { v.native[key] = value; })]),
     ['more measured wave time than the entire run can contain', report => {
       const waves = 100_000;
       const { probes } = report.counts;

@@ -8,12 +8,12 @@ import { readFileSync, statSync } from 'node:fs';
 import { createHistogram } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import metadata from '../package.json' with { type: 'json' };
+import { durationTargets, isPinnedEngine, requireDurationTarget } from './native-engine.mjs';
 import { qualificationManifest } from './qualification-manifest.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const encoded = value => digest(JSON.stringify(value));
 const hour = 3_600_000;
-const targets = ['darwin-arm64', 'linux-x64', 'win32-x64'];
 const { files, sdk_sha256: sdk } = qualificationManifest();
 
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
@@ -25,8 +25,8 @@ function checkWaveTimes(report) {
   assert.equal(n, report.counts.waves);
   assert.ok([total, p50, p95, p99, max].every(positiveTime));
   assert.ok(p50 <= p95 && p95 <= p99 && p99 <= max);
-  assert.ok((n - 1) * report.wave_interval_ms <= report.elapsed_monotonic_ms + 1);
-  assert.ok(total <= report.elapsed_monotonic_ms + 1);
+  assert.ok((n - 1) * report.wave_interval_ms <= report.last_wave_end_ms + 1);
+  assert.ok(total <= report.last_wave_end_ms + 1);
 
   const bin = createHistogram();
   // The histogram reports the top of each bin. Recover the lower edge
@@ -64,7 +64,7 @@ function inspect(path) {
   }
   if (machine.platform === 'win32') assert.match(machine.os, /^Windows\b/i);
   if (machine.platform === 'darwin') assert.match(machine.os, /^macOS \d+/);
-  assert.equal(report.workload, 'embedded-run-soak-v2');
+  assert.equal(report.workload, 'embedded-run-soak-v3');
   assert.equal(report.route, 'local DuckDB and private run materialization');
   assert.deepEqual(report.capacity, { max_concurrent: 1, max_queued: 3, cache_bytes: 65_536 });
   assert.ok(report.verified === true && report.unchanged === true && report.closed === true);
@@ -86,6 +86,9 @@ function inspect(path) {
 
   const duration = report.requested_ms;
   const candidate = report.mode === 'candidate-24h';
+  const pinned = isPinnedEngine(versions.native, platform);
+  assert.equal(report.pinned_engine, pinned);
+  if (candidate) requireDurationTarget(machine, versions.native);
   assert.ok(Number.isSafeInteger(duration) && duration > 0);
   if (candidate) assert.equal(duration, 24 * hour);
   else if (report.mode === 'trial') assert.ok(duration % hour === 0 && duration < 24 * hour);
@@ -97,16 +100,16 @@ function inspect(path) {
   assert.ok(report.elapsed_monotonic_ms >= duration && report.elapsed_wall_ms >= duration);
   assert.ok(Math.abs(report.elapsed_monotonic_ms - report.elapsed_wall_ms) < 5000);
   assert.ok(positiveTime(report.max_wave_gap_ms) && report.max_wave_gap_ms < 30_000);
-  assert.ok(report.max_wave_gap_ms <= report.elapsed_monotonic_ms);
+  assert.ok(positiveTime(report.last_wave_end_ms) && report.max_wave_gap_ms <= report.last_wave_end_ms);
+  const finalDelay = report.elapsed_monotonic_ms - report.last_wave_end_ms;
+  assert.ok(finalDelay >= 0 && finalDelay < 30_000);
   assert.equal(report.probe_interval_ms, 60_000);
   assert.equal(report.wave_interval_ms, 100);
   const { waves, probes } = counts;
   assert.ok(Number.isSafeInteger(waves) && Number.isSafeInteger(probes) && waves > probes);
   assert.ok(probes >= Math.max(1, Math.floor(duration / report.probe_interval_ms)));
   assert.ok(probes <= Math.ceil(report.elapsed_monotonic_ms / report.probe_interval_ms));
-  // Each measured gap ends at a completed wave. The final pacing delay
-  // after the last wave is separately bounded by the driver.
-  assert.ok(report.elapsed_monotonic_ms - waves * report.max_wave_gap_ms < 30_000);
+  assert.ok(report.last_wave_end_ms <= waves * report.max_wave_gap_ms + 1);
   checkWaveTimes(report);
   assert.equal(counts.wave_grants, waves * 4);
   assert.equal(counts.wave_sql_reads, waves * 2 + probes * 2);
@@ -152,6 +155,7 @@ function inspect(path) {
     autoinstall_known_extensions: 'false', lock_configuration: 'true',
   });
   return { platform, os: machine.os, node: versions.node, mode: report.mode,
+    native: versions.native, pinned_engine: pinned,
     completed_24h: candidate, requests: runtime.completed, probes, sha256: digest(bytes) };
 }
 
@@ -159,18 +163,20 @@ let step = 'arguments';
 try {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: { inspect: { type: 'boolean' } } });
   assert.ok(positionals.length > 0);
+  const engines = new Map();
   const reports = positionals.map((path, i) => {
     step = 'receipt ' + (i + 1);
-    return inspect(path);
+    const report = inspect(path);
+    if (engines.has(report.platform)) assert.deepEqual(report.native, engines.get(report.platform));
+    engines.set(report.platform, report.native);
+    return report;
   });
   if (!values.inspect) {
     step = 'native platform matrix';
-    assert.deepEqual(reports.map(r => r.platform).sort(), targets);
+    assert.deepEqual(reports.map(r => r.platform).sort(), durationTargets);
     for (const report of reports) {
       step = report.platform;
       assert.ok(report.completed_24h);
-      if (report.platform === 'darwin-arm64') assert.ok(Number(/^macOS (\d+)/.exec(report.os)?.[1]) >= 26);
-      if (report.platform === 'linux-x64') assert.match(report.os, /^Ubuntu 24\.04\b/);
     }
   }
   console.log(JSON.stringify({ mode: values.inspect ? 'inspection' : 'duration-check',

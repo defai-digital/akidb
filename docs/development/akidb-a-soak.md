@@ -37,12 +37,16 @@ node scripts/qualify-soak.mjs --inspect smoke.json
 ```
 
 Compare `before.sdk_sha256` with the package receipt from the same checkout.
-The current driver emits `embedded-run-soak-v2`. Keep older receipts with
-their original driver and source revision. The v2 inspector checks the
-additional session workload and latency measurements.
+The current driver emits `embedded-run-soak-v3`. Keep older receipts with
+their original driver and source revision. The v3 inspector additionally
+checks native binary identity and the delay after the final wave.
+For the distribution build, require `pinned_engine: true` in the report
+and the inspection summary. The upgrade and smoke reports must agree on
+the native package, source ID and both file hashes.
 
 `--seconds` accepts an integer from 1 to 3600. Every such result is
-marked `mode: "smoke"` and `completed_24h: false`. A smoke run checks
+marked `mode: "smoke"` and `completed_24h: false`. The duration is a
+minimum. Even a short run must finish a cold and a warm wave. A smoke run checks
 the driver, permissions and installed dependencies. It cannot satisfy the
 [24-hour platform requirement](../product/akidb-a-prd.md).
 
@@ -57,12 +61,48 @@ The report uses `mode: "trial"` and `completed_24h: false` even if the
 trial runs longer than requested. Repeat the full candidate command below
 for platform evidence.
 
+## Identify the loaded engine
+
+The [native check](../../products/akidb-a/scripts/native-engine.mjs)
+queries DuckDB for its source ID and version. It requires a single mapped
+`duckdb.node` that agrees with the module cache and a single mapped engine
+library from that package. It hashes both files in bounded chunks and
+records only the target, source ID and two SHA-256 values in
+`before.versions.native`. Neither installation paths nor the Node diagnostic
+report are written to the receipt. The driver repeats the file checks at
+every probe and at shutdown. Keep the installed packages immutable throughout.
+
+Smoke and trial runs can inspect a locally rebuilt library with a Git source
+ID of 8 to 40 lowercase hexadecimal characters. A different source or binary
+must appear as `pinned_engine: false`, even if the version string matches.
+Inspect different builds for the same platform in separate invocations.
+The duration gate always requires the distribution build. It checks each
+target against the [binary hashes](../../products/akidb-a/scripts/native-pins.json)
+and their matching lockfile integrity records without loading a local peer.
+
+To audit or update these hashes, download the eight `@duckdb/node-bindings-*`
+archives from their exact `resolved` URLs in `package-lock.json`. Preserve
+the archive basenames. From `products/akidb-a`, run the following offline
+with Python 3.11 or later. It verifies the compressed SHA-512 integrity
+before reading either file from each tar archive.
+
+```sh
+python3 scripts/native-pins.py /path/to/archives > regenerated.json
+diff -u scripts/native-pins.json regenerated.json
+```
+
+Review the source ID returned by the new engine when changing dependency
+versions. Retain independent verification of the lockfile and the source
+revision. File hashes alone cannot authenticate a report.
+
 ## Run a candidate
 
 Freeze the candidate files. Use a private local temporary directory with
 SQLite locking and hard-link support. Keep the machine awake, on stable
 power and on a stable clock. Run once on each claimed native platform
 using the same candidate and driver. Choose a fresh report file per host.
+The driver checks for macOS 26 or later on arm64, Ubuntu 24.04 on x64
+with the glibc binding, or Windows on x64 before the timed workload.
 
 ```sh
 node bench/soak.mjs --hours 24 --progress > candidate-soak.json
@@ -120,15 +160,17 @@ Require all of the following before accepting a local candidate run.
    `unchanged: true` and `closed: true`.
 2. Both `elapsed_wall_ms` and `elapsed_monotonic_ms` reached 86,400,000.
    The clocks stayed within five seconds and each checked wave finished
-   within 30 seconds of the previous one. Setup and teardown are excluded
+   within 30 seconds of the previous one. The difference between
+   `elapsed_monotonic_ms` and `last_wave_end_ms` must be below 30 seconds.
+   Setup and teardown are excluded
    from these durations. The measurement includes pacing and recovery probes.
 3. The `before` and `after` manifests match. The driver also samples them
    at each probe. Compare `sdk_sha256` across platforms for the actual
    SDK source, command-line entry point, declarations, package metadata
    and lockfile. Verify `package_lock_sha256` and compare the driver and
    fixture hashes too. A missing required file fails the manifest check.
-   The combined `sha256` includes `process.versions`, SQLite, DuckDB and
-   Node API versions, which may differ by host.
+   The combined `sha256` includes `process.versions`, SQLite, DuckDB,
+   Node API versions and the native identity, which may differ by host.
 4. Confirm the reported OS, kernel, process architecture, device model,
    processor and memory against the intended host. The driver reads
    product names from the local OS. If a device model is unavailable,
@@ -198,6 +240,7 @@ chart rows, decimal rollups, windows and profiles.
 The separate count compiler rehearsal reads the v2.3.0 blob, switches
 to the current catalog and back, and verifies the source file stayed
 unchanged. Its JSON receipt includes the candidate SDK and lockfile
-hashes. CI compares these with the installed SDK and smoke run. These
+hashes and the native identity. CI compares the SDK fingerprint with
+the installed package and the exact engine with the smoke run. These
 checks share the installed Node.js, SQLite and DuckDB implementations.
 Replacing the native engines requires its own compatibility evaluation.

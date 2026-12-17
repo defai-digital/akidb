@@ -23,6 +23,7 @@ export function qualificationManifest() {
     ...readdirSync(root).filter(name => name.endsWith('.d.mts')),
   ])].sort();
   const names = [...sdk, 'bench/soak.mjs', 'bench/soak-analysis.mjs', 'scripts/qualification-manifest.mjs',
+    'scripts/native-engine.mjs', 'scripts/native-pins.json', 'scripts/qualify-soak.mjs',
     'test/support/duckdb.mjs', 'test/support/runs.mjs'];
   const files = Object.fromEntries(names.map(name => [name, digest(readFileSync(new URL(name, root)))]));
   return {
