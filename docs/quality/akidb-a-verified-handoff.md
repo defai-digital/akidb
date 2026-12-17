@@ -92,3 +92,57 @@ npm run --silent bench:handoff -- compare private-run/operator.json b2.json b3.j
 Each B4 route runs once per task. The answer comparison reuses that decision for every corresponding external repetition. With three repetitions, the pair counts total 366 per route and group, while the B4 cost and completion counts still cover 122 tasks. Inspect the native evidence gates and the external budget results separately. These answer pairs alone cannot qualify tool evidence or establish latency, cost or query reductions.
 
 The independent B4 command `npm run bench:verified` exercises the SDK and local MCP handler, verifies their evidence, and checks their projection onto the common business-answer format. [B4 evaluation](akidb-a-agentic-m2.md) · [Common answer scorer](../../products/akidb-a/bench/verified-answer.mjs)
+
+## Capture and replay with a local model
+
+The optional [capture runner](../../products/akidb-a/bench/capture/run.mjs)
+uses the same synthetic cases. It needs a Git checkout with the pinned
+v2.5.0 objects, the locked native dependencies, Python 3.11 or later and
+a local MLX setup. The [local comparison](akidb-a-local-comparison.md)
+lists the tested Python packages and limitations. The SDK itself has
+no model dependency.
+
+Use a trusted, immutable local model directory with `config.json`,
+`tokenizer.json` and `model.safetensors`. Choose a fresh private output
+directory on a local filesystem. Keep the capture checkout unchanged and
+record its commit. Run the following commands from `products/akidb-a`.
+
+```sh
+npm ci --ignore-scripts --include=dev --include=optional
+python3 -B bench/capture/test_generate.py
+node --test bench/capture/*.test.mjs
+node bench/capture/run.mjs --json-stop "$MODEL_DIR" "$CAPTURE_DIR" > scores.json
+node bench/capture/audit.mjs "$CAPTURE_DIR" > replay.json
+node bench/verified-handoff.mjs compare "$CAPTURE_DIR/operator.json" \
+  "$CAPTURE_DIR/B2.json" "$CAPTURE_DIR/B3.json" > comparison.json
+```
+
+By default the worker waits for the model's end of sequence and submits
+the entire response to the JSON parser. With `--json-stop`, generation
+ends at the first complete outer object if the response begins with that
+object after whitespace. The worker charges the full token at the boundary.
+It never searches past a prefix or synthesizes missing fields. Use one
+decoding policy per paired capture. Each new capture randomizes task order.
+
+The worker loads local weights with offline mode enabled. It sees the
+common instructions, the current authorized task and the bounded tools'
+responses. The host never executes generated SQL. B2 binds parameters
+to fixed queries. B3 runs the pinned release's local MCP handlers. Keep
+the operator file, per-task transcripts and all local manifests private.
+On an error, the runner retains completed observations. A partial capture
+cannot establish paired scores.
+
+The [audit command](../../products/akidb-a/bench/capture/audit.mjs)
+requires the original capture sources, Node version and pinned native
+engine. It checks the profile and trace hashes, repeats the tool calls
+against a freshly built fixture and grades the SDK again. It accepts the
+recorded model text, timestamps, tokens and scan readings as operator
+measurements. It cannot establish which model produced a reply. Host
+timeouts without an exact stop boundary make replay unavailable. Review
+the original scores in that case. A model timeout cannot yield an answer.
+
+Read `diagnosis.all` alongside `diagnosis.both_correct_and_in_budget`.
+Each baseline uses the same task IDs as the deterministic candidate.
+The latter subset excludes failures, over-budget observations and wrong
+answers on either side. A zero baseline query total yields `null` savings.
+Always report the number of qualifying pairs.

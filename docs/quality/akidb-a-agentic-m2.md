@@ -46,6 +46,13 @@ shift across a missing day or dropping a warning and recomputing the
 public graph. The statistical reference tests still evaluate the scorer
 itself. Replay requires a new grant and a new evaluation.
 
+At `bf3a6d3` the runtime also checks the request, manifest, query identity
+and result against the authorization that produced them. A complete and
+internally consistent result from a different request cannot replace a
+pending result. The [diagnosis tests](../../products/akidb-a/test/diagnosis-duckdb.test.mjs)
+and [comparison tests](../../products/akidb-a/test/comparison-duckdb.test.mjs)
+exercise changes to those inputs before publication.
+
 ## Frozen sales workflow
 
 The sales fixture fixes the dataset, policies, requests, cohort labels,
@@ -162,8 +169,9 @@ without the grading labels or answer keys. Both local B4 routes now also
 pass the external business-answer scorer on all 122 tasks. The native
 manifest, graph and numeric checks still run independently.
 
-Matched B2 and B3 runs over these same tasks are unavailable. Relative
-accuracy, model tokens, bytes scanned and the target 30% reduction in
-queries against B3 remain unmeasured. The [M1 planner timings](akidb-a-agentic-m1.md)
+The [offline model comparison](akidb-a-local-comparison.md) includes
+matched B2 and B3 observations, token usage, owner reads, file I/O and
+replayed answers. It leaves the 30% query reduction target against B3
+open. The [M1 planner timings](akidb-a-agentic-m1.md)
 cover a separate in-memory workload. This evaluation also leaves production
 traffic, human document review and per-platform 24-hour stability open.

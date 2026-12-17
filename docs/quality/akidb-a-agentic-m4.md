@@ -1,6 +1,10 @@
 # AkiDB-A M4 local qualification
 
-These receipts cover `3d65867ee7bddb40dbcdfe4cad97f3bbf38514f4` on 17 December 2026 UTC.
+**Stable promotion remains blocked.** The [latest local checks](#current-sdk-and-release-checks)
+cover the updated evidence controls and native engine pins. No candidate in this report
+has three qualifying native 24-hour runs.
+
+The first receipts cover `3d65867ee7bddb40dbcdfe4cad97f3bbf38514f4` on 17 December 2026 UTC.
 The candidate package was `1.1.0-rc.1`. Tests used an Apple M5 Max with 128 GiB RAM, macOS arm64,
 Darwin 27.3.0, Node.js 24.16.0, DuckDB 2.0.0 and `@duckdb/node-api` 2.0.0-r.1.
 
@@ -81,6 +85,80 @@ It passed 10 probes, 60 rebuild comparisons and 80 analysis SQL reads. Wave p50,
 On Node.js 24.16.0 and 26.14.0 the 260 unit tests, 226 DuckDB tests and TypeScript checks passed.
 Node.js 24 also passed 17 reference tests and 58 optional owner tests.
 
+## Lower-load overhead recheck
+
+Three more runs at `3031147` used the same harness and optional owner binary with
+the same five repetitions of 20 timed pairs per shape and route. The five-file
+run-path SHA-256 was `d0566f3efbe2f4aa5ed691e800458335bde99f7ff74e8d907ab9b6e4cde48efa`.
+All 2,400 pairs matched. Each cell below gives the range of the three individual
+p95 changes in ms, calculated as SDK minus the corresponding direct SQL baseline.
+
+| Deliveries | Per run | Direct change, ms | Optional owner change, ms |
+| ---: | ---: | ---: | ---: |
+| 100,000 | 1 | −0.026 to +0.442 | −0.174 to +0.588 |
+| 100,000 | 4 | −0.177 to +0.301 | −0.203 to +0.314 |
+| 1,000,000 | 1 | −0.540 to +0.774 | +0.163 to +0.693 |
+| 1,000,000 | 4 | +0.211 to +0.405 | −0.264 to +0.421 |
+
+Only the million single-delivery runs reached 100 ms at baseline p95.
+All six eligible comparisons met 1.15×. The ratios ranged from 0.9953× to
+1.0069× direct and 1.0014× to 1.0060× on the optional owner. Keep the two
+earlier owner misses in the deployment assessment. Host load varied across runs.
+
+## Current SDK and release checks
+
+The SDK at `bf3a6d36b25f6699586f1a1e574db6489d8edb9c` binds evidence to
+the request that authorized it. The package, upgrade and duration receipts
+agree on SDK SHA-256 `11100a07317767be29c4aeeffef4780c0522f9aa7f1bf503f02e97f6e16d3f77`.
+The lockfile digest above is unchanged. Both development and release-mode
+packing of `1.1.0-rc.1` produced the same receipt and tarball with SHA-256
+`d7b669fe5b647ee841628699df0d7b82670d6ed54984fc5c167f86c394095d35`.
+The direct and optional upgrade paths preserved the database file on rollback.
+
+On macOS arm64, Node.js 24.16.0 and 26.14.0 each passed 260 unit, 255 DuckDB
+and 59 optional owner tests and the TypeScript checks. Node.js 24 passed 17
+independent reference and upgrade tests. The optional owner checks used a
+locally built checkout. Both host paths read the committed SQLite and Turso
+fixtures and recovered the two expected references per report.
+
+The two 600-second macOS runs below used the same SDK and native addon.
+Each completed ten probes, 60 rebuild comparisons, 80 analysis SQL reads
+and a clean shutdown with zero unexpected failures. They overlapped other
+work on this machine. Treat the wave times as workload observations.
+
+| Library | Monotonic s | Waves | Requests | Wave p50 / p95 / p99, ms | Peak RSS, KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Locked distribution `d54cbbe3df` | 600.063 | 5,876 | 23,504 | 13.713 / 18.006 / 18.940 | 378,320 |
+| Experimental build `96842acb1d` | 600.039 | 5,877 | 23,508 | 13.132 / 17.859 / 18.858 | 377,712 |
+
+The locked library SHA-256 was `72b50268165284d321ec0263b39fafa9551379e72558e443d4b4f1eeb4f4042c`.
+The experimental library SHA-256 was `e3ed118271a6d2b5e77d98f456fda02a6f9d230830fefe51ee83b025c1961d37`.
+A separate local build of the upstream source retained the distribution's
+Git ID. The verifier rejected both custom builds for 24-hour qualification,
+and rejected a mixed pair of macOS receipts in one inspection. The distributed
+SDK keeps the upstream dependency. Both libraries produced byte-identical
+direct scale reports for the two 10-million-delivery histories and matched
+all 122 expected grades per SDK and MCP route.
+
+Two further smoke reports covered 448 requests on a Debian 12 arm64 VM
+and eight on a full-system emulated Debian x64 guest. Their pinned platform
+bindings passed inspection. Both reports have `completed_24h: false`.
+The arm64 VM passed 260 unit, 231 DuckDB, 17 reference, 35 comparison and
+six Python worker tests, plus the TypeScript checks. The initial reference
+run lacked the public metric specification. After including that file
+from the same revision, all 17 tests passed. The isolated run used the
+pinned Git objects and offline dependencies. It reproduced the 122 expected
+grades on each local route, passed rollback and produced a byte-identical
+SDK tarball to the macOS build.
+Neither run qualifies the Ubuntu x64 target.
+
+The [stable release check](../development/akidb-a-soak.md#bind-a-stable-release-to-its-reports)
+rejected a temporary stable version without matching native reports.
+An isolated rehearsal exercised the receipt hashes, package checks and
+42 positive and negative workflow cases with test data. Those fixtures
+provide no duration evidence. The release candidate omits the stable-only
+`native_duration_sha256` field.
+
 ## Reproduce and complete qualification
 
 Use Node.js 24.16.0 from `products/akidb-a` in an isolated Git worktree at the pinned commit. Keep the
@@ -102,6 +180,7 @@ node bench/runs.mjs --full --ax-bi > scale.log
 node bench/upgrade.mjs > upgrade.log
 node bench/upgrade.mjs --ax-bi > upgrade-owner.log
 npm run --silent test:pack -- --output package
+npm run --silent test:pack -- --release --output release-package
 node bench/soak.mjs --seconds 600 --progress > duration.json 2> duration.log
 node scripts/qualify-soak.mjs --inspect duration.json
 ```

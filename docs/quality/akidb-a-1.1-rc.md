@@ -23,6 +23,9 @@ Ubuntu AMD64 and Windows x64.
 This version is a release candidate. Stable promotion requires matching
 [native 24-hour reports](../development/akidb-a-soak.md) for Apple Silicon,
 Ubuntu AMD64 and Windows x64, tied to the candidate's SDK and driver digests.
+The current [stable packaging procedure](../development/akidb-a-soak.md#bind-a-stable-release-to-its-reports)
+records all three report hashes. See the [local qualification report](akidb-a-agentic-m4.md#current-sdk-and-release-checks)
+for the latest smoke, rollback and package results.
 The release CI smoke checks are shorter. Review [the release criteria](../product/akidb-a-prd.md#10-proposed-qualification-and-performance-targets)
 and [the previous candidate's rollback procedure](akidb-a-rc.md#promotion-and-rollback)
 before changing an application's route.

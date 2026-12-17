@@ -90,6 +90,9 @@ among the snapshot manifest, evidence and claims. The
 [planner](akidb-a-agentic-m1.md) evaluates the evidence and reconciles
 additive claims. The [verified workflow](akidb-a-agentic-m2.md) checks
 the resulting graph and replays it with fresh authorization.
+The [matched local model comparison](akidb-a-local-comparison.md)
+uses the larger 122-task sales holdout and reports the two model workflows
+alongside the deterministic planner.
 
 ## Exit gates
 
