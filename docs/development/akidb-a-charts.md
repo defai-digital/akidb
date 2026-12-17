@@ -185,3 +185,58 @@ If the planner returns `null`, keep the original authorized route. Treat
 access denial, cancellation, an invalid snapshot or an exceeded limit as
 an error. Do not strip filters, increase limits or switch identities to
 obtain a result.
+
+## Exercise a shadow comparison
+
+The [checkout example](../../products/akidb-a/examples/chart-shadow.mjs)
+leaves the live result on the host's existing authorized reader. It starts
+disabled and samples zero requests by default. Supply an independent
+read-only candidate owner on an identical committed snapshot, a small
+budget and a sampling rate in basis points. The host must check the
+caller, template, row policy and displayed query before either read.
+Keep exact values available before formatting.
+
+```js
+const shadow = createChartShadow({
+  model, candidateHost, budget: { max_rows: 1000, timeout_ms: 5000 },
+  sample_rate_bps: 100,
+});
+shadow.setEnabled(true);
+const rows = await shadow.run({
+  query, sample_bucket, scope, signal, readBaseline,
+  baseline_schema: [{ name: 'region', type: 'VARCHAR' }, { name: 'orders', type: 'BIGINT' }],
+});
+```
+
+Assign a stable bucket from 0 through 9,999 in the host. At 100 basis
+points only buckets below 100 participate. Supply the authorized
+`workspace_id`, complete `snapshot` and any row `constraints` in `scope`.
+Capture the actual baseline schema in projection order, including
+`scale` for an SDK fixed-scale `DECIMAL`. The helper checks names and
+types even for empty results. It accepts exact strings, booleans, safe
+integers, bigints and nulls in plain row objects.
+
+The baseline callback receives the caller's signal. Its return value or
+error passes through unchanged. A sampled request copies bounded rows
+before returning and schedules the comparison on the next event-loop
+turn. Workspace, snapshot ID, observation time, coverage and row
+constraints must agree before the candidate can read. Only one candidate
+can run at once. Busy, unsupported and denied requests never trigger a
+retry or a route change. `shadow.status()` reports aggregate counts and
+fixed skip reasons. No raw values, identifiers, SQL or exceptions are
+included in those counters.
+
+```js
+shadow.setEnabled(false);
+await shadow.drain();
+```
+
+Disable before closing the candidate owner. This cancels active work and
+prevents pending baselines from scheduling a new comparison. Draining
+waits for interrupted native reads to settle. A reader must honor its abort
+signal to make shutdown timely. Run `node --test test/chart-shadow.test.mjs`
+for the lifecycle and parity tests. The compiled local integration also
+exercises two isolated owners using copies of the same committed fixture.
+It served six baseline requests and matched two sampled results, including
+one empty result. Production traffic, HTTP handling and client rendering
+remain outside this check.

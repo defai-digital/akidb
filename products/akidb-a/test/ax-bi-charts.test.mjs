@@ -2,12 +2,14 @@
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { copyFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { analyze, registerDataset } from 'akidb-a';
 import { planChart } from '../examples/chart-query.mjs';
+import { createChartShadow } from '../examples/chart-shadow.mjs';
 import { loadEngine, withFixture, withOwner } from './support/duckdb.mjs';
 
 const engine = loadEngine(true);
@@ -154,4 +156,53 @@ test('AX BI formats the same scoped saved count through the owner and SDK', asyn
     assert.deepEqual(expected.applied_filters, [{ column: 'category' }]);
     assert.deepEqual(await format(true), expected);
   }));
+});
+
+test('the compiled chart serves its baseline through sampled shadow reads, fallback and rollback', async () => {
+  await withFixture(engine, seed, async file => {
+    // The native owner allows a single owner per file identity. Open a second
+    // owner over the same committed fixture bytes and keep both isolated.
+    const candidateFile = `${file}.shadow`;
+    await copyFile(file, candidateFile);
+    await withOwner(engine, file, readBaseline => withOwner(engine, candidateFile, async readCandidate => {
+      let originals = 0;
+      let candidates = 0;
+      const candidateHost = host((...args) => { candidates++; return readCandidate(...args); });
+      const scope = { workspace_id: 'store', snapshot: { id: 'store-v1', observed_at: '2026-12-01T00:00:00Z', complete: true } };
+      const shadow = createChartShadow({ model, candidateHost, budget, sample_rate_bps: 5000 });
+      const total = chart([], ['orders']);
+      const grouped = chart(['region'], ['orders'], categoryFilter);
+      const empty = chart(['region'], ['orders'], [{ col: 'region', op: '==', val: 'absent' }]);
+      async function render(query, sample_bucket = 0) {
+        let authorizedRows;
+        const { sql, bindings } = prepare(file, query).queries[0].compiled;
+        const baseline_schema = [...query.columns.map(name => ({ name, type: columns[name] })),
+          { name: 'orders', type: 'BIGINT' }];
+        const displayed = await shadow.run({ query, sample_bucket, scope, baseline_schema, async readBaseline() {
+          originals++;
+          authorizedRows = await readBaseline(sql, bindings);
+          return authorizedRows;
+        } });
+        assert.equal(displayed, authorizedRows);
+        await shadow.drain();
+        return displayed;
+      }
+
+      assert.deepEqual(await render(total), [{ orders: 8n }]);
+      shadow.setEnabled(true);
+      assert.deepEqual(await render(total, 5000), [{ orders: 8n }]);
+      assert.deepEqual(await render(grouped, 4999), [{ region: 'East', orders: 2n }]);
+      assert.deepEqual(await render(empty), []);
+      assert.deepEqual(await render({ ...grouped, orderby: [['region', false]] }), [{ region: 'East', orders: 2n }]);
+      assert.equal(shadow.status().matched, 2);
+      assert.equal(shadow.status().empty_matches, 1);
+      assert.equal(shadow.status().skip_reasons.unsupported, 1);
+      shadow.setEnabled(false);
+      assert.deepEqual(await render(total), [{ orders: 8n }]);
+      assert.deepEqual([originals, candidates], [6, 2]);
+      assert.equal(shadow.status().skipped, 4);
+      assert.equal(shadow.status().mismatched, 0);
+      assert.doesNotMatch(JSON.stringify(shadow.status()), /East|store-v1|workspace_id|SELECT/);
+    }));
+  });
 });
