@@ -15,9 +15,10 @@ import { loadEngine, withFixture } from '../test/support/duckdb.mjs';
 import { chart, definition, policy, seed } from '../test/support/catalog.mjs';
 import { withGrpcServer } from '../test/support/grpc.mjs';
 import metadata from '../package.json' with { type: 'json' };
+import { releaseDurations } from './release-durations.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const { values } = parseArgs({ options: { output: { type: 'string' } } });
+const { values } = parseArgs({ options: { output: { type: 'string' }, release: { type: 'boolean' } } });
 const { npm_execpath: cli, ...env } = process.env;
 assert.ok(cli, 'Run npm run test:pack');
 delete env.NODE_PATH;
@@ -212,6 +213,11 @@ try {
     arch: process.arch, sha256: digest, ...fingerprints, integrity: packed.integrity, filename: packed.filename,
     size: packed.size, files: packed.files.length, exports, components: bom.components.length,
     reproducible: true, peer_free_sdk: true, installed_cli: true, installed_mcp: true, installed_grpc: true, starter_verified: true, verified: true };
+  if (values.release && !packed.version.includes('-')) {
+    assert.match(packed.version, /^\d+\.\d+\.\d+$/);
+    const directory = resolve(root, '../../docs/quality/evidence/akidb-a', packed.version);
+    report.native_duration_sha256 = releaseDurations(report.sdk_sha256, directory);
+  }
   if (values.output !== undefined) {
     assert.ok(values.output.trim(), 'Choose an empty output directory');
     const output = resolve(values.output);

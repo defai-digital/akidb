@@ -3,13 +3,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHistogram } from 'node:perf_hooks';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isPinnedEngine } from '../scripts/native-engine.mjs';
+import { releaseDurations } from '../scripts/release-durations.mjs';
 import pins from '../scripts/native-pins.json' with { type: 'json' };
 import lock from '../package-lock.json' with { type: 'json' };
 
@@ -109,9 +110,9 @@ test('soak inspection rejects internally contradictory duration and engine recei
       await writeFile(file, JSON.stringify(r));
       return file;
     }
-    const mac = await fixture('apple', 'darwin', 'arm64', 'macOS 26.0');
-    const linux = await fixture('linux', 'linux', 'x64', 'Ubuntu 24.04.1 LTS');
-    const win = await fixture('windows', 'win32', 'x64', 'Windows Server 2025');
+    const mac = await fixture('darwin-arm64', 'darwin', 'arm64', 'macOS 26.0');
+    const linux = await fixture('linux-x64', 'linux', 'x64', 'Ubuntu 24.04.1 LTS');
+    const win = await fixture('win32-x64', 'win32', 'x64', 'Windows Server 2025');
     for (const files of [[mac, linux, win], [win, linux, mac]]) {
       const result = invoke(verifier, ...files);
       assert.equal(result.status, 0, result.stderr);
@@ -126,6 +127,21 @@ test('soak inspection rejects internally contradictory duration and engine recei
     ]) assert.equal(invoke(verifier, mac, other, win).status, 1);
     const oldOS = await fixture('old', 'darwin', 'arm64', 'macOS 15.0');
     assert.equal(invoke(verifier, '--inspect', oldOS).status, 1);
+
+    const sdk = original.before.sdk_sha256;
+    const hashes = releaseDurations(sdk, directory);
+    for (const [platform, file] of [['darwin-arm64', mac], ['linux-x64', linux], ['win32-x64', win]]) {
+      assert.equal(hashes[platform], createHash('sha256').update(await readFile(file)).digest('hex'));
+    }
+    assert.throws(() => releaseDurations('0'.repeat(64), directory));
+    assert.throws(() => releaseDurations(sdk, join(directory, 'missing')));
+    const saved = await readFile(mac);
+    await copyFile(linux, mac);
+    await writeFile(linux, saved);
+    assert.throws(() => releaseDurations(sdk, directory), 'Swapped filenames');
+    await copyFile(mac, linux);
+    await copyFile(path, mac);
+    assert.throws(() => releaseDurations(sdk, directory), 'Short smoke passed as native duration');
   });
 
   for (const [name, edit] of [

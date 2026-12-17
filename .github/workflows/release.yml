@@ -100,7 +100,7 @@ jobs:
           npm run test:duckdb
           npm run test:reference
           npm run check:upgrade
-          npm run test:pack -- --output dist
+          npm run test:pack -- --release --output dist
           cd dist
           stem="akidb-a-${VERSION}"
           sha256sum --check SHA256SUMS
@@ -315,10 +315,16 @@ jobs:
               '.name == "akidb-a" and .version == $v and .commit == $commit and .sha256 == $sha
                and .filename == $file and .integrity == $sri and .size == $bytes
                and (.node | test("^v[0-9]+[.][0-9]+[.][0-9]+$") and (.[1:] | split(".")[0] | tonumber >= 24))
-               and (.sdk_sha256 | test("^[0-9a-f]{64}$"))
-               and (.content_sha256 | test("^[0-9a-f]{64}$"))
+               and (.sdk_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z"))
+               and (.content_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z"))
                and .verified == true and .peer_free_sdk == true
-               and .installed_cli == true and .installed_mcp == true and .reproducible == true and .starter_verified == true
+               and .installed_cli == true and .installed_mcp == true and .installed_grpc == true
+               and .reproducible == true and .starter_verified == true
+               and (if ($v | contains("-")) then (has("native_duration_sha256") | not)
+                    else (.native_duration_sha256 |
+                      (keys == ["darwin-arm64","linux-x64","win32-x64"]) and
+                      all(.[]; type == "string" and test("\\A[0-9a-f]{64}\\z")))
+                    end)
                and ($inventory | length == 1) and $inventory[0].bomFormat == "CycloneDX"
                and $inventory[0].metadata.component.name == .name
                and $inventory[0].metadata.component.version == .version

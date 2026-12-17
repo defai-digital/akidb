@@ -225,6 +225,31 @@ This checks consistency of operator-provided reports. Keep the original
 job logs and authenticate their source separately. The verifier cannot
 establish native execution or trust in the reporting machine.
 
+## Bind a stable release to its reports
+
+The platform release job runs the following packaging check from
+`products/akidb-a`. Choose an empty output directory for a local rehearsal.
+
+```sh
+npm run test:pack -- --release --output dist
+```
+
+For a stable SDK version, the [packager](../../products/akidb-a/scripts/verify-package.mjs)
+requires three trusted, original JSON reports in
+`docs/quality/evidence/akidb-a/<sdk-version>/` at the release revision.
+Use the SDK version from `package.json`. Name the files `darwin-arm64.json`,
+`linux-x64.json` and `win32-x64.json`. Review the reports for public
+distribution and verify their provenance before committing them.
+Changing package metadata, including the version, changes the SDK hash.
+Run the full duration checks on the exact source intended for promotion.
+
+The [release check](../../products/akidb-a/scripts/release-durations.mjs)
+compares the matrix SDK digest with the installed package, checks each
+filename against the reported platform and records the SHA-256 of each
+original report under `native_duration_sha256` in the package receipt.
+Prerelease SDKs skip this gate and omit the field. Ordinary development
+packing without `--release` continues to work without duration reports.
+
 ## Rehearse upgrades on the same candidate
 
 From a repository checkout with the release history available locally,

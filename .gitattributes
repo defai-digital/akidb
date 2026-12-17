@@ -1,5 +1,6 @@
 # Preserve checksum-bound qualification logs byte-for-byte.
 docs/quality/evidence/**/*.log binary
+docs/quality/evidence/akidb-a/*/*.json -text
 
 # Use identical SDK and soak driver bytes on each runner.
 products/akidb-a/** text eol=lf
