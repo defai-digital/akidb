@@ -166,3 +166,9 @@ export function checkObservation(observed_at) {
   check(typeof observed_at === 'string' && /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,9})?Z$/.test(observed_at) &&
     date(observed_at.slice(0, 10)), 'INVALID_SOURCE');
 }
+
+export function observationNs(value) {
+  checkObservation(value);
+  return BigInt(Date.parse(value.slice(0, 19) + 'Z')) * 1_000_000n +
+    BigInt(value.slice(20, -1).padEnd(9, '0'));
+}

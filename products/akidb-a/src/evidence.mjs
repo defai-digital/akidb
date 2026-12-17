@@ -2,7 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
-import { AnalysisError, check, checkObservation, fields, identifier, items } from './contract.mjs';
+import { AnalysisError, check, fields, identifier, items, observationNs } from './contract.mjs';
 
 const MAX_REFERENCES = 32;
 const MAX_SLICE_BYTES = 262_144;
@@ -19,11 +19,6 @@ function plain(value) {
 
 function sha256(value) {
   return typeof value === 'string' && SHA256.test(value);
-}
-
-function observationNs(time) {
-  return BigInt(Date.parse(time.slice(0, 19) + 'Z')) * 1_000_000n +
-    BigInt(time.slice(20, -1).padEnd(9, '0'));
 }
 
 function version(value) {
@@ -71,7 +66,7 @@ function permit(request, grant, chart, maxGapMs) {
   const facts = grant.facts;
   check(facts && typeof facts === 'object' && facts.complete === true, 'INCOMPLETE_SOURCE');
   check(identifier(facts.snapshot_id), 'INVALID_SOURCE');
-  checkObservation(facts.observed_at);
+  const factTime = observationNs(facts.observed_at);
   const factsVersion = version(facts.version);
   check(facts.snapshot_id === request.fact_snapshot_id, chart ? 'INVALID_SOURCE' : denied);
   if (chart) {
@@ -83,9 +78,9 @@ function permit(request, grant, chart, maxGapMs) {
   const retrieval = grant.retrieval;
   check(retrieval && typeof retrieval === 'object', 'INVALID_SOURCE');
   check(identifier(retrieval.snapshot_id), 'INVALID_SOURCE');
-  checkObservation(retrieval.observed_at);
+  const retrievalTime = observationNs(retrieval.observed_at);
   const retrievalVersion = version(retrieval.version);
-  const gap = observationNs(retrieval.observed_at) - observationNs(facts.observed_at);
+  const gap = retrievalTime - factTime;
   if (chart) check((gap < 0n ? -gap : gap) <= BigInt(maxGapMs) * 1_000_000n, 'INVALID_SOURCE');
 
   return {

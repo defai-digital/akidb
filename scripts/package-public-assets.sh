@@ -35,7 +35,8 @@ for required in docs/development/quickstart.md docs/development/fabric-integrati
   products/akidb-a/scripts/native-engine.mjs products/akidb-a/scripts/native-pins.json products/akidb-a/scripts/native-pins.py \
   products/akidb-a/bench/soak.mjs products/akidb-a/bench/soak-analysis.mjs \
   products/akidb-a/src/rollup-advisor.mjs products/akidb-a/examples/chart-shadow.mjs \
-  products/akidb-a/examples/platform.mjs products/akidb-s/examples/analytics_snapshot.rs \
+  products/akidb-a/examples/platform.mjs products/akidb-a/examples/platform-freshness.mjs \
+  products/akidb-s/examples/analytics_snapshot.rs \
   products/akidb-s/Cargo.toml products/akidb-s/Cargo.lock products/akidb-s/src/lib.rs \
   products/akidb-s/GA.md products/akidb-s/MACOS.md products/akidb-s/WINDOWS.md \
   products/akidb-s/scripts/qualification.py products/akidb-s/scripts/qualify-macos.py \

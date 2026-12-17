@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyzeRuns, analyzeRunsWithEvidence, createAnalyticsRuntime } from 'akidb-a';
+import { preflightPlatformSources } from '../examples/platform-freshness.mjs';
 import { loadEngine, withDirect, withFixture } from './support/duckdb.mjs';
 import { document, expectedRows, input, makeHost, maxGapMs, nonmembers, passages, reference,
   retrieval, seed, snapshot } from './support/run-evidence.mjs';
@@ -145,6 +146,46 @@ test('enforce the trusted absolute observation gap at nanosecond precision in bo
     await assert.rejects(analyzeRunsWithEvidence(input(), host), { code: 'ACCESS_DENIED' });
     assert.deepEqual(calls.resolutions, []);
     assert.deepEqual(calls.reads, []);
+  });
+});
+
+test('platform preflight checks authorized coverage and age before reading a joined report', async () => {
+  await withRuns(async read => {
+    const original = input();
+    const { host, calls } = makeHost(read);
+    const coverage = { ...original.request.period };
+    const historical = { period: original.request.period, coverage, facts, retrieval,
+      as_of: '2026-12-01T01:00:10Z', max_age_ms: 10_000 };
+    async function report(overrides) {
+      preflightPlatformSources({ ...historical, ...overrides });
+      return analyzeRunsWithEvidence(original, host);
+    }
+    for (const invalid of [
+      { coverage: undefined },
+      { coverage: { ...coverage, start: '2026-11-02' } },
+      { coverage: { ...coverage, end_exclusive: '2026-11-30' } },
+      { coverage: { ...coverage, timezone: 'Asia/Tokyo' } },
+      { coverage: { ...coverage, start: '2026-02-30' } },
+      { retrieval: { ...retrieval, observed_at: '2026-12-01T00:59:59.999999999Z' } },
+      { facts: { ...facts, observed_at: '2026-12-01T01:00:10.000000001Z' } },
+      { as_of: '2026-12-01T01:00:16Z' },
+      { as_of: '2026-12-01T01:00:10.000000001Z' },
+      { as_of: '2026-12-01T01:00:04.999999999Z' },
+    ]) {
+      await assert.rejects(report(invalid), { code: 'INVALID_SOURCE' });
+    }
+    assert.deepEqual(calls, { chart: [], evidence: [], reads: [], resolutions: [] });
+
+    // Both immutable source observations are admissible at the historical
+    // reference time, and the oldest one is exactly at the age limit.
+    assert.deepEqual(preflightPlatformSources(historical), {
+      as_of: historical.as_of, max_age_ms: 10_000, coverage,
+      facts_age_ns: '10000000000', retrieval_age_ns: '5000000000',
+    });
+    const result = await report();
+    assert.deepEqual(result.chart.rows, expectedRows);
+    assert.equal(result.evidence.gap_ns, '5000000000');
+    assert.equal(result.manifest.common_cutoff, false);
   });
 });
 

@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { analyzeRunsWithEvidence } from 'akidb-a';
 import { loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
 import { expected, request, table } from '../test/support/runs.mjs';
+import { preflightPlatformSources } from './platform-freshness.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const { values } = parseArgs({ options: { 'ax-bi': { type: 'boolean' }, binary: { type: 'string' } } });
@@ -18,6 +19,7 @@ const engine = loadEngine(values['ax-bi']);
 const open = values['ax-bi'] ? withOwner : withDirect;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const maxGapMs = 5 * 60_000;
+const maxAgeMs = 5 * 60_000;
 const snapshotExample = ['--quiet', '--locked', '--manifest-path', 'products/akidb-s/Cargo.toml',
   '--example', 'analytics_snapshot'];
 
@@ -41,12 +43,15 @@ const retrieval = { snapshot_id: 'akidb-r/' + digest(JSON.stringify(pack)), obse
 const exportsJson = execFileSync('cargo', ['run', ...snapshotExample], {
   cwd: root, input: JSON.stringify(pack.items), encoding: 'utf8',
 });
-const observedAt = new Date().toISOString();
+const reportTime = new Date().toISOString();
 const facts = JSON.parse(exportsJson);
 assert.deepEqual(facts.map(s => [s.engine, s.cutoff_revision]), [['sqlite', '2'], ['turso', '3']]);
 
 function snapshotFor(source) {
-  return { id: 'akidb-s/' + source.engine + '/' + digest(JSON.stringify(source)), observed_at: observedAt,
+  const { observed_ms } = source.marker;
+  assert.ok(Number.isSafeInteger(observed_ms) && observed_ms >= 0);
+  return { id: 'akidb-s/' + source.engine + '/' + digest(JSON.stringify(source)),
+    observed_at: new Date(observed_ms).toISOString(),
     cutoff_revision: BigInt(source.cutoff_revision), complete: true };
 }
 
@@ -120,6 +125,8 @@ for (const source of facts) {
     assert.deepEqual(reference, retrieved.get(reference.chunk_id));
   }
   const snapshot = snapshotFor(source);
+  const freshness = preflightPlatformSources({ period: request.period, coverage: source.marker.coverage,
+    facts: snapshot, retrieval, as_of: reportTime, max_age_ms: maxAgeMs });
   const { chart, evidence, manifest } = await withFixture(engine, connection => stage(connection, source),
     file => open(engine, file, async read => {
       const report = await analyzeReport(source, snapshot, read);
@@ -139,6 +146,7 @@ for (const source of facts) {
   assert.deepEqual(chart.evidence, []);
   assert.deepEqual(evidence.references, source.references);
   assert.equal(evidence.common_cutoff, false);
+  assert.equal(BigInt(evidence.gap_ns), BigInt(freshness.facts_age_ns) - BigInt(freshness.retrieval_age_ns));
   assert.equal(manifest.version, 1);
   assert.equal(manifest.fact_snapshot_id, chart.source.snapshot_id);
   assert.equal(manifest.cutoff_revision, chart.source.cutoff_revision);
@@ -148,7 +156,7 @@ for (const source of facts) {
   assert.equal(manifest.common_cutoff, false);
   assert.match(manifest.query_fingerprint, /^[0-9a-f]{64}$/);
   assert.match(manifest.result_fingerprint, /^[0-9a-f]{64}$/);
-  reports.push({ engine: source.engine, source: chart.source, rows: chart.rows, evidence, manifest });
+  reports.push({ engine: source.engine, source: chart.source, rows: chart.rows, evidence, manifest, freshness });
 }
 assert.deepEqual(reports[0].rows, reports[1].rows);
 console.log(JSON.stringify(reports, null, 2));

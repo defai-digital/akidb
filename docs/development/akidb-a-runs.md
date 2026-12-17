@@ -197,6 +197,20 @@ not change the measured population. The example uses a fixed synthetic
 reader and single document. Production applications must provide current
 permissions and an authoritative mapping between their runs and documents.
 
+The synthetic producer stores the certified UTC coverage, observation
+time and revision in the same transaction as the final run update. Both
+readers verify that the marker matches the maximum committed revision in
+the authorized workspace. An export retains its original timestamp through
+backup and transfer. Row dates alone cannot establish full coverage.
+
+Before staging the chart, the [example host](../../products/akidb-a/examples/platform-freshness.mjs)
+checks the requested period against the producer's coverage. It measures
+the age of each source at one report time after export and records both ages
+in nanoseconds. The example rejects future observations and those older than
+five minutes. The SDK independently checks the gap between observations,
+since two stale sources can agree on the time. For historical reruns,
+authorize both sources again and use the intended historical as-of time.
+
 ## 6. Verify references through your host
 
 Use the [evidence contract](../../products/akidb-a/evidence.d.mts) with

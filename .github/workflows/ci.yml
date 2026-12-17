@@ -299,6 +299,7 @@ jobs:
         working-directory: products/akidb-a
         run: |
           npm ci --ignore-scripts
+          cargo test --locked --manifest-path ../akidb-s/Cargo.toml --example analytics_snapshot
           npm run example:platform
 
   # Explicit macOS 26 Apple Silicon validation path for M2 or later hosts.
