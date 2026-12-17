@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runGroupComparison } from '../src/session-comparison.mjs';
+import { toObservation } from '../src/observations.mjs';
 import { compareGroups } from '../src/statistics.mjs';
 
 const period = { start: '2025-11-01', end_exclusive: '2025-12-01' };
@@ -82,6 +83,21 @@ test('missing or overlapping units, missing samples and zero standard error with
     assert.deepEqual(result.evidence, [evidence]);
     assert.ok(!Object.hasOwn(result, 'comparison'));
   }
+});
+
+test('decimal scale padding must not exclude exactly representable units', async () => {
+  const values = new Map();
+  for (const value of ['1.0000000000000000', '9007199254740991.0', '-1000000000000000.0',
+    '900719925474099.125', '1', '0.00000000000000000000000000000000000000']) {
+    assert.equal(toObservation(value, values), Number(value));
+  }
+  for (const value of ['900719925474099.3751', '90071992547409.94', '9007199254740992.0', '-9007199254740992']) {
+    assert.equal(toObservation(value, values), null);
+  }
+  const rows = population.map(({ orders, ...keys }) => ({ ...keys, sales: orders + '.0000000000000000' }));
+  const result = await runGroupComparison(model, { ...request, metric: 'sales' }, async () => response(rows));
+  assert.equal(result.outcome, 'verified');
+  assert.equal(result.comparison.groups[0].mean, 8);
 });
 
 test('catalog precision checks span all declared cohorts', async () => {

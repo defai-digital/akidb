@@ -98,6 +98,28 @@ test('MCP session and one-shot tools follow only the authorized leading region',
         single.result.evidence.map(e => e.query_fingerprint));
     }));
 
+test('a trusted MCP floor withholds diagnosis and alerts on an incomplete calendar', async () => {
+  const population_gate = { metric: 'orders', time_dimension: 'day', minimum_per_bucket: 2 };
+  const snapshot = { ...policy.snapshot, coverage: { start: october.start, end_exclusive: november.end_exclusive } };
+  await served(seed, { snapshot, population_gate }, async ({ call }) => {
+    const diagnosis = { metric: 'sales', allowed_dimensions: ['region'], current: november, previous: october };
+    assert.deepEqual((await call('diagnose_change', { ...diagnosis, population_gate: null })).structuredContent,
+      { error: 'INVALID_REQUEST' });
+    for (const [tool, args] of [['diagnose_change', diagnosis],
+      ['discover_anomaly', { metric: 'sales', time_dimension: 'day', current: november, baseline: october }]]) {
+      const session = (await call(tool, args)).structuredContent;
+      assert.equal(session.result.outcome, 'insufficient_data');
+      assert.deepEqual(session.result.warnings, ['INSUFFICIENT_POPULATION']);
+      assert.equal(session.result.population.baseline.low_buckets, 1);
+      assert.equal(session.result.population.baseline.missing_buckets, 30);
+      assert.equal(session.result.population.assessment.row_count, '5');
+      assert.deepEqual(session.result.claims, []);
+      assert.equal(session.result.series, undefined);
+      assert.equal(session.budget_usage.queries, 2);
+    }
+  });
+});
+
 test('MCP group inference requires a host-attested complete family and never accepts inline observations', async () => {
   const data = tables + `
     INSERT INTO orders

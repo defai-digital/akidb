@@ -13,8 +13,9 @@ import { runAnomalyDiscovery } from './discover-anomaly.mjs';
 import { runDiagnosis } from './diagnosis.mjs';
 import { createDiagnosisExecution } from './diagnosis-execution.mjs';
 import { runGroupComparison } from './session-comparison.mjs';
+import { checkPopulation, copyPopulationGate } from './population-gate.mjs';
 
-const plannerVersion = 7;
+const plannerVersion = 8;
 const budgetFields = ['max_queries', 'timeout_ms', 'max_depth', 'top_k', 'max_candidate_dimensions'];
 const activeStates = new Set(['queued', 'running', 'verifying']);
 
@@ -53,6 +54,7 @@ export async function startAnalysis(model, goal, host) {
   check(!host.signal?.aborted, 'CANCELLED');
   const allowRatio = host.allow_ratio_contributions;
   const comparison_design = comparison && copyComparisonDesign(host.comparison_design, model);
+  const gate = !quality && !comparison && host.population_gate !== undefined && copyPopulationGate(host.population_gate, model);
   check(allowRatio === undefined || typeof allowRatio === 'boolean', 'ACCESS_DENIED');
   const hostLimits = host.analysis_budget ?? {};
   fields(hostLimits, [], budgetFields);
@@ -112,6 +114,7 @@ export async function startAnalysis(model, goal, host) {
       budget: { ...limits, timeout_ms: Math.min(bound(limits.timeout_ms), grant.budget.timeout_ms) },
       allow_ratio_contributions: allowRatio,
       ...(comparison && { comparison_design }),
+      ...(gate && { population_gate: gate }),
     });
     let warning = coverageWarning(grant, model.time_field, permitAccess.constraints, period, baseline_period ?? period);
     if (!warning && request.snapshot.observed_at.slice(0, 10) < period.end_exclusive) {
@@ -127,6 +130,7 @@ export async function startAnalysis(model, goal, host) {
       : discovery ? ['seasonal_mad', 'seasonal_theil_sen']
       : [request.allow_ratio_contributions ? 'symmetric_ratio_change' : 'additive_difference'];
     if (request.drill_down) operators.push('ranked_drill_down');
+    if (request.population_gate) operators.push('catalog_population');
     const manifest = {
       manifest_id: manifestId,
       source: { dataset: request.dataset, version: request.dataset_version, snapshot_id: request.snapshot.id,
@@ -143,14 +147,35 @@ export async function startAnalysis(model, goal, host) {
     const record = (status, detail) => validateAnalysisSession({
       session_id: id, status, budget_usage: usage(), ...detail,
     }, request);
+    async function analyze() {
+      const remainingQueries = () => request.budget.max_queries - execution.usage().queries;
+      const options = { coverageWarning: warning, signal, remainingQueries };
+      if (!request.population_gate) return analyzeGoal(model, request, execution.execute, options);
+      if (warning) return { outcome: 'insufficient_data', evidence: [], warnings: [warning], claims: [] };
+      const { passed, population, evidence, warnings } = await checkPopulation(request, execution.execute);
+      active();
+      const withheld = { outcome: 'insufficient_data', population, evidence, warnings, claims: [] };
+      if (!passed) return withheld;
+      // A physical fallback can consume one of the two credits reserved
+      // for the primary comparison. Retain only the certified population.
+      const limited = () => ({ ...withheld, warnings: [...warnings, 'QUERY_BUDGET_LIMIT'] });
+      if (remainingQueries() < 2) return limited();
+      let evaluated;
+      try {
+        evaluated = await analyzeGoal(model, request, execution.execute, options);
+      } catch (error) {
+        if (error?.code === 'LIMIT_EXCEEDED' && execution.queryCapReached()) return limited();
+        throw error;
+      }
+      return { ...evaluated, population, evidence: [...evidence, ...evaluated.evidence],
+        warnings: [...new Set([...warnings, ...evaluated.warnings])] };
+    }
     let state = record('queued');
     async function complete() {
       try {
         active();
         state = record('running');
-        const result = await analyzeGoal(model, request, execution.execute, {
-          coverageWarning: warning, signal, remainingQueries: () => request.budget.max_queries - execution.usage().queries,
-        });
+        const result = await analyze();
         active();
         state = record('verifying');
         const next = record(result.outcome === 'partial' ? 'partial' : 'completed', { result: { ...result, manifest } });

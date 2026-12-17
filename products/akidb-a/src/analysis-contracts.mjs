@@ -1,11 +1,13 @@
 // Licensed under the Apache License, Version 2.0.
 
+import { anomalyBucketStarts, bucketDistance, bucketStart, maxAnomalyBuckets } from './analysis-calendar.mjs';
 import { validateSeasonalMadMethod } from './anomaly-method.mjs';
 import { requireModel } from './catalog.mjs';
 import { comparisonScope, groupNames, validateComparison } from './comparison-contract.mjs';
 import { compareKeys } from './contribution-ranking.mjs';
+import { copyPopulationGate, validatePopulation } from './population-gate.mjs';
 import {
-  AnalysisError, check, checkObservation, date, fields, freeze, identifier, items, names, periodOf, positive,
+  AnalysisError, check, checkObservation, fields, freeze, identifier, items, names, periodOf, positive,
 } from './contract.mjs';
 
 const budgets = {
@@ -27,33 +29,7 @@ function period(input) {
   return periodOf({ timezone: 'UTC', ...recordCopy(input) });
 }
 
-export const maxAnomalyBuckets = 1_000;
-const dayMs = 86_400_000;
-const monthNumber = day => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7));
-
-function bucketDistance(start, end, bucket) {
-  return bucket === 'day' ? (Date.parse(end) - Date.parse(start)) / dayMs
-    : monthNumber(end) - monthNumber(start);
-}
-
-function bucketStart(day, bucket) {
-  return date(day) && (bucket === 'day' || day.endsWith('-01'));
-}
-
-/** Enumerate an already validated, bounded anomaly window in UTC. */
-export function anomalyBucketStarts(window, bucket) {
-  check((bucket === 'day' || bucket === 'month') && bucketStart(window.start, bucket) &&
-    bucketStart(window.end_exclusive, bucket) && window.start < window.end_exclusive);
-  const count = bucketDistance(window.start, window.end_exclusive, bucket);
-  check(count <= maxAnomalyBuckets, 'LIMIT_EXCEEDED');
-  const cursor = new Date(window.start + 'T00:00:00Z');
-  return Array.from({ length: count }, () => {
-    const start = cursor.toISOString().slice(0, 10);
-    if (bucket === 'day') cursor.setUTCDate(cursor.getUTCDate() + 1);
-    else cursor.setUTCMonth(cursor.getUTCMonth() + 1);
-    return start;
-  });
-}
+export { anomalyBucketStarts, maxAnomalyBuckets };
 
 function calendarScope(model, input, assessment, baseline) {
   const time_dimension = input.time_dimension;
@@ -161,11 +137,23 @@ export function validateAnalysisRequest(input, grant) {
   const { version, unit, aggregation } = model.metrics[input.metric];
   const assessment = period(input.period);
   const baseline = has(input, 'baseline_period') ? period(input.baseline_period) : undefined;
+  let population_gate;
+  if (grant.population_gate !== undefined && !compare && !quality) {
+    const gate = copyPopulationGate(grant.population_gate, model);
+    check(grant.metrics.includes(gate.metric) && grant.dimensions.includes(gate.time_dimension), 'ACCESS_DENIED');
+    const bucket = model.dimensions[gate.time_dimension].bucket;
+    check(baseline && [baseline, assessment].every(period => bucketStart(period.start, bucket) &&
+      bucketStart(period.end_exclusive, bucket)));
+    check(budget.max_queries >= 4 && bucketDistance(baseline.start, baseline.end_exclusive, bucket) +
+      bucketDistance(assessment.start, assessment.end_exclusive, bucket) <= maxAnomalyBuckets, 'LIMIT_EXCEEDED');
+    population_gate = { ...gate, bucket, metric_version: model.metrics[gate.metric].version };
+  }
   const request = freeze({
     goal: input.goal, dataset: model.dataset, dataset_version: model.version, metric: input.metric,
     metric_version: version, aggregation, unit, period: assessment,
     snapshot: { id, observed_at, complete: true },
     ...(baseline && { baseline_period: baseline }),
+    ...(population_gate && { population_gate }),
     ...family,
     ...((anomaly || quality) && calendarScope(model, input, assessment, baseline)),
     ...(input.goal === 'diagnose_change' && input.drill_down === true && { drill_down: true }),
@@ -237,7 +225,9 @@ function evidenceOf(input, request, manifest, operators) {
   check(input.kind === 'metric' && identifier(input.query_id) && sha256(input.query_fingerprint));
   if (scoped) {
     check(input.window === 'baseline' || input.window === 'assessment');
-    check(input.dimension === null || request.allowed_dimensions.includes(input.dimension) ||
+    if (input.operator === 'catalog_population') {
+      check(request.population_gate && request.population_gate.time_dimension === input.dimension);
+    } else check(input.dimension === null || request.allowed_dimensions.includes(input.dimension) ||
       (has(request, 'time_dimension') && request.time_dimension === input.dimension));
   }
   check(identifier(input.operator) && positive(input.operator_version) &&
@@ -362,12 +352,12 @@ function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, 
   }
   if (request.drill_down) {
     check(!warnings.includes('INDEPENDENT_DIMENSION_BREAKDOWNS'));
-    const metrics = [...evidence.values()].filter(item => item.kind === 'metric');
+    const metrics = [...evidence.values()].filter(item => item.operator === 'catalog_aggregate');
     // Only complete pairs enter the evidence list. A failed pair can
     // consume one more depth level and a fallback can cost extra reads.
     const pairs = metrics.length / 2 - 1;
     check(Number.isInteger(pairs) && pairs <= dimensions.length && pairs >= lastLevel &&
-      depth >= pairs && depth <= Math.min(pairs + 1, dimensions.length));
+      depth >= pairs && depth <= Math.max(request.population_gate ? 1 : 0, Math.min(pairs + 1, dimensions.length)));
     for (let level = 0; level < pairs; level++) {
       const ids = metrics.filter(item => item.dimension === dimensions[level]).map(item => item.evidence_id);
       checkPair(ids, evidence, dimensions[level]);
@@ -379,7 +369,8 @@ function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, 
       'MISSING_DIMENSION_VALUES', 'UNDEFINED_RATIO_DIMENSION'].includes(code));
     check((outcome === 'partial') === limited);
     if (!limited) {
-      check(depth === pairs && (pairs === lastLevel || (pairs === 1 && lastLevel === 0 && units(total.delta) === 0n)));
+      check(depth === Math.max(pairs, request.population_gate ? 1 : 0) &&
+        (pairs === lastLevel || (pairs === 1 && lastLevel === 0 && units(total.delta) === 0n)));
       check(stopped === (pairs < dimensions.length));
       if (stopped) check(pairs > 0 && (!lastLevel || units(byDimension.get(dimensions[lastLevel - 1])[0].delta) === 0n));
     } else {
@@ -602,7 +593,8 @@ function sessionOf(input, request) {
   const diagnosis = request.goal === 'diagnose_change';
   const compare = request.goal === 'compare_groups';
   fields(result, ['outcome', 'manifest', 'claims', 'evidence', 'warnings'],
-    [anomaly ? 'series' : profiling ? 'quality' : compare ? 'comparison' : 'remainders']);
+    [anomaly ? 'series' : profiling ? 'quality' : compare ? 'comparison' : 'remainders',
+      ...(request.population_gate ? ['population'] : [])]);
   check(result.outcome === 'insufficient_data' || result.outcome === (status === 'completed' ? 'verified' : 'partial'));
   const { queries, elapsed_ms, depth } = budget_usage;
   check(queries <= request.budget.max_queries && elapsed_ms <= request.budget.timeout_ms && depth <= request.budget.max_depth);
@@ -636,6 +628,22 @@ function sessionOf(input, request) {
     check(identifier(warning));
     return warning;
   });
+  let population;
+  if (request.population_gate) {
+    check(manifest.planner_version >= 8 && operatorIndex.get('catalog_population')?.version === 1);
+    if (has(result, 'population')) {
+      const checked = validatePopulation(result.population, request, evidenceIndex);
+      population = checked.population;
+      check(depth >= 1 && population.evidence_ids.every((id, i) => id === evidence[i].evidence_id));
+      check(!evidence.slice(2).some(entry => entry.operator === 'catalog_population'));
+      check(checked.passed !== warnings.includes('INSUFFICIENT_POPULATION'));
+      const covered = !warnings.some(code => ['COVERAGE_UNKNOWN', 'OUTSIDE_COVERAGE',
+        'SNAPSHOT_BEFORE_ASSESSMENT_END'].includes(code));
+      if (!checked.passed || !covered) {
+        check(insufficient && status === 'completed' && evidence.length === 2 && !has(result, 'series'));
+      }
+    } else check(insufficient && queries === 0 && !evidence.length);
+  } else check(!operatorIndex.has('catalog_population'));
   let comparison;
   if (compare) {
     check(manifest.planner_version >= 7 && operatorIndex.get('welch_t')?.version === 1 && status === 'completed');
@@ -664,7 +672,7 @@ function sessionOf(input, request) {
       : series.assessed === series.assessment_buckets ? 'verified' : 'partial';
     check(result.outcome === outcome);
   } else if (anomaly) {
-    check(insufficient && queries === 0 && evidence.length === 0);
+    check(insufficient && (population ? evidence.length === 2 : queries === 0 && evidence.length === 0));
   }
   if (diagnosis && !insufficient && (manifest.planner_version >= 4 || has(result, 'remainders'))) {
     check((remainders.length > 0) === warnings.includes('TOP_K_TRUNCATED'));
@@ -672,7 +680,7 @@ function sessionOf(input, request) {
   }
   return { ...state, result: { outcome: result.outcome, manifest, claims, evidence, warnings,
     ...(series && { series }), ...(quality && { quality }), ...(comparison && { comparison }),
-    ...(remainders.length && { remainders }) } };
+    ...(population && { population }), ...(remainders.length && { remainders }) } };
 }
 
 /** Check the shape of a session record built from a resolved request and already verified evidence. */

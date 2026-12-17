@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { setImmediate } from 'node:timers/promises';
-import { maxAnomalyBuckets } from './analysis-contracts.mjs';
+import { maxAnomalyBuckets } from './analysis-calendar.mjs';
 import { check } from './contract.mjs';
 import { numeric } from './series.mjs';
 

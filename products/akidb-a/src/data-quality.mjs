@@ -2,6 +2,7 @@
 
 import { anomalyBucketStarts, gcd, maxAnomalyBuckets } from './analysis-contracts.mjs';
 import { AnalysisError, check } from './contract.mjs';
+import { summarizePopulation } from './population-gate.mjs';
 
 const valid = condition => check(condition, 'INVALID_RESULT');
 const absolute = value => value < 0n ? -value : value;
@@ -15,16 +16,9 @@ function count(text) {
 }
 
 function population(result, starts, timeDimension, metric) {
-  valid(result?.exact === true && Array.isArray(result.rows) && result.groups_evaluated === result.rows.length);
-  const gaps = new Set(starts);
-  let total = 0n;
-  for (const row of result.rows) {
-    valid(row && gaps.delete(row[timeDimension]));
-    const frequency = count(row[metric]);
-    valid(frequency > 0n);
-    total += frequency;
-  }
-  return { buckets: starts.length, missing_buckets: gaps.size, row_count: String(total) };
+  const { buckets, missing_buckets, row_count } = summarizePopulation(result, starts,
+    { time_dimension: timeDimension, metric, minimum_per_bucket: 1 });
+  return { buckets, missing_buckets, row_count };
 }
 
 function distribution(result, dimension, expectedPopulation) {

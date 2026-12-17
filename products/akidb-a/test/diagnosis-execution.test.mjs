@@ -157,8 +157,10 @@ test('charge each physical rollup fallback read against the shared query cap', a
     try {
       if (limit === 1) {
         await assert.rejects(execution.execute(request.period, []), { code: 'LIMIT_EXCEEDED' });
+        assert.equal(execution.queryCapReached(), true);
       } else {
         const { result } = await execution.execute(request.period, []);
+        assert.equal(execution.queryCapReached(), false);
         assert.deepEqual(result.acceleration, { rollup: null, reason: 'UNAVAILABLE' });
       }
       assert.equal(reads - previousReads, limit);

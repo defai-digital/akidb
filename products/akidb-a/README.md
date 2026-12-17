@@ -145,6 +145,11 @@ fractions without disclosing category labels. A verified quality report can
 still warn of gaps or missing values. Inspect those warnings before treating
 any change as a business finding.
 
+Set the host's `population_gate` to an authorized unfiltered count,
+UTC calendar dimension and minimum rows per bucket to require coverage
+before diagnosis or anomaly detection. Missing or undersized buckets
+return the population summary and an `insufficient_data` outcome.
+
 Run `npm run example:comparison` to compare means across a family of
 independent groups fixed by the host. The `compare_groups` goal reports all
 planned contrasts with simultaneous intervals and adjusted p-values.

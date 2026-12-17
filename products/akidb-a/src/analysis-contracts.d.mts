@@ -58,6 +58,12 @@ export interface ComparisonDesign extends Pick<ComparisonGoalRequest,
   readonly minimum_units: number;
 }
 
+export interface PopulationGate {
+  readonly metric: string;
+  readonly time_dimension: string;
+  readonly minimum_per_bucket: number;
+}
+
 type AnalysisGoal = AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest | ComparisonGoalRequest;
 export function copyAnalysisGoal(input: AnalysisGoal): AnalysisGoal & { period: Period; baseline_period?: Period };
 
@@ -71,6 +77,7 @@ export interface AnalysisSessionGrant extends Pick<DatasetGrant, 'dataset' | 'me
   readonly allow_document_evidence?: boolean;
   readonly allow_ratio_contributions?: boolean;
   readonly comparison_design?: ComparisonDesign;
+  readonly population_gate?: PopulationGate;
 }
 
 declare const resolution: unique symbol;
@@ -86,6 +93,7 @@ interface ResolvedScope {
   readonly budget: SessionBudget;
   readonly include_document_evidence: boolean;
   readonly allow_ratio_contributions: boolean;
+  readonly population_gate?: PopulationGate & Readonly<{ metric_version: number; bucket: AnomalyBucket }>;
 }
 
 export type ResolvedChangeRequest = AnalysisGoalRequest & ResolvedScope;
@@ -210,6 +218,11 @@ export interface AnomalySeries {
 }
 
 type QualityWindow = Readonly<{ buckets: number; missing_buckets: number; row_count: string }>;
+export interface PopulationSummary {
+  readonly baseline: QualityWindow & Readonly<{ low_buckets: number }>;
+  readonly assessment: QualityWindow & Readonly<{ low_buckets: number }>;
+  readonly evidence_ids: readonly [string, string];
+}
 type FrequencySummary = Readonly<{ row_count: string; missing: string; distinct: string }>;
 
 export interface DataQuality {
@@ -251,6 +264,7 @@ interface SessionResult<Outcome> {
   readonly quality?: DataQuality;
   /** The full predeclared family, available only after every planned test succeeds. */
   readonly comparison?: VerifiedComparison;
+  readonly population?: PopulationSummary;
 }
 
 type SessionRecord = Readonly<{

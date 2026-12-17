@@ -164,6 +164,37 @@ report. Only complete pairs contribute evidence. Usage counts every attempted
 query, including any failed half of a pair. Each evidence item identifies
 its window and dimension.
 
+### Require a minimum population
+
+The host can make population checks a prerequisite for `diagnose_change`
+and `discover_anomaly`. Configure the expected density of this dataset
+before accepting goals. A sparse event stream may have genuine quiet days.
+
+```js
+const host = {
+  authorize,
+  population_gate: { metric: 'orders', time_dimension: 'day', minimum_per_bucket: 5 },
+};
+```
+
+Use an unfiltered authorized `count` metric and an authorized UTC day or
+month bucket on the registered time field. Both periods must align to the
+calendar and total at most 1,000 buckets. Diagnosis may skip time between
+the periods. The gate counts the population visible under the same row
+policy. It cannot establish completeness of the source system or of each
+filtered measure or subgroup.
+
+Reserve at least four queries for the population pair and the analysis
+pair. Additional reads for fact fallback also consume the budget. The
+gate's two `catalog_population` evidence IDs are separate from the metric
+evidence. Each window reports exact row count, missing buckets and observed
+buckets below the floor. If either window has a gap or a low count,
+execution stops with `INSUFFICIENT_POPULATION` and no findings. An
+uncertified window or stale snapshot stops execution before the counts.
+Omit the host setting to preserve the ordinary analysis budget and
+coverage checks. The general `profile_quality` goal remains available
+independently to investigate gaps.
+
 ## Reconcile additive change
 
 ```js

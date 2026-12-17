@@ -132,6 +132,13 @@ Expired identifiers and identifiers from another server return
 `UNKNOWN_SESSION`. Restarting the local server starts with an empty session
 registry.
 
+An operator can require minimum calendar coverage for `diagnose_change`
+and `discover_anomaly` by adding `"population_gate": {"metric": "orders",
+"time_dimension": "day", "minimum_per_bucket": 5}` to the local policy.
+An agent cannot supply or override this setting. Check `result.population`
+and the warnings before interpreting a report. The [population check](akidb-a-statistics.md#require-a-minimum-population)
+shares the session's query budget.
+
 For `compare_groups`, the trusted policy must set a `comparison_design`
 with the metric, group and unit dimensions, ordered groups, `design` set
 to `independent`, a positive integer version and a `minimum_units` floor.

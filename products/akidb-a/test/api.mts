@@ -74,6 +74,14 @@ if (terminal.status === 'completed' || terminal.status === 'partial') {
 await startAnalysis(sales, { ...diagnosis, baseline_period: undefined }, salesHost);
 // @ts-expect-error Branch selection accepts only a boolean.
 await startAnalysis(sales, { ...diagnosis, drill_down: ['region'] }, salesHost);
+const population_gate = { metric: 'orders', time_dimension: 'day', minimum_per_bucket: 5 };
+const guarded = await (await startAnalysis(sales, diagnosis, { ...salesHost, population_gate })).result;
+if (guarded.status === 'completed') {
+  const gaps: number | undefined = guarded.result.population?.assessment.low_buckets;
+  void gaps;
+}
+// @ts-expect-error Population floors belong to the host policy.
+await startAnalysis(sales, { ...diagnosis, population_gate }, salesHost);
 
 const discovery = {
   goal: 'discover_anomaly', dataset: 'orders', metric: 'sales', time_dimension: 'day',

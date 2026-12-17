@@ -1,6 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
-import { anomalyBucketStarts, maxAnomalyBuckets } from './analysis-contracts.mjs';
+import { anomalyBucketStarts, maxAnomalyBuckets } from './analysis-calendar.mjs';
 import { createSeasonalMadMethod } from './anomaly-method.mjs';
 import { check } from './contract.mjs';
 import { toObservation } from './observations.mjs';

@@ -3,12 +3,12 @@
 import type { DatasetHost, RegisteredDataset } from './catalog.mjs';
 import type {
   AnalysisGoalRequest, AnalysisSession, AnomalyGoalRequest, ComparisonDesign, ComparisonGoalRequest,
-  QualityGoalRequest, SessionBudget,
+  PopulationGate, QualityGoalRequest, SessionBudget,
 } from './src/analysis-contracts.mjs';
 
 export type {
   AnalysisSession, AnomalySeries, Claim, ComparisonDesign, ComparisonGoalRequest, ContributionRemainder, DataQuality,
-  Evidence, SeasonalTrend, SessionBudget, VerifiedComparison,
+  Evidence, PopulationGate, PopulationSummary, SeasonalTrend, SessionBudget, VerifiedComparison,
 } from './src/analysis-contracts.mjs';
 
 export type DiagnosisRequest = AnalysisGoalRequest & Required<Pick<AnalysisGoalRequest, 'baseline_period'>>;
@@ -21,6 +21,8 @@ export interface DiagnosisHost extends DatasetHost {
   readonly allow_ratio_contributions?: boolean;
   /** Attest independent sampling and freeze the family before reading observations. */
   readonly comparison_design?: ComparisonDesign;
+  /** Require a minimum number of authorized rows per bucket before diagnosis or anomaly detection. */
+  readonly population_gate?: PopulationGate;
 }
 
 export interface AnalysisHandle {

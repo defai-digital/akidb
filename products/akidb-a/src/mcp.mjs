@@ -176,7 +176,7 @@ function operations({ policy, read }, runtime) {
     authorize: () => ({ ...policy, read, reuse }) });
   const run = (action, request, signal) => action(model, request, owner(signal));
   const begin = (request, signal) => startAnalysis(model, request,
-    owner(signal, pick(policy, ['allow_ratio_contributions', 'comparison_design'])));
+    owner(signal, pick(policy, ['allow_ratio_contributions', 'comparison_design', 'population_gate'])));
   const sessions = createMcpAnalysisSessions(begin, policy.budget.max_bytes);
 
   // Several reads answer one call, so they share its time budget. The first

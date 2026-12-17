@@ -24,6 +24,14 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
   let queries = 0;
   let depth = 0;
   let running = false;
+  let queryCapReached = false;
+  function chargeQuery(code) {
+    if (queries === max_queries) {
+      queryCapReached = true;
+      throw new AnalysisError(code);
+    }
+    queries++;
+  }
 
   const elapsed = () => performance.now() - started;
   function active() {
@@ -49,13 +57,17 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
     const ratioComponents = options.ratioComponents === true;
     check(!ratioComponents || request.allow_ratio_contributions, 'ACCESS_DENIED');
     const profile = options.profile === true;
+    const population = options.population === true;
+    check(!population || (request.population_gate && !profile && !ratioComponents), 'ACCESS_DENIED');
+    const metric = population ? request.population_gate.metric : request.metric;
     const quality = request.goal === 'profile_quality';
     check(!profile || quality, 'ACCESS_DENIED');
-    const group_by = names(groupBy, quality && !profile ? [request.time_dimension] : request.allowed_dimensions);
-    if (quality) check(group_by.length === 1, 'ACCESS_DENIED');
+    const group_by = names(groupBy, population ? [request.population_gate.time_dimension] :
+      quality && !profile ? [request.time_dimension] : request.allowed_dimensions);
+    if (quality || population) check(group_by.length === 1, 'ACCESS_DENIED');
     let filters;
     if (options.path !== undefined) {
-      check(request.goal === 'diagnose_change' && request.drill_down && group_by.length === 1, 'ACCESS_DENIED');
+      check(!population && request.goal === 'diagnose_change' && request.drill_down && group_by.length === 1, 'ACCESS_DENIED');
       const level = request.allowed_dimensions.indexOf(group_by[0]);
       check(level > 0 && level < request.budget.max_depth, 'LIMIT_EXCEEDED');
       const ancestors = request.allowed_dimensions.slice(0, level);
@@ -64,7 +76,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
         const value = options.path[dimension];
         return value === null ? { dimension, op: 'is_null' } : { dimension, op: 'eq', value };
       });
-    } else if (request.drill_down && group_by.length) {
+    } else if (!population && request.drill_down && group_by.length) {
       check(group_by[0] === request.allowed_dimensions[0], 'ACCESS_DENIED');
     }
     const queryDepth = group_by.length + (filters?.length ?? 0);
@@ -73,8 +85,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
         group_by[1] === request.unit_dimension, 'ACCESS_DENIED');
     } else check(group_by.length <= 1);
     check(queryDepth <= request.budget.max_depth);
-    check(queries < max_queries, 'LIMIT_EXCEEDED');
-    queries++;
+    chargeQuery('LIMIT_EXCEEDED');
     depth = Math.max(depth, queryDepth);
     running = true;
     let readCount = 0;
@@ -97,8 +108,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
               active();
               if (readCount++) {
                 // analyze may fall back from a failed rollup to facts.
-                check(queries < max_queries, 'CAPACITY');
-                queries++;
+                chargeQuery('CAPACITY');
               }
               return access.read(sql, bindings, readSignal);
             },
@@ -118,14 +128,15 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
       const run = ratioComponents ? analyzeRatioComponents : analyze;
       const result = profile ? await profileDataset(model, {
         dataset: model.dataset, version: model.version, mode: 'exact', period, field: group_by[0], budget,
-      }, guarded) : await run(model, { ...queryPlan, period, group_by, budget, ...(filters && { filters }) }, guarded);
+      }, guarded) : await run(model, { ...queryPlan, metrics: [metric], period, group_by, budget,
+        ...(filters && { filters }) }, guarded);
       active();
       const { source, plan } = result;
       check(source.dataset === request.dataset && source.version === request.dataset_version &&
         source.snapshot_id === request.snapshot.id && source.observed_at === request.snapshot.observed_at &&
         source.complete === true, 'INVALID_SOURCE');
       check(result.exact === true && (profile ? plan.field === group_by[0]
-        : plan.metrics.length === 1 && plan.metrics[0] === request.metric), 'INVALID_RESULT');
+        : plan.metrics.length === 1 && plan.metrics[0] === metric), 'INVALID_RESULT');
       const query_fingerprint = digest([
         plan, source, result.schema, result.method, result.exact, ...(filters ? [filters] : []),
       ]);
@@ -133,7 +144,8 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
       return { result, evidence: {
         evidence_id: result.query_id, kind: 'metric', manifest_ref: manifestId, query_id: result.query_id,
         window: period.start === request.period.start ? 'assessment' : 'baseline', dimension: group_by[0] ?? null,
-        query_fingerprint, operator: profile ? 'catalog_profile' : 'catalog_aggregate', operator_version: 1,
+        query_fingerprint, operator: population ? 'catalog_population' : profile ? 'catalog_profile' : 'catalog_aggregate',
+        operator_version: 1,
       } };
     } catch (error) {
       active();
@@ -146,6 +158,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
 
   return {
     execute,
+    queryCapReached: () => queryCapReached,
     usage: () => ({ queries, elapsed_ms: elapsed(), depth }),
     close() {
       clearTimeout(timer);

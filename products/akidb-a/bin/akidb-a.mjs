@@ -10,6 +10,7 @@ import { copyComparisonDesign } from '../src/comparison-contract.mjs';
 import { AnalysisError, check, fields, identifier, names, positive, requestBudget } from '../src/contract.mjs';
 import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession, serveStdio } from '../src/mcp.mjs';
+import { copyPopulationGate } from '../src/population-gate.mjs';
 import metadata from '../package.json' with { type: 'json' };
 
 const help = `akidb-a ${metadata.version}
@@ -42,7 +43,7 @@ async function json(stream, limit, code) {
 function policyFor(input) {
   try {
     fields(input, ['model', 'workspace_id', 'metrics', 'dimensions', 'profiles', 'snapshot', 'budget'],
-      ['constraints', 'allow_ratio_contributions', 'comparison_design']);
+      ['constraints', 'allow_ratio_contributions', 'comparison_design', 'population_gate']);
     const { model, ...policy } = input;
     const dataset = registerDataset(model);
     check(identifier(policy.workspace_id));
@@ -50,6 +51,11 @@ function policyFor(input) {
     names(policy.metrics, Object.keys(dataset.metrics));
     names(policy.dimensions, Object.keys(dataset.dimensions));
     names(policy.profiles, policy.dimensions);
+    if (Object.hasOwn(policy, 'population_gate')) {
+      const gate = copyPopulationGate(policy.population_gate, dataset);
+      names([gate.metric], policy.metrics);
+      names([gate.time_dimension], policy.dimensions);
+    }
     if (Object.hasOwn(policy, 'comparison_design')) {
       const design = copyComparisonDesign(policy.comparison_design, dataset);
       names([design.metric], policy.metrics);
