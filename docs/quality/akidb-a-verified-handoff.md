@@ -1,6 +1,10 @@
 # Offline handoff for the verified sales workload
 
-Use Node.js 24 in `products/akidb-a`. The handoff prepares tasks and scores observation files for the same 122 frozen synthetic sales cases used by the B4 evaluation. Preparation and scoring run offline using only Node.js built-ins. [Handoff CLI](../../products/akidb-a/bench/verified-handoff.mjs)
+Use Node.js 24 in `products/akidb-a`. The [handoff CLI](../../products/akidb-a/bench/verified-handoff.mjs)
+uses the 122 original synthetic sales cases by default. Select the
+[188-task preview](akidb-a-agentic-m2.md#preview-qualification-protocol)
+with `--preview` when preparing a challenge or starting a local model
+capture. Preparation and scoring run offline using only Node.js built-ins.
 
 ## Prepare one challenge
 
@@ -20,11 +24,30 @@ npm run bench:handoff -- prepare profile.json private-run
 npm run bench:handoff -- score private-run/operator.json b2.json b3.json
 ```
 
+For the preview use a separate directory and separate observations.
+
+```sh
+npm run bench:handoff -- prepare --preview profile.json private-preview
+npm run bench:handoff -- score private-preview/operator.json preview-b2.json preview-b3.json
+```
+
 The direct equivalent of `npm run bench:handoff --` is `node bench/verified-handoff.mjs`. `prepare` creates a new directory and writes `challenge.json` and `operator.json`. The directory must be absent. JSON inputs are limited to 16 MiB per file.
 
 Share `challenge.json` with the capture workflow. It contains `format` (`akidb-a-verified-challenge-v1`), `challenge_sha256`, `profile_sha256`, `repetitions`, `timeout_ms`, `max_tokens` and `tasks`. Each task contains an opaque `task_id`, the business `goal`, its `metric` definition and `max_queries`. The task order varies per handoff.
 
-Keep `operator.json` with the trusted operator. Its exact fields are `profile`, `nonce` and `challenge_sha256`. The operator can use `recoverHandoff(operator).entries` to map opaque task IDs to the frozen entries and enforce each task's workspace, snapshot and permitted rows. Keep that mapping, fixture labels, goldens, raw source rows, SQL text and private prompts out of model input. Expose only the common task instructions and authorized outputs from bounded tools. The synthetic generator is publicly reproducible, so a recipient with access to the source can reconstruct the fixtures and answers.
+Keep `operator.json` with the trusted operator. It contains `profile`, `nonce`
+and `challenge_sha256`. The preview adds `fixture` with its pinned version
+and SHA-256. Both values contribute to the opaque task IDs. The `score`,
+`compare` and audit commands recover the task set from this file. They
+reject mismatched identities or challenge digests.
+
+The operator can use `recoverHandoff(operator).entries` to map opaque
+task IDs to the frozen entries and enforce each task's workspace,
+snapshot and permitted rows. Keep that mapping, fixture labels, goldens,
+raw source rows, SQL text and private prompts out of model input. Expose
+only the common task instructions and authorized outputs from bounded
+tools. The synthetic generator is publicly reproducible, so a recipient
+with access to the source can reconstruct the fixtures and answers.
 
 ## Capture observations
 
@@ -89,7 +112,13 @@ npm run --silent bench:handoff -- compare private-run/operator.json b2.json b3.j
 
 `compare` checks both captures first. If either is absent or incomplete, it returns the scoring report with exit status 1. Otherwise it runs the fixed local B4 DuckDB benchmark. The imported answers and traces never supply SQL or model instructions.
 
-Each B4 route runs once per task. The answer comparison reuses that decision for every corresponding external repetition. With three repetitions, the pair counts total 366 per route and group, while the B4 cost and completion counts still cover 122 tasks. Inspect the native evidence gates and the external budget results separately. These answer pairs alone cannot qualify tool evidence or establish latency, cost or query reductions.
+Each B4 route runs once per task. The answer comparison reuses that
+decision for every corresponding external repetition. With three
+repetitions the pair counts total 366 per route and group on the original
+tasks and 564 on the preview. The B4 cost and completion counts still
+cover 122 or 188 tasks respectively. Inspect the native evidence gates
+and the external budget results separately. These answer pairs alone
+cannot qualify tool evidence or establish latency, cost or query reductions.
 
 The comparison includes `comparison_to_B4.b4_completion_limit` once per
 frozen task set. It reports the [maximum verified count allowed by the
@@ -97,7 +126,11 @@ labels](akidb-a-agentic-m2.md#check-the-completion-target-before-a-run)
 and the count required for 90%. These counts stay fixed across external
 repetitions. The challenge supplied to the model omits this information.
 
-The independent B4 command `npm run bench:verified` exercises the SDK and local MCP handler, verifies their evidence, and checks their projection onto the common business-answer format. [B4 evaluation](akidb-a-agentic-m2.md) · [Common answer scorer](../../products/akidb-a/bench/verified-answer.mjs)
+Run `npm run bench:verified` or `npm run bench:preview` for the independent
+B4 check. Both exercise the SDK and local MCP handler, verify their
+evidence and check their projection onto the common business-answer
+format. The preview always enforces the completion threshold.
+[B4 evaluation](akidb-a-agentic-m2.md) · [Common answer scorer](../../products/akidb-a/bench/verified-answer.mjs)
 
 ## Capture and replay with a local model
 
@@ -121,6 +154,14 @@ node bench/capture/run.mjs --json-stop "$MODEL_DIR" "$CAPTURE_DIR" > scores.json
 node bench/capture/audit.mjs "$CAPTURE_DIR" > replay.json
 node bench/verified-handoff.mjs compare "$CAPTURE_DIR/operator.json" \
   "$CAPTURE_DIR/B2.json" "$CAPTURE_DIR/B3.json" > comparison.json
+```
+
+For the M2 preview, replace the capture command above with the following
+line and use the same audit and comparison commands. The capture runner
+creates its own fresh challenge and operator file.
+
+```sh
+node bench/capture/run.mjs --preview --json-stop "$MODEL_DIR" "$CAPTURE_DIR" > scores.json
 ```
 
 By default the worker waits for the model's end of sequence and submits
