@@ -103,6 +103,10 @@ export function diagnosis(rows, dates, metric, dimensions, { top_k = 10, max_que
   const [before, after] = split(rows);
   const [n0, n1] = [take(before), take(after)];
   const [d0, d1] = [units(before), units(after)];
+  // Empty totals and undefined ratios have dedicated negative controls.
+  // Branch contributions always use the two full-window denominators.
+  assert(before.length && after.length);
+  if (ratio) assert(d0 > 0n && d1 > 0n);
   const digits = ratio ? 8 : count ? 0 : 2;
   function change(records) {
     const [left, right] = split(records);
@@ -135,6 +139,10 @@ export function diagnosis(rows, dates, metric, dimensions, { top_k = 10, max_que
       break;
     }
     const relevant = parent ? rows.filter(record => Object.entries(parent).every(([key, value]) => record[key] === value)) : rows;
+    // A nested detail query can return no groups on one side, even
+    // when both overall windows are populated. Propagate that warning
+    // only for a branch that was actually queried.
+    if (split(relevant).some(window => !window.length)) warnings.add('EMPTY_POPULATION');
     const buckets = Map.groupBy(relevant, record => record[dimension]);
     const ranked = [...buckets].map(([key, records]) => ({ key, value: change(records) })).sort((a, b) => {
       if (abs(a.value) !== abs(b.value)) return abs(a.value) > abs(b.value) ? -1 : 1;

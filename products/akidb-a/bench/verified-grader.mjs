@@ -9,7 +9,7 @@ const { definition, policy } = sales;
 const require = createRequire(import.meta.url);
 
 export const pinnedFixture = '54562e266193434dfa0d96cb30ace9156232c4fe502a1a1cc2ed6e61e5b8f35d';
-export const pinnedPreview = '87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73';
+export const pinnedPreview = 'beccb912f8e4f7b587ca07cde1c25bf22c495d9dac3f2c0373e7c2ab6027b087';
 
 const id = value => typeof value === 'string' && value.length > 0;
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
@@ -21,7 +21,7 @@ export function salesFixture(preview = false) {
   const fixture = preview ? require('./preview-fixtures.mjs') : sales;
   const { cases, seed, seedSql, fixtureSha256: sha256, fixtureVersion: version } = fixture;
   if (sha256 !== (preview ? pinnedPreview : pinnedFixture)) throw new Error('FIXTURE_CHANGED');
-  if (preview && (version !== 'akidb-a-verified-preview-v1' || cases.length !== 188 ||
+  if (preview && (version !== 'akidb-a-verified-preview-v2' || cases.length !== 188 ||
       cases.filter(entry => entry.cohort === 'answerable').length !== 168 ||
       cases.filter(entry => entry.cohort === 'negative').length !== 20)) {
     throw new Error('FIXTURE_CHANGED');

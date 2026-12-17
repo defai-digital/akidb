@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto';
 import { decimal, definition, diagnosis, freeze, policy, qualityReference, salesSql, trendReference } from './verified-fixtures.mjs';
 
-export const fixtureVersion = 'akidb-a-verified-preview-v1';
+export const fixtureVersion = 'akidb-a-verified-preview-v2';
 // First 32 bits of SHA-256("AkiDB-A Verified Analytics Preview v1").
 export const seed = 0x43098335;
 let state = seed;

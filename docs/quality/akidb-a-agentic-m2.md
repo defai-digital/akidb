@@ -82,6 +82,36 @@ Use fresh blinded IDs, alternate B2 and B3 order and record one attempt
 per goal. Publish paired business-answer outcomes, including losses.
 Keep model comparison separate from B4 evidence grading.
 
+### Empty branches and prospective confirmation
+
+The first preview at `6ebbda8` returned **183/188** correct answers on
+each route. Both reached 155/168 completed verified answers and 20/20
+correct negatives. Both failed the deterministic and evidence gates.
+The strict process exited 1. Five nested diagnoses had correct numbers
+and an additional `EMPTY_POPULATION` warning. Their filtered detail
+queries returned no groups on one side. The [existing catalog reference](../../products/akidb-a/test/support/catalog-reference.py)
+requires the warning in that case. The original answer generator missed
+empty populations in these filtered queries.
+
+For version 2 require the warning on each affected diagnosis. Preserve
+the strict comparison, task IDs, SQL, expected numbers, statuses, seed
+and denominators. The [freeze regression](../../products/akidb-a/test/verified-fixtures.test.mjs)
+removes only those five warnings and checks the entire version 1 digest.
+The corrected digest is
+`beccb912f8e4f7b587ca07cde1c25bf22c495d9dac3f2c0373e7c2ab6027b087`.
+This is a corrected grade on the same data. Keep the original run visible.
+
+Before rerunning the preview, also pin a separate confirmation sample.
+Use the identical task design, thresholds and corrected grader on
+regenerated transactions, including every negative control. Use the
+first 32 bits of SHA-256(`AkiDB-A Verified Analytics Preview confirmation`)
+as seed `0x97e3fecf`, version `akidb-a-verified-preview-confirmation-v1`
+and digest `213832e076ee39d50fa83b0d411be7ceded242acfc073376cb3af5dbec749e18`.
+Run SDK and local MCP separately on this data. Report the confirmation
+on its own and keep the blinded model comparison on the primary data.
+A measured slope describes the sample. Its sign alone establishes
+neither significance nor detection of an injected event.
+
 ## Reproduce
 
 Run from `products/akidb-a` with the locked dependencies, Node.js 24 and

@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { fixtureSha256 as coverageSha256, pairs } from '../bench/coverage-fixtures.mjs';
 import { cases, fixtureSha256, fixtureVersion } from '../bench/verified-fixtures.mjs';
@@ -68,9 +69,9 @@ test('the preview freezes a separate task population and keeps every answerable 
   const preview = await import('../bench/preview-fixtures.mjs');
   const { pinnedPreview } = await import('../bench/verified-grader.mjs');
   const { cases: tasks, seed, fixtureSha256: sha } = preview;
-  assert.equal(preview.fixtureVersion, 'akidb-a-verified-preview-v1');
+  assert.equal(preview.fixtureVersion, 'akidb-a-verified-preview-v2');
   assert.equal(seed, 0x43098335);
-  assert.equal(sha, '87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73');
+  assert.equal(sha, 'beccb912f8e4f7b587ca07cde1c25bf22c495d9dac3f2c0373e7c2ab6027b087');
   assert.equal(sha, pinnedPreview);
   assert.equal(tasks.length, 188);
   assert.ok(Object.isFrozen(tasks));
@@ -104,4 +105,21 @@ test('the preview freezes a separate task population and keeps every answerable 
       }
     }
   }
+});
+
+test('the second preview oracle changes only missing empty-branch warnings', async () => {
+  const { cases: current, seed, seedSql } = await import('../bench/preview-fixtures.mjs');
+  const { definition, policy } = await import('../bench/verified-fixtures.mjs');
+  const original = structuredClone(current);
+  const affected = original.filter(entry => entry.expected.warnings?.includes('EMPTY_POPULATION'));
+  assert.deepEqual(affected.map(entry => entry.id), ['preview-3', 'preview-5', 'preview-11', 'preview-29', 'preview-35']);
+  for (const { expected, goal } of affected) {
+    assert.equal(goal.drill_down, true);
+    expected.warnings = expected.warnings.filter(warning => warning !== 'EMPTY_POPULATION');
+  }
+  // Recover the complete first freeze, including all SQL, scopes and labels.
+  const bytes = JSON.stringify({ fixtureVersion: 'akidb-a-verified-preview-v1', seed, definition, policy,
+    cases: original, seedSql });
+  assert.equal(createHash('sha256').update(bytes).digest('hex'),
+    '87dd55218642e639a9d2e8d2c36a9bbf05f4493f7d7b3db1254c7cd44f919b73');
 });
