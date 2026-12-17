@@ -291,18 +291,21 @@ integer-cents check gave the rational median 117/76,000. This synthetic
 example exercises the calendar limit. It gives no new detection score
 and does not compare native engines.
 
-Run with the locked dependencies installed in `products/akidb-a`.
-The parent archive only supplies JS source and metadata. Both scripts
-import trusted local code. Repeat on each Node.js version.
+Run from the repository root. The benchmark at `04f2311` contains the
+`dba0565` SDK. Pin both archives because the session benchmark checks
+that only the trend implementation differs. The parent archive supplies
+JS source and metadata. Repeat on each Node.js version.
 
 ```sh
 out=$(mktemp -d)
-git -C ../.. archive 152c715:products/akidb-a | tar -xf - -C "$out"
+git archive --prefix=parent/ 152c715:products/akidb-a | tar -xf - -C "$out"
+git archive --prefix=candidate/ 04f2311:products/akidb-a | tar -xf - -C "$out"
+npm --prefix "$out/candidate" ci --ignore-scripts --include=dev --include=optional
 for n in 1 2 3 4; do
   order=
   case "$n" in 2|3) order=--reverse ;; esac
   for b in trend-latency trend-session; do
-    node "bench/$b.mjs" --reference "$out" $order > "$out/$b-$n.json"
+    node "$out/candidate/bench/$b.mjs" --reference "$out/parent" $order > "$out/$b-$n.json"
   done
 done
 ```

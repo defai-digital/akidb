@@ -111,6 +111,104 @@ test('the local owner refuses writes, external reads and configuration changes a
     assert.equal(await hash(file), before);
   }));
 
+test('repeated local reads bind every parameter again across workspaces, errors and cancellation', () =>
+  withFixture(engine, `
+    CREATE TABLE events(workspace VARCHAR, category VARCHAR, sold DATE, amount INTEGER);
+    INSERT INTO events VALUES ('cedar', '東京🦆', '2026-01-15', 10),
+      ('CEDAR', '東京🦆', '2026-01-15', 20), ('cedar', NULL, '2026-02-20', 30);`,
+  file => withDirect(engine, file, async read => {
+    const sql = `SELECT amount FROM events WHERE workspace = ?::VARCHAR
+      AND category IS NOT DISTINCT FROM ?::VARCHAR AND sold = ?::DATE`;
+    const first = ['cedar', '東京🦆', '2026-01-15'];
+    const next = ['CEDAR', '東京🦆', '2026-01-15'];
+    const query = (values, controller = new AbortController()) => read(sql, values, controller.signal);
+    assert.deepEqual(await query(first), [{ amount: 10 }]);
+    assert.deepEqual(await query(next), [{ amount: 20 }]);
+    assert.deepEqual(await query(['cedar', null, '2026-02-20']), [{ amount: 30 }]);
+    await assert.rejects(query(['cedar', null]));
+    assert.deepEqual(await query(first), [{ amount: 10 }]);
+    await assert.rejects(query(['cedar', null, 'bad-date']), /conversion/i);
+    assert.deepEqual(await query(next), [{ amount: 20 }]);
+    const cancel = new AbortController();
+    const pending = query(first, cancel);
+    cancel.abort();
+    await assert.rejects(pending, error => error === cancel.signal.reason);
+    assert.deepEqual(await query(next), [{ amount: 20 }]);
+  })));
+
+test('the local owner bounds prepared handles and discards them on failures and direct calls', async () => {
+  const prepared = [];
+  const live = new Set();
+  const closed = [];
+  const cancel = new AbortController();
+  let interrupts = 0;
+  const connection = {
+    async prepare(sql) {
+      prepared.push(sql);
+      let bound;
+      const statement = {
+        statementType: 1, parameterCount: 1,
+        bind([value]) {
+          assert.equal(bound, undefined);
+          bound = value;
+          if (value === 'bad') throw new Error('bind failed');
+        },
+        clearBindings() { bound = undefined; },
+        start() {
+          const value = bound;
+          return {
+            getResult: async () => ({
+              async getRowObjects() {
+                if (value === 'fail') throw new Error('read failed');
+                if (value === 'cancel') cancel.abort();
+                return [{ value }];
+              },
+              closeSync() {},
+            }),
+            closeSync() {},
+          };
+        },
+        destroySync() { assert.ok(live.delete(statement)); },
+      };
+      live.add(statement);
+      return statement;
+    },
+    async run() {
+      assert.equal(live.size, 0);
+      return { getRowObjects: async () => [], closeSync() {} };
+    },
+    interrupt() { interrupts++; },
+    closeSync() { assert.equal(live.size, 0); closed.push('connection'); },
+  };
+  const db = { connect: async () => connection, closeSync: () => closed.push('database') };
+  const api = { StatementType: { SELECT: 1 }, DuckDBInstance: { create: async () => db } };
+  await assert.rejects(withDirect({ api }, 'approved', async read => {
+    const query = (key, value) => read(`SELECT ? AS ${key}`, [value], new AbortController().signal);
+    for (const [i, key] of [...'abacb'].entries()) {
+      assert.deepEqual(await query(key, i), [{ value: i }]);
+      assert.ok(live.size <= 2);
+    }
+    assert.deepEqual(prepared, ['SELECT ? AS a', 'SELECT ? AS b', 'SELECT ? AS c', 'SELECT ? AS b']);
+    await read('SELECT 1', []);
+    await query('x'.repeat(16_384), 1);
+    assert.equal(live.size, 0);
+    for (const [value, message] of [['bad', /bind failed/], ['fail', /read failed/]]) {
+      await query('a', 1);
+      await assert.rejects(query('a', value), message);
+      assert.equal(live.size, 0);
+    }
+    await query('a', 2);
+    const count = prepared.length;
+    await assert.rejects(read('SELECT ? AS a', ['cancel'], cancel.signal), error => error === cancel.signal.reason);
+    assert.equal(prepared.length, count);
+    assert.equal(interrupts, 1);
+    assert.equal(live.size, 0);
+    await query('a', 3);
+    throw new Error('worker failed');
+  }), /worker failed/);
+  assert.deepEqual(closed, ['connection', 'database']);
+});
+
 test('a cancelled local read stops at the next native boundary and drains before closing', async () => {
   for (const [phase, beforeAbort, afterAbort] of [
     ['before', [], []],

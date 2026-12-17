@@ -54,12 +54,21 @@ owner releases its slot. An owner that ignores cancellation and never
 settles can block further admissions and shutdown indefinitely. Have the
 owner interrupt native work and settle its promise promptly.
 
-The local CLI owner checks for cancellation after preparing each SQL
-statement, before starting it. This covers interrupts that arrive while
-the driver is still preparing a read. Once execution starts, the owner
+The local CLI owner checks for cancellation after acquiring a statement
+and again after binding its parameters. Once execution starts, the owner
 interrupts the connection and waits for the native query to settle. It
-discards rows if cancellation arrives during conversion and releases
-the connection for another read only after closing the native handles.
+discards rows if cancellation arrives during conversion and closes the
+pending query and result before accepting another read.
+
+The local owner keeps up to two recently used prepared SELECT statements
+per read-only connection. The SQL must match exactly and fit in 16,384
+UTF-16 code units. Each request still needs a grant. Each read supplies
+all positional parameters and runs the query again, even with
+`cache_bytes: 0`. The owner clears the bindings after execution and
+discards prepared handles on read errors, interrupted execution, direct
+calls without a signal, non-SELECT statements and connection shutdown.
+This optimization applies to the local driver. An application providing
+its own `read` callback manages its own statements.
 
 ## Authorize reuse
 
