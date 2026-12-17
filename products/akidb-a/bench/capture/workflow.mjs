@@ -95,7 +95,9 @@ export async function workflow({ task, group, prompt, profile, grant, legacy, re
     const before = performance.now();
     const response = await generate({ messages, max_tokens: remaining(), max_output: max_output_per_turn, deadline_ms: deadline });
     const { text, input_tokens, output_tokens, finish_reason } = response;
-    assert.ok(typeof text === 'string' && Number.isSafeInteger(input_tokens) && input_tokens > 0 &&
+    const unsubmitted = text === '' && output_tokens === 0 && finish_reason === 'length';
+    assert.ok(typeof text === 'string' && Number.isSafeInteger(input_tokens) &&
+      (input_tokens > 0 || (input_tokens === 0 && unsubmitted)) &&
       Number.isSafeInteger(output_tokens) && output_tokens >= 0);
     measures.input_tokens += input_tokens;
     measures.output_tokens += output_tokens;

@@ -10,6 +10,7 @@ import { cpus, release, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 import { registerDataset } from '../../index.mjs';
 import { isPinnedEngine, loadedNative, nativeSource } from '../../scripts/native-engine.mjs';
 import { qualificationManifest } from '../../scripts/qualification-manifest.mjs';
@@ -28,7 +29,7 @@ const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const prompt = source('prompt.md').toString('utf8');
 const parameters = { repetitions: 1, max_tokens: 24_576, timeout_ms: 120_000 };
 
-async function withModel(folder, run) {
+async function withModel(folder, jsonStop, run) {
   const worker = fileURLToPath(new URL('generate.py', import.meta.url));
   const child = spawn('python3', ['-u', worker, resolve(folder)], { stdio: ['pipe', 'pipe', 'inherit'] });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -45,20 +46,21 @@ async function withModel(folder, run) {
       return JSON.parse(line.value);
     } finally { clearTimeout(timer); }
   }
+  let result;
   try {
     const model = await receive();
     assert.match(model.model_revision, /^[a-f0-9]{64}$/);
-    const result = await run(model, request => {
-      child.stdin.write(JSON.stringify(request) + '\n');
+    result = await run({ ...model, json_stop: jsonStop }, request => {
+      child.stdin.write(JSON.stringify({ ...request, json_stop: jsonStop }) + '\n');
       return receive();
     });
-    child.stdin.end();
-    assert.equal(await closed, 0);
-    return result;
   } finally {
-    if (child.exitCode === null) child.kill();
-    await closed;
+    child.stdin.end();
+    const stop = setTimeout(() => child.kill('SIGKILL'), 5000);
+    try { await closed; } finally { clearTimeout(stop); }
   }
+  assert.equal(await closed, 0);
+  return result;
 }
 
 function prepare(save, model, versions, native) {
@@ -151,13 +153,15 @@ async function capture(output, model, generate, legacy) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const [folder, output, ...extra] = process.argv.slice(2);
+  const { positionals: [folder, output, ...extra], values } = parseArgs({
+    options: { 'json-stop': { type: 'boolean', default: false } }, allowPositionals: true,
+  });
   if (!folder || !output || extra.length) {
-    console.error('Usage: node bench/capture/run.mjs LOCAL_MLX_MODEL NEW_DIRECTORY');
+    console.error('Usage: node bench/capture/run.mjs [--json-stop] LOCAL_MLX_MODEL NEW_DIRECTORY');
     process.exitCode = 2;
   } else {
     mkdirSync(output, { mode: 0o700 });
-    const result = await withLegacy(legacy => withModel(folder,
+    const result = await withLegacy(legacy => withModel(folder, values['json-stop'],
       (model, generate) => capture(output, model, generate, legacy)));
     console.log(JSON.stringify(result));
   }

@@ -95,6 +95,11 @@ test('invalid calls, SQL, excess cost and out-of-budget responses never reach th
     generate: respond({ answer: { status: 'test' } }) });
   assert.equal(rejected.answer, null);
   assert.equal(rejected.reason, 'length');
+  const noRoom = await workflow({ ...context, generate: async () =>
+    ({ text: '', input_tokens: 0, output_tokens: 0, finish_reason: 'length' }) });
+  assert.equal(noRoom.reason, 'length');
+  assert.equal(noRoom.measures.input_tokens, 0);
+  assert.equal(noRoom.measures.output_tokens, 0);
   const invalid = await workflow({ ...context, generate: respond(...Array(4).fill({ calls: Array(9).fill(aggregate) })) });
   assert.equal(invalid.reason, 'no_answer');
   assert.equal(invalid.turns.length, 4);

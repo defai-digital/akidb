@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import time
+from contextlib import closing
 from importlib import metadata
 from pathlib import Path
 
@@ -24,6 +25,38 @@ def manifest(directory):
                 files[path.relative_to(directory).as_posix()] = hashlib.file_digest(source, "sha256").hexdigest()
     revision = hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     return {"model_revision": revision, "files": files}
+
+
+def completion(responses, deadline_ms, json_stop):
+    """Stop on a complete outer object, even when a token spans its boundary."""
+    text, count, reason = "", 0, "length"
+    decoder = json.JSONDecoder()
+    for response in responses:
+        text += response.text
+        count = response.generation_tokens
+        reason = response.finish_reason or reason
+        if time.time_ns() // 1_000_000 >= deadline_ms:
+            return text, count, "timeout"
+        if json_stop and "}" in response.text and text.lstrip().startswith("{"):
+            candidate = text.lstrip()
+            try:
+                _, end = decoder.raw_decode(candidate)
+            except (ValueError, RecursionError):
+                continue
+            # The model pays for the entire token. No prefix repair, field
+            # substitution or search for a second object is permitted.
+            return candidate[:end], count, "stop"
+    return text, count, reason
+
+
+def generate(request, tokens, stream):
+    room = min(request["max_tokens"] - len(tokens), request["max_output"])
+    if room <= 0:
+        # Tokenization alone does not submit the prompt to the model.
+        return {"text": "", "input_tokens": 0, "output_tokens": 0, "finish_reason": "length"}
+    with closing(stream(room)) as responses:
+        text, count, reason = completion(responses, request["deadline_ms"], request["json_stop"])
+    return {"text": text, "input_tokens": len(tokens), "output_tokens": count, "finish_reason": reason}
 
 
 def main():
@@ -45,19 +78,10 @@ def main():
         )
         if hasattr(tokens, "input_ids"):
             tokens = tokens.input_ids
-        room = min(request["max_tokens"] - len(tokens), request["max_output"])
-        text, count, reason = [], 0, "length"
-        if room > 0:
-            # Do not share prompt caches across groups or tasks.
-            for response in stream_generate(model, tokenizer, tokens, max_tokens=room, sampler=make_sampler(temp=0)):
-                text.append(response.text)
-                count = response.generation_tokens
-                if response.finish_reason:
-                    reason = response.finish_reason
-                if time.time_ns() // 1_000_000 >= request["deadline_ms"]:
-                    reason = "timeout"
-                    break
-        emit({"text": "".join(text), "input_tokens": len(tokens), "output_tokens": count, "finish_reason": reason})
+        # Do not share prompt caches across groups or tasks.
+        emit(generate(request, tokens, lambda room: stream_generate(
+            model, tokenizer, tokens, max_tokens=room, sampler=make_sampler(temp=0)
+        )))
 
 
 if __name__ == "__main__":
