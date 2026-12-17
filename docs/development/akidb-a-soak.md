@@ -61,6 +61,23 @@ The report uses `mode: "trial"` and `completed_24h: false` even if the
 trial runs longer than requested. Repeat the full candidate command below
 for platform evidence.
 
+On a Mac laptop, connect power and leave the lid open. For a local
+rehearsal, the following command prevents idle system sleep while the
+driver runs. Closing the lid can still interrupt the workload.
+
+```sh
+caffeinate -i node bench/soak.mjs --hours 1 --progress > trial.json 2> trial.log
+node scripts/qualify-soak.mjs --inspect trial.json
+```
+
+If the driver reports `failure: "clock-continuity"`, check the wave
+gap and clock drift. The driver requires `max_wave_gap_ms < 30000`
+and a difference of less than 5,000 ms between wall and monotonic
+elapsed time at each wave.
+Check the host sleep and wake history against the last progress entry.
+Preserve the failed receipt and log, fix the interruption and start a
+fresh run with new filenames. Never combine elapsed time across runs.
+
 ## Identify the loaded engine
 
 The [native check](../../products/akidb-a/scripts/native-engine.mjs)

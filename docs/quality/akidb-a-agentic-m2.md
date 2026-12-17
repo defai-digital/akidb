@@ -195,6 +195,36 @@ SQL seed. Freeze these inputs and the following rules before scoring.
 The constructed signals are large relative to the reference dispersion.
 This diagnostic cannot estimate performance on weak or noisy signals.
 
+### Coverage results at 3b7f50b
+
+The protocol and expected answers were committed at `a963a1d` before
+the runner was exercised. From `products/akidb-a`, run
+`node bench/verified-coverage.mjs > coverage.json`. Keep that supplemental
+report separate from `bench:verified`. Each route checked all 120 pairs
+against the frozen answers. The following counts are per route.
+
+| Observations per goal | Correct result | Assessed days | Alerts | Confirmed changes | Query records | Numerical records |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 42 | 120 verified | 5,040 | 144 | 24 | 240 | 528 |
+| 41 | 120 partial | 4,920 | 120 | 16 | 240 | 496 |
+
+Each `partial` result correctly limits its claim to observed dates.
+Detection accuracy covers those dates only. The catalog applies a
+binary comparison to the workspace ID even on a `NOCASE` column.
+
+SDK and MCP agreed across five local runs. On macOS arm64, Node.js
+24.16.0 and 26.14.0 each used both the locked distribution and an isolated
+`9275775b` build. A Debian 12 arm64 VM ran Node.js 24.16.0 with its own
+build of the same fork. No result invented an observation from the
+excluded or case-mismatched sales. All 24 linear trends retained their
+direction. An independent SQLite aggregation and exact rational slope
+calculation also agreed with the expected results for the 29,040 rows.
+
+The original 122-task evaluation reproduced 93/108 full completions
+and 14/14 negative grades on both routes. The noisy meter controls
+again recorded nine hits, eight false alarms and ten misses. The new
+experiment does not resolve either release gate.
+
 ## Sensitivity under Gaussian noise
 
 The supplementary simulation used seed `0x6178c321`, design SHA-256

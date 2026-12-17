@@ -257,6 +257,44 @@ inspection with `completed_24h: false`. Only the locked distribution had
 because they used different libraries for one platform. The locked
 receipt alone failed the native matrix check as expected.
 
+### One-hour recovery trials at f597350
+
+The packaged SDK and driver were unchanged. We ran the locked Node
+distribution and an isolated `0dd0bbeb` build at the same time on macOS
+arm64, using Node.js 24.16.0 and the direct host. Each process made four
+requests per wave. Times cover the paced workload with cached reads,
+probe work and unrelated activity on the same machine.
+
+| Library | Monotonic seconds | Requests | Wave p50 / p95 / p99 ms | Longest wave gap ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Locked distribution | 3,600.065 | 141,940 | 10.150 / 19.710 / 26.739 | 257.055 | 397,312 |
+| Experimental `0dd0bbeb` | 3,600.096 | 141,936 | 9.937 / 18.924 / 26.165 | 262.198 | 400,768 |
+
+Both processes shut down cleanly with unchanged manifests and zero
+unexpected failures. Each completed 60 probes, 360 comparisons with
+fresh rebuilds, 120 analysis sessions and 480 analysis SQL reads. All
+60 expected timeouts, refresh cancellations, denied refreshes and denied
+replays were accounted for in each run. Individual inspections passed.
+The reports say `mode: "trial"` and `completed_24h: false`. The verifier
+rejected a joint inspection of different libraries on the same platform
+and rejected the single locked report for platform qualification.
+
+Three earlier attempts on this laptop were interrupted by lid sleep.
+The next wave arrived more than 215 seconds after its predecessor.
+All three reports failed the 30-second continuity rule and were retained
+separately. The table contains fresh runs only.
+
+At `3b7f50b` the supplemental [coverage checks](akidb-a-agentic-m2.md#coverage-results-at-3b7f50b)
+preserved SDK SHA-256
+`2c728bcd1ab3d0e4ff1aa3ed0ef2f556489f38c1942fab89668abcac71bfb23f`.
+The release-mode packaging rehearsal reproduced tarball SHA-256
+`3dfaaf5f338e0eed8e18456af3a6e3c8b05272e7437bf590d4e44855dc1684a4`.
+Node.js 24.16.0 and 26.14.0 each passed 261 unit, 260 DuckDB, 59 optional
+owner, 36 comparison and 17 reference tests on macOS, plus TypeScript
+checks. Six Python tests passed. The isolated `9275775b` builds passed
+236 DuckDB tests without the optional owner on both macOS versions of
+Node and on Node.js 24.16.0 in the Debian arm64 VM.
+
 ## Reproduce and complete qualification
 
 Use Node.js 24.16.0 from `products/akidb-a` in an isolated Git worktree at the pinned commit. Keep the
