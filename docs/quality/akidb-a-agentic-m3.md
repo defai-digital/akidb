@@ -42,6 +42,26 @@ The host keeps the existing authorized chart result authoritative. It can enable
 
 The local compiled check matched 80 scoped charts and exercised three denials before a candidate read. In the separate sampling check, six baseline requests produced two candidate reads and two matches, including one empty result. Both owners read copies of the same committed fixture. A focused Node.js 24.16.0 run passed 38 tests across joined evidence, shadow routing, the optional compiled chart path, rollup advice and the native rollup workload. [Shadow tests](../../products/akidb-a/test/chart-shadow.test.mjs) · [Compiled chart fixture](../../products/akidb-a/test/ax-bi-charts.test.mjs) · [Rollup workload tests](../../products/akidb-a/test/rollup-workload.test.mjs)
 
+## Source age and saved-chart checks
+
+At `3031147`, each producer writes its UTC coverage, observation time and
+maximum authorized revision in the same transaction as the latest run
+change. The Rust test covers a missing marker, a stale marker and rollback.
+The host checks both ages against one explicit report time before staging,
+then checks their difference against the signed gap in the joined report.
+Tests reject two synchronized stale sources, partial coverage and times
+one nanosecond outside the allowed interval. An authorized historical
+report can use its original reference time.
+
+The additional saved-chart test uses the compiled formatter on a scoped
+grouped count. It compares the complete serialized response with the live
+baseline through normal sampling, a different workspace, a deliberately
+changed aggregate, unsupported ordering and disable during a detached
+read. Nine baseline reads produced three candidate reads. The test holds
+the candidate callback after the owner returns, then disables sampling,
+observes cancellation and drains it. No cancelled result can count as
+a match. The callback test passed ten consecutive runs on Node.js 24.16.0.
+
 ## Remaining qualification
 
 The production gate still requires a small-traffic shadow on the same permitted snapshot, observation of typed parity and fallback under the real host lifecycle, and a demonstrated rapid rollback before serving candidate results. Human document review must check that sampled citations support the associated claims in context and that freshness and revocation policy are appropriate for the production sources. The local fixtures exercise authorization and byte integrity for synthetic passages. [Production routing policy](../adr/0002-agentic-analytics.md#adoption-and-alternatives)

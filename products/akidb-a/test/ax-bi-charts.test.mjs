@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { copyFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
@@ -203,6 +204,107 @@ test('the compiled chart serves its baseline through sampled shadow reads, fallb
       assert.equal(shadow.status().skipped, 4);
       assert.equal(shadow.status().mismatched, 0);
       assert.doesNotMatch(JSON.stringify(shadow.status()), /East|store-v1|workspace_id|SELECT/);
+    }));
+  });
+});
+
+test('saved charts preserve the complete formatted baseline through disable', { timeout: 30_000 }, async () => {
+  await withFixture(engine, seed, async file => {
+    const candidateFile = `${file}.formatted-shadow`;
+    await copyFile(file, candidateFile);
+    await withOwner(engine, file, readLive => withOwner(engine, candidateFile, async readCandidate => {
+      const query = chart(['region'], ['orders'], categoryFilter);
+      const saved = prepare(file, query);
+      const baseline_schema = [{ name: 'region', type: 'VARCHAR' }, { name: 'orders', type: 'BIGINT' }];
+      const scope = { workspace_id: 'store', snapshot: { id: 'store-v1', observed_at: '2026-12-01T00:00:00Z', complete: true } };
+      const entered = Promise.withResolvers();
+      let originals = 0;
+      let candidates = 0;
+      let mode = 'exact';
+      const owner = host(async (sql, bindings, signal) => {
+        candidates++;
+        const rows = await readCandidate(sql, bindings, signal);
+        if (mode === 'mismatch') return rows.map(row => ({ ...row, m0_0: String(BigInt(row.m0_0) + 1n) }));
+        if (mode === 'hold') {
+          // The real owner has returned. Keep the SDK read pending so that
+          // disable can interrupt the detached workflow deterministically.
+          signal.throwIfAborted();
+          const stopped = once(signal, 'abort');
+          entered.resolve(signal);
+          await stopped;
+          signal.throwIfAborted();
+        }
+        return rows;
+      }, { metrics: ['orders'], dimensions: ['region', 'category'] });
+      const candidateHost = { authorize(...args) {
+        const grant = owner.authorize(...args);
+        return mode === 'scope' ? { ...grant, workspace_id: 'other' } : grant;
+      } };
+      const shadow = createChartShadow({ model, candidateHost, budget, sample_rate_bps: 10_000 });
+
+      async function format(prepared, goal, sampled = true) {
+        const response = await executeChartData(prepared, async ({ sql, bindings }, accounting) => {
+          let baseline;
+          async function readBaseline(signal) {
+            originals++;
+            baseline = await readLive(sql, bindings, signal);
+            return baseline;
+          }
+          const selected = sampled ? await shadow.run({ query: goal, sample_bucket: 0, scope,
+            baseline_schema, readBaseline }) : await readBaseline();
+          assert.equal(selected, baseline);
+          const names = baseline_schema.map(column => column.name);
+          const rows = selected.map(({ region, orders }) => [region, orders]);
+          for (const row of rows) chargeChartRow(accounting, limits.maxChartCells, names, row);
+          return { names, types: baseline_schema.map(column => column.type), rows };
+        });
+        return stringifyWithRawJson(response);
+      }
+
+      const expected = await format(saved, query, false);
+      const { status, data, applied_filters } = JSON.parse(expected).results[0];
+      assert.equal(status, 'success');
+      assert.deepEqual(data, [{ region: 'East', orders: 2 }]);
+      assert.deepEqual(applied_filters, [{ column: 'category' }]);
+      assert.equal(await format(saved, query), expected);
+      assert.equal(candidates, 0);
+
+      shadow.setEnabled(true);
+      assert.equal(await format(saved, query), expected);
+      await shadow.drain();
+      assert.equal(shadow.status().matched, 1);
+      mode = 'scope';
+      assert.equal(await format(saved, query), expected);
+      await shadow.drain();
+      assert.equal(candidates, 1);
+      assert.equal(shadow.status().skip_reasons.scope_changed, 1);
+      mode = 'mismatch';
+      assert.equal(await format(saved, query), expected);
+      await shadow.drain();
+      assert.equal(shadow.status().mismatched, 1);
+
+      const descending = { ...query, orderby: [['region', false]] };
+      const unsupported = prepare(file, descending);
+      assert.equal(await format(unsupported, descending), await format(unsupported, descending, false));
+      assert.equal(shadow.status().skip_reasons.unsupported, 1);
+
+      mode = 'hold';
+      try {
+        assert.equal(await format(saved, query), expected);
+        const signal = await Promise.race([entered.promise, shadow.drain().then(() => undefined)]);
+        assert.ok(signal, 'Expected a pending detached candidate read');
+        assert.equal(signal.aborted, false);
+        shadow.setEnabled(false);
+        assert.equal(signal.aborted, true);
+      } finally {
+        shadow.setEnabled(false);
+        await shadow.drain();
+      }
+      assert.equal(await format(saved, query), expected);
+      assert.deepEqual([originals, candidates], [9, 3]);
+      assert.equal(shadow.status().active, false);
+      assert.equal(shadow.status().matched, 1);
+      assert.equal(shadow.status().skip_reasons.cancelled, 1);
     }));
   });
 });
