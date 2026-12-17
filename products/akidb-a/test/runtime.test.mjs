@@ -351,7 +351,8 @@ test('one shared signal cancels the active read and its queued peer even if prop
   assert.equal(runtime.health().cancelled, 2);
 });
 
-test('queue time counts against the original deadline and permissions are resolved at admission', async () => {
+test('queue time counts against the original deadline and permissions are resolved at admission', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const runtime = createAnalyticsRuntime({ ...caching, max_queued: 2 });
   const gate = barrier();
   const first = analyzeRuns(total, owner(runtime, gate.read));
@@ -364,8 +365,11 @@ test('queue time counts against the original deadline and permissions are resolv
       return allowed ? host(async () => [answer], { reuse }).authorize() : null;
     },
   });
-  const expired = { ...total, budget: { ...total.budget, timeout_ms: 15 } };
-  await assert.rejects(analyzeRuns(expired, waiting), { code: 'TIMEOUT' });
+  const expired = { ...total, budget: { ...total.budget, timeout_ms: 10_000 } };
+  const queued = analyzeRuns(expired, waiting);
+  assert.equal(runtime.health().queued, 1);
+  t.mock.timers.tick(expired.budget.timeout_ms);
+  await assert.rejects(queued, { code: 'TIMEOUT' });
   assert.equal(runtime.health().timed_out, 1);
   assert.equal(runtime.health().queued, 0);
   const pending = analyzeRuns(total, waiting);
@@ -379,16 +383,18 @@ test('queue time counts against the original deadline and permissions are resolv
   assert.equal(runtime.health().cache_entries, 0);
 });
 
-test('hold the slot until an interrupted owner settles and never reuse its late result', async () => {
+test('hold the slot until an interrupted owner settles and never reuse its late result', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const code of ['CANCELLED', 'TIMEOUT']) {
     const runtime = createAnalyticsRuntime(caching);
     const gate = barrier();
     const controller = new AbortController();
     const caller = { ...owner(runtime, gate.read), signal: controller.signal };
-    const plan = code === 'CANCELLED' ? total : { ...total, budget: { ...total.budget, timeout_ms: 35 } };
-    const pending = analyzeRuns(plan, caller);
+    const pending = analyzeRuns(total, caller);
     const signal = await gate.started;
+    assert.equal(signal.aborted, false);
     if (code === 'CANCELLED') controller.abort();
+    else t.mock.timers.tick(total.budget.timeout_ms);
     await assert.rejects(pending, { code });
     assert.ok(signal.aborted);
     await assert.rejects(analyzeRuns(total, owner(runtime, gate.read)), { code: 'OWNER_BUSY' });

@@ -166,7 +166,7 @@ test('do not convert lossy, truncated or malformed output into a successful resu
     error => error instanceof AnalysisError && error.message === 'EXECUTION_FAILED' && !error.cause);
 });
 
-test('cancellation and timeout stop the owner, including a late authorization or late reply', async () => {
+test('cancellation and timeout stop the owner, including a late authorization or late reply', async t => {
   const before = new AbortController();
   before.abort('private');
   let grants = 0;
@@ -188,20 +188,34 @@ test('cancellation and timeout stop the owner, including a late authorization or
   await assert.rejects(reading, { code: 'CANCELLED' });
   assert.ok(aborted);
 
-  const brief = { ...total, budget: { ...total.budget, timeout_ms: 20 } };
+  // Expire each request in the intended phase even on a busy test worker.
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const authorizing = Promise.withResolvers();
   const late = Promise.withResolvers();
   let reads = 0;
-  await assert.rejects(analyzeRuns(brief, { authorize: () => late.promise }), { code: 'TIMEOUT' });
+  const pendingGrant = analyzeRuns(total, { authorize(_plan, signal) {
+    authorizing.resolve(signal);
+    return late.promise;
+  } });
+  const grantSignal = await authorizing.promise;
+  assert.equal(grantSignal.aborted, false);
+  t.mock.timers.tick(total.budget.timeout_ms);
+  await assert.rejects(pendingGrant, { code: 'TIMEOUT' });
+  assert.equal(grantSignal.reason.code, 'TIMEOUT');
   late.resolve(host(() => { reads++; }).authorize());
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(reads, 0);
 
-  let readSignal;
-  await assert.rejects(analyzeRuns(brief, host((sql, values, signal) => {
-    readSignal = signal;
+  const entered = Promise.withResolvers();
+  const pendingRead = analyzeRuns(total, host((sql, values, signal) => {
+    entered.resolve(signal);
     return new Promise(() => {});
-  })), { code: 'TIMEOUT' });
-  assert.ok(readSignal.aborted);
+  }));
+  const readSignal = await entered.promise;
+  assert.equal(readSignal.aborted, false);
+  t.mock.timers.tick(total.budget.timeout_ms);
+  await assert.rejects(pendingRead, { code: 'TIMEOUT' });
+  assert.equal(readSignal.reason.code, 'TIMEOUT');
 });
 
 test('a cancelled authorization that rejects still reports cancellation', async () => {
