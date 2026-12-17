@@ -120,6 +120,19 @@ All three weak daily spikes had absolute robust scores below 3.5. The
 weekly null series has higher assessment dispersion than its baseline.
 Keep the holdout fixed and use separate development data for any tuning.
 
+## Recheck after the local cancellation fix
+
+At `fc65342`, both routes repeated the 122 expected grades on three local
+configurations. We tested the locked distribution on macOS arm64 and in
+a Debian arm64 VM, and the experimental DuckDB `9a7eeabb9d` library in a
+separate macOS installation. Each route made 515 owner calls, verified 514
+query records and checked all 579 numerical records. All 14 negative cases
+matched. The same 15 missing-day cases left verified completion at 93/108.
+Each configuration passed 13 structural checks and recorded the same nine
+true positives, eight false positives and ten misses on the meter fixture.
+The two strict gates remain open. See the
+[SDK and engine checks](akidb-a-agentic-m4.md#local-cancellation-and-recovery-at-fc65342).
+
 ## Sensitivity under Gaussian noise
 
 The supplementary simulation used seed `0x6178c321`, design SHA-256

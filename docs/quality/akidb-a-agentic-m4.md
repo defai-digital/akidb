@@ -107,6 +107,8 @@ earlier owner misses in the deployment assessment. Host load varied across runs.
 
 ## Current SDK and release checks
 
+### Evidence binding at bf3a6d3
+
 The SDK at `bf3a6d36b25f6699586f1a1e574db6489d8edb9c` binds evidence to
 the request that authorized it. The package, upgrade and duration receipts
 agree on SDK SHA-256 `11100a07317767be29c4aeeffef4780c0522f9aa7f1bf503f02e97f6e16d3f77`.
@@ -158,6 +160,102 @@ An isolated rehearsal exercised the receipt hashes, package checks and
 42 positive and negative workflow cases with test data. Those fixtures
 provide no duration evidence. The release candidate omits the stable-only
 `native_duration_sha256` field.
+
+### Local cancellation and recovery at fc65342
+
+On 17 December 2026 UTC, revision `fc6534282b21f67bd1dff4b20540accc6ce67e77`
+produced SDK SHA-256 `2c728bcd1ab3d0e4ff1aa3ed0ef2f556489f38c1942fab89668abcac71bfb23f`.
+The lockfile stayed unchanged. Node.js 24.16.0 and 26.14.0 on macOS arm64
+and Node.js 24.16.0 on Debian 12 arm64 produced identical tarballs with
+SHA-256 `3dfaaf5f338e0eed8e18456af3a6e3c8b05272e7437bf590d4e44855dc1684a4`.
+
+The previous local owner could receive an interrupt while preparing a
+read and still submit the query. The new owner checks cancellation before
+starting the prepared statement and after converting the rows. A second
+request during cleanup receives `OWNER_BUSY`. Authorization failures remain
+`ACCESS_DENIED`. The [lifecycle tests](../../products/akidb-a/test/cli.test.mjs)
+and [owner error tests](../../products/akidb-a/test/runs.test.mjs) passed
+50 consecutive focused runs. An independent check interrupted 50 active
+reads on each of the distribution, experimental `96842acb1d` and experimental
+`9a7eeabb9d` libraries. All 150 pending results closed, no late result was
+returned, and the next query on the same connection succeeded every time.
+
+Each macOS Node version passed 260 unit, 255 DuckDB, 59 optional AX BI,
+17 reference and 35 comparison tests, six Python worker tests and the
+TypeScript check. The Debian arm64 VM passed 260 unit, 231 DuckDB, 17
+reference, 35 comparison and six Python tests, plus the TypeScript check
+and upgrade rehearsal. The VM's reference command needed the repository's
+public metric specification in addition to the SDK subtree. The Debian
+arm64 smoke completed 572 requests in 15.03 s. A full-system emulated
+Debian x64 guest completed eight requests in 4.13 s. Both reports passed
+inspection with the pinned distributions and `completed_24h: false`.
+
+#### SDK latency on the locked distribution
+
+An exploratory comparison used `bf3a6d3` and `fc65342` in the same Node
+24 process with one warm read-only connection per revision. It measured
+uncached `analyzeRuns` and JSON row encoding for a single delivery per run,
+four sequential partitions and the same limits as the overhead test.
+Six fresh databases per size each supplied five warm-up and 40 timed pairs.
+Connection opening order alternated across databases and query order
+alternated within each one. The checks compared all statements, bindings,
+raw rows and the encoded answer outside the timer. No spill was observed.
+
+| Deliveries | bf3a6d3 p50 / p95 / p99 ms | fc65342 p50 / p95 / p99 ms | Median paired saving | Faster pairs |
+| ---: | ---: | ---: | ---: | ---: |
+| 1,000 | 11.221 / 12.099 / 13.559 | 11.029 / 11.864 / 13.710 | 1.75% | 178/240 |
+| 100,000 | 25.214 / 30.032 / 39.897 | 24.979 / 29.056 / 36.968 | 0.92% | 158/240 |
+
+Median saving is the average of the two central values after sorting
+the 240 individual percentage savings. Small differences are sensitive to
+scheduling. At 1,000 deliveries p99 increased by 0.15 ms. The native
+engine was fixed throughout.
+
+#### Cost of the SDK and the optional owner
+
+The three full overhead runs on `fc65342` used the locked macOS distribution
+with the same limits and measurement procedure as the first series. Runs
+two and three overlapped the two duration smoke tests below. All 2,400
+timed pairs matched. The five-file run-path SHA-256 was
+`a559fc5a4a8b32b34f3f1cdcb3c2d71390b2a105d59106512d53508be3e13bf0`.
+
+Each p95 pair below pools the 300 times per arm. Each range covers the
+three individual p95 differences (SDK minus identical SQL). All times
+are in milliseconds.
+
+| Deliveries | Per run | Direct SQL / SDK | Direct change | Owner SQL / SDK | Owner change |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100,000 | 1 | 26.377 / 26.681 | +0.033 to +1.141 | 28.475 / 28.756 | −0.865 to +0.534 |
+| 100,000 | 4 | 19.636 / 19.650 | +0.042 to +0.144 | 21.581 / 21.686 | −0.221 to +0.330 |
+| 1,000,000 | 1 | 114.405 / 114.673 | +0.328 to +0.443 | 116.887 / 117.192 | −0.077 to +0.913 |
+| 1,000,000 | 4 | 71.675 / 71.864 | +0.251 to +0.331 | 74.319 / 73.833 | −0.928 to +0.004 |
+
+Only the million single-delivery runs reached 100 ms at baseline p95.
+All six eligible comparisons met 1.15×. The direct ratios ranged from
+1.0029× to 1.0039× and the owner ratios from 0.9993× to 1.0077×.
+The two historical owner misses above remain relevant. A separate scale
+test used 16 partitions and 128 MiB. Direct and owner reads both returned
+the expected 10 million and 2.5 million runs from 10 million deliveries.
+
+#### Ten-minute recovery checks
+
+The locked distribution and the separate `9a7eeabb9d` build ran the
+mixed workload simultaneously on macOS arm64. Each wave included four
+requests. The run times below use the monotonic clock. Latency measures
+a whole wave and includes cached reads.
+
+| Engine | Seconds | Waves | Requests | Wave p50 / p95 / p99 ms | Peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Locked distribution | 600.078 | 5,913 | 23,652 | 9.085 / 17.383 / 18.366 | 385,312 |
+| Experimental fork | 600.054 | 5,914 | 23,656 | 8.847 / 17.334 / 18.235 | 377,776 |
+
+Both runs closed without an unexpected failure. Each checked 60 rebuilds,
+10 timeouts, 10 cancelled refreshes, 10 denied refreshes, 10 denied
+replays and 80 analysis SQL reads. Each passed individual receipt
+inspection with `completed_24h: false`. Only the locked distribution had
+`pinned_engine: true`. Inspection rejected the two receipts together
+because they used different libraries for one platform. The locked
+receipt alone failed the native matrix check as expected.
 
 ## Reproduce and complete qualification
 
