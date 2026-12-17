@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util';
 import { analyze, createAnalyticsRuntime, registerDataset } from '../index.mjs';
 import { bindings, canonicalCounts, combined, countFixture, expectedCounts } from '../test/support/counts.mjs';
 import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { qualificationManifest } from '../scripts/qualification-manifest.mjs';
 
 const { values } = parseArgs({ options: { 'ax-bi': { type: 'boolean' } } });
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -42,7 +43,9 @@ const size = 100_000;
 const seed = countFixture(size);
 const expected = expectedCounts(size);
 const engine = loadEngine(values['ax-bi']);
+const { sdk_sha256, package_lock_sha256 } = qualificationManifest();
 const report = {
+  sdk_sha256, package_lock_sha256,
   workload: 'count-chart-upgrade-v1', started: new Date().toISOString(),
   versions: { node: process.version, ...engine.versions,
     candidate: JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version,
@@ -117,6 +120,9 @@ try {
       report.routes.owner = await rehearse(withOwner, file);
     }
   });
+  const after = qualificationManifest();
+  assert.equal(after.sdk_sha256, sdk_sha256);
+  assert.equal(after.package_lock_sha256, package_lock_sha256);
   report.verified = true;
 } finally {
   report.finished = new Date().toISOString();

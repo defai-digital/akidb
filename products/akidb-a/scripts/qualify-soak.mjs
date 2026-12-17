@@ -18,6 +18,37 @@ const { files, sdk_sha256: sdk } = qualificationManifest();
 
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
 const positiveTime = value => Number.isFinite(value) && value > 0;
+const version = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
+function checkWaveTimes(report) {
+  const { n, total, p50, p95, p99, max } = report.wave_ms;
+  assert.equal(n, report.counts.waves);
+  assert.ok([total, p50, p95, p99, max].every(positiveTime));
+  assert.ok(p50 <= p95 && p95 <= p99 && p99 <= max);
+  assert.ok((n - 1) * report.wave_interval_ms <= report.elapsed_monotonic_ms + 1);
+  assert.ok(total <= report.elapsed_monotonic_ms + 1);
+
+  const bin = createHistogram();
+  // The histogram reports the top of each bin. Recover the lower edge
+  // before comparing quantiles with the sum of raw, non-overlapping times.
+  bin.record(Math.ceil((report.max_wave_gap_ms + 1) * 1e6));
+  assert.ok(max <= bin.max / 1e6);
+  let lower = 0, upper = 0, lastLow = 0, lastRank = 0;
+  for (const [percent, ms] of [[50, p50], [95, p95], [99, p99], [100, max]]) {
+    bin.reset();
+    bin.record(Math.round(ms * 1e6));
+    assert.equal(bin.max / 1e6, ms);
+    // The rank can round either way. At least n-ceil(rank)+1 samples
+    // reach the lower edge and at least floor(rank) fit the upper edge.
+    const rank = n * percent / 100;
+    lower += (n - Math.ceil(rank) + 1) * (bin.min - lastLow);
+    upper += (Math.floor(rank) - lastRank) * bin.max;
+    lastLow = bin.min;
+    lastRank = Math.floor(rank);
+  }
+  const measured = Math.round(total * 1e6);
+  assert.ok(Number.isSafeInteger(measured) && lower <= measured && measured <= upper);
+}
 
 function inspect(path) {
   assert.ok(statSync(path).size <= 1024 * 1024);
@@ -33,7 +64,7 @@ function inspect(path) {
   }
   if (machine.platform === 'win32') assert.match(machine.os, /^Windows\b/i);
   if (machine.platform === 'darwin') assert.match(machine.os, /^macOS \d+/);
-  assert.equal(report.workload, 'embedded-run-soak-v1');
+  assert.equal(report.workload, 'embedded-run-soak-v2');
   assert.equal(report.route, 'local DuckDB and private run materialization');
   assert.deepEqual(report.capacity, { max_concurrent: 1, max_queued: 3, cache_bytes: 65_536 });
   assert.ok(report.verified === true && report.unchanged === true && report.closed === true);
@@ -48,8 +79,10 @@ function inspect(path) {
   assert.equal(versions.node_api, metadata.peerDependencies['@duckdb/node-api']);
   assert.equal(versions.duckdb, 'v' + versions.node_api.split('-')[0]);
   assert.equal(versions.node, 'v' + versions.process.node);
+  assert.match(versions.process.node, version);
   assert.ok(Number(versions.process.node.split('.')[0]) >= 24);
   assert.equal(versions.sqlite, versions.process.sqlite);
+  assert.match(versions.sqlite, version);
 
   const duration = report.requested_ms;
   const candidate = report.mode === 'candidate-24h';
@@ -74,20 +107,17 @@ function inspect(path) {
   // Each measured gap ends at a completed wave. The final pacing delay
   // after the last wave is separately bounded by the driver.
   assert.ok(report.elapsed_monotonic_ms - waves * report.max_wave_gap_ms < 30_000);
-  assert.equal(report.wave_ms.n, waves);
-  const { p50, p95, max } = report.wave_ms;
-  assert.ok(positiveTime(p50) && positiveTime(p95) && positiveTime(max) && p50 <= p95 && p95 <= max);
-  // All three values come from the same histogram. Round the raw gap
-  // with the driver's bins too, allowing 1 ms for clock resolution.
-  const bound = createHistogram();
-  bound.record(Math.ceil((report.max_wave_gap_ms + 1) * 1e6));
-  assert.ok(max <= bound.max / 1e6);
+  checkWaveTimes(report);
   assert.equal(counts.wave_grants, waves * 4);
   assert.equal(counts.wave_sql_reads, waves * 2 + probes * 2);
   assert.equal(counts.rebuild_comparisons, probes * 6);
   assert.equal(counts.snapshots, probes * 2);
   assert.equal(counts.incremental, probes * 4);
   assert.equal(counts.refresh_grants, probes * 19);
+  assert.equal(counts.analysis_sessions, probes * 2);
+  assert.equal(counts.analysis_sql_reads, probes * 8);
+  assert.equal(counts.evidence_reads, probes);
+  assert.equal(counts.denied_replays, probes);
   for (const field of ['expected_timeouts', 'refresh_cancelled', 'access_denied', 'isolated_reads', 'reopens']) {
     assert.equal(counts[field], probes);
   }
@@ -105,7 +135,7 @@ function inspect(path) {
   assert.equal(runtime.peak_queued, 3);
   assert.ok(Number.isFinite(runtime.queue_wait_ms) && runtime.queue_wait_ms >= 0);
   // The queue drains before each pacing delay and each refresh probe.
-  const busy = Math.min(report.elapsed_monotonic_ms, waves * max);
+  const busy = report.wave_ms.total;
   assert.ok(runtime.queue_wait_ms <= Math.ceil(busy * runtime.peak_queued));
   assert.equal(runtime.state, 'ready');
   // The runtime charges three SHA-256 hex strings plus the serialized rows per entry.

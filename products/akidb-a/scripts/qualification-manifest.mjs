@@ -22,7 +22,7 @@ export function qualificationManifest() {
     ...['index', 'catalog', 'evidence', 'refresh', 'runtime', 'statistics'].map(name => name + '.d.mts'),
     ...readdirSync(root).filter(name => name.endsWith('.d.mts')),
   ])].sort();
-  const names = [...sdk, 'bench/soak.mjs', 'scripts/qualification-manifest.mjs',
+  const names = [...sdk, 'bench/soak.mjs', 'bench/soak-analysis.mjs', 'scripts/qualification-manifest.mjs',
     'test/support/duckdb.mjs', 'test/support/runs.mjs'];
   const files = Object.fromEntries(names.map(name => [name, digest(readFileSync(new URL(name, root)))]));
   return {

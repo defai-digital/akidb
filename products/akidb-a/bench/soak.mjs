@@ -14,6 +14,7 @@ import { parseArgs } from 'node:util';
 import { qualificationManifest } from '../scripts/qualification-manifest.mjs';
 import { limits, loadEngine, withDirect, withFixture } from '../test/support/duckdb.mjs';
 import { expected, host, request, seed, snapshot } from '../test/support/runs.mjs';
+import { analysisSeed, probeAnalysis } from './soak-analysis.mjs';
 
 const root = new URL('../', import.meta.url);
 const digest = input => createHash('sha256').update(input).digest('hex');
@@ -21,13 +22,14 @@ const capacity = { max_concurrent: 1, max_queued: 3, cache_bytes: 65_536 };
 const period = 60_000;
 const pace = 100;
 const evidence = {
-  workload: 'embedded-run-soak-v1', route: 'local DuckDB and private run materialization',
+  workload: 'embedded-run-soak-v2', route: 'local DuckDB and private run materialization',
   verified: false, completed_24h: false, capacity, wave_interval_ms: pace, probe_interval_ms: period,
 };
 const counts = evidence.counts = {
   waves: 0, wave_grants: 0, wave_sql_reads: 0, probes: 0, expected_timeouts: 0,
   refresh_grants: 0, refresh_cancelled: 0, access_denied: 0, isolated_reads: 0,
   snapshots: 0, incremental: 0, rebuild_comparisons: 0, reopens: 0,
+  analysis_sessions: 0, evidence_reads: 0, denied_replays: 0, analysis_sql_reads: 0,
 };
 let phase = 'arguments';
 let interrupted = false;
@@ -108,7 +110,7 @@ const history = [
 const rollup = { ...request, rollup: true };
 
 async function initialize(connection) {
-  (await connection.run(seed + `
+  (await connection.run(seed + analysisSeed + `
     INSERT INTO agent_runs
       SELECT 'bulk', i, 1, 'ops', IF(i % 10 < 8, 'A', 'B'), '2026-11-02',
              IF(i % 5 = 0, 'failed', 'succeeded')
@@ -248,6 +250,12 @@ async function probe(filename, read) {
   } finally {
     chart.close();
   }
+  phase = 'analysis-probe';
+  const analysis = await probeAnalysis(sdk, read);
+  counts.analysis_sessions += analysis.sessions;
+  counts.evidence_reads += analysis.evidence_reads;
+  counts.denied_replays += analysis.denied_replays;
+  counts.analysis_sql_reads += analysis.sql_reads;
   counts.probes++;
 }
 
@@ -260,6 +268,7 @@ async function soak(engine, file, read, progress) {
   const runtime = sdk.createAnalyticsRuntime(capacity);
   const wave = clients(runtime, read);
   const latency = createHistogram();
+  let totalWaveNs = 0n;
   const usage = process.cpuUsage();
   const started = Date.now();
   const start = performance.now();
@@ -285,7 +294,9 @@ async function soak(engine, file, read, progress) {
       phase = 'mixed-wave';
       const begin = process.hrtime.bigint();
       await wave(cold);
-      latency.record(process.hrtime.bigint() - begin);
+      const duration = process.hrtime.bigint() - begin;
+      totalWaveNs += duration;
+      latency.record(duration);
       evidence.peak_heap_bytes = Math.max(evidence.peak_heap_bytes, process.memoryUsage().heapUsed);
       const elapsed = offset();
       phase = 'clock-continuity';
@@ -294,8 +305,10 @@ async function soak(engine, file, read, progress) {
       last = elapsed;
       if (progress && cold) process.stderr.write(JSON.stringify({ elapsed_ms: Math.floor(elapsed), ...counts }) + '\n');
       if (interrupted) throw new Error();
-      const rest = Math.min(pace - (elapsed - tick), evidence.requested_ms - elapsed);
-      if (rest > 0) await delay(rest);
+      // Keep starts at least one interval apart even if a timer fires early.
+      const next = tick + pace;
+      let rest;
+      while (!interrupted && (rest = next - offset()) > 0) await delay(Math.ceil(rest));
     } while (offset() < evidence.requested_ms || Date.now() - started < evidence.requested_ms);
   } finally {
     const end = Date.now();
@@ -304,8 +317,9 @@ async function soak(engine, file, read, progress) {
     evidence.elapsed_monotonic_ms = offset();
     evidence.cpu_us = process.cpuUsage(usage);
     evidence.peak_rss_kib = process.resourceUsage().maxRSS;
-    evidence.wave_ms = { n: latency.count, p50: latency.percentile(50) / 1e6, p95: latency.percentile(95) / 1e6,
-      max: latency.max / 1e6 };
+    evidence.wave_ms = { n: latency.count, total: Number(totalWaveNs) / 1e6,
+      p50: latency.percentile(50) / 1e6, p95: latency.percentile(95) / 1e6,
+      p99: latency.percentile(99) / 1e6, max: latency.max / 1e6 };
     evidence.runtime = runtime.health();
     await runtime.close();
     evidence.closed = runtime.health().state === 'closed';
@@ -323,6 +337,10 @@ async function soak(engine, file, read, progress) {
   assert.equal(counts.snapshots, probes * 2);
   assert.equal(counts.incremental, probes * (history.length - 2));
   assert.equal(counts.refresh_grants, probes * (history.length * 2 + 7));
+  assert.equal(counts.analysis_sessions, probes * 2);
+  assert.equal(counts.analysis_sql_reads, probes * 8);
+  assert.equal(counts.evidence_reads, probes);
+  assert.equal(counts.denied_replays, probes);
   for (const key of ['expected_timeouts', 'reopens', 'access_denied', 'refresh_cancelled', 'isolated_reads']) {
     assert.equal(counts[key], probes);
   }

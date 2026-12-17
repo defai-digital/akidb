@@ -31,7 +31,9 @@ for required in docs/development/quickstart.md docs/development/fabric-integrati
   products/akidb-a/examples/chart-demo.mjs products/akidb-a/examples/chart-query.mjs \
   products/akidb-a/examples/README.md products/akidb-a/test/chart-query.test.mjs \
   products/akidb-a/test/ax-bi-charts.test.mjs products/akidb-a/test/support/decimal-reference.py \
-  products/akidb-a/scripts/qualify-soak.mjs products/akidb-a/bench/soak.mjs \
+  products/akidb-a/scripts/qualify-soak.mjs products/akidb-a/scripts/qualification-manifest.mjs \
+  products/akidb-a/bench/soak.mjs products/akidb-a/bench/soak-analysis.mjs \
+  products/akidb-a/src/rollup-advisor.mjs products/akidb-a/examples/chart-shadow.mjs \
   products/akidb-a/examples/platform.mjs products/akidb-s/examples/analytics_snapshot.rs \
   products/akidb-s/Cargo.toml products/akidb-s/Cargo.lock products/akidb-s/src/lib.rs \
   products/akidb-s/GA.md products/akidb-s/MACOS.md products/akidb-s/WINDOWS.md \

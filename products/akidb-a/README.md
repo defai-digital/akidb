@@ -324,11 +324,14 @@ npm run bench:calibration -- --full
 npm run bench:seasonal -- --full
 ```
 
-`test:reference` needs Python 3 (standard library only) and the repository
-docs. It checks the published definitions and examples, then compares
+`test:reference` needs Python 3 (standard library only), the repository
+docs and the local Git history of v2.5.0. It checks the published
+definitions and examples, then compares
 992 run plans, 96 run profiles, 120 catalog plans, 18 catalog profiles and
-statistical estimates to independent calculations. `check:upgrade` needs the Git history
-of v2.3.0. The [soak guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-soak.md)
+statistical estimates to independent calculations. It also reopens and
+updates the same derived SQLite state in both SDK versions.
+`check:upgrade` needs the Git history of v2.3.0 for the older count compiler.
+The [soak guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-soak.md)
 distinguishes a smoke check from the 24-hour qualification on each platform.
 
 The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-counts.md)

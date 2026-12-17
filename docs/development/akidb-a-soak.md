@@ -36,7 +36,10 @@ node bench/soak.mjs --seconds 10 --progress > smoke.json
 node scripts/qualify-soak.mjs --inspect smoke.json
 ```
 
-Compare `sdk_sha256` with the [candidate receipt](../quality/akidb-a-1.1-rc.md).
+Compare `before.sdk_sha256` with the package receipt from the same checkout.
+The current driver emits `embedded-run-soak-v2`. Keep older receipts with
+their original driver and source revision. The v2 inspector checks the
+additional session workload and latency measurements.
 
 `--seconds` accepts an integer from 1 to 3600. Every such result is
 marked `mode: "smoke"` and `completed_24h: false`. A smoke run checks
@@ -95,6 +98,12 @@ process starts a new measurement. Do not concatenate partial runs.
   tombstone, reactivation and a missing change feed. It compares every
   published result with a fresh DuckDB query at the same cutoff.
   Each probe checks two snapshot rebuilds and four incremental updates.
+* Each probe also runs an exact revenue diagnosis and replays it after
+  looking up one authorized evidence record. The two sessions must have
+  matching result fingerprints and distinct query IDs across eight actual
+  reads. A revoked grant must prevent another replay. The fixture includes
+  a one-cent precision check beyond the safe integer range, an excluded row
+  and a separate workspace. The driver fingerprints the probe source.
 * The probe cancels a staged update and denies another during the final
   authorization. The prior published result must still agree in both cases.
   Reopening the chart must reject a different principal and return the
@@ -131,7 +140,8 @@ Require all of the following before accepting a local candidate run.
    are counted separately. Unexpected failures, queue refusals, timeouts,
    data mismatches or policy violations invalidate the run.
 
-The report includes wave latency, aggregate CPU time, peak process RSS,
+The report includes the raw sum of sequential wave durations, histogram
+p50, p95, p99 and maximum wave latency, aggregate CPU time, peak process RSS,
 sampled heap and store sizes, counters and observed limits. It omits
 workspace names, principal IDs, row values, SQL, absolute paths and raw
 exceptions. Controlled failures return a nonzero status and a failure
@@ -154,8 +164,11 @@ For the duration check supply one full report per native target. The
 verifier checks case-sensitive file hashes, dependency versions, start and
 end times, elapsed durations, resource settings, numeric types, counters,
 whether the recorded wave gaps can cover the elapsed time, interruptions
-and repeated platform identities. It checks CPU accounting and histogram
-order. The two authorized workspaces should each retain one cache entry.
+and repeated platform identities. It checks engine version syntax and CPU
+accounting. It also checks that the recorded raw sum lies between the
+minimum and maximum times permitted by the histogram bins, percentile
+ranks and elapsed time. The two authorized workspaces should each retain
+one cache entry.
 Replacing a policy revision does not require a capacity eviction in this
 workload. Aggregate queue time is bounded by three waiting callers during
 the active waves. The verifier fails with a nonzero status on a
@@ -169,3 +182,22 @@ node scripts/qualify-soak.mjs macos.json ubuntu.json windows.json
 This checks consistency of operator-provided reports. Keep the original
 job logs and authenticate their source separately. The verifier cannot
 establish native execution or trust in the reporting machine.
+
+## Rehearse upgrades on the same candidate
+
+From a repository checkout with the release history available locally,
+run `npm run test:reference` and `npm run --silent check:upgrade`.
+The [compatibility test](../../products/akidb-a/test/upgrade-compatibility.test.mjs)
+checks the pinned v2.5.0 source tree and the SHA-256 of its runtime files
+before loading it in a private temporary directory. It tests a format-1
+SQLite materialization in both directions, including read-only reopen,
+incremental changes, corrections, duplicate delivery, deletion and
+principal isolation. Both SDKs must agree with independently expected
+chart rows, decimal rollups, windows and profiles.
+
+The separate count compiler rehearsal reads the v2.3.0 blob, switches
+to the current catalog and back, and verifies the source file stayed
+unchanged. Its JSON receipt includes the candidate SDK and lockfile
+hashes. CI compares these with the installed SDK and smoke run. These
+checks share the installed Node.js, SQLite and DuckDB implementations.
+Replacing the native engines requires its own compatibility evaluation.

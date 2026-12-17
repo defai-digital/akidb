@@ -76,7 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Rehearse upgrade and rollback using the pinned v2.3.0 blob.
+          # Exercise pinned v2.3.0 and v2.5.0 source across upgrade and rollback.
           fetch-depth: 0
       - uses: actions/setup-node@v4
         if: matrix.os == 'macos-26'
@@ -109,14 +109,24 @@ jobs:
             export NODE_OPTIONS=--preserve-symlinks
           fi
           npm run test:pack -- --output dist
-      - run: npm run check:upgrade
-      - name: Match the smoke run to the installed SDK
+      - name: Match upgrade and smoke checks to the installed SDK
         shell: bash
         run: |
+          node bench/upgrade.mjs > dist/upgrade.json
+          cat dist/upgrade.json
           node bench/soak.mjs --seconds 15 > dist/smoke.json
           cat dist/smoke.json
           node scripts/qualify-soak.mjs --inspect dist/smoke.json
-          node -e "require('node:assert/strict').equal(require('./dist/smoke.json').before.sdk_sha256, require('./dist/package-receipt.json').sdk_sha256)"
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const upgrade = require('./dist/upgrade.json');
+          const smoke = require('./dist/smoke.json');
+          const installed = require('./dist/package-receipt.json');
+          assert.equal(upgrade.verified, true);
+          assert.equal(upgrade.sdk_sha256, installed.sdk_sha256);
+          assert.equal(smoke.before.sdk_sha256, installed.sdk_sha256);
+          assert.equal(upgrade.package_lock_sha256, smoke.before.package_lock_sha256);
+          JS
       - run: npm run example
       - run: npm run bench
       - name: Verify matched DuckDB baselines and the agentic comparison report
