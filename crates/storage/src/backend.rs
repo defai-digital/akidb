@@ -2,8 +2,8 @@
 
 use crate::{AkiDbError, Result};
 use rocksdb::{
-    checkpoint::Checkpoint, ColumnFamilyDescriptor, Direction, IteratorMode, Options, WriteBatch,
-    WriteOptions, DB, DEFAULT_COLUMN_FAMILY_NAME,
+    checkpoint::Checkpoint, ColumnFamilyDescriptor, Direction, IteratorMode, Options, PrefixRange,
+    ReadOptions, WriteBatch, WriteOptions, DB, DEFAULT_COLUMN_FAMILY_NAME,
 };
 use std::cmp::Ordering;
 use std::path::Path;
@@ -19,6 +19,25 @@ pub trait StorageBackend: Send + Sync {
     /// empty value slot, and read errors are kept with the affected keys.
     fn get_batch(&self, keys: &[Vec<u8>]) -> Vec<Result<Option<Vec<u8>>>> {
         keys.iter().map(|key| self.get(key)).collect()
+    }
+
+    /// Decode each returned slot in request order, including missing keys and
+    /// errors. A value is borrowed only for the duration of its callback.
+    fn map_batch<T>(
+        &self,
+        keys: &[Vec<u8>],
+        mut read: impl FnMut(Result<Option<&[u8]>>) -> T,
+    ) -> Vec<T>
+    where
+        Self: Sized,
+    {
+        self.get_batch(keys)
+            .into_iter()
+            .map(|slot| match slot {
+                Ok(value) => read(Ok(value.as_deref())),
+                Err(error) => read(Err(error)),
+            })
+            .collect()
     }
 
     /// Preferred window for callers that can group point reads.
@@ -223,22 +242,27 @@ impl StorageBackend for RocksDbBackend {
     }
 
     fn get_batch(&self, keys: &[Vec<u8>]) -> Vec<Result<Option<Vec<u8>>>> {
+        self.map_batch(keys, |slot| slot.map(|value| value.map(<[u8]>::to_vec)))
+    }
+
+    fn map_batch<T>(
+        &self,
+        keys: &[Vec<u8>],
+        mut read: impl FnMut(Result<Option<&[u8]>>) -> T,
+    ) -> Vec<T> {
         if keys.is_empty() {
             return Vec::new();
         }
-        let Some(default_cf) = self.db.cf_handle(DEFAULT_COLUMN_FAMILY_NAME) else {
-            return keys.iter().map(|key| self.get(key)).collect();
+        let slots = match self.db.cf_handle(DEFAULT_COLUMN_FAMILY_NAME) {
+            Some(cf) => self.db.batched_multi_get_cf(cf, keys, false),
+            None => keys.iter().map(|key| self.db.get_pinned(key)).collect(),
         };
-
-        self.db
-            .batched_multi_get_cf(default_cf, keys, false)
+        slots
             .into_iter()
-            .map(|entry| {
-                entry
-                    .map(|value| value.as_deref().map(<[u8]>::to_vec))
-                    .map_err(|error| {
-                        AkiDbError::StorageError(format!("RocksDB get error: {error}"))
-                    })
+            .map(|slot| {
+                read(slot.as_ref().map(Option::as_deref).map_err(|error| {
+                    AkiDbError::StorageError(format!("RocksDB get error: {error}"))
+                }))
             })
             .collect()
     }
@@ -401,12 +425,11 @@ impl StorageBackend for RocksDbBackend {
         prefix: &[u8],
         mut visit: impl FnMut(&[u8], &[u8]) -> Result<()>,
     ) -> Result<()> {
-        let mut iter = self.db.raw_iterator();
+        let mut options = ReadOptions::default();
+        options.set_iterate_range(PrefixRange(prefix));
+        let mut iter = self.db.raw_iterator_opt(options);
         iter.seek(prefix);
         while let Some((key, value)) = iter.item() {
-            if !key.starts_with(prefix) {
-                break;
-            }
             visit(key, value)?;
             iter.next();
         }
@@ -587,6 +610,65 @@ mod tests {
             ]
         );
         assert!(backend.get_batch(&[]).is_empty());
+
+        // All results are pinned before the first callback, including duplicates.
+        let mut calls = 0;
+        let mapped = backend.map_batch(&keys, |slot| {
+            if calls == 0 {
+                backend.put(b"second", b"changed").unwrap();
+            }
+            calls += 1;
+            slot.unwrap().map(|value| value[0])
+        });
+        assert_eq!(calls, keys.len());
+        assert_eq!(mapped, [Some(b'b'), None, Some(b'a'), Some(b'b')]);
+        assert!(backend.map_batch(&[], |_| unreachable!()).is_empty());
+    }
+
+    #[test]
+    fn default_batch_mapper_keeps_backend_errors_and_slot_count() {
+        struct BatchOnly;
+        impl StorageBackend for BatchOnly {
+            fn get_batch(&self, _keys: &[Vec<u8>]) -> Vec<Result<Option<Vec<u8>>>> {
+                vec![
+                    Ok(None),
+                    Err(AkiDbError::StorageError("injected".into())),
+                    Ok(Some(vec![])),
+                    Ok(Some(vec![42])),
+                ]
+            }
+            fn get(&self, _: &[u8]) -> Result<Option<Vec<u8>>> {
+                unreachable!()
+            }
+            fn put(&self, _: &[u8], _: &[u8]) -> Result<()> {
+                unreachable!()
+            }
+            fn delete(&self, _: &[u8]) -> Result<()> {
+                unreachable!()
+            }
+            fn exists(&self, _: &[u8]) -> Result<bool> {
+                unreachable!()
+            }
+            fn write_batch(&self, _: Vec<BatchOperation>) -> Result<()> {
+                unreachable!()
+            }
+            fn scan_prefix(&self, _: &[u8]) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
+                unreachable!()
+            }
+            fn flush(&self) -> Result<()> {
+                unreachable!()
+            }
+        }
+
+        // The caller must be able to detect a malformed response length.
+        let mapped = BatchOnly.map_batch(&[vec![1]], |slot| {
+            slot.map(|value| value.map(<[u8]>::to_vec))
+        });
+        assert_eq!(mapped.len(), 4);
+        assert!(matches!(mapped[0], Ok(None)));
+        assert!(matches!(&mapped[1], Err(AkiDbError::StorageError(e)) if e == "injected"));
+        assert!(matches!(&mapped[2], Ok(Some(bytes)) if bytes.is_empty()));
+        assert!(matches!(&mapped[3], Ok(Some(bytes)) if bytes == &[42]));
     }
 
     #[test]
@@ -656,6 +738,49 @@ mod tests {
         assert_eq!(visited, results);
         assert_eq!(backend.count_prefix(b"prefix:").unwrap(), 3);
         assert_eq!(backend.count_prefix(b"missing:").unwrap(), 0);
+    }
+
+    #[test]
+    fn bounded_prefix_visits_handle_empty_and_binary_prefixes() {
+        let dir = tempdir().unwrap();
+        let backend = RocksDbBackend::open(dir.path()).unwrap();
+        let keys: &[&[u8]] = &[
+            b"",
+            b"a",
+            b"a\xff",
+            b"a\xff\0",
+            b"b",
+            b"\xff",
+            b"\xff\0",
+            b"\xff\xff",
+            b"\xff\xff\0",
+        ];
+        for key in keys {
+            backend.put(key, key).unwrap();
+        }
+        backend.flush().unwrap();
+        for prefix in [
+            b"".as_slice(),
+            b"a\xff",
+            b"\xff",
+            b"\xff\xff",
+            b"\xff\xff\xff",
+        ] {
+            let mut seen = Vec::new();
+            backend
+                .visit_prefix(prefix, |key, value| {
+                    assert_eq!(key, value);
+                    seen.push(key.to_owned());
+                    Ok(())
+                })
+                .unwrap();
+            let expected: Vec<_> = keys
+                .iter()
+                .copied()
+                .filter(|key| key.starts_with(prefix))
+                .collect();
+            assert_eq!(seen, expected);
+        }
     }
 
     #[test]
