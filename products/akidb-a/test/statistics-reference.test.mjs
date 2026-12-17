@@ -18,6 +18,26 @@ function near(actual, expected, tolerance) {
     `${actual} differs from ${expected} by more than ${tolerance}`);
 }
 
+test('the preview answer key reconciles with SQLite and rational arithmetic on the original sales', async () => {
+  const { cases, seedSql } = await import('../bench/preview-fixtures.mjs');
+  const checker = fileURLToPath(new URL('./support/preview-reference.py', import.meta.url));
+  const { verified, unphased } = JSON.parse(execFileSync(python, ['-B', checker], {
+    input: JSON.stringify({ cases, seedSql }), encoding: 'utf8',
+  }));
+  assert.deepEqual(verified, { claims: 466, remainders: 109, quality_windows: 70,
+    quality_dimensions: 82, series: 64, observations: 2680, alerts: 96, changes: 16 });
+  // Compare a single pooled reference distribution to the same frozen
+  // injections. No missing day contributes to either denominator.
+  const groups = Map.groupBy(cases.filter(entry => entry.expected.series), entry => entry.stratum);
+  assert.deepEqual(Object.keys(unphased).sort(), [...groups.keys()].sort());
+  for (const [key, group] of groups) {
+    const positives = group.reduce((sum, item) => sum + item.expected.series.denominators.positive, 0);
+    const negatives = group.reduce((sum, item) => sum + item.expected.series.denominators.negative, 0);
+    const hits = group[0].goal.season_length === 1 ? positives : 0;
+    assert.deepEqual(unphased[key], { tp: hits, fp: 0, fn: positives - hits, tn: negatives }, key);
+  }
+});
+
 test('nested ratio weights and both rounding directions agree with Python fractions', () => {
   assert.equal(reference.nested.length, 40);
   for (const { input, parent, expected } of reference.nested) {

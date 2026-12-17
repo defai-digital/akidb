@@ -4,7 +4,26 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { fixtureSha256 as coverageSha256, pairs } from '../bench/coverage-fixtures.mjs';
-import { cases, fixtureSha256, fixtureVersion } from '../bench/verified-fixtures.mjs';
+import { cases, diagnosis, fixtureSha256, fixtureVersion } from '../bench/verified-fixtures.mjs';
+
+test('a new leading group warrants an empty-population warning only when queried in detail', () => {
+  const dates = [['2026-01-01'], ['2026-01-02']];
+  const row = (side, region) => ({ day: dates[side][0], region, channel: 'store', units: 1n });
+  const rows = [row(0, 'A'), row(1, 'A'), row(1, 'B'), row(1, 'B')];
+  const evaluate = (facts, nested, budget) =>
+    diagnosis(facts, dates, 'orders', ['region', 'channel'], budget, nested);
+  const nested = evaluate(rows, true);
+  assert.equal(nested.queries, 6);
+  assert.deepEqual(nested.warnings, ['EMPTY_POPULATION']);
+  assert.deepEqual(nested.claims.at(-1).parent_group, { region: 'B' });
+  assert.deepEqual(evaluate(rows, false).warnings, ['INDEPENDENT_DIMENSION_BREAKDOWNS']);
+  assert.deepEqual(evaluate(rows, true, { max_queries: 4 }).warnings, ['QUERY_BUDGET_LIMIT']);
+  assert.deepEqual(evaluate(rows, true, { max_depth: 1 }).warnings, ['DEPTH_LIMIT']);
+  // One group is still new, but the leading group now spans both windows.
+  const other = evaluate([...rows, row(1, 'A'), row(1, 'A'), row(1, 'A')], true);
+  assert.deepEqual(other.claims.at(-1).parent_group, { region: 'A' });
+  assert.deepEqual(other.warnings, []);
+});
 
 test('the frozen evaluation separates distinct answerable goals, refusals and detection strata', () => {
   assert.equal(fixtureVersion, 'akidb-a-verified-holdout-v1');

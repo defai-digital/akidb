@@ -55,6 +55,70 @@ test('the completion limit needs no native addon and cannot replace a strict eva
   });
 });
 
+test('the preview checks its own ceiling without DuckDB and rejects conflicting flags', async () => {
+  const { fixtureSha256: sha } = await import('../bench/preview-fixtures.mjs');
+  const args = ['--no-addons', 'bench/verified.mjs', '--preview', '--check-completion-limit'];
+  const { stdout, stderr } = await command(process.execPath, args, { cwd: root });
+  assert.equal(stderr, '');
+  assert.deepEqual(JSON.parse(stdout), { fixture_sha256: sha, completion_limit: {
+    answerable: 168, threshold: 0.90, minimum_verified: 152, maximum_verified: 160,
+    maximum_rate: 160 / 168, attainable: true,
+  } });
+  for (const extra of ['--preview', '--require-completion']) {
+    await assert.rejects(command(process.execPath, [...args, extra], { cwd: root }), error => {
+      assert.equal(error.stdout, '');
+      assert.match(error.stderr, /Usage:/);
+      return true;
+    });
+  }
+});
+
+test('the strict preview verifies both transports without counting partial answers as completed', async () => {
+  const preview = await import('../bench/preview-fixtures.mjs');
+  const { stdout, stderr } = await command(process.execPath, ['bench/verified.mjs', '--preview'], { cwd: root });
+  assert.equal(stderr, '');
+  const report = JSON.parse(stdout);
+  assert.deepEqual(report.fixture, { version: preview.fixtureVersion, sha256: preview.fixtureSha256,
+    seed: preview.seed, tasks: 188 });
+  assert.deepEqual(report.completion_limit, completionLimit(preview.cases));
+  assert.equal(report.deterministic_gates_met, true);
+  assert.equal(report.measured_gates_met, true);
+  assert.equal(report.run.alternating_route_order, true);
+  const incomplete = preview.cases.filter(({ cohort, expected }) =>
+    cohort === 'answerable' && expected.status === 'partial').map(entry => entry.id);
+  for (const [name, route] of [['sdk', report.routes.sdk], ['mcp', report.routes.mcp]]) {
+    assert.equal(route.correct, 188);
+    assert.deepEqual(route.failure_cases, []);
+    assert.deepEqual(route.business_answer_errors, []);
+    assert.deepEqual(route.answerable_completion, { tasks: 168, verified: 160, rate: 160 / 168, incomplete });
+    assert.deepEqual(route.cohorts.negative, { tasks: 20, correct: 20, incorrect: 0, partial: 6, accuracy: 1 });
+    assert.deepEqual(route.error_counts, { ACCESS_DENIED: 2, INVALID_GRAIN: 2 });
+    assert.equal(route.normalized_errors, name === 'mcp' ? 2 : 0);
+    assert.deepEqual(route.wall_clock.samples.map(item => [item.id, item.reads]),
+      preview.cases.map(item => [item.id, item.expected.queries]));
+    assert.equal(route.operator_reads.observed, 882);
+    assert.equal(route.operator_reads.mismatches, 0);
+    assert.deepEqual(route.evidence.query, { expected: 880, published: 880, verified: 880 });
+    assert.equal(route.evidence.numerical.verified, 1031);
+    for (const counts of Object.values(route.evidence.numerical.by_kind)) {
+      assert.equal(counts.expected, counts.published);
+      assert.equal(counts.verified, counts.published);
+    }
+    assert.deepEqual(route.detection.overall, { tasks: 64, tp: 96, fp: 0, fn: 0, tn: 2584,
+      eligible: 2680, positives: 96, negatives: 2584, predicted_positives: 96, precision: 1, recall: 1, fpr: 0 });
+    const gates = route.measured_gates.strata_with_positives;
+    assert.equal(Object.keys(gates).length, 8);
+    for (const [stratum, row] of Object.entries(route.detection.by_stratum)) {
+      assert.equal(row.fpr, 0);
+      assert.equal(Object.hasOwn(gates, stratum), row.positives > 0);
+      if (!row.positives) continue;
+      assert.deepEqual(gates[stratum].precision, { observed: 1, threshold: 0.85, met: true });
+      assert.deepEqual(gates[stratum].recall, { observed: 1, threshold: 0.80, met: true });
+    }
+  }
+  assert.doesNotMatch(stdout, /INSERT INTO|CREATE TABLE|Hidden|session_id|query_fingerprint|baseline_period|"claims":\s*\[/);
+});
+
 test('compare both native B4 routes to synthetic slots without crediting external evidence', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'akidb-a-comparison-'));
   t.after(() => rm(folder, { recursive: true, force: true }));
