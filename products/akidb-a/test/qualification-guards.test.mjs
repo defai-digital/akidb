@@ -81,14 +81,44 @@ test('soak inspection rejects internally contradictory duration and engine recei
     assert.equal(invoke(verifier, '--inspect', rebuilt, path).status, 1);
   });
 
-  await t.test('the offline matrix requires the exact pinned build on each native target', async () => {
-    // Synthetic verifier inputs exist only in the test directory and never qualify a real host.
-    const waves = 864_000, probes = 1_440;
+  // Synthetic inputs stay in the test directory. The original smoke has exactly one probe.
+  function withActivity(waves, probes) {
+    const r = structuredClone(original);
     const bin = createHistogram();
     bin.record(10_000_000);
     const ms = bin.max / 1e6;
+    r.wave_ms = { n: waves, total: waves * 10, p50: ms, p95: ms, p99: ms, max: ms };
+    Object.assign(r.runtime, { completed: 4 * waves, misses: 2 * probes, hits: 2 * (waves - probes) });
+    for (const key of Object.keys(r.counts)) r.counts[key] *= probes;
+    Object.assign(r.counts, { waves, wave_grants: 4 * waves, wave_sql_reads: 2 * waves + 2 * probes });
+    return r;
+  }
+
+  await t.test('only a wave after the hour can account for a 61st recovery probe', async () => {
+    const file = join(directory, 'boundary.json');
+    for (const [probes, lastWave, expected] of [
+      [60, 3_599_930, 0],
+      [61, 3_599_930, 1],
+      [61, 3_600_000, 1],
+      [61, 3_600_223, 0],
+    ]) {
+      const r = withActivity(34_753, probes);
+      r.mode = 'trial';
+      r.requested_ms = 3_600_000;
+      r.elapsed_wall_ms = 3_600_056;
+      r.elapsed_monotonic_ms = 3_600_224;
+      r.finished = new Date(Date.parse(r.started) + r.elapsed_wall_ms).toISOString();
+      r.last_wave_end_ms = lastWave;
+      r.max_wave_gap_ms = 2_018;
+      await writeFile(file, JSON.stringify(r));
+      const result = invoke(verifier, '--inspect', file);
+      assert.equal(result.status, expected, `probes=${probes}, last wave=${lastWave}: ${result.stderr}`);
+    }
+  });
+
+  await t.test('the offline matrix requires the exact pinned build on each native target', async () => {
     async function fixture(name, platform, arch, os, target = platform + '-' + arch, rebuilt = false) {
-      const r = structuredClone(original);
+      const r = withActivity(864_000, 1_440);
       r.mode = 'candidate-24h';
       r.completed_24h = true;
       r.requested_ms = r.elapsed_wall_ms = r.elapsed_monotonic_ms = 86_400_000;
@@ -97,10 +127,6 @@ test('soak inspection rejects internally contradictory duration and engine recei
       r.pinned_engine = !rebuilt;
       r.last_wave_end_ms = r.elapsed_monotonic_ms - 90;
       r.max_wave_gap_ms = 100;
-      r.wave_ms = { n: waves, total: waves * 10, p50: ms, p95: ms, p99: ms, max: ms };
-      Object.assign(r.runtime, { completed: 4 * waves, misses: 2 * probes, hits: 2 * (waves - probes) });
-      for (const key of Object.keys(r.counts)) r.counts[key] *= probes;
-      Object.assign(r.counts, { waves, wave_grants: 4 * waves, wave_sql_reads: 2 * waves + 2 * probes });
       moduleVersions(r, v => {
         const { addon_sha256, library_sha256 } = pins[target];
         v.native = { target, source_id: 'd54cbbe3df', addon_sha256, library_sha256 };

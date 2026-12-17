@@ -108,7 +108,9 @@ function inspect(path) {
   const { waves, probes } = counts;
   assert.ok(Number.isSafeInteger(waves) && Number.isSafeInteger(probes) && waves > probes);
   assert.ok(probes >= Math.max(1, Math.floor(duration / report.probe_interval_ms)));
-  assert.ok(probes <= Math.ceil(report.elapsed_monotonic_ms / report.probe_interval_ms));
+  // Each probe precedes a completed wave. The final pacing wait can cross
+  // another minute without running that minute's probe.
+  assert.ok(probes <= Math.ceil(report.last_wave_end_ms / report.probe_interval_ms));
   assert.ok(report.last_wave_end_ms <= waves * report.max_wave_gap_ms + 1);
   checkWaveTimes(report);
   assert.equal(counts.wave_grants, waves * 4);

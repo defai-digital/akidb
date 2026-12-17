@@ -219,6 +219,13 @@ its consistency without issuing a platform verdict.
 node scripts/qualify-soak.mjs --inspect trial-soak.json
 ```
 
+Probe counting starts at time zero. A one-hour trial can include a
+61st probe if the driver starts another wave at or after the hour.
+The verifier uses `last_wave_end_ms` to bound the number of probes.
+Crossing the hour during the final pacing delay cannot add a probe.
+The verifier itself is in the file manifest. Inspect historical reports
+from their recorded revision and collect fresh reports for promotion.
+
 For the duration check supply one full report per native target. The
 verifier checks case-sensitive file hashes, dependency versions, start and
 end times, elapsed durations, resource settings, numeric types, counters,
