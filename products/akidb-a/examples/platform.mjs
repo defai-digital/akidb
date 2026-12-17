@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { analyzeRuns, verifyRunEvidence } from 'akidb-a';
+import { analyzeRunsWithEvidence } from 'akidb-a';
 import { loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
 import { expected, request, table } from '../test/support/runs.mjs';
 
@@ -17,7 +17,12 @@ const { values } = parseArgs({ options: { 'ax-bi': { type: 'boolean' }, binary: 
 const engine = loadEngine(values['ax-bi']);
 const open = values['ax-bi'] ? withOwner : withDirect;
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
-const document = readFileSync(new URL('../../../contracts/fixtures/adoption/documents/runbook.md', import.meta.url));
+const maxGapMs = 5 * 60_000;
+const snapshotExample = ['--quiet', '--locked', '--manifest-path', 'products/akidb-s/Cargo.toml',
+  '--example', 'analytics_snapshot'];
+
+// Build before observing either source so a cold Rust compile does not age a citation.
+execFileSync('cargo', ['build', ...snapshotExample], { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
 
 // R uses a real local server and deterministic test embeddings. Capture
 // only IDs, versions, digests and byte ranges from verified BM25 hits.
@@ -27,15 +32,23 @@ const receipt = JSON.parse(execFileSync('python3', args, { cwd: root, encoding: 
 assert.equal(receipt.ok, true);
 const pack = receipt.run_references;
 assert.equal(pack.items.length, 2);
-const recorded = new Map(pack.items.map(item => [item.chunk_id, { run_id: '1', ...item }]));
+const document = readFileSync(new URL('../../../contracts/fixtures/adoption/documents/runbook.md', import.meta.url));
+const retrieved = new Map(pack.items.map(item => [item.chunk_id, item]));
+const retrieval = { snapshot_id: 'akidb-r/' + digest(JSON.stringify(pack)), observed_at: pack.observed_at };
 
 // S commits two references alongside the first run. It returns authorized
 // rows from a verified SQLite backup and a separate Turso SQLite export.
-const facts = JSON.parse(execFileSync('cargo', [
-  'run', '--quiet', '--locked', '--manifest-path', 'products/akidb-s/Cargo.toml',
-  '--example', 'analytics_snapshot',
-], { cwd: root, input: JSON.stringify(pack.items), encoding: 'utf8' }));
+const exportsJson = execFileSync('cargo', ['run', ...snapshotExample], {
+  cwd: root, input: JSON.stringify(pack.items), encoding: 'utf8',
+});
+const observedAt = new Date().toISOString();
+const facts = JSON.parse(exportsJson);
 assert.deepEqual(facts.map(s => [s.engine, s.cutoff_revision]), [['sqlite', '2'], ['turso', '3']]);
+
+function snapshotFor(source) {
+  return { id: 'akidb-s/' + source.engine + '/' + digest(JSON.stringify(source)), observed_at: observedAt,
+    cutoff_revision: BigInt(source.cutoff_revision), complete: true };
+}
 
 async function stage(connection, source) {
   (await connection.run(table)).closeSync();
@@ -46,39 +59,42 @@ async function stage(connection, source) {
   }
 }
 
-// This application has one known document, a two-reference limit and a
-// single authorized reader. Resolve only after aggregation. Fail closed
-// if this chart requires a reference that is missing, changed or revoked.
-function references(source, snapshot, bytes, permitted) {
-  const fact_snapshot_id = snapshot.id;
-  return verifyRunEvidence({ fact_snapshot_id, references: source.references }, {
-    authorize({ references }) {
-      if (source.workspace_id !== 'cedar' || references.length !== 2) return null;
+// A fixed synthetic reader has access to two recorded passages for run 1.
+// The SDK checks run membership against the authorized DuckDB chart population.
+const permitted = (id, run) => id === pack.items[0].document_id && run === '1';
+function analyzeReport(source, snapshot, read, { references = source.references, bytes = document,
+  allow = permitted, evidenceWorkspace = source.workspace_id } = {}) {
+  const recorded = new Map(source.references.map(reference => [reference.chunk_id, reference]));
+  return analyzeRunsWithEvidence({ request: { ...request, rollup: true },
+    evidence: { fact_snapshot_id: snapshot.id, references } }, {
+    max_gap_ms: maxGapMs,
+    authorize(plan, _signal, operation) {
+      if (operation !== 'analyze' || source.workspace_id !== 'cedar' || plan.period.start !== request.period.start ||
+          plan.period.end_exclusive !== request.period.end_exclusive) return null;
       return {
-        workspace_id: 'cedar',
-        facts: { snapshot_id: snapshot.id, observed_at: snapshot.observed_at, complete: true },
-        retrieval: { snapshot_id: 'akidb-r/' + digest(JSON.stringify(pack)), observed_at: pack.observed_at },
+        workspace_id: source.workspace_id, metrics: ['success_rate', 'run_count'], dimensions: ['model_id'],
+        budget: { timeout_ms: 30_000, max_rows: 1000, max_bytes: 65536 }, snapshot, read,
+      };
+    },
+    authorizeEvidence(evidence) {
+      if (evidence.references.length !== 2) return null;
+      return {
+        workspace_id: evidenceWorkspace, retrieval,
+        facts: { snapshot_id: snapshot.id, cutoff_revision: snapshot.cutoff_revision,
+          observed_at: snapshot.observed_at, complete: true },
         resolve(ref) {
-          if (!permitted(ref.document_id, ref.run_id)) return null;
+          if (!allow(ref.document_id, ref.run_id)) return null;
           const reference = recorded.get(ref.chunk_id);
-          // The fixture records the decision on the only delivery of run 1.
-          const states = source.runs.filter(row => row.run_id === ref.run_id);
-          if (!reference || states.length !== 1 || states[0].outcome !== 'succeeded' ||
-              BigInt(states[0].revision) > snapshot.cutoff_revision ||
-              states[0].completed_at < request.period.start ||
-              states[0].completed_at >= request.period.end_exclusive) return null;
-          return { reference, document: bytes };
+          return reference ? { reference, document: bytes } : null;
         },
       };
     },
   });
 }
 
-const permitted = (id, run) => id === pack.items[0].document_id && run === '1';
-async function checkRejections(source, snapshot) {
+async function checkRejections(source, snapshot, read) {
   const [a, b] = source.references;
-  const reject = (change, code, bytes = document, allow = permitted) =>
-    assert.rejects(references({ ...source, ...change }, snapshot, bytes, allow), { code });
+  const reject = (options, code) => assert.rejects(analyzeReport(source, snapshot, read, options), { code });
   for (const references of [null, [a, a], [{ ...a, run_id: 1 }, b],
     [{ ...a, start_offset: '28' }, b], [{ ...a, start_offset: a.end_offset }, b]]) {
     await reject({ references }, 'INVALID_REQUEST');
@@ -89,10 +105,9 @@ async function checkRejections(source, snapshot) {
   for (const change of [{ content_hash: b.content_hash }, { end_offset: document.length + 1 }]) {
     await reject({ references: [{ ...a, ...change }, b] }, 'INVALID_SOURCE');
   }
-  await reject({ runs: source.runs.filter(row => row.run_id !== '1') }, 'ACCESS_DENIED');
-  await reject({}, 'ACCESS_DENIED', document, () => false);
-  await reject({}, 'INVALID_SOURCE', Buffer.concat([document, Buffer.from('edit')]));
-  await reject({ workspace_id: 'other' }, 'ACCESS_DENIED');
+  await reject({ allow: () => false }, 'ACCESS_DENIED');
+  await reject({ bytes: Buffer.concat([document, Buffer.from('edit')]) }, 'INVALID_SOURCE');
+  await reject({ evidenceWorkspace: 'other' }, 'ACCESS_DENIED');
 }
 
 const reports = [];
@@ -100,33 +115,40 @@ for (const source of facts) {
   assert.doesNotMatch(JSON.stringify(source), /private/);
   assert.equal(source.workspace_id, 'cedar');
   assert.equal(source.runs.length, 12);
-  const snapshot = {
-    id: 'akidb-s/' + source.engine + '/' + digest(JSON.stringify(source)),
-    cutoff_revision: BigInt(source.cutoff_revision), observed_at: new Date().toISOString(), complete: true,
-  };
-  const chart = await withFixture(engine, connection => stage(connection, source),
-    file => open(engine, file, read => analyzeRuns({ ...request, rollup: true }, {
-      authorize(plan, signal, operation) {
-        if (operation !== 'analyze' || plan.period.start !== '2026-11-01' ||
-            plan.period.end_exclusive !== '2026-12-01') return null;
-        return {
-          workspace_id: 'cedar', metrics: ['success_rate', 'run_count'], dimensions: ['model_id'],
-          budget: { timeout_ms: 30_000, max_rows: 1000, max_bytes: 65536 }, snapshot, read,
-        };
-      },
-    })));
-  const baseline = structuredClone(chart.rows);
-  const evidence = await references(source, snapshot, document, permitted);
-  await checkRejections(source, snapshot);
-  assert.deepEqual(chart.rows, baseline);
+  for (const { run_id, ...reference } of source.references) {
+    assert.equal(run_id, '1');
+    assert.deepEqual(reference, retrieved.get(reference.chunk_id));
+  }
+  const snapshot = snapshotFor(source);
+  const { chart, evidence, manifest } = await withFixture(engine, connection => stage(connection, source),
+    file => open(engine, file, async read => {
+      const report = await analyzeReport(source, snapshot, read);
+      await checkRejections(source, snapshot, read);
+      return report;
+    }));
+  // Keep the citations in the negative fixture but leave their run out of DuckDB.
+  const missing = { ...source, runs: source.runs.filter(row => row.run_id !== '1') };
+  const missingSnapshot = { ...snapshot, id: 'fixture-missing-run/' + source.engine };
+  await withFixture(engine, connection => stage(connection, missing), file => open(engine, file, read =>
+    assert.rejects(analyzeReport(missing, missingSnapshot, read), { code: 'ACCESS_DENIED' })));
   assert.deepEqual(chart.rows, [
     ...expected.map(row => ({ ...row, grouping_id: '0' })),
     { model_id: null, grouping_id: '1', success_rate: '0.20000000', run_count: '10' },
   ]);
-  reports.push({
-    engine: source.engine, source: chart.source, rows: chart.rows,
-    evidence,
-  });
+  assert.equal(chart.source.cutoff_revision, source.cutoff_revision);
+  assert.deepEqual(chart.evidence, []);
+  assert.deepEqual(evidence.references, source.references);
+  assert.equal(evidence.common_cutoff, false);
+  assert.equal(manifest.version, 1);
+  assert.equal(manifest.fact_snapshot_id, chart.source.snapshot_id);
+  assert.equal(manifest.cutoff_revision, chart.source.cutoff_revision);
+  assert.equal(manifest.join_key, 'run_id');
+  assert.equal(manifest.cardinality, 'one_to_many');
+  assert.equal(manifest.max_gap_ms, maxGapMs);
+  assert.equal(manifest.common_cutoff, false);
+  assert.match(manifest.query_fingerprint, /^[0-9a-f]{64}$/);
+  assert.match(manifest.result_fingerprint, /^[0-9a-f]{64}$/);
+  reports.push({ engine: source.engine, source: chart.source, rows: chart.rows, evidence, manifest });
 }
 assert.deepEqual(reports[0].rows, reports[1].rows);
 console.log(JSON.stringify(reports, null, 2));

@@ -32,7 +32,7 @@ function version(value) {
   return value;
 }
 
-function validateRequest(input) {
+export function validateEvidenceRequest(input) {
   fields(input, ['fact_snapshot_id', 'references'], ['common_cutoff']);
   check(identifier(input.fact_snapshot_id));
   if (Object.hasOwn(input, 'common_cutoff')) check(input.common_cutoff === false);
@@ -62,7 +62,7 @@ function validateRequest(input) {
   });
 }
 
-function permit(request, grant) {
+function permit(request, grant, chart, maxGapMs) {
   const denied = 'ACCESS_DENIED';
   check(grant && typeof grant === 'object', denied);
   check(identifier(grant.workspace_id), denied);
@@ -73,13 +73,20 @@ function permit(request, grant) {
   check(identifier(facts.snapshot_id), 'INVALID_SOURCE');
   checkObservation(facts.observed_at);
   const factsVersion = version(facts.version);
-  check(facts.snapshot_id === request.fact_snapshot_id, denied);
+  check(facts.snapshot_id === request.fact_snapshot_id, chart ? 'INVALID_SOURCE' : denied);
+  if (chart) {
+    check(grant.workspace_id === chart.workspace, denied);
+    check(factsVersion === chart.source.version && facts.snapshot_id === chart.source.snapshot_id &&
+      facts.observed_at === chart.source.observed_at && facts.cutoff_revision === chart.cutoff, 'INVALID_SOURCE');
+  }
 
   const retrieval = grant.retrieval;
   check(retrieval && typeof retrieval === 'object', 'INVALID_SOURCE');
   check(identifier(retrieval.snapshot_id), 'INVALID_SOURCE');
   checkObservation(retrieval.observed_at);
   const retrievalVersion = version(retrieval.version);
+  const gap = observationNs(retrieval.observed_at) - observationNs(facts.observed_at);
+  if (chart) check((gap < 0n ? -gap : gap) <= BigInt(maxGapMs) * 1_000_000n, 'INVALID_SOURCE');
 
   return {
     facts: {
@@ -89,7 +96,7 @@ function permit(request, grant) {
       snapshot_id: retrieval.snapshot_id, observed_at: retrieval.observed_at,
       version: retrievalVersion,
     },
-    resolve: grant.resolve.bind(grant),
+    gap_ns: String(gap), resolve: grant.resolve.bind(grant),
   };
 }
 
@@ -128,9 +135,59 @@ function accept(result, reference, remaining) {
   return document.byteLength;
 }
 
+export async function authorizeEvidence(request, authorize, signal, chart, maxGapMs) {
+  signal.throwIfAborted();
+  let grant;
+  try {
+    grant = await authorize(request, signal);
+  } catch {
+    signal.throwIfAborted();
+    throw new AnalysisError('ACCESS_DENIED');
+  }
+  signal.throwIfAborted();
+  try {
+    return permit(request, grant, chart, maxGapMs);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof AnalysisError) throw error;
+    throw new AnalysisError('INVALID_SOURCE');
+  }
+}
+
+export async function resolveEvidence(request, access, signal) {
+  let remaining = 64 * 1024 * 1024;
+  for (const reference of request.references) {
+    signal.throwIfAborted();
+    let resolved;
+    try {
+      resolved = await access.resolve(reference, signal);
+    } catch {
+      signal.throwIfAborted();
+      throw new AnalysisError('ACCESS_DENIED');
+    }
+    signal.throwIfAborted();
+    try {
+      remaining -= accept(resolved, reference, remaining);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (error instanceof AnalysisError) throw error;
+      throw new AnalysisError('INVALID_SOURCE');
+    }
+  }
+  signal.throwIfAborted();
+  return {
+    common_cutoff: false,
+    observations: [
+      { source: 'facts', ...access.facts, complete: true },
+      { source: 'retrieval', ...access.retrieval },
+    ],
+    gap_ns: access.gap_ns, references: request.references,
+  };
+}
+
 /** Validate host-authorized run evidence from independent facts and retrieval sources. */
 export async function verifyRunEvidence(input, host) {
-  const request = validateRequest(input);
+  const request = validateEvidenceRequest(input);
   check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
   const caller = host.signal;
   check(!caller?.aborted, 'CANCELLED');
@@ -140,71 +197,10 @@ export async function verifyRunEvidence(input, host) {
   const cancel = () => controller.abort(new AnalysisError('CANCELLED'));
   const listener = caller && addAbortListener(caller, cancel);
   const stopped = new Promise((_, reject) =>
-    signal.addEventListener('abort', () => reject(new AnalysisError('CANCELLED')), { once: true }));
-  const active = () => {
-    if (signal.aborted) throw new AnalysisError('CANCELLED');
-  };
-
-  async function execute() {
-    active();
-    let grant;
-    try {
-      grant = await host.authorize(request, signal);
-    } catch {
-      active();
-      throw new AnalysisError('ACCESS_DENIED');
-    }
-    active();
-
-    let access;
-    try {
-      access = permit(request, grant);
-    } catch (error) {
-      active();
-      if (error instanceof AnalysisError) throw error;
-      throw new AnalysisError('INVALID_SOURCE');
-    }
-
-    let remaining = 64 * 1024 * 1024;
-    for (const reference of request.references) {
-      active();
-      let resolved;
-      try {
-        resolved = await access.resolve(reference, signal);
-      } catch {
-        active();
-        throw new AnalysisError('ACCESS_DENIED');
-      }
-      active();
-      try {
-        remaining -= accept(resolved, reference, remaining);
-      } catch (error) {
-        active();
-        if (error instanceof AnalysisError) throw error;
-        throw new AnalysisError('INVALID_SOURCE');
-      }
-    }
-    active();
-    return {
-      common_cutoff: false,
-      observations: [
-        {
-          source: 'facts', version: access.facts.version,
-          snapshot_id: access.facts.snapshot_id, observed_at: access.facts.observed_at,
-          complete: true,
-        },
-        {
-          source: 'retrieval', version: access.retrieval.version,
-          snapshot_id: access.retrieval.snapshot_id, observed_at: access.retrieval.observed_at,
-        },
-      ],
-      gap_ns: String(observationNs(access.retrieval.observed_at) - observationNs(access.facts.observed_at)),
-      references: request.references,
-    };
-  }
-
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
   try {
-    return await Promise.race([execute(), stopped]);
+    const access = await Promise.race([authorizeEvidence(request, host.authorize.bind(host), signal), stopped]);
+    return await Promise.race([resolveEvidence(request, access, signal), stopped]);
   } finally {
     listener?.[Symbol.dispose]();
   }

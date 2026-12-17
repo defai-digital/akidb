@@ -217,9 +217,12 @@ Counts are strings. The rate is an eight-place decimal string, or `null`
 for an empty population. `profileRuns` returns the frequency table for one
 permitted dimension, missing and distinct counts, and date quartiles for `day`.
 
-Keep citations separate from facts. Two references to one run must leave
-the denominator unchanged. There is no automatic AkiDB-S or AkiDB-R
-connection. The [three-component example](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+This checkout adds `analyzeRunsWithEvidence({ request, evidence }, host)`.
+It verifies each cited run in the chart and checks document versions and
+byte ranges. Two references to one run leave the denominator unchanged.
+The host supplies both grants and the maximum observation gap. The SDK
+returns the chart and citations together or rejects both.
+The [three-component example](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 shows host-managed snapshots and citation checks. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
 and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
 for the remaining work.

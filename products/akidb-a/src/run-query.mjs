@@ -8,7 +8,7 @@ import { agentRuns } from './contract.mjs';
 const types = Object.entries(agentRuns.columns)
   .map(([key, column]) => `typeof(first("${key}")) = '${column.type}'`).join('\n     AND ');
 
-export function queryRuns(plan, access, partition) {
+export function queryRuns(plan, access, partition, citedIds) {
   const keys = plan.group_by.map(key => `"${key}"`);
   const dimensions = keys.join(', ');
   const grouping = plan.rollup ? `GROUP BY ROLLUP (${dimensions})`
@@ -20,6 +20,10 @@ export function queryRuns(plan, access, partition) {
   const order = ['level_id', ...keys].map(k => k + ' ASC NULLS LAST').join(', ');
   const partitioned = access.partitions > 1;
   const subset = partitioned ? ' AND hash(run_id) % ?::UBIGINT = ?::UBIGINT' : '';
+  // Check membership on the very same latest-state population. Joining the
+  // references to these rows would duplicate runs that cite several chunks.
+  const membership = citedIds ? `(SELECT count(*) FROM eligible WHERE run_id COLLATE "binary" IN
+         (${citedIds.map(() => '?::VARCHAR').join(', ')})) AS cited_runs, ` : '';
 
   // Detect conflicts across *all* visible revisions, including a superseded
   // or out-of-period state. FIRST makes shape a one-row aggregate even
@@ -44,7 +48,7 @@ export function queryRuns(plan, access, partition) {
              OR (outcome IN ('succeeded', 'failed') AND completed_at IS NULL)) AS invalid
   FROM ordered
 ), eligible AS (
-  SELECT agent_id, model_id, strftime(completed_at, '%Y-%m-%d') AS "day", outcome
+  SELECT ${citedIds ? 'run_id, ' : ''}agent_id, model_id, strftime(completed_at, '%Y-%m-%d') AS "day", outcome
   FROM ordered
   WHERE position = 1 AND outcome IN ('succeeded', 'failed')
     AND completed_at >= ?::TIMESTAMP AND completed_at < ?::TIMESTAMP
@@ -53,7 +57,7 @@ export function queryRuns(plan, access, partition) {
   FROM eligible ${grouping}
 )
 SELECT valid_schema, conflicts, invalid, coalesce(output_rows, 0) AS output_rows,
-       ${projection}level_id, wins, runs
+       ${membership}${projection}level_id, wins, runs
 FROM shape CROSS JOIN integrity
 LEFT JOIN (SELECT *, count(*) OVER () AS output_rows FROM answers) AS result ON true
 ORDER BY ${order}
@@ -62,6 +66,7 @@ LIMIT ?::BIGINT`;
     access.workspace, access.cutoff,
     ...(partitioned ? [BigInt(access.partitions), BigInt(partition)] : []),
     plan.period.start, plan.period.end_exclusive,
+    ...(citedIds ?? []),
     BigInt(plan.budget.max_rows + 1),
   ];
   return { sql, bindings };

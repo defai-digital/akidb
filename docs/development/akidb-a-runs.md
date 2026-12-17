@@ -185,9 +185,9 @@ to the final command.
    Only permitted rows from those snapshots leave the producer.
 3. The application stages the complete run histories in disposable DuckDB
    files with bound values. Both snapshots must produce **two successes
-   in ten runs**. The application calls `verifyRunEvidence` to check
-   the authorization, recorded reference, document version and byte range.
-   Changing the document or revoking access blocks the evidence.
+   in ten runs**. The application calls `analyzeRunsWithEvidence` to verify
+   the chart and two citations in one operation. Removing the cited run,
+   revoking access or changing a document blocks the entire report.
 
 The report identifies each fact snapshot by a hash of its authorized
 export. References carry their own observation time. `common_cutoff: false`
@@ -217,3 +217,50 @@ presented without that evidence. Results carry validated references and the
 two observations, without document contents. A signed `gap_ns` string
 reports retrieval time minus fact observation time. A negative value means
 retrieval was observed earlier. That gap cannot establish shared consistency.
+
+## 7. Require a citation to belong to a chart
+
+In this checkout, use `analyzeRunsWithEvidence` when the chart and
+citations must pass together. The application supplies two trusted
+authorizers. It stages a complete, immutable fact snapshot before invoking
+the SDK and binds document access to the same caller and workspace.
+
+```js
+const { chart, evidence, manifest } = await analyzeRunsWithEvidence({
+  request,
+  evidence: { fact_snapshot_id: snapshot.id, references },
+}, {
+  max_gap_ms: 300_000,
+  authorize: authorizeChart,
+  authorizeEvidence: authorizeDocuments,
+  signal,
+});
+```
+
+The chart grant is the ordinary `RunGrant`. The document grant extends
+`EvidenceGrant` with a required `facts.cutoff_revision` as a bigint.
+Its workspace, complete fact snapshot, observation timestamp, version and
+cutoff must match the chart grant. The SDK compares the absolute
+observation gap in nanoseconds to the host's nonnegative integer
+millisecond limit. The limit includes equality in either direction.
+
+Each partition counts distinct requested IDs among the latest eligible
+runs under the authorized cutoff. One run can have many references. The
+chart aggregates those runs before document resolution, so citations
+cannot change the measured population. The resolver must return each
+authorized reference exactly as recorded in that fact snapshot and the
+complete current bytes of its document. A missing, revoked, out-of-period
+or nonterminal run prevents publication. The SDK never returns the bytes.
+
+This operation uses normal runtime admission with result reuse disabled.
+Both authorities, SQL reads, document lookups and serialization share
+one deadline. The byte budget applies to the entire response. A cancellation,
+timeout or invalid reference produces no partial chart.
+
+The manifest declares the `run_id` relationship as `one_to_many`, includes
+the exact decimal cutoff string, and always reports `common_cutoff: false`.
+The query fingerprint binds the plan, workspace, partitions, sources,
+freshness policy and requested references. The result fingerprint also
+binds chart data and evidence. Volatile query ID, timing and cache status
+are excluded. Recheck both grants on each call. A matching fingerprint
+does not certify authorization or provide a transaction across engines.

@@ -1,8 +1,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { executePlan } from './execution.mjs';
-import { agentRuns, check, permit, profilePlan, validate } from './contract.mjs';
+import { agentRuns, check, fields, freeze, permit, profilePlan, validate } from './contract.mjs';
+import { authorizeEvidence, resolveEvidence, validateEvidenceRequest } from './evidence.mjs';
 import { queryRuns } from './run-query.mjs';
+import { digest } from './runtime.mjs';
 
 // Round the ratio of exact counts once. Floating point would lose precision
 // on counts above 2^53 and can round decimal halfway cases the wrong way.
@@ -140,16 +142,50 @@ function profile(field, rows, warnings) {
   return summary;
 }
 
-async function executeRuns(request, host, operation) {
+function combine(chart, access, evidence, max_gap_ms) {
+  const { query_id, elapsed_ms, cache, ...stable } = chart;
+  const scope = {
+    version: 1, join_key: 'run_id', cardinality: 'one_to_many', common_cutoff: false,
+    fact_snapshot_id: chart.source.snapshot_id, cutoff_revision: chart.source.cutoff_revision, max_gap_ms,
+  };
+  const query_fingerprint = digest([scope, access.workspace, chart.plan, chart.source, chart.run_partitions,
+    evidence.observations, evidence.references]);
+  const result_fingerprint = digest([query_fingerprint, stable, evidence]);
+  return freeze({ chart, evidence, manifest: { ...scope, query_fingerprint, result_fingerprint } });
+}
+
+async function executeRuns(request, host, operation, links) {
   const start = performance.now();
   const plan = operation === 'profile' ? profilePlan(request) : validate(request);
+  const ids = links && [...new Set(links.request.references.map(item => item.run_id))];
+  let evidence;
   return executePlan({
     start, plan, host, operation, catalog: agentRuns, authorize: permit,
-    async compute(access, read) {
+    // No result reuse across independent authorities. Keep runtime admission,
+    // one deadline and the host byte budget over the combined response.
+    reuse: !links,
+    assemble: links && ((chart, access) => combine(chart, access, evidence, links.max_gap_ms)),
+    async compute(access, read, signal, stopped) {
+      const documents = links && await Promise.race([
+        authorizeEvidence(links.request, links.authorize, signal, access, links.max_gap_ms), stopped,
+      ]);
       const groups = new Map();
+      let matched = 0n;
       for (let part = 0; part < access.partitions; part++) {
-        const raw = await read(queryRuns(plan, access, part));
+        const raw = await read(queryRuns(plan, access, part, ids));
         accumulate(plan, raw, groups);
+        if (links) {
+          const inPartition = count(raw[0].cited_runs);
+          check(raw.every(row => row.cited_runs === inPartition), 'INVALID_RESULT');
+          matched += inPartition;
+          check(matched <= BigInt(ids.length), 'INVALID_RESULT');
+        }
+      }
+      if (links) {
+        // Hash partitions are disjoint by run_id. Each eligible run has a
+        // single visible revision even when several citations reference it.
+        check(matched === BigInt(ids.length), 'ACCESS_DENIED');
+        evidence = await Promise.race([resolveEvidence(links.request, documents, signal), stopped]);
       }
       const rows = finalize(plan, groups, access.partitions);
       const warnings = [];
@@ -163,6 +199,19 @@ async function executeRuns(request, host, operation) {
 /** Analyze the authorized, immutable main.agent_runs snapshot for one request. */
 export function analyzeRuns(request, host) {
   return executeRuns(request, host, 'analyze');
+}
+
+/** Verify cited runs and document versions within the same bounded chart operation. */
+export async function analyzeRunsWithEvidence(input, host) {
+  fields(input, ['request', 'evidence']);
+  const request = validateEvidenceRequest(input.evidence);
+  const max_gap_ms = host?.max_gap_ms;
+  const authorize = host?.authorizeEvidence;
+  check(typeof authorize === 'function' && Number.isSafeInteger(max_gap_ms) && max_gap_ms >= 0,
+    'ACCESS_DENIED');
+  return executeRuns(input.request, host, 'analyze', {
+    request, max_gap_ms, authorize: authorize.bind(host),
+  });
 }
 
 /** Profile one permitted dimension on exactly the same eligible run population. */

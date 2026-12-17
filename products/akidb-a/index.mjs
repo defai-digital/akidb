@@ -11,7 +11,7 @@ export { verifyRunEvidence } from './src/evidence.mjs';
 export { comparePeriods, detectAnomalies, explainChange, correlate, compareGroups } from './src/statistics.mjs';
 export { openRunMaterialization } from './src/refresh.mjs';
 export { agentRuns, AnalysisError } from './src/contract.mjs';
-export { analyzeRuns, profileRuns } from './src/runs.mjs';
+export { analyzeRuns, analyzeRunsWithEvidence, profileRuns } from './src/runs.mjs';
 
 function quoteIdentifier(name) {
   if (typeof name !== 'string' || !name.length || name.includes('\0')) {

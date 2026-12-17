@@ -138,7 +138,8 @@ try {
   assert.equal(node(bin, '--version').trim(), metadata.version);
   const exports = JSON.parse(node('--input-type=module', '--eval',
     "import * as sdk from 'akidb-a'; console.log(JSON.stringify(Object.keys(sdk).sort()))"));
-  assert.deepEqual(exports, ['AnalysisError', 'adviseRollups', 'agentRuns', 'analyze', 'analyzeRuns', 'buildRollup', 'compareGroups',
+  assert.deepEqual(exports, ['AnalysisError', 'adviseRollups', 'agentRuns', 'analyze', 'analyzeRuns', 'analyzeRunsWithEvidence',
+    'buildRollup', 'compareGroups',
     'comparePeriods', 'compileCountRollup', 'correlate', 'createAnalyticsRuntime', 'detectAnomalies',
     'explainChange', 'importSemanticModel', 'openRunMaterialization', 'profileDataset', 'profileRuns', 'registerDataset',
     'getAnalysisEvidence', 'replayAnalysis', 'startAnalysis', 'verifyRunEvidence'].sort());

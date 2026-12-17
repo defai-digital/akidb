@@ -7,7 +7,8 @@ import { runManaged } from './runtime.mjs';
 
 // Admission, authorization, all reads and serialization share the same deadline.
 // The runtime publishes no cached results until the complete response passes.
-export async function executePlan({ start, plan, host, operation, catalog, authorize, compute, publicPlan = plan }) {
+export async function executePlan({ start, plan, host, operation, catalog, authorize, compute, publicPlan = plan,
+  reuse = true, assemble }) {
   check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
   const caller = host.signal;
   check(!caller?.aborted, 'CANCELLED');
@@ -42,7 +43,7 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
     const access = authorize(plan, grant);
     // Builds validate and write inside their own transaction. They still use
     // runtime admission, while result and snapshot reuse apply to reads.
-    if (operation !== 'build') runtime?.prepare(access, plan, grant, operation, catalog);
+    if (operation !== 'build' && reuse) runtime?.prepare(access, plan, grant, operation, catalog);
     async function read({ sql, bindings, meaning }) {
       active();
       let raw;
@@ -59,15 +60,16 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
       active();
       return raw;
     }
-    const payload = await compute(access, read, signal);
+    const payload = await compute(access, read, signal, stopped);
     const result = {
       query_id: randomUUID(), plan: publicPlan, source: access.source,
       exact: true, cache: runtime?.cache ?? 'disabled', evidence: [], ...payload,
       elapsed_ms: performance.now() - start,
     };
-    check(Buffer.byteLength(JSON.stringify(result)) <= access.maxBytes, 'LIMIT_EXCEEDED');
+    const response = assemble ? assemble(result, access) : result;
+    check(Buffer.byteLength(JSON.stringify(response)) <= access.maxBytes, 'LIMIT_EXCEEDED');
     active();
-    return result;
+    return response;
   }
   try {
     return await Promise.race([runManaged(host, signal, execute), stopped]);

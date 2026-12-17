@@ -323,6 +323,15 @@ export function createAnalyticsRuntime(options = {}) {
       return Object.create(owner, {
         authorize: { value: authorize, enumerable: true },
         signal: { get: () => owner.signal, enumerable: true },
+        // A class-based policy may read private state through its accessors
+        // or methods. Preserve the owner as receiver for both authorities.
+        ...('authorizeEvidence' in owner && {
+          max_gap_ms: { get: () => owner.max_gap_ms },
+          authorizeEvidence: { get() {
+            const method = owner.authorizeEvidence;
+            return typeof method === 'function' ? method.bind(owner) : undefined;
+          } },
+        }),
       });
     },
     health: () => ({ state, queued: queue.size, cache_entries: cache.count(), ...stats }),

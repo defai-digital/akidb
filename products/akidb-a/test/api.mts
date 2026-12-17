@@ -2,7 +2,8 @@
 
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
-  getAnalysisEvidence, replayAnalysis, startAnalysis,
+  analyzeRunsWithEvidence, getAnalysisEvidence, replayAnalysis, startAnalysis,
+  type EvidenceRequest, type RunEvidenceHost,
   type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
@@ -23,6 +24,17 @@ const request = {
   period: { start: '2026-11-01', end_exclusive: '2026-12-01', timezone: 'UTC' },
   mode: 'exact', budget: { max_rows: 1000, timeout_ms: 30000 },
 } as const satisfies RunRequest;
+
+declare const runEvidence: EvidenceRequest;
+declare const combined: RunEvidenceHost;
+const verified = await analyzeRunsWithEvidence({ request, evidence: runEvidence }, combined);
+const joined: RunResult = verified.chart;
+const cutoff: string = verified.manifest.cutoff_revision;
+const shared: false = verified.manifest.common_cutoff;
+// @ts-expect-error An evidence request cannot relax the host's freshness bound.
+await analyzeRunsWithEvidence({ request, evidence: runEvidence, max_gap_ms: 5000 }, combined);
+// @ts-expect-error The combined chart requires an evidence grant.
+await analyzeRunsWithEvidence({ request, evidence: runEvidence }, { authorize: combined.authorize });
 
 const host: RunHost = {
   async authorize(approved, signal) {

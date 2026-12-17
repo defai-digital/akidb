@@ -1,5 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
+import type { RunHost, RunRequest, RunResult } from './index.mjs';
+
 /** One bounded citation to a document chunk for a run. Offsets are UTF-8 byte offsets. */
 export interface EvidenceReference {
   readonly run_id: string;
@@ -84,3 +86,34 @@ export interface EvidenceResult {
  * tampered references, invalid ranges, changed bytes and aborted operations with an AnalysisError.
  */
 export function verifyRunEvidence(input: EvidenceRequest, host: EvidenceHost): Promise<EvidenceResult>;
+
+export interface RunEvidenceGrant extends EvidenceGrant {
+  readonly facts: EvidenceFactsManifest & Readonly<{ cutoff_revision: bigint }>;
+}
+
+export interface RunEvidenceHost extends RunHost {
+  /** Maximum absolute difference between observation instants, in whole milliseconds. */
+  readonly max_gap_ms: number;
+  authorizeEvidence(request: EvidenceRequest, signal: AbortSignal):
+    RunEvidenceGrant | null | Promise<RunEvidenceGrant | null>;
+}
+
+export interface RunEvidenceResult {
+  readonly chart: RunResult;
+  readonly evidence: EvidenceResult;
+  readonly manifest: Readonly<{
+    version: 1;
+    join_key: 'run_id';
+    cardinality: 'one_to_many';
+    fact_snapshot_id: string;
+    cutoff_revision: string;
+    max_gap_ms: number;
+    common_cutoff: false;
+    query_fingerprint: string;
+    result_fingerprint: string;
+  }>;
+}
+
+/** Verify run membership and references before returning either source. */
+export function analyzeRunsWithEvidence(input: Readonly<{ request: RunRequest; evidence: EvidenceRequest }>,
+  host: RunEvidenceHost): Promise<RunEvidenceResult>;
