@@ -215,6 +215,57 @@ to binary64 once. A zero **exact** total leaves shares null. Sorting
 and balancing take `O(n log n)` time and `O(n)` space in the number of groups,
 up to 10,000 cells and 4 MiB of group keys per dimension.
 
+## Follow an ordered change drill-down
+
+A `diagnose_change` session breaks down the same authorized total
+independently for each dimension by default. Set `drill_down: true` to
+follow one conditional path through `allowed_dimensions` in their supplied
+order. With a registered model and a host that allow `region`, `channel` and
+`product`, a diagnosis can request the following settings.
+
+```js
+const handle = await startAnalysis(model, {
+  ...goal,
+  drill_down: true,
+  allowed_dimensions: ['region', 'channel', 'product'],
+  budget: { ...goal.budget, max_depth: 3, max_queries: 8, top_k: 3 },
+}, host);
+const session = await handle.result;
+```
+
+The first level groups the full authorized population by region. The
+planner ranks groups by the absolute value of their unrounded contribution.
+It uses the leading displayed group to filter the next pair of queries, then
+groups those rows by channel. Each deeper level retains every selected
+ancestor filter. The host authorizes each planned read, including the group
+and filters, against the same snapshot and row policy. An authorization or
+source consistency failure prevents publication.
+
+Deeper claims include the ancestor keys in `group` and reference the
+parent through `parent_claim_id`. Their `total_delta` is the signed
+displayed `delta` of that parent. Each `contribution_share` divides the
+unrounded contribution by the signed unrounded total at its level. Shares
+can be negative or exceed one when changes offset. An exact zero local total
+yields null shares. A `ratio_of_sums` drill-down requires the trusted ratio
+opt-in. Every level uses the original full-period numerator and denominator
+weights, and display rounding is balanced to the displayed parent delta.
+
+`top_k` limits the displayed groups at each level. Sum those deltas with
+the matching `result.remainders` delta to recover the exact displayed local
+total, even when the remainder is zero. A nested remainder carries the
+same `parent_claim_id` and evidence IDs as the groups at its level. The
+evidence includes the overall totals and the baseline and assessment reads
+for each ancestor and the current level.
+
+`max_depth` caps the number of dimension levels and defaults to three.
+The planner budgets two queries for the overall comparison and two for
+each level, plus any additional owner reads for a fallback. It leaves a
+level unstarted when its pair exceeds the remaining query budget. A cap
+reached before the requested path is complete yields a partial result
+with the reconciled levels. When a dimension remains, an empty ranking or
+a displayed delta of zero for the leader stops the drill-down with
+`NO_DISPLAYED_CONTRIBUTION`.
+
 ## Describe associations and compare independent means
 
 ```js

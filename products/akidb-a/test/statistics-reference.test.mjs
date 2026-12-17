@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compareGroups, comparePeriods, correlate, detectAnomalies, explainChange } from 'akidb-a';
 import { runDataQuality } from '../src/data-quality.mjs';
+import { decomposeRatioChange } from '../src/ratio-change.mjs';
 import { estimateSeasonalTrend } from '../src/trend.mjs';
 
 const script = fileURLToPath(new URL('./support/statistics-reference.py', import.meta.url));
@@ -16,6 +17,20 @@ function near(actual, expected, tolerance) {
   assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance,
     `${actual} differs from ${expected} by more than ${tolerance}`);
 }
+
+test('nested ratio weights and both rounding directions agree with Python fractions', () => {
+  assert.equal(reference.nested.length, 40);
+  for (const { input, parent, expected } of reference.nested) {
+    const actual = decomposeRatioChange(input, undefined, parent);
+    assert.equal(actual.difference, parent.delta);
+    assert.equal(actual.contributions.length, expected.length);
+    for (const [i, row] of actual.contributions.entries()) {
+      assert.deepEqual(row.key, expected[i].key);
+      assert.equal(row.difference, expected[i].difference);
+      near(row.share, expected[i].share, Math.max(1, Math.abs(expected[i].share)) * 1e-14);
+    }
+  }
+});
 
 test('seasonal pair medians agree with exact Python fractions across gaps and isolated spikes', async () => {
   assert.equal(reference.trends.length, 24);

@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { requireModel } from './catalog.mjs';
+import { compareKeys } from './contribution-ranking.mjs';
 import {
   AnalysisError, check, checkObservation, date, fields, freeze, identifier, items, names, periodOf, positive,
 } from './contract.mjs';
@@ -90,7 +91,8 @@ function goalFields(input) {
     fields(input, [...common, 'baseline_period', 'time_dimension', 'allowed_dimensions'], ['budget']);
   } else {
     check(goal === 'diagnose_change');
-    fields(input, [...common, 'allowed_dimensions'], ['baseline_period', 'budget', 'include_document_evidence']);
+    fields(input, [...common, 'allowed_dimensions'], ['baseline_period', 'budget', 'include_document_evidence', 'drill_down']);
+    if (has(input, 'drill_down')) check(typeof input.drill_down === 'boolean');
   }
   check(identifier(input.dataset) && identifier(input.metric));
   if (has(input, 'time_dimension')) check(identifier(input.time_dimension));
@@ -155,6 +157,7 @@ export function validateAnalysisRequest(input, grant) {
     snapshot: { id, observed_at, complete: true },
     ...(baseline && { baseline_period: baseline }),
     ...((anomaly || quality) && calendarScope(model, input, assessment, baseline)),
+    ...(input.goal === 'diagnose_change' && input.drill_down === true && { drill_down: true }),
     allowed_dimensions: allowed, budget, include_document_evidence: wantsDocuments,
     allow_ratio_contributions: input.goal === 'diagnose_change' && aggregation === 'ratio_of_sums' &&
       grant.allow_ratio_contributions === true,
@@ -242,7 +245,8 @@ function checkPair(ids, evidence, dimension, operator = 'catalog_aggregate') {
 function claimOf(input, request, evidence, remainder = false) {
   const scope = remainder ? ['dimension', 'omitted_groups'] : ['group'];
   fields(input, ['claim_id', 'type', ...scope, 'delta', 'total_delta', 'contribution_share', 'unit',
-    'evidence_ids', 'verification', 'causal_claim']);
+    'evidence_ids', 'verification', 'causal_claim'], request.drill_down ? ['parent_claim_id'] : []);
+  if (has(input, 'parent_claim_id')) check(identifier(input.parent_claim_id));
   const additive = request.aggregation === 'count' || request.aggregation === 'sum';
   check(identifier(input.claim_id) && input.verification === 'reconciled' && input.causal_claim === false);
   check((additive && input.type === 'additive_contribution') ||
@@ -265,45 +269,110 @@ function claimOf(input, request, evidence, remainder = false) {
   return { ...recordCopy(input), group, evidence_ids };
 }
 
-// Public breakdowns must add back to the independent total at display
-// precision. A real NULL or a category named "Other" remains a normal key.
-function checkBreakdowns(claims, remainders, request, evidence) {
+// Every level adds back to its published parent at display precision.
+// A real NULL or a category named "Other" remains a normal key.
+function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, warnings) {
   const [total, ...groups] = claims;
-  check(total && !Object.keys(total.group).length && total.delta === total.total_delta);
+  check(total && !has(total, 'parent_claim_id') && !Object.keys(total.group).length && total.delta === total.total_delta);
   checkPair(total.evidence_ids, evidence, null);
   const scale = total.delta.split('.')[1]?.length ?? 0;
   const units = amount => {
     check((amount.split('.')[1]?.length ?? 0) === scale);
     return BigInt(amount.replace('.', ''));
   };
-  const target = units(total.delta);
+  const ratio = request.aggregation === 'ratio_of_sums';
+  check(total.contribution_share === 1 || (total.contribution_share === null && units(total.delta) === 0n));
+  if (!ratio && units(total.delta) === 0n) check(total.contribution_share === null);
+  const dimensions = request.allowed_dimensions;
   const byDimension = new Map();
+  let lastLevel = 0;
   for (const claim of groups) {
-    const [dimension] = Object.keys(claim.group);
-    check(dimension && Object.keys(claim.group).length === 1);
+    const keys = Object.keys(claim.group);
+    const level = keys.length;
+    check(level >= 1 && level <= depth);
+    if (request.drill_down) {
+      check(level === lastLevel || level === lastLevel + 1);
+      check(dimensions.slice(0, level).every(key => has(claim.group, key)));
+      lastLevel = level;
+    } else check(level === 1);
+    const dimension = request.drill_down ? dimensions[level - 1] : keys[0];
     if (!byDimension.has(dimension)) byDimension.set(dimension, []);
     byDimension.get(dimension).push(claim);
   }
   const rest = indexBy(remainders, 'dimension');
   for (const dimension of rest.keys()) check(byDimension.has(dimension));
+  const magnitude = value => value < 0n ? -value : value;
   for (const [dimension, cells] of byDimension) {
+    const index = dimensions.indexOf(dimension);
+    const nested = request.drill_down && index > 0;
+    const parent = nested ? byDimension.get(dimensions[index - 1])?.[0] : total;
+    check(parent && (!nested || units(parent.delta) !== 0n));
+    const target = units(parent.delta);
+    const noShare = !nested && total.contribution_share === null;
     check(cells.length <= request.budget.top_k && new Set(cells.map(cell => cell.group[dimension])).size === cells.length);
+    if (nested) {
+      check(cells.every(cell => Object.keys(parent.group).every(key => cell.group[key] === parent.group[key])));
+    }
+    // Ratio ranking uses unrounded contributions. Their displayed
+    // magnitudes can differ by a quantum because of residual balancing.
+    for (let i = 1; i < cells.length; i++) {
+      const prior = cells[i - 1];
+      const next = cells[i];
+      const left = magnitude(units(prior.delta));
+      const right = magnitude(units(next.delta));
+      if (ratio) {
+        check(right <= left + 1n);
+        if (!noShare) check(Math.abs(next.contribution_share) <= Math.abs(prior.contribution_share));
+      } else {
+        check(left > right || (left === right && compareKeys(prior.group[dimension], next.group[dimension]) < 0));
+      }
+    }
     if (rest.has(dimension)) {
       check(cells.length === request.budget.top_k);
-      cells.push(rest.get(dimension));
+      const omitted = rest.get(dimension);
+      const maximum = magnitude(units(cells.at(-1).delta)) + (ratio ? 1n : 0n);
+      check(magnitude(units(omitted.delta)) <= maximum * BigInt(omitted.omitted_groups));
+      cells.push(omitted);
     }
     const ids = cells[0].evidence_ids;
-    check(ids.length === 4 && total.evidence_ids.every((id, index) => id === ids[index]) &&
-      ids.every(id => evidence.get(id).kind === 'metric'));
-    checkPair(ids.slice(2), evidence, dimension);
+    check(ids.length === parent.evidence_ids.length + 2 && parent.evidence_ids.every((id, index) => id === ids[index]));
+    checkPair(ids.slice(-2), evidence, dimension);
     let sum = 0n;
     for (const cell of cells) {
-      check(cell.total_delta === total.delta && cell.evidence_ids.length === ids.length &&
+      check(cell.parent_claim_id === (nested ? parent.claim_id : undefined));
+      check(cell.total_delta === parent.delta && cell.evidence_ids.length === ids.length &&
         ids.every((id, index) => id === cell.evidence_ids[index]));
-      sum += units(cell.delta);
-      check((cell.contribution_share === null) === (total.contribution_share === null));
+      const value = units(cell.delta);
+      sum += value;
+      check((cell.contribution_share === null) === noShare);
+      if (!ratio && !noShare) check(cell.contribution_share === Number(value) / Number(target));
     }
     check(sum === target);
+  }
+  if (request.drill_down) {
+    check(!warnings.includes('INDEPENDENT_DIMENSION_BREAKDOWNS'));
+    const metrics = [...evidence.values()].filter(item => item.kind === 'metric');
+    // Only complete pairs enter the evidence list. A failed pair can
+    // consume one more depth level and a fallback can cost extra reads.
+    const pairs = metrics.length / 2 - 1;
+    check(Number.isInteger(pairs) && pairs <= dimensions.length && pairs >= lastLevel &&
+      depth >= pairs && depth <= Math.min(pairs + 1, dimensions.length));
+    for (let level = 0; level < pairs; level++) {
+      const ids = metrics.filter(item => item.dimension === dimensions[level]).map(item => item.evidence_id);
+      checkPair(ids, evidence, dimensions[level]);
+    }
+    const stopped = warnings.includes('NO_DISPLAYED_CONTRIBUTION');
+    const limited = warnings.some(code => ['DEPTH_LIMIT', 'QUERY_BUDGET_LIMIT', 'DIMENSION_CELL_LIMIT',
+      'MISSING_DIMENSION_VALUES', 'UNDEFINED_RATIO_DIMENSION'].includes(code));
+    check((outcome === 'partial') === limited);
+    if (!limited) {
+      check(depth === pairs && (pairs === lastLevel || (pairs === 1 && lastLevel === 0 && units(total.delta) === 0n)));
+      check(stopped === (pairs < dimensions.length));
+      if (stopped) check(pairs > 0 && (!lastLevel || units(byDimension.get(dimensions[lastLevel - 1])[0].delta) === 0n));
+    } else {
+      check(!stopped && lastLevel < dimensions.length && depth <= lastLevel + 1);
+      if (warnings.includes('DEPTH_LIMIT')) check(lastLevel === request.budget.max_depth);
+    }
   }
 }
 
@@ -517,6 +586,8 @@ function sessionOf(input, request) {
   check(queries <= request.budget.max_queries && elapsed_ms <= request.budget.timeout_ms && depth <= request.budget.max_depth);
   const manifest = manifestOf(result.manifest, request);
   const operatorIndex = indexBy(manifest.operators, 'operator');
+  if (request.drill_down) check(manifest.planner_version >= 5 && operatorIndex.get('ranked_drill_down')?.version === 1);
+  else check(!operatorIndex.has('ranked_drill_down'));
   const evidence = checkedList(result.evidence, entry => evidenceOf(entry, request, manifest, operatorIndex));
   const evidenceIndex = indexBy(evidence, 'evidence_id');
   if (manifest.planner_version >= 4) {
@@ -557,7 +628,7 @@ function sessionOf(input, request) {
   });
   if (diagnosis && !insufficient && (manifest.planner_version >= 4 || has(result, 'remainders'))) {
     check((remainders.length > 0) === warnings.includes('TOP_K_TRUNCATED'));
-    checkBreakdowns(claims, remainders, request, evidenceIndex);
+    checkBreakdowns(claims, remainders, request, evidenceIndex, depth, result.outcome, warnings);
   }
   return { ...state, result: { outcome: result.outcome, manifest, claims, evidence, warnings,
     ...(series && { series }), ...(quality && { quality }), ...(remainders.length && { remainders }) } };

@@ -2,7 +2,7 @@
 
 import { analyze, analyzeRatioComponents, profileDataset } from './analysis.mjs';
 import { authorizeDataset } from './catalog.mjs';
-import { AnalysisError, check, names } from './contract.mjs';
+import { AnalysisError, check, fields, names } from './contract.mjs';
 import { digest, inheritRuntimeHost } from './runtime.mjs';
 
 function pinnedAccess(model, request, plan, grant) {
@@ -53,10 +53,25 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
     check(!profile || quality, 'ACCESS_DENIED');
     const group_by = names(groupBy, quality && !profile ? [request.time_dimension] : request.allowed_dimensions);
     if (quality) check(group_by.length === 1, 'ACCESS_DENIED');
-    check(group_by.length <= 1 && group_by.length <= request.budget.max_depth);
+    let filters;
+    if (options.path !== undefined) {
+      check(request.goal === 'diagnose_change' && request.drill_down && group_by.length === 1, 'ACCESS_DENIED');
+      const level = request.allowed_dimensions.indexOf(group_by[0]);
+      check(level > 0 && level < request.budget.max_depth, 'LIMIT_EXCEEDED');
+      const ancestors = request.allowed_dimensions.slice(0, level);
+      fields(options.path, ancestors);
+      filters = ancestors.map(dimension => {
+        const value = options.path[dimension];
+        return value === null ? { dimension, op: 'is_null' } : { dimension, op: 'eq', value };
+      });
+    } else if (request.drill_down && group_by.length) {
+      check(group_by[0] === request.allowed_dimensions[0], 'ACCESS_DENIED');
+    }
+    const queryDepth = group_by.length + (filters?.length ?? 0);
+    check(group_by.length <= 1 && queryDepth <= request.budget.max_depth);
     check(queries < max_queries, 'LIMIT_EXCEEDED');
     queries++;
-    depth = Math.max(depth, group_by.length);
+    depth = Math.max(depth, queryDepth);
     running = true;
     let readCount = 0;
     let grantFailure;
@@ -99,7 +114,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
       const run = ratioComponents ? analyzeRatioComponents : analyze;
       const result = profile ? await profileDataset(model, {
         dataset: model.dataset, version: model.version, mode: 'exact', period, field: group_by[0], budget,
-      }, guarded) : await run(model, { ...queryPlan, period, group_by, budget }, guarded);
+      }, guarded) : await run(model, { ...queryPlan, period, group_by, budget, ...(filters && { filters }) }, guarded);
       active();
       const { source, plan } = result;
       check(source.dataset === request.dataset && source.version === request.dataset_version &&
@@ -108,7 +123,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
       check(result.exact === true && (profile ? plan.field === group_by[0]
         : plan.metrics.length === 1 && plan.metrics[0] === request.metric), 'INVALID_RESULT');
       const query_fingerprint = digest([
-        plan, source, result.schema, result.method, result.exact,
+        plan, source, result.schema, result.method, result.exact, ...(filters ? [filters] : []),
       ]);
       active();
       return { result, evidence: {

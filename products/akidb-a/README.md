@@ -104,11 +104,19 @@ database and prints independently reconciled contributions by region.
 `result` and `cancel()`. Provide an earlier, non-overlapping `baseline_period`
 and the dimensions the analysis may use. The host certifies coverage of both
 periods on one snapshot and authorizes every query. Counts and sums keep
-their exact decimal-string deltas. Each dimension is a separate breakdown of
-the same total. For a truncated ranking, add the entries in one dimension
-and its matching `result.remainders` amount to recover the exact total.
-The remainder carries the number of omitted groups and their combined delta.
-Its evidence references the same four reads as the displayed groups.
+their exact decimal-string deltas. By default each dimension independently
+breaks down the same total. For a truncated ranking, add the entries in one
+dimension and its matching `result.remainders` amount to recover the exact
+total. The remainder carries the number of omitted groups and their combined
+delta. Its evidence references the same four reads as the displayed groups.
+
+Set `drill_down: true` to process `allowed_dimensions` in order. The planner
+filters the next query pair to the displayed group with the strongest
+unrounded contribution by absolute value. Nested claims and remainders carry
+`parent_claim_id` and reconcile to that parent's signed `delta`. The session
+follows its depth and query budgets and reauthorizes each grouped read,
+including its ancestor filters.
+[Drill-down semantics and stopping rules](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#follow-an-ordered-change-drill-down)
 
 Set `allow_ratio_contributions: true` on the trusted host to diagnose a
 registered `ratio_of_sums`. The planner reads exact numerators and denominators

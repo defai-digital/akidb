@@ -57,7 +57,7 @@ function reconcileRounded(cells, target) {
  * Decompose a ratio-of-sums change as the average of the two possible
  * numerator/denominator update orders. Only the displayed output is rounded.
  */
-export function decomposeRatioChange(input, limit) {
+export function decomposeRatioChange(input, limit, parent) {
   fields(input, ['before', 'after'], ['rows']);
   const before = pair(input.before);
   const after = pair(input.after);
@@ -73,6 +73,11 @@ export function decomposeRatioChange(input, limit) {
     nScale = Math.max(nScale, values.numerator.scale);
     dScale = Math.max(dScale, values.denominator.scale);
     return values;
+  }
+  let parentPeriod;
+  if (parent !== undefined) {
+    fields(parent, ['before', 'after', 'delta']);
+    parentPeriod = { before: cellPeriod(parent.before), after: cellPeriod(parent.after) };
   }
   const cells = Object.hasOwn(input, 'rows') ? list(input.rows).map(row => {
     fields(row, ['key', 'before', 'after']);
@@ -95,8 +100,27 @@ export function decomposeRatioChange(input, limit) {
   // the eight display digits into one common rational for all cells.
   const factor = 10n ** BigInt(dScale + outputScale);
   const divisor = 2n * d0 * d1 * 10n ** BigInt(nScale);
-  const target = roundEven(total * factor, divisor);
-  const output = { difference: format(target), unchanged: total === 0n, contributions: [] };
+  let target = roundEven(total * factor, divisor);
+  let unrounded = total;
+  let parentTotals;
+  if (parentPeriod) {
+    // Children partition an already published contribution. Preserve the
+    // original global weights and the display quantum allocated to the parent.
+    check(cells?.length, 'INCOMPLETE_SOURCE');
+    parentTotals = {
+      beforeN: align(parentPeriod.before.numerator, nScale),
+      afterN: align(parentPeriod.after.numerator, nScale),
+      beforeD: align(parentPeriod.before.denominator, dScale),
+      afterD: align(parentPeriod.after.denominator, dScale),
+    };
+    unrounded = (parentTotals.afterN - parentTotals.beforeN) * (d0 + d1) -
+      (parentTotals.afterD - parentTotals.beforeD) * (n0 + n1);
+    check(typeof parent.delta === 'string' && parent.delta.length <= 96 &&
+      /^-?(0|[1-9]\d*)\.\d{8}$/.test(parent.delta), 'INVALID_RESULT');
+    target = BigInt(parent.delta.replace('.', ''));
+    check(magnitude(unrounded * factor - target * divisor) < divisor, 'INVALID_RESULT');
+  }
+  const output = { difference: format(target), unchanged: unrounded === 0n, contributions: [] };
   if (!cells) return output;
 
   let beforeN = 0n;
@@ -117,8 +141,12 @@ export function decomposeRatioChange(input, limit) {
     const rounded = roundEven(scaled, divisor);
     return { key: cell.key, contribution, rounded, residual: scaled - rounded * divisor };
   });
-  check(beforeN === n0 && afterN === n1 && beforeD === d0 && afterD === d1, 'INCOMPLETE_SOURCE');
+  const complete = parentTotals
+    ? beforeN === parentTotals.beforeN && afterN === parentTotals.afterN &&
+      beforeD === parentTotals.beforeD && afterD === parentTotals.afterD
+    : beforeN === n0 && afterN === n1 && beforeD === d0 && afterD === d1;
+  check(complete, 'INCOMPLETE_SOURCE');
 
   reconcileRounded(parts, target);
-  return { ...output, ...rankContributions(parts, total, target, format, limit) };
+  return { ...output, ...rankContributions(parts, unrounded, target, format, limit) };
 }

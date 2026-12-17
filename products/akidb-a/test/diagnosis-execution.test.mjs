@@ -55,6 +55,37 @@ test('guard each fresh grant and preserve exact-result reuse and the logical que
   }
 });
 
+test('branch scope requires an exact prefix and fingerprints full predicates without exposing values', async () => {
+  const plans = [];
+  const initial = grantOf(async () => [{ ...row, d0: 'paid' }]);
+  const host = { authorize: plan => { plans.push(plan); return initial; } };
+  const request = validateAnalysisRequest({ ...goal, allowed_dimensions: ['region', 'status', 'account'],
+    drill_down: true, budget: { max_depth: 2 } }, initial);
+  const execution = createDiagnosisExecution(model, request, host, 'manifest', undefined, initial);
+  try {
+    for (const [dimension, path, code] of [
+      ['status', undefined, 'ACCESS_DENIED'], ['status', {}, 'INVALID_REQUEST'],
+      ['status', { region: null, status: 'late' }, 'INVALID_REQUEST'],
+      ['account', { region: 'West', status: 'late' }, 'LIMIT_EXCEEDED'],
+    ]) {
+      await assert.rejects(execution.execute(request.period, [dimension], { path }), { code });
+    }
+    assert.equal(execution.usage().queries, 0);
+    assert.equal(plans.length, 0);
+    const query = region => execution.execute(request.period, ['status'], { path: { region } });
+    const a = await query('West');
+    const b = await query('East');
+    const c = await query('West');
+    assert.notEqual(a.evidence.query_fingerprint, b.evidence.query_fingerprint);
+    assert.equal(a.evidence.query_fingerprint, c.evidence.query_fingerprint);
+    assert.deepEqual(a.result.plan, b.result.plan);
+    assert.doesNotMatch(JSON.stringify([a, b, c]), /West|East/);
+    assert.deepEqual(plans.map(plan => plan.filters[0].value), ['West', 'East', 'West']);
+  } finally {
+    execution.close();
+  }
+});
+
 test('refuse drift in the initial scope before dispatching an owner read', async () => {
   const initial = grantOf(async () => assert.fail('read an unpinned scope'));
   const request = validateAnalysisRequest(goal, initial);

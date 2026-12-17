@@ -221,6 +221,73 @@ def trends():
                    pairs=len(slopes), slope=float(stats.median(slopes)))
 
 
+def nested_ratios():
+    rng = random.Random(147)
+    SCALE = 100_000_000
+
+    def pair(n, d):
+        return dict(numerator=str(n), denominator=str(d))
+
+    def fmt(q):
+        if q == 0:
+            return "0.00000000"
+        sign = "-" if q < 0 else ""
+        q = abs(q)
+        return f"{sign}{q // SCALE}.{q % SCALE:08d}"
+
+    fixtures = []
+    while len(fixtures) < 40:
+        idx = len(fixtures)
+        n = rng.randint(3, 11)
+        keys = [[f"k{j + 1:02d}"] for j in range(n)]
+        vals, rows = [], []
+        pn0 = pd0 = pn1 = pd1 = 0
+        for key in keys:
+            if idx % 6 == 0 and vals:
+                n0, d0, n1, d1 = vals[0]
+            else:
+                unit = 10 ** rng.randint(0, 3)
+                n0 = (0 if rng.random() < 0.08 else rng.randint(-900, 1100)) * unit
+                n1 = (0 if rng.random() < 0.08 else rng.randint(-900, 1100)) * unit
+                d0, d1 = rng.randint(1, 97), rng.randint(1, 97)
+            pn0, pd0, pn1, pd1 = pn0 + n0, pd0 + d0, pn1 + n1, pd1 + d1
+            vals.append((n0, d0, n1, d1))
+            rows.append(dict(key=key, before=pair(n0, d0), after=pair(n1, d1)))
+        # The sibling is outside the selected path but still contributes
+        # to both global weights. A local ratio would have different units.
+        gn0, gd0 = pn0 + rng.randint(-900, 900), pd0 + rng.randint(1, 150)
+        gn1, gd1 = pn1 + rng.randint(-900, 900), pd1 + rng.randint(1, 150)
+        contribs = [((n1 - n0) * (Fraction(1, gd0) + Fraction(1, gd1))
+                     - (d1 - d0) * Fraction(gn0 + gn1, gd0 * gd1)) / 2
+                    for n0, d0, n1, d1 in vals]
+        total = sum(contribs, Fraction(0))
+        if total == 0:
+            continue
+        xs = [c * SCALE for c in contribs]
+        qs = [round(x) for x in xs]
+        rs = [x - q for x, q in zip(xs, qs)]
+        st = total * SCALE
+        lo = st.numerator // st.denominator
+        hi = -((-st.numerator) // st.denominator)
+        qd = lo if idx % 2 == 0 else hi
+        gap = qd - sum(qs)
+        if gap:
+            step = 1 if gap > 0 else -1
+            order = sorted(range(n), key=lambda j: (-step * rs[j], keys[j][0]))
+            for j in order[:abs(gap)]:
+                qs[j] += step
+        final = sorted(range(n), key=lambda j: (-abs(contribs[j]), keys[j][0]))
+        expected = [{"key": keys[j], "difference": fmt(qs[j]),
+                     "share": float(contribs[j] / total)} for j in final]
+        rng.shuffle(rows)
+        fixtures.append({
+            "input": dict(before=pair(gn0, gd0), after=pair(gn1, gd1), rows=rows),
+            "parent": dict(before=pair(pn0, pd0), after=pair(pn1, pd1), delta=fmt(qd)),
+            "expected": expected,
+        })
+    return fixtures
+
+
 def distances():
     rng = random.Random(20240618)
     keys = (None, "", "null", "alpha", "beta", "gamma", "delta")
@@ -242,5 +309,5 @@ def distances():
 
 
 print(json.dumps(dict(periods=periods(), seasonal=seasonal(), attribution=attribution(),
-                      trends=list(trends()), distances=list(distances()),
+                      trends=list(trends()), distances=list(distances()), nested=nested_ratios(),
                       correlations=list(correlations()), comparisons=list(comparisons())), allow_nan=False))

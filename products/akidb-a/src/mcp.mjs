@@ -39,7 +39,8 @@ const analysisBudget = object({ max_queries: count(40), timeout_ms: count(120_00
   top_k: count(10), max_candidate_dimensions: count(5) });
 const analysisPeriod = object({ ...period.properties, timezone: { const: 'UTC' } }, period.required);
 const goalInputs = Object.fromEntries([
-  ['diagnose_change', { allowed_dimensions: named(0, 5) }, { include_document_evidence: { const: false } }],
+  ['diagnose_change', { allowed_dimensions: named(0, 5) },
+    { include_document_evidence: { const: false }, drill_down: { type: 'boolean' } }],
   ['discover_anomaly', { time_dimension: text }, { season_length: count(366) }],
   ['profile_quality', { time_dimension: text, allowed_dimensions: named(0, 5) }, {}],
 ].map(([goal, required, optional]) => {
@@ -69,9 +70,10 @@ const tools = freeze([
     { metric: text, dimensions: named(1, 6), current: period, previous: period, ...common },
     ['metric', 'dimensions', 'current', 'previous']),
   tool('diagnose_change', 'Verify the exact change in a count or sum and rank contributions independently ' +
-    'for each approved dimension. An opted-in ratio of sums uses symmetric attribution. ' +
+    'for each approved dimension. Set drill_down to follow the strongest group in order. ' +
+    'An opted-in ratio of sums uses symmetric attribution. ' +
     'Requires known snapshot coverage for both periods.', {
-    metric: text, allowed_dimensions: named(0, 5), current: period, previous: period,
+    metric: text, allowed_dimensions: named(0, 5), current: period, previous: period, drill_down: { type: 'boolean' },
     budget: analysisBudget,
   }, ['metric', 'allowed_dimensions', 'current', 'previous']),
   tool('discover_anomaly', 'Find anomalous points and sustained shifts against a fixed UTC baseline. ' +
@@ -280,12 +282,12 @@ function operations({ policy, read }, runtime) {
         warnings: [...warnings, ...explained.warnings] };
     },
     async diagnose_change(args, signal) {
-      fields(args, ['metric', 'allowed_dimensions', 'current', 'previous'], ['budget']);
+      fields(args, ['metric', 'allowed_dimensions', 'current', 'previous'], ['budget', 'drill_down']);
       const [metric] = allowed.metrics([args.metric]);
       const dimensions = acrossPeriods(args.allowed_dimensions);
       const handle = await begin({
         goal: 'diagnose_change', dataset: model.dataset, metric, allowed_dimensions: dimensions,
-        period: args.current, baseline_period: args.previous, ...pick(args, ['budget']),
+        period: args.current, baseline_period: args.previous, ...pick(args, ['budget', 'drill_down']),
       }, signal);
       return handle.result;
     },

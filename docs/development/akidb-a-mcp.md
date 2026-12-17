@@ -44,7 +44,7 @@ user authentication. Do not expose it on a network.
 | `profile_dimension` | The same result as `profileDataset` |
 | `compare_periods` | Each metric in two periods, with exact differences by group |
 | `explain_change` | The change of one `count` or `sum` metric split by dimension, adding up to the total |
-| `diagnose_change` | A bounded analysis of one `count`, `sum` or opted-in `ratio_of_sums`, with ranked contributions and evidence references for each approved dimension |
+| `diagnose_change` | A bounded analysis of one `count`, `sum` or opted-in `ratio_of_sums`, with ranked contributions and optional ordered drill-down |
 | `discover_anomaly` | Profile missing buckets and flag anomalies or sustained shifts for an authorized metric on a UTC day or month series |
 | `start_analysis` | Start a diagnosis, anomaly discovery or data quality profile and get a local session identifier |
 | `get_analysis_status` | Session state, used budget and a failure code when applicable |
@@ -95,6 +95,24 @@ Use the returned `session_id` with `get_analysis_status`,
 returns the state and budget. A completed or partial result contains the
 published analysis. Use its `evidence_id` with `session_id` in
 `get_analysis_evidence` to fetch authorized query metadata.
+
+Both `start_analysis` with the `diagnose_change` goal and the one-shot
+`diagnose_change` tool accept `drill_down: true`. By default each dimension
+provides an independent breakdown of the overall change. With drill-down
+enabled, list the authorized dimensions in the desired order. The planner
+ranks groups by absolute unrounded contribution and filters the next pair
+of reads to the leading group's key. Nested claims and remainders reference
+their parent with `parent_claim_id`. Each level reports the signed local
+total and local shares. Ratios keep the full-period weights across levels.
+
+Use `budget.max_depth` and `budget.max_queries` to cap work. When a
+dimension remains, an empty ranking or a displayed delta of zero for the
+leader stops the path with `NO_DISPLAYED_CONTRIBUTION`. `budget.top_k` is a
+per-level display limit. Include the matching `result.remainders`
+delta to recover the exact displayed
+total for that level. Every read stays within the policy's authorized
+dimensions, rows and snapshot.
+[Drill-down method and result fields](akidb-a-statistics.md#follow-an-ordered-change-drill-down)
 
 For `discover_anomaly`, supply `time_dimension` and optionally
 `season_length` in place of `allowed_dimensions`. For `profile_quality`,

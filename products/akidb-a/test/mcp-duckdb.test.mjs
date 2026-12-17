@@ -60,6 +60,44 @@ test('a spawned server lists, explains, queries, profiles and compares one snaps
       for (const line of transcript) assert.equal(JSON.parse(line).jsonrpc, '2.0');
     }));
 
+async function waitForAnalysis(call, session_id) {
+  for (let count = 0; count < 400; count++) {
+    const record = (await call('get_analysis_result', { session_id })).structuredContent;
+    if (['completed', 'partial', 'failed', 'cancelled'].includes(record.status) || record.error) return record;
+    await sleep(5);
+  }
+  assert.fail('analysis session did not terminate');
+}
+
+test('MCP session and one-shot tools follow only the authorized leading region', () =>
+  served(seed, { snapshot: { ...policy.snapshot, coverage: { start: october.start, end_exclusive: november.end_exclusive } } },
+    async ({ call }) => {
+      const goal = { metric: 'orders', allowed_dimensions: ['region', 'status'], drill_down: true, budget: { top_k: 1 } };
+      const args = { ...goal, current: november, previous: october };
+      for (const forbidden of [{ drill_down: 'yes' }, { path: { region: 'East' } }]) {
+        assert.deepEqual((await call('diagnose_change', { ...args, ...forbidden })).structuredContent,
+          { error: 'INVALID_REQUEST' });
+      }
+      const single = (await call('diagnose_change', args)).structuredContent;
+      const { session_id } = (await call('start_analysis', { ...goal, goal: 'diagnose_change', dataset: 'orders',
+        period: november, baseline_period: october })).structuredContent;
+      assert.equal(typeof session_id, 'string');
+      const session = await waitForAnalysis(call, session_id);
+      for (const response of [single, session]) {
+        assert.equal(response.status, 'completed', JSON.stringify(response));
+        const { claims, remainders } = response.result;
+        assert.deepEqual(claims.map(c => [c.group, c.delta]), [
+          [{}, '4'], [{ region: 'West' }, '2'], [{ region: 'West', status: 'PAID' }, '1'],
+        ]);
+        assert.equal(claims[2].parent_claim_id, claims[1].claim_id);
+        assert.equal(remainders[1].parent_claim_id, claims[1].claim_id);
+        assert.deepEqual(remainders.map(c => c.delta), ['2', '1']);
+        assert.equal(response.budget_usage.depth, 2);
+      }
+      assert.deepEqual(session.result.evidence.map(e => e.query_fingerprint),
+        single.result.evidence.map(e => e.query_fingerprint));
+    }));
+
 test('only a trusted MCP policy enables symmetric ratio contributions', async () => {
   const fixture = tables + `
     INSERT INTO accounts VALUES ('cedar','W','West'),('cedar','E','East');
@@ -205,12 +243,7 @@ test('spawned MCP gates and publishes a quality session with profile evidence', 
     const { session_id } = started;
     assert.equal(typeof session_id, 'string');
     assert.equal(Object.hasOwn(started, 'result'), false);
-    let finished;
-    for (let count = 0; count < 400; count++) {
-      finished = (await call('get_analysis_result', { session_id })).structuredContent;
-      if (['completed', 'partial', 'failed', 'cancelled'].includes(finished.status) || finished.error) break;
-      await sleep(5);
-    }
+    const finished = await waitForAnalysis(call, session_id);
     assert.equal(finished.status, 'completed', JSON.stringify(finished));
     assert.equal(finished.result.outcome, 'verified');
     const { quality, evidence } = finished.result;

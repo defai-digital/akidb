@@ -60,16 +60,20 @@ const diagnosis = {
   period: { start: '2026-11-01', end_exclusive: '2026-12-01' },
   baseline_period: { start: '2026-10-01', end_exclusive: '2026-11-01' },
 } satisfies DiagnosisRequest;
-const handle = await startAnalysis(sales, diagnosis, salesHost);
+const handle = await startAnalysis(sales, { ...diagnosis, allowed_dimensions: ['region', 'status'], drill_down: true }, salesHost);
 const terminal = await handle.result;
 if (terminal.status === 'completed' || terminal.status === 'partial') {
   const delta: string | undefined = terminal.result.claims[0]?.delta;
+  const parent: string | undefined = terminal.result.claims[1]?.parent_claim_id;
+  void parent;
   const other: string | undefined = terminal.result.remainders?.[0]?.delta;
   void other;
   void delta;
 }
 // @ts-expect-error A diagnosis requires a baseline period.
 await startAnalysis(sales, { ...diagnosis, baseline_period: undefined }, salesHost);
+// @ts-expect-error Branch selection accepts only a boolean.
+await startAnalysis(sales, { ...diagnosis, drill_down: ['region'] }, salesHost);
 
 const discovery = {
   goal: 'discover_anomaly', dataset: 'orders', metric: 'sales', time_dimension: 'day',

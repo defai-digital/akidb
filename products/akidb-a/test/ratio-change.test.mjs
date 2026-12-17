@@ -117,6 +117,34 @@ test('refuse invalid denominators, non-reconciling component sums and duplicate 
   assert.equal(decomposeRatioChange({ ...totals, rows: [validCell, cell('zero', zero, zero)] }).contributions.length, 2);
 });
 
+test('nested contributions use full-population weights and allocate an inherited quantum only once', () => {
+  const parent = { before: period('0', '2'), after: period('3', '2'), delta: '1.00000000' };
+  const input = { before: period('0', '3'), after: period('6', '3'), rows: [
+    cell('a', period('0', '1'), zero), cell('b', period('0', '1'), zero), cell('c', zero, period('3', '2')),
+  ] };
+  const result = decomposeRatioChange(input, 1, parent);
+  assert.deepEqual(changes(result), [['a', '0.33333334']]);
+  assert.equal(result.contributions[0].share, 1 / 3);
+  assert.deepEqual(result.remainder, { omitted_groups: 2, difference: '0.66666666', share: 2 / 3 });
+  for (const rows of [[], input.rows.slice(1)]) {
+    assert.throws(() => decomposeRatioChange({ ...input, rows }, 1, parent), { code: 'INCOMPLETE_SOURCE' });
+  }
+  for (const delta of ['1.00000001', '0.99999999', '1', '1e0', 1]) {
+    assert.throws(() => decomposeRatioChange(input, 1, { ...parent, delta }), { code: 'INVALID_RESULT' });
+  }
+});
+
+test('nested ratio claims carry signed offsets and shares using the exact local total', () => {
+  const input = { before: period('50', '40'), after: period('70', '20'), rows: [
+    cell('a', period('0', '20'), period('60', '10')), cell('b', period('50', '20'), period('10', '10')),
+  ] };
+  const result = decomposeRatioChange(input, 1,
+    { before: input.before, after: input.after, delta: '2.25000000' });
+  assert.deepEqual(changes(result), [['a', '3.00000000']]);
+  assert.equal(result.contributions[0].share, 4 / 3);
+  assert.deepEqual(result.remainder, { omitted_groups: 1, difference: '-0.75000000', share: -1 / 3 });
+});
+
 test('bound aggregate cells and UTF-8 key bytes before producing any results', () => {
   const totals = { before: period('0', '1'), after: period('0', '1') };
   assert.throws(() => decomposeRatioChange({ ...totals, rows: Array(10_001).fill(cell('key', zero, zero)) }),

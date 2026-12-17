@@ -12,7 +12,7 @@ import { runAnomalyDiscovery } from './discover-anomaly.mjs';
 import { runDiagnosis } from './diagnosis.mjs';
 import { createDiagnosisExecution } from './diagnosis-execution.mjs';
 
-const plannerVersion = 4;
+const plannerVersion = 5;
 const budgetFields = ['max_queries', 'timeout_ms', 'max_depth', 'top_k', 'max_candidate_dimensions'];
 const activeStates = new Set(['queued', 'running', 'verifying']);
 
@@ -120,6 +120,7 @@ export async function startAnalysis(model, goal, host) {
     const operators = quality ? ['catalog_profile', 'total_variation']
       : discovery ? ['seasonal_mad', 'seasonal_theil_sen']
       : [request.allow_ratio_contributions ? 'symmetric_ratio_change' : 'additive_difference'];
+    if (request.drill_down) operators.push('ranked_drill_down');
     const manifest = {
       manifest_id: manifestId,
       source: { dataset: request.dataset, version: request.dataset_version, snapshot_id: request.snapshot.id,

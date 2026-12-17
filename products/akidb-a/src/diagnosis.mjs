@@ -61,7 +61,7 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
 
   // Each complete reconciliation needs both period reads. Leave spare
   // queries unused when the rest of a pair cannot fit in this session.
-  const { max_queries, top_k } = request.budget;
+  const { max_queries, max_depth, top_k } = request.budget;
   check(max_queries >= 2, 'LIMIT_EXCEEDED');
   const scale = aggregation === 'sum'
     ? Number(/^DECIMAL\(\d+,(\d+)\)$/.exec(model.columns[definition.column].type)?.[1] ?? 0) : 0;
@@ -69,9 +69,10 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
   const queryOptions = ratio ? { ratioComponents: true } : undefined;
   const isMissing = value => ratio ? value.numerator === null || value.denominator === null : value === null;
   const zero = ratio ? { numerator: '0', denominator: '0' } : '0';
-  async function pair(groupBy) {
-    const before = await execute(request.baseline_period, groupBy, queryOptions);
-    const after = await execute(request.period, groupBy, queryOptions);
+  async function pair(groupBy, path) {
+    const options = path ? { ...queryOptions, path } : queryOptions;
+    const before = await execute(request.baseline_period, groupBy, options);
+    const after = await execute(request.period, groupBy, options);
     for (const entry of [before, after]) {
       evidence.push(entry.evidence);
       for (const warning of entry.result.warnings) warnings.add(warning);
@@ -105,10 +106,11 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
   const { difference: totalDelta } = change;
   const unchanged = ratio ? change.unchanged : change.before_total === change.after_total;
 
-  function claim(scope, delta, evidence_ids, share) {
+  function claim(scope, delta, evidence_ids, share, parent) {
     return { claim_id: 'c' + (claims.length + remainders.length + 1),
       type: ratio ? 'ratio_contribution' : 'additive_contribution', ...scope, delta,
-      total_delta: totalDelta, contribution_share: share,
+      ...(parent && { parent_claim_id: parent.claim_id }),
+      total_delta: parent?.delta ?? totalDelta, contribution_share: share,
       unit: request.unit, evidence_ids, verification: 'reconciled', causal_claim: false };
   }
   claims.push(claim({ group: {} }, totalDelta, total.ids, unchanged ? null : 1));
@@ -116,13 +118,30 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
 
   let partial = false;
   let rankedDimensions = 0;
-  for (const dimension of request.allowed_dimensions) {
+  let branch;
+  for (const [level, dimension] of request.allowed_dimensions.entries()) {
+    if (request.drill_down && level >= max_depth) {
+      partial = true;
+      warnings.add('DEPTH_LIMIT');
+      break;
+    }
     if ((remainingQueries?.() ?? max_queries - evidence.length) < 2) {
       partial = true;
       warnings.add('QUERY_BUDGET_LIMIT');
       break;
     }
-    const grouped = await pair([dimension]);
+    const parent = branch?.claim;
+    let grouped;
+    try {
+      grouped = await pair([dimension], parent?.group);
+    } catch (error) {
+      if (!(error instanceof AnalysisError) || error.code !== 'LIMIT_EXCEEDED') throw error;
+      partial = true;
+      const exhausted = remainingQueries?.() === 0;
+      warnings.add(exhausted ? 'QUERY_BUDGET_LIMIT' : 'DIMENSION_CELL_LIMIT');
+      if (exhausted || request.drill_down) break;
+      continue;
+    }
     if (warnings.has('OUTSIDE_COVERAGE') || warnings.has('COVERAGE_UNKNOWN')) {
       // A later response that cannot establish coverage invalidates the
       // premise of the whole comparison, including the totals.
@@ -136,32 +155,49 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
     if (rows.some(row => isMissing(row.before) || isMissing(row.after))) {
       partial = true;
       warnings.add('MISSING_DIMENSION_VALUES');
+      if (request.drill_down) break;
       continue;
     }
     let result;
     try {
-      result = ratio ? decomposeRatioChange({ ...ratioTotals, rows }, top_k) :
-        additiveChange({ ...context, dimensions: [dimension], rows }, top_k);
+      result = ratio ? decomposeRatioChange({ ...ratioTotals, rows }, top_k,
+        branch && { before: branch.before, after: branch.after, delta: parent.delta }) :
+        additiveChange({ ...context, before_total: branch?.before ?? before_total,
+          after_total: branch?.after ?? after_total, dimensions: [dimension], rows }, top_k);
+      invalidResult(result.difference === (parent?.delta ?? totalDelta));
     } catch (error) {
       if (!(error instanceof AnalysisError) || !['LIMIT_EXCEEDED', 'UNDEFINED_RATIO'].includes(error.code)) throw error;
       // A full input can exceed the statistical operator's own cell or
       // key-byte cap. A truncated set cannot reconcile the two totals.
       partial = true;
       warnings.add(error.code === 'LIMIT_EXCEEDED' ? 'DIMENSION_CELL_LIMIT' : 'UNDEFINED_RATIO_DIMENSION');
+      if (request.drill_down) break;
       continue;
     }
     for (const warning of result.warnings ?? []) warnings.add(warning);
     if (result.contributions.length) rankedDimensions++;
-    const ids = [...total.ids, ...grouped.ids];
+    const ids = [...(parent?.evidence_ids ?? total.ids), ...grouped.ids];
+    const first = claims.length;
     for (const { key: [key], difference, share } of result.contributions) {
-      claims.push(claim({ group: { [dimension]: key } }, difference, ids, share));
+      claims.push(claim({ group: { ...parent?.group, [dimension]: key } }, difference, ids, share, parent));
     }
     if (result.remainder) {
       warnings.add('TOP_K_TRUNCATED');
       const { omitted_groups, difference, share } = result.remainder;
-      remainders.push(claim({ dimension, omitted_groups }, difference, ids, share));
+      remainders.push(claim({ dimension, omitted_groups }, difference, ids, share, parent));
+    }
+    if (request.drill_down && level + 1 < request.allowed_dimensions.length) {
+      const leader = claims[first];
+      if (!leader || !/[1-9]/.test(leader.delta)) {
+        warnings.add('NO_DISPLAYED_CONTRIBUTION');
+        break;
+      }
+      // Only one path is queried. Keep both exact components for ratios
+      // so that each child reconciles with the same global weights.
+      const { before, after } = rows.find(row => row.key[0] === leader.group[dimension]);
+      branch = { claim: leader, before, after };
     }
   }
-  if (rankedDimensions > 1) warnings.add('INDEPENDENT_DIMENSION_BREAKDOWNS');
+  if (!request.drill_down && rankedDimensions > 1) warnings.add('INDEPENDENT_DIMENSION_BREAKDOWNS');
   return finish(partial ? 'partial' : 'verified');
 }

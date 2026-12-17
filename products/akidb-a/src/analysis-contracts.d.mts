@@ -23,6 +23,8 @@ export interface AnalysisGoalRequest {
   readonly period: InputPeriod;
   readonly baseline_period?: InputPeriod;
   readonly allowed_dimensions: readonly string[];
+  /** Follow the strongest displayed group at each level, in dimension order. */
+  readonly drill_down?: boolean;
   readonly budget?: Readonly<Partial<SessionBudget>>;
   readonly include_document_evidence?: boolean;
 }
@@ -110,6 +112,8 @@ export type Evidence = Readonly<{ evidence_id: string; manifest_ref: string }> &
 
 export interface Claim {
   readonly claim_id: string;
+  /** For a nested group, the parent supplies the local total and the share denominator. */
+  readonly parent_claim_id?: string;
   readonly type: 'additive_contribution' | 'ratio_contribution';
   readonly group: Readonly<Record<string, string | null>>;
   /** Signed decimal or integer text, preserving precision and scale. */
