@@ -168,6 +168,7 @@ async function compare(operator, batches) {
   check(local.run.repetitions_per_task_per_route === 1 && fields(local.routes, ['sdk', 'mcp']), 'INVALID_B4_ROUTES');
   const ids = new Set(cases.map(entry => entry.id));
   const comparison = { scope: 'business_answers_only', b4_repetitions_per_route: 1,
+    b4_completion_limit: local.completion_limit,
     b4_deterministic_gates_met: local.deterministic_gates_met, b4_measured_gates_met: local.measured_gates_met };
   for (const [name, route] of Object.entries(local.routes)) {
     check(route.tasks === entries.size && Array.isArray(route.business_answer_errors), 'INVALID_B4_COVERAGE');

@@ -10,9 +10,48 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { cases, fixtureSha256, fixtureVersion, seed } from '../bench/verified-fixtures.mjs';
 import { prepareHandoff, recoverHandoff } from '../bench/verified-handoff.mjs';
+import { completionLimit } from '../bench/verified.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const command = promisify(execFile);
+const frozenLimit = { answerable: 108, threshold: 0.90, minimum_verified: 98, maximum_verified: 93,
+  maximum_rate: 93 / 108, attainable: false };
+
+test('completion requires both the completed status and verified outcome on an answerable task', () => {
+  const item = (status, outcome, cohort = 'answerable') => ({ cohort, expected: { status, outcome } });
+  const negative = item('completed', 'verified', 'negative');
+  assert.deepEqual(completionLimit([negative]), { answerable: 0, threshold: 0.90, minimum_verified: 0,
+    maximum_verified: 0, maximum_rate: null, attainable: false });
+  assert.deepEqual(completionLimit([negative, item('completed', 'verified'), item('completed', 'insufficient_data'),
+    item('failed'), item('partial', 'verified')]), { answerable: 4, threshold: 0.90, minimum_verified: 4,
+    maximum_verified: 1, maximum_rate: 0.25, attainable: false });
+});
+
+test('the completion target includes 90% and rounds the minimum count up', () => {
+  const generated = (n, verified) => Array.from({ length: n }, (_, i) => ({ cohort: 'answerable',
+    expected: i < verified ? { status: 'completed', outcome: 'verified' } : { status: 'partial', outcome: 'partial' } }));
+  assert.equal(completionLimit(generated(10, 9)).attainable, true);
+  assert.equal(completionLimit(generated(11, 10)).attainable, true);
+  assert.equal(completionLimit(generated(11, 9)).minimum_verified, 10);
+  assert.equal(completionLimit(generated(11, 9)).attainable, false);
+});
+
+test('the completion limit needs no native addon and cannot replace a strict evaluation', async () => {
+  const args = ['--no-addons', 'bench/verified.mjs', '--check-completion-limit'];
+  await assert.rejects(command(process.execPath, args, { cwd: root }),
+    error => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stderr, '');
+      assert.deepEqual(JSON.parse(error.stdout), { fixture_sha256: fixtureSha256, completion_limit: frozenLimit });
+      return true;
+    });
+  await assert.rejects(command(process.execPath, [...args, '--require-completion'], { cwd: root }), error => {
+    assert.equal(error.code, 1);
+    assert.equal(error.stdout, '');
+    assert.match(error.stderr, /Usage:/);
+    return true;
+  });
+});
 
 test('compare both native B4 routes to synthetic slots without crediting external evidence', async t => {
   const folder = await mkdtemp(join(tmpdir(), 'akidb-a-comparison-'));
@@ -49,6 +88,7 @@ test('compare both native B4 routes to synthetic slots without crediting externa
   assert.equal(groups.B2.correct, 1);
   assert.equal(groups.B2.over_budget, 1);
   assert.equal(comparison.b4_repetitions_per_route, 1);
+  assert.deepEqual(comparison.b4_completion_limit, frozenLimit);
   assert.equal(comparison.b4_measured_gates_met, false);
   for (const route of [comparison.sdk, comparison.mcp]) {
     assert.deepEqual(route.B2, { B2_only: 0, B4_only: 242, both: 2, neither: 0 });
@@ -65,6 +105,7 @@ test('run the frozen B4 receipt over both local transports', async () => {
   const report = JSON.parse(stdout);
   assert.deepEqual(report.fixture, { version: fixtureVersion, sha256: fixtureSha256, seed, tasks: cases.length });
   assert.equal(report.mode, 'deterministic');
+  assert.deepEqual(report.completion_limit, frozenLimit);
   assert.equal(report.group, 'B4');
   assert.match(report.model.sha256, /^[a-f0-9]{64}$/);
   assert.equal(report.model.llm, null);
@@ -81,6 +122,9 @@ test('run the frozen B4 receipt over both local transports', async () => {
     assert.equal(route.correct, 122);
     assert.deepEqual(route.business_answer_errors, []);
     assert.equal(route.cohorts.answerable.correct, 108);
+    assert.equal(route.cohorts.answerable.partial, 15);
+    assert.equal(route.cohorts.negative.partial, 3);
+    assert.equal(route.status_counts.partial, 18);
     assert.deepEqual(route.answerable_completion, { tasks: 108, verified: 93, rate: 93 / 108,
       incomplete: cases.filter(item => item.cohort === 'answerable' && item.expected.outcome === 'partial')
         .map(item => item.id) });

@@ -6,6 +6,30 @@ with a verified result (86.11%, below 90%). The other 15 correctly reported
 missing observations. A second, noisier fixture missed the point detection
 targets. Keep both failures visible when comparing future candidates.
 
+## Check the completion target before a run
+
+The frozen answers allow at most **93 verified completions**. The 90%
+target requires **98 of 108**. In 15 answerable series the assessment
+has a missing day and the expected status is `partial`. Changing a
+response to `completed` would fail the independent grader. The 14
+negative cases include three more expected partials and stay outside
+the completion denominator.
+
+Run `npm run --silent bench:verified -- --check-completion-limit` from
+`products/akidb-a` to inspect the fixture digest and `completion_limit`
+without opening DuckDB or calling a model. The calculation uses only
+the frozen labels. It exits with status 1 for this fixture and reports
+`attainable: false`. It does not run the SDK or MCP evaluation.
+The full report includes the same limit alongside observed scores.
+Each cohort's `partial` count describes observed statuses, regardless of
+grading accuracy.
+
+Keep this fixture and strict result for regression testing. A future
+qualification run needs a separately frozen set of at least 100
+answerable tasks with sufficient observations to meet the stated target.
+Check feasibility before collecting any results on that set and retain
+missing-data checks in the evaluation.
+
 ## Reproduce
 
 Run from `products/akidb-a` with the locked dependencies, Node.js 24 and

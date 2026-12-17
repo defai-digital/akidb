@@ -91,6 +91,12 @@ npm run --silent bench:handoff -- compare private-run/operator.json b2.json b3.j
 
 Each B4 route runs once per task. The answer comparison reuses that decision for every corresponding external repetition. With three repetitions, the pair counts total 366 per route and group, while the B4 cost and completion counts still cover 122 tasks. Inspect the native evidence gates and the external budget results separately. These answer pairs alone cannot qualify tool evidence or establish latency, cost or query reductions.
 
+The comparison includes `comparison_to_B4.b4_completion_limit` once per
+frozen task set. It reports the [maximum verified count allowed by the
+labels](akidb-a-agentic-m2.md#check-the-completion-target-before-a-run)
+and the count required for 90%. These counts stay fixed across external
+repetitions. The challenge supplied to the model omits this information.
+
 The independent B4 command `npm run bench:verified` exercises the SDK and local MCP handler, verifies their evidence, and checks their projection onto the common business-answer format. [B4 evaluation](akidb-a-agentic-m2.md) · [Common answer scorer](../../products/akidb-a/bench/verified-answer.mjs)
 
 ## Capture and replay with a local model

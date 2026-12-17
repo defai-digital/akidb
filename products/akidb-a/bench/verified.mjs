@@ -20,6 +20,7 @@ const require = createRequire(import.meta.url);
 const command = 'node bench/verified.mjs';
 const protocolVersion = '2025-11-25';
 const pollMs = 5;
+const completionPercent = 90;
 const runtimeOptions = { max_concurrent: 1, max_queued: 16 };
 const terminal = new Set(['completed', 'partial', 'failed', 'cancelled']);
 const safeCode = value => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : 'EXECUTION_FAILED';
@@ -178,6 +179,25 @@ function gate(observed, threshold) {
   return { observed, threshold, met: observed !== null && observed >= threshold };
 }
 
+// A correct partial answer cannot count as a verified completion. Bound
+// the score using only the frozen labels, independently of observed runs.
+export function completionLimit(entries) {
+  let answerable = 0, maximum_verified = 0;
+  for (const { cohort, expected } of entries) {
+    if (cohort !== 'answerable') continue;
+    answerable++;
+    if (expected.status === 'completed' && expected.outcome === 'verified') maximum_verified++;
+  }
+  const minimum_verified = Math.ceil(answerable * completionPercent / 100);
+  return { answerable, threshold: completionPercent / 100, minimum_verified, maximum_verified,
+    maximum_rate: ratio(maximum_verified, answerable), attainable: answerable > 0 && maximum_verified >= minimum_verified };
+}
+
+function frozenCompletionLimit() {
+  if (fixtureSha256 !== pinnedFixture) throw new Error('The frozen sales fixture has changed');
+  return completionLimit(cases);
+}
+
 function summarize(trials) {
   if (trials.length !== cases.length || trials.some((trial, i) =>
     trial.entry !== cases[i] || trial.id !== cases[i].id || trial.cohort !== cases[i].cohort || trial.stratum !== cases[i].stratum ||
@@ -187,7 +207,8 @@ function summarize(trials) {
   const correct = trials.filter(trial => trial.grade.correct);
   const cohorts = grouped(trials, 'cohort', items => {
     const passed = items.filter(trial => trial.grade.correct).length;
-    return { tasks: items.length, correct: passed, incorrect: items.length - passed, accuracy: ratio(passed, items.length) };
+    const partial = items.filter(trial => trial.observed.status === 'partial').length;
+    return { tasks: items.length, correct: passed, incorrect: items.length - passed, partial, accuracy: ratio(passed, items.length) };
   });
   const verified = correct.filter(trial => trial.cohort === 'answerable' &&
     trial.observed.status === 'completed' && trial.observed.outcome === 'verified');
@@ -245,7 +266,7 @@ function summarize(trials) {
       deterministic_correctness: gate(ratio(correct.length, trials.length), 1),
       answerable_population: gate(cohorts.answerable.tasks, 100),
       answerable_accuracy: gate(cohorts.answerable.accuracy, 0.90),
-      answerable_completion: gate(answerableCompletion.rate, 0.90),
+      answerable_completion: gate(answerableCompletion.rate, completionPercent / 100),
       negative_accuracy: gate(cohorts.negative.accuracy, 0.95),
       detection_precision: gate(detectionOverall.precision, 0.85),
       detection_recall: gate(detectionOverall.recall, 0.80),
@@ -264,7 +285,7 @@ function deterministicGatesMet({ strata_with_positives, answerable_completion, .
 }
 
 export async function runVerifiedReport() {
-  if (fixtureSha256 !== pinnedFixture) throw new Error('The frozen sales fixture has changed');
+  const completion_limit = frozenCompletionLimit();
   const { version } = require('../package.json');
   const api = require('@duckdb/node-api');
   const model = registerDataset(definition);
@@ -283,6 +304,7 @@ export async function runVerifiedReport() {
   return {
     format: 'akidb-a-verified-report-v1', group: 'B4', mode: 'deterministic',
     fixture: { version: fixtureVersion, sha256: fixtureSha256, seed, tasks: cases.length },
+    completion_limit,
     model: { dataset: model.dataset, version: model.version, sha256: modelDigest(model), llm: null },
     run: { command, started_at, setup_ms, elapsed_ms: performance.now() - start, concurrency: 1,
       repetitions_per_task_per_route: 1, alternating_route_order: true, owner: 'one shared local read-only DuckDB connection',
@@ -313,16 +335,25 @@ export async function runVerifiedReport() {
 if (isEntry(import.meta)) {
   const args = process.argv.slice(2);
   const strict = args.length === 1 && args[0] === '--require-completion';
+  const checkOnly = args.length === 1 && args[0] === '--check-completion-limit';
+  const usage = `Usage: ${command} [--require-completion | --check-completion-limit]`;
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
-    console.log(`Usage: ${command} [--require-completion]\n\nRun the frozen local B4 evaluation over SDK and MCP. Add --require-completion to enforce the full completion goal.`);
-  } else if (args.length && !strict) {
-    console.error(`Usage: ${command} [--help | --require-completion]`);
+    console.log(`${usage}\n\nRun the frozen local B4 evaluation over SDK and MCP. Add --require-completion to enforce the full completion goal.
+Use --check-completion-limit alone to check whether the frozen labels permit that goal without running either route.`);
+  } else if (args.length && !strict && !checkOnly) {
+    console.error(usage);
     process.exitCode = 1;
   } else {
     try {
-      const report = await runVerifiedReport();
-      console.log(JSON.stringify(report, null, 2));
-      if (!report.deterministic_gates_met || (strict && !report.measured_gates_met)) process.exitCode = 1;
+      if (checkOnly) {
+        const completion_limit = frozenCompletionLimit();
+        console.log(JSON.stringify({ fixture_sha256: fixtureSha256, completion_limit }, null, 2));
+        if (!completion_limit.attainable) process.exitCode = 1;
+      } else {
+        const report = await runVerifiedReport();
+        console.log(JSON.stringify(report, null, 2));
+        if (!report.deterministic_gates_met || (strict && !report.measured_gates_met)) process.exitCode = 1;
+      }
     } catch {
       console.error('The local B4 evaluation could not complete.');
       process.exitCode = 1;
