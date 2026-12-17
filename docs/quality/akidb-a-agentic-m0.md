@@ -86,14 +86,16 @@ path/to/observations.json` to the comparison for each external receipt.
 The report identifies any group that lacks observations as unavailable.
 
 Session validation checks the resolved catalog request and the references
-among the snapshot manifest, evidence and claims. The future planner owns
-evaluation of the evidence and reconciliation of each additive claim.
+among the snapshot manifest, evidence and claims. The
+[planner](akidb-a-agentic-m1.md) evaluates the evidence and reconciles
+additive claims. The [verified workflow](akidb-a-agentic-m2.md) checks
+the resulting graph and replays it with fresh authorization.
 
 ## Exit gates
 
 Run the unit, TypeScript, native DuckDB, independent reference and installed
 package tests listed in the [SDK testing guide](../../products/akidb-a/README.md#testing).
 Keep quality and evidence checks on the same frozen task inputs when
-comparing workflow adapters. Complete the deterministic planner, operator
-selection, session API, and workflow qualification in their subsequent
-milestones.
+comparing workflow adapters. The [integration](akidb-a-agentic-m3.md)
+and [local qualification](akidb-a-agentic-m4.md) reports record completed
+checks and outstanding production and platform evidence.

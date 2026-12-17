@@ -1,0 +1,116 @@
+# AkiDB-A M4 local qualification
+
+These receipts cover `3d65867ee7bddb40dbcdfe4cad97f3bbf38514f4` on 17 December 2026 UTC.
+The candidate package was `1.1.0-rc.1`. Tests used an Apple M5 Max with 128 GiB RAM, macOS arm64,
+Darwin 27.3.0, Node.js 24.16.0, DuckDB 2.0.0 and `@duckdb/node-api` 2.0.0-r.1.
+
+The package, duration and upgrade receipts identify this snapshot with SDK SHA-256
+`5c1e3f2b8730be931a243117cb69d20626d0023a197681ffbbc4501e8618cda2` and package lock SHA-256
+`c629931ff7f7b6af47f4d177925d5cc5cf2a4b05a4a657cf7fe9bdac5ca32eb5`.
+The SDK fingerprint covers package metadata, including benchmark scripts in `package.json`.
+The subsequent benchmark metadata update changes that fingerprint. The overhead runner
+independently records a five-file run-path hash of `53b87882053f5c3fe26d97dedb97124daaae354e956e3d3f8fc080081b3a7d19`.
+
+## Live-fact query overhead
+
+The [matched runner](../../products/akidb-a/bench/overhead.mjs) read live `agent_runs` facts without stored
+rollups. SQL grouping sets produced model groups and a grand total for exact success rate and run count.
+Each variant executed the same four sequential partition statements with identical typed bindings and
+encoded the same rows as UTF-8 JSON. SDK timing includes request validation, authorization, SQL generation
+and result checks. Fixture creation, warm-up and verification were outside the timer. Both routes used
+one client, warm read-only connections, two DuckDB threads, 128 MiB, zero spill and disabled result caching.
+The four-delivery history includes a superseded state, a duplicate and a later delivery beyond cutoff 8.
+
+Each of three runs contributed 100 measured pairs per input shape and route. All 2,400 measured pairs and
+120 warm-up pairs matched the independent expected result bytes. The first run overlapped the duration
+smoke. The table pools 300 direct pairs per shape and takes the 285th ordered latency from each arm.
+Ranges cover the three individual runs.
+
+| Input deliveries | Deliveries per run | Direct pooled p95 baseline / SDK, ms | Direct pooled change, ms | Direct pooled ratio | Individual direct p95 baseline / SDK range, ms | Optional owner ratio range |
+| ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| 100,000 | 1 | 57.532 / 58.381 | +0.850 | 1.015× | 47.596–58.732 / 46.707–61.486 | 0.716–1.043× |
+| 100,000 | 4 | 43.935 / 44.701 | +0.766 | 1.017× | 27.672–54.600 / 28.457–60.241 | 1.000–1.058× |
+| 1,000,000 | 1 | 199.256 / 200.740 | +1.484 | 1.007× | 163.171–220.040 / 177.466–209.669 | 0.999–1.170× |
+| 1,000,000 | 4 | 128.206 / 127.107 | −1.099 | 0.991× | 109.224–128.778 / 104.926–130.188 | 0.996–1.312× |
+
+The 1.15× criterion applies to direct series with baseline p95 at least 100 ms. Both pooled million-delivery
+series and all six eligible individual direct series met it. The shorter series use absolute overhead.
+On the optional owner path, the first run at one million deliveries with four deliveries per run reached
+1.312×, and the third run with one delivery per run reached 1.170×. Both exceeded the numerical 1.15×
+reference. These observations cover synthetic SDK overhead on one host with warm pages. Timing variation
+limits conclusions about speedups, cold starts, concurrency, other workloads and deployment paths.
+
+## Scale, package and rollback
+
+- The scale check verified 10 million deliveries on each route, with 16 partitions under the same memory
+  and spill limits. One delivery per run yielded 10 million runs and a `0.66666660` success rate. Four
+  deliveries per run yielded 2.5 million runs and `0.66666640`. This is correctness and capacity evidence.
+- The rollback rehearsal used a 100,000-row fixture with 3,378 verified output rows. It switched from the
+  pinned `0.1.0` count compiler at `001021e6` to the catalog route and back on both host paths. Each route
+  preserved result and file hashes. A cache hit still required a grant, and revocation denied the request
+  and cleared the cache. This rehearsal kept the native engine and storage format fixed.
+- The isolated package receipt verified reproducible packing, SDK import without optional peers, installed
+  CLI, MCP and gRPC checks and the chart starter. The tarball SHA-256 is
+  `770bc0243dc0fd74e2efa566d30d397ff2fba0e60eaae4716ad4568c57298471`.
+
+## Native duration smoke
+
+The direct [soak driver](../development/akidb-a-soak.md) ran for 600.038 seconds of wall time and 600.034
+seconds of monotonic time. It verified 5,913 waves, 23,652 requests and 60 comparisons with fresh rebuilds.
+Ten probes exercised 10 diagnoses, 10 successful replays, 10 evidence lookups, 10 denied replays and 80
+analysis SQL reads. Each probe also checked an expected timeout, a cancelled refresh and a denied refresh.
+Wave p50, p95 and p99 were 14.008, 28.295 and 40.731 ms. Peak RSS was 387,440 KiB. The runtime drained and
+closed with zero unexpected failures, and the before and after manifests matched. The receipt reports
+`mode` as `smoke` and `completed_24h` as `false`.
+
+## Checks after adding the offline handoff
+
+Commit `bfc313d0959f5c6a66420ef98e6d004495569c1a` added the
+[offline evaluation](akidb-a-verified-handoff.md) and a package script. It kept the same lockfile,
+runtime sources and soak driver. Its SDK SHA-256 is
+`67ec542ae447fd49715295894f10305130e6c2aa178bd1ce91aa89de95177154`.
+The reproducible tarball SHA-256 is
+`b0754ec713aa463fa03ff889f6aff33001ec16cf5874bdc0d6a0f61f68ef0931`.
+The pack, upgrade and new smoke receipts agree on this SDK fingerprint. Both host paths preserved
+the database file through the rollback rehearsal. A separate compatibility test loaded the pinned
+v2.5.0 SDK and reopened and advanced the same format-1 refresh state with both SDKs.
+
+The second macOS smoke covered 5,890 waves and 23,560 requests in 600.092 seconds of monotonic time.
+It passed 10 probes, 60 rebuild comparisons and 80 analysis SQL reads. Wave p50, p95 and p99 were
+15.401, 28.017 and 38.830 ms. Peak RSS was 388,960 KiB. Both smoke reports remain distinct.
+On Node.js 24.16.0 and 26.14.0 the 260 unit tests, 226 DuckDB tests and TypeScript checks passed.
+Node.js 24 also passed 17 reference tests and 58 optional owner tests.
+
+## Reproduce and complete qualification
+
+Use Node.js 24.16.0 from `products/akidb-a` in an isolated Git worktree at the pinned commit. Keep the
+older commits available for the rollback and compatibility rehearsals. Set `AX_BI_ROOT` to the built checkout that provides
+the optional owner reader before running commands with `--ax-bi`.
+
+```sh
+npm ci --ignore-scripts --include=dev --include=optional
+npm test
+npm run test:types
+npm run test:duckdb
+npm run test:reference
+npm run test:ax-bi
+for receipt in overhead-1.json overhead-2.json overhead-3.json
+do
+  node bench/overhead.mjs --full --ax-bi > "$receipt"
+done
+node bench/runs.mjs --full --ax-bi > scale.log
+node bench/upgrade.mjs > upgrade.log
+node bench/upgrade.mjs --ax-bi > upgrade-owner.log
+npm run --silent test:pack -- --output package
+node bench/soak.mjs --seconds 600 --progress > duration.json 2> duration.log
+node scripts/qualify-soak.mjs --inspect duration.json
+```
+
+Stable promotion still requires [24-hour native evidence](../development/akidb-a-soak.md#run-a-candidate)
+on macOS arm64, Ubuntu AMD64 and Windows x64 for the same frozen candidate. Repeat the optional owner
+measurements under controlled load before using them for deployment decisions. Qualify production routing
+and any native engine replacement separately.
+
+Keep the [verified accuracy and detection results](akidb-a-agentic-m2.md) and
+[integration checks](akidb-a-agentic-m3.md) with the platform reports. The local measurements alone
+do not qualify this candidate for stable promotion.
