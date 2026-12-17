@@ -52,7 +52,9 @@ jobs:
         run: |
           $options = @('--locked', '--target', 'x86_64-pc-windows-msvc')
           if ($env:AKIDB_S_PROFILE -eq 'bundled') {
-            $options += @('--no-default-features', '--features', 'bundled')
+            $options += @('--no-default-features', '--features', 'bundled,interfaces')
+          } else {
+            $options += @('--features', 'interfaces')
           }
           cargo clippy @options --all-targets -- -D warnings
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

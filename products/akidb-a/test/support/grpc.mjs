@@ -24,6 +24,10 @@ function decode(value) {
   }
 }
 
+export function grpcClient(port) {
+  return new AnalyticsService('127.0.0.1:' + port, grpc.credentials.createInsecure());
+}
+
 export async function withGrpcServer(database, policy, run, { bin = executable, cwd, env = process.env } = {}) {
   const token = randomBytes(32).toString('hex');
   const args = [bin, 'serve', '--database', database, '--policy', policy, '--listen', '127.0.0.1:0'];
@@ -39,7 +43,7 @@ export async function withGrpcServer(database, policy, run, { bin = executable, 
     const { port } = JSON.parse(line);
     assert.ok(port > 0, line);
     lines.close();
-    client = new AnalyticsService('127.0.0.1:' + port, grpc.credentials.createInsecure());
+    client = grpcClient(port);
     const call = (operation, request, authenticated = true) => new Promise((resolve, reject) => {
       const metadata = new grpc.Metadata();
       if (authenticated) metadata.set('authorization', 'Bearer ' + token);

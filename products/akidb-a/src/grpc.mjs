@@ -105,7 +105,11 @@ export async function serveGrpc({ policy, read, listen, credential }, signal, on
     queryMetrics: handler(tools.query_metrics),
     profileDimension: handler(tools.profile_dimension),
   });
-  const shutdown = () => server.forceShutdown();
+  const stopped = Promise.withResolvers();
+  const shutdown = () => {
+    server.forceShutdown();
+    stopped.resolve();
+  };
   signal.addEventListener('abort', shutdown, { once: true });
   try {
     if (signal.aborted) return;
@@ -114,9 +118,7 @@ export async function serveGrpc({ policy, read, listen, credential }, signal, on
         (error, boundPort) => error ? reject(error) : resolve(boundPort)));
     if (signal.aborted) return;
     onListening(port);
-    await new Promise(resolve => {
-      signal.addEventListener('abort', resolve, { once: true });
-    });
+    await stopped.promise;
   } catch (error) {
     if (!signal.aborted) throw error;
   } finally {

@@ -23,6 +23,11 @@ use proto::{
 };
 
 const TOKEN: &str = "local-interface-test-token-000000000000";
+const TASKS: &str = "
+    CREATE TABLE tasks(id INTEGER PRIMARY KEY, state TEXT, receipt BLOB);
+    INSERT INTO tasks VALUES (9007199254740993, 'done', x'00A5');
+    INSERT INTO tasks VALUES (9007199254740994, 'waiting', NULL);
+";
 
 struct Fixture {
     dir: TempDir,
@@ -36,13 +41,7 @@ impl Fixture {
         let snapshot = dir.path().join("state.sqlite");
         let policy = dir.path().join("policy.json");
         let connection = Connection::open(&snapshot).unwrap();
-        connection
-            .execute_batch(
-                "CREATE TABLE tasks(id INTEGER PRIMARY KEY, state TEXT, receipt BLOB);
-            INSERT INTO tasks VALUES (9007199254740993, 'done', x'00A5');
-            INSERT INTO tasks VALUES (9007199254740994, 'waiting', NULL);",
-            )
-            .unwrap();
+        connection.execute_batch(TASKS).unwrap();
         drop(connection);
         let fixture = Self {
             dir,
@@ -121,11 +120,11 @@ fn assert_ok(output: Output) -> Json {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-fn backup_command(operation: &str, backup: &Path) -> Command {
+fn backup_command(operation: &str, engine: &str, backup: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_akidb-s"));
     command
         .arg(operation)
-        .args(["--engine", "sqlite", "--backup"])
+        .args(["--engine", engine, "--backup"])
         .arg(backup);
     command
 }
@@ -135,7 +134,7 @@ fn cli_verifies_and_restores_backups_and_enforces_query_policy() {
     let fixture = Fixture::new();
     assert_eq!(
         assert_ok(
-            backup_command("verify-backup", &fixture.snapshot)
+            backup_command("verify-backup", "sqlite", &fixture.snapshot)
                 .output()
                 .unwrap()
         ),
@@ -144,7 +143,7 @@ fn cli_verifies_and_restores_backups_and_enforces_query_policy() {
     let restored = fixture.dir.path().join("restored.sqlite");
     assert_eq!(
         assert_ok(
-            backup_command("restore", &fixture.snapshot)
+            backup_command("restore", "sqlite", &fixture.snapshot)
                 .arg("--output")
                 .arg(&restored)
                 .output()
@@ -153,7 +152,7 @@ fn cli_verifies_and_restores_backups_and_enforces_query_policy() {
         json!({"restored":true})
     );
     assert!(restored.is_file());
-    assert!(!backup_command("restore", &fixture.snapshot)
+    assert!(!backup_command("restore", "sqlite", &fixture.snapshot)
         .arg("--output")
         .arg(&restored)
         .output()
@@ -188,6 +187,47 @@ fn cli_verifies_and_restores_backups_and_enforces_query_policy() {
         let result = fixture.command("list-queries").output().unwrap();
         assert!(!result.status.success(), "{sql}");
     }
+}
+
+#[cfg(feature = "mvcc")]
+#[tokio::test]
+async fn mvcc_backup_restore_and_export_feed_the_snapshot_cli() {
+    let mut fixture = Fixture::new();
+    let expected = assert_ok(fixture.query(request()));
+    let live = akidb_s::Database::open(fixture.dir.path().join("live.db"))
+        .await
+        .unwrap();
+    live.connect()
+        .await
+        .unwrap()
+        .execute_batch(TASKS)
+        .await
+        .unwrap();
+    let backup = fixture.dir.path().join("offline.db");
+    live.backup(&backup).await.unwrap();
+    assert_eq!(
+        assert_ok(
+            backup_command("verify-backup", "mvcc", &backup)
+                .output()
+                .unwrap()
+        ),
+        json!({"verified":true})
+    );
+    let restored = fixture.dir.path().join("restored.db");
+    assert_eq!(
+        assert_ok(
+            backup_command("restore", "mvcc", &backup)
+                .arg("--output")
+                .arg(&restored)
+                .output()
+                .unwrap()
+        ),
+        json!({"restored":true})
+    );
+    let restored = akidb_s::Database::open_existing(restored).await.unwrap();
+    fixture.snapshot = fixture.dir.path().join("projected.sqlite");
+    restored.export_sqlite(&fixture.snapshot).await.unwrap();
+    assert_eq!(assert_ok(fixture.query(request())), expected);
 }
 
 #[test]

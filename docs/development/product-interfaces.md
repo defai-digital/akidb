@@ -120,6 +120,11 @@ byte or time limit is exceeded, the request fails as a whole.
 
 ## Verification
 
+The Embedded SQL workflow runs the snapshot interface tests on macOS
+and Linux. The Windows workflow runs them for SQLite-only and MVCC
+builds. The interface suite checks native MVCC backup and restore,
+snapshot export, registered queries, MCP, and gRPC.
+
 ```sh
 npm --prefix products/akidb-a run test:duckdb
 npm --prefix products/akidb-a run test:pack
