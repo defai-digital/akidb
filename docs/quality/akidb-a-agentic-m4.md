@@ -261,9 +261,10 @@ receipt alone failed the native matrix check as expected.
 
 The packaged SDK and driver were unchanged. We ran the locked Node
 distribution and an isolated `0dd0bbeb` build at the same time on macOS
-arm64, using Node.js 24.16.0 and the direct host. Each process made four
-requests per wave. Times cover the paced workload with cached reads,
-probe work and unrelated activity on the same machine.
+arm64, using Node.js 24.16.0 and the direct host. Each wave timed four
+requests, including two eligible for cached reads. The wave percentiles
+exclude pacing and recovery probes. Elapsed time and gaps between wave
+completions include both. Other workloads shared the machine.
 
 | Library | Monotonic seconds | Requests | Wave p50 / p95 / p99 ms | Longest wave gap ms | Peak RSS KiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -283,6 +284,12 @@ Three earlier attempts on this laptop were interrupted by lid sleep.
 The next wave arrived more than 215 seconds after its predecessor.
 All three reports failed the 30-second continuity rule and were retained
 separately. The table contains fresh runs only.
+
+Two additional one-hour trials used isolated `9275775b` builds. The
+macOS arm64 run completed 141,936 requests and 60 probes. The Debian
+12 arm64 VM completed 139,012 requests and 61 probes, including one at
+the one-hour boundary. Both passed inspection with zero unexpected
+failures. The pair failed native platform qualification as expected.
 
 At `3b7f50b` the supplemental [coverage checks](akidb-a-agentic-m2.md#coverage-results-at-3b7f50b)
 preserved SDK SHA-256
