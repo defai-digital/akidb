@@ -24,6 +24,8 @@ Keep verified backups. Physical power interruption, shared storage and
 simultaneous MVCC access by separate processes remain outside the
 qualification scope.
 
+Build the optional [operator CLI and snapshot services](../../docs/development/product-interfaces.md#akidb-s) from source to verify backups or expose registered snapshot reads through CLI, MCP, and gRPC.
+
 ## Using SQL for agent state
 
 An application can store a task, its resumable state and an audit record in

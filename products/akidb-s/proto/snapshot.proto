@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package akidb.snapshot.v1;
+
+service SnapshotService {
+  rpc ListQueries(ListQueriesRequest) returns (ListQueriesResponse);
+  rpc QuerySnapshot(QuerySnapshotRequest) returns (QuerySnapshotResponse);
+}
+
+message ListQueriesRequest {}
+
+message RegisteredQuery {
+  string name = 1;
+  uint32 parameter_count = 2;
+}
+
+message ListQueriesResponse {
+  string snapshot_id = 1;
+  repeated RegisteredQuery queries = 2;
+}
+
+enum NullValue {
+  NULL_VALUE_UNSPECIFIED = 0;
+}
+
+message SqlValue {
+  oneof value {
+    NullValue null = 1;
+    sint64 integer = 2;
+    double real = 3;
+    string text = 4;
+    bytes blob = 5;
+  }
+}
+
+message QuerySnapshotRequest {
+  string name = 1;
+  repeated SqlValue params = 2;
+}
+
+message SqlRow {
+  repeated SqlValue values = 1;
+}
+
+message QuerySnapshotResponse {
+  string snapshot_id = 1;
+  repeated string columns = 2;
+  repeated SqlRow rows = 3;
+}

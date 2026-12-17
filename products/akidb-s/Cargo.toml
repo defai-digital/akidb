@@ -9,6 +9,11 @@ publish = false
 
 [workspace]
 
+[[bin]]
+name = "akidb-s"
+path = "src/interfaces/main.rs"
+required-features = ["interfaces"]
+
 # Do not build empty MVCC test executables in SQLite-only profiles.
 [[test]]
 name = "checkpoint"
@@ -50,7 +55,24 @@ macos-fullfsync = []
 turso-preview = ["mvcc"]
 mvcc = ["dep:async-lock", "dep:futures-timer", "dep:futures-util", "dep:turso", "dep:turso_parser"]
 
+interfaces = [
+    "dep:anyhow", "dep:base64", "dep:clap", "dep:prost", "dep:rmcp", "dep:serde",
+    "dep:serde_json", "dep:subtle", "dep:tokio", "dep:tokio-stream", "dep:tonic", "dep:tonic-build",
+    "dep:protoc-bin-vendored", "rusqlite/hooks", "rusqlite/limits",
+]
+
 [dependencies]
+anyhow = { version = "1", optional = true }
+base64 = { version = "0.22", optional = true }
+clap = { version = "4.5", features = ["derive"], optional = true }
+prost = { version = "0.13", optional = true }
+rmcp = { version = "3.15", default-features = false, features = ["server", "transport-io"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+subtle = { version = "2.6", optional = true }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync"], optional = true }
+tokio-stream = { version = "0.1", features = ["net"], optional = true }
+tonic = { version = "0.12", optional = true }
 async-lock = { version = "3.5", optional = true }
 futures-timer = { version = "3", optional = true }
 futures-util = { version = "0.3.34", optional = true, default-features = false, features = ["std"] }
@@ -59,6 +81,10 @@ tempfile = "3.27"
 thiserror = "2"
 turso = { version = "=0.8.4", optional = true, default-features = false }
 turso_parser = { version = "=0.8.4", optional = true, default-features = false }
+
+[build-dependencies]
+protoc-bin-vendored = { version = "3", optional = true }
+tonic-build = { version = "0.12", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
