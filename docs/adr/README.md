@@ -8,6 +8,7 @@ which deployments have been tested.
 | --- | --- |
 | [ADR-0001 · One platform with independent data owners](0001-agentic-data-platform.md) | AkiDB-S, AkiDB-R and AkiDB-A keep independent commit and recovery boundaries. The shared task protocol is proposed. |
 | [ADR-0002 · Agentic analytics over DuckDB](0002-agentic-analytics.md) | Keep execution in the host. Plan semantic metrics, governed analysis and source evidence in AkiDB-A. |
+| [ADR-0003 · Product command and service boundaries](0003-product-interfaces.md) | Use versioned analytics and snapshot contracts with one data owner and policy per service. |
 | [Knowledge publication and replica recovery](../architecture/knowledge-serving.md) | AkiDB-R rebuilds replicas from immutable SeaweedFS artifacts. PostgreSQL controls activation and progress. |
 
 See the [product requirements](../product/agentic-data-platform.md) for the

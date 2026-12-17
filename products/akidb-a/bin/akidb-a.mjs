@@ -8,6 +8,7 @@ import { parseArgs } from 'node:util';
 import { analyze, importSemanticModel, profileDataset, registerDataset } from '../index.mjs';
 import { copyComparisonDesign } from '../src/comparison-contract.mjs';
 import { AnalysisError, check, fields, identifier, names, positive, requestBudget } from '../src/contract.mjs';
+import { grpcConfiguration, serveGrpc } from '../src/grpc.mjs';
 import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession, serveStdio } from '../src/mcp.mjs';
 import { copyPopulationGate } from '../src/population-gate.mjs';
@@ -16,9 +17,11 @@ import metadata from '../package.json' with { type: 'json' };
 const help = `akidb-a ${metadata.version}
 Usage: akidb-a analyze|profile --database FILE --policy FILE < request.json
        akidb-a mcp --database FILE --policy FILE
+       akidb-a serve --database FILE --policy FILE [--listen 127.0.0.1:7412]
        akidb-a import --input FILE --context FILE [--allow-partial]
 The local operator selects both trusted files. Standard input accepts one JSON plan.
 The mcp command serves Model Context Protocol tools over standard input and output.
+The serve command requires AKIDB_A_GRPC_TOKEN and listens on loopback only.
 The import command turns an Ossie document or a dbt semantic manifest into drafts to review.
 Install @duckdb/node-api@${metadata.peerDependencies['@duckdb/node-api']} to use this runner.
 `;
@@ -130,21 +133,24 @@ async function main(args) {
   try {
     options = parseArgs({ args, allowPositionals: true,
       options: { database: { type: 'string' }, policy: { type: 'string' }, input: { type: 'string' },
-        context: { type: 'string' }, 'allow-partial': { type: 'boolean' } } });
+        context: { type: 'string' }, listen: { type: 'string' }, 'allow-partial': { type: 'boolean' } } });
   } catch {
     throw new AnalysisError('INVALID_REQUEST');
   }
   const { positionals, values } = options;
   const [command] = positionals;
-  check(positionals.length === 1 && ['analyze', 'profile', 'mcp', 'import'].includes(command));
+  check(positionals.length === 1 && ['analyze', 'profile', 'mcp', 'serve', 'import'].includes(command));
   const importing = command === 'import';
-  const given = Object.keys(values).filter(key => key !== 'allow-partial');
+  const serving = command === 'serve';
+  check(serving || !Object.hasOwn(values, 'listen'));
+  const given = Object.keys(values).filter(key => key !== 'allow-partial' && key !== 'listen');
   check(importing || !values['allow-partial']);
   check(given.length === 2 && (importing ? values.input && values.context : values.database && values.policy));
   if (importing) return convert(values);
   const policyPath = await file(values.policy, 'INVALID_POLICY');
   const policy = policyFor(await json(createReadStream(policyPath), 256 * 1024, 'INVALID_POLICY'));
-  const request = command === 'mcp' ? null : await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');
+  const grpc = serving ? grpcConfiguration(values.listen ?? '127.0.0.1:7412', process.env.AKIDB_A_GRPC_TOKEN) : null;
+  const request = command === 'mcp' || serving ? null : await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');
   const database = await file(values.database, 'INVALID_SOURCE');
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -154,6 +160,13 @@ async function main(args) {
     if (command === 'mcp') {
       await withLocalRead(engine(), database, read =>
         serve({ policy, read, version: metadata.version }, controller.signal));
+      return;
+    }
+    if (serving) {
+      await withLocalRead(engine(), database, read =>
+        serveGrpc({ policy, read, ...grpc }, controller.signal, port => {
+          process.stderr.write(JSON.stringify({ port }) + '\n');
+        }));
       return;
     }
     const action = command === 'profile' ? profileDataset : analyze;

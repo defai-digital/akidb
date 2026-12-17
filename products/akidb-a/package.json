@@ -25,7 +25,7 @@
   "scripts": {
     "test": "node --test test/rollup.test.mjs test/runs.test.mjs test/catalog.test.mjs test/chart-query.test.mjs test/evidence.test.mjs test/import.test.mjs test/mcp.test.mjs test/metrics.test.mjs test/refresh.test.mjs test/runtime.test.mjs test/statistics.test.mjs test/analysis-contracts.test.mjs test/agentic.test.mjs test/diagnosis-execution.test.mjs test/ratio-change.test.mjs test/contribution-ranking.test.mjs test/anomaly-method.test.mjs test/population-gate.test.mjs test/session-comparison.test.mjs test/calibration.test.mjs test/trend.test.mjs",
     "test:types": "tsc --noEmit --strict --target es2022 --module nodenext test/api.mts test/catalog.mts test/refresh.mts test/runtime.mts test/statistics.mts test/internal/analysis-contracts.mts",
-    "test:duckdb": "node --test test/anomaly-duckdb.test.mjs test/quality-duckdb.test.mjs test/population-gate-duckdb.test.mjs test/duckdb.test.mjs test/run-query.test.mjs test/catalog-duckdb.test.mjs test/cli.test.mjs test/comparison-duckdb.test.mjs test/diagnosis-duckdb.test.mjs test/drilldown-duckdb.test.mjs test/import-duckdb.test.mjs test/mcp-duckdb.test.mjs test/metrics-duckdb.test.mjs test/refresh-duckdb.test.mjs test/runtime-duckdb.test.mjs test/snapshot-checks.test.mjs",
+    "test:duckdb": "node --test test/anomaly-duckdb.test.mjs test/quality-duckdb.test.mjs test/population-gate-duckdb.test.mjs test/duckdb.test.mjs test/run-query.test.mjs test/catalog-duckdb.test.mjs test/cli.test.mjs test/comparison-duckdb.test.mjs test/diagnosis-duckdb.test.mjs test/drilldown-duckdb.test.mjs test/import-duckdb.test.mjs test/mcp-duckdb.test.mjs test/metrics-duckdb.test.mjs test/refresh-duckdb.test.mjs test/runtime-duckdb.test.mjs test/snapshot-checks.test.mjs test/grpc.test.mjs",
     "test:reference": "node --test test/reference.test.mjs test/statistics-reference.test.mjs",
     "test:ax-bi": "node --test test/ax-bi.test.mjs test/ax-bi-runs.test.mjs test/ax-bi-charts.test.mjs test/catalog-duckdb.test.mjs test/metrics-duckdb.test.mjs test/runtime-duckdb.test.mjs test/snapshot-checks.test.mjs",
     "test:pack": "node scripts/verify-package.mjs",
@@ -50,14 +50,26 @@
     "check:scale": "node bench/runs.mjs"
   },
   "peerDependencies": {
-    "@duckdb/node-api": "2.0.0-r.1"
+    "@duckdb/node-api": "2.0.0-r.1",
+    "@grpc/grpc-js": "1.14.7",
+    "@grpc/proto-loader": "0.8.1"
   },
   "peerDependenciesMeta": {
-    "@duckdb/node-api": { "optional": true }
+    "@duckdb/node-api": {
+      "optional": true
+    },
+    "@grpc/grpc-js": {
+      "optional": true
+    },
+    "@grpc/proto-loader": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@duckdb/node-api": "2.0.0-r.1",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "@grpc/grpc-js": "1.14.7",
+    "@grpc/proto-loader": "0.8.1"
   },
   "license": "Apache-2.0"
 }

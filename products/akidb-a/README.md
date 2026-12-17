@@ -17,6 +17,8 @@ chooses the source, permission policy and resource limits.
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only.
 
+[gRPC from source](../../docs/development/product-interfaces.md#akidb-a) exposes registered metrics over an authenticated loopback service.
+
 ## Try the release candidate
 
 Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1-starter.zip)
