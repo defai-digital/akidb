@@ -4,26 +4,17 @@
 // This checks consistency and duration. Operators still attest native execution.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { createHistogram } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import metadata from '../package.json' with { type: 'json' };
+import { qualificationManifest } from './qualification-manifest.mjs';
 
-const root = new URL('../', import.meta.url);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const encoded = value => digest(JSON.stringify(value));
 const hour = 3_600_000;
 const targets = ['darwin-arm64', 'linux-x64', 'win32-x64'];
-const SDK = [
-  'index.mjs', 'bin/akidb-a.mjs', 'package.json', 'package-lock.json',
-  ...readdirSync(root).filter(k => k.endsWith('.d.mts')),
-  ...readdirSync(new URL('src/', root), { recursive: true })
-    .filter(k => k.endsWith('.mjs') || k.endsWith('.d.mts')).map(k => 'src/' + k.replaceAll('\\', '/')),
-].sort();
-const files = Object.fromEntries(
-  [...SDK, 'bench/soak.mjs', 'test/support/duckdb.mjs', 'test/support/runs.mjs']
-    .map(path => [path, digest(readFileSync(new URL(path, root)))]));
-const sdk = encoded(SDK.map(path => [path, files[path]]));
+const { files, sdk_sha256: sdk } = qualificationManifest();
 
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
 const positiveTime = value => Number.isFinite(value) && value > 0;

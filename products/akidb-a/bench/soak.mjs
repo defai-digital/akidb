@@ -4,13 +4,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { availableParallelism, cpus, machine, release, totalmem, version } from 'node:os';
 import { join } from 'node:path';
 import { createHistogram } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { qualificationManifest } from '../scripts/qualification-manifest.mjs';
 import { limits, loadEngine, withDirect, withFixture } from '../test/support/duckdb.mjs';
 import { expected, host, request, seed, snapshot } from '../test/support/runs.mjs';
 
@@ -78,22 +79,7 @@ function machineInfo() {
 }
 
 function manifest(engine) {
-  const src = readdirSync(new URL('src/', root), { recursive: true })
-    .filter(name => name.endsWith('.mjs') || name.endsWith('.d.mts')).map(name => 'src/' + name.replaceAll('\\', '/'));
-  // Detect omissions on the initial scan as well as files removed mid-run.
-  const required = [
-    'analysis', 'analysis-contracts', 'catalog-query', 'catalog', 'contract', 'evidence', 'execution', 'local',
-    'refresh-store', 'refresh', 'run-query', 'runs', 'runtime', 'series', 'statistics',
-  ].map(name => 'src/' + name + '.mjs');
-  const sdkNames = [...new Set([
-    'index.mjs', 'bin/akidb-a.mjs', 'package.json', 'package-lock.json', ...required, ...src,
-    'src/analysis-contracts.d.mts',
-    ...['index', 'catalog', 'evidence', 'refresh', 'runtime', 'statistics'].map(name => name + '.d.mts'),
-    ...readdirSync(root).filter(name => name.endsWith('.d.mts')),
-  ])].sort();
-  const names = [...sdkNames, 'bench/soak.mjs', 'test/support/duckdb.mjs', 'test/support/runs.mjs'];
-  const files = Object.fromEntries(names.map(name => [name, digest(readFileSync(new URL(name, root)))]));
-  const sdk_sha256 = digest(JSON.stringify(sdkNames.map(name => [name, files[name]])));
+  const { files, sdk_sha256, package_lock_sha256 } = qualificationManifest();
   const version = file => JSON.parse(readFileSync(file, 'utf8')).version;
   const api = createRequire(import.meta.url).resolve('@duckdb/node-api/package.json');
   const versions = {
@@ -104,7 +90,7 @@ function manifest(engine) {
   const lock = JSON.parse(readFileSync(new URL('package-lock.json', root), 'utf8'));
   assert.equal(versions.node_api, lock.packages['node_modules/@duckdb/node-api'].version);
   return {
-    files, versions, sdk_sha256, package_lock_sha256: files['package-lock.json'],
+    files, versions, sdk_sha256, package_lock_sha256,
     sha256: digest(JSON.stringify({ files, versions })),
   };
 }
