@@ -193,6 +193,11 @@ export const controls = freeze({ version, seed, definition, policy, cases, rows,
   comparison_absolute_tolerance: 2e-9, change_confirmation_slots: 3 });
 export const controlsSha256 = createHash('sha256').update(JSON.stringify(controls)).digest('hex');
 const frozenSha256 = '05a0d19bc2d72f3b88f82066e86bc5e09bdcc1ba00fad6c56e3efa5ccee38417';
+export const detectionGoals = Object.freeze({ minimum_precision: 0.85, minimum_recall: 0.80 });
+
+export function checkControlsFixture() {
+  if (controlsSha256 !== frozenSha256) throw new Error('The meter control specification has changed');
+}
 
 function literal(value) {
   if (typeof value === 'string') return `'${value.replaceAll("'", "''")}'`;
@@ -359,7 +364,7 @@ function detectionReport(evaluated) {
 }
 
 export async function runVerifiedControls() {
-  if (controlsSha256 !== frozenSha256) throw new Error('The meter control specification has changed');
+  checkControlsFixture();
   const api = require('@duckdb/node-api');
   const model = registerDataset(definition);
   const directory = await mkdtemp(join(tmpdir(), 'akidb-a-energy-controls-'));
@@ -389,7 +394,7 @@ export async function runVerifiedControls() {
     });
     const detection = detectionReport(evaluated);
     const { precision, recall } = detection.points;
-    const goals = { minimum_precision: 0.85, minimum_recall: 0.80 };
+    const goals = detectionGoals;
     return { format: 'akidb-a-energy-controls-report-v1', fixture: { version, seed, sha256: controlsSha256 },
       engine: { node: process.version, duckdb: api.version() }, evaluated: evaluated.length,
       structurally_correct: evaluated.filter(item => item.structurally_correct).length,
