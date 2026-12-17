@@ -5,6 +5,7 @@ use rocksdb::{
     checkpoint::Checkpoint, ColumnFamilyDescriptor, Direction, IteratorMode, Options, WriteBatch,
     WriteOptions, DB, DEFAULT_COLUMN_FAMILY_NAME,
 };
+use std::cmp::Ordering;
 use std::path::Path;
 use std::sync::Arc;
 use tracing::info;
@@ -124,6 +125,31 @@ pub trait StorageBackend: Send + Sync {
             visit(&key, &value)?;
         }
         Ok(())
+    }
+
+    /// Decode rows under `prefix` and visit each retained row with the value
+    /// at `lookup_prefix` followed by its lookup key. `decode` can skip rows
+    /// before lookup. RocksDB reads both prefixes from the same snapshot.
+    fn visit_prefix_with_matches<T>(
+        &self,
+        prefix: &[u8],
+        lookup_prefix: &[u8],
+        mut decode: impl FnMut(&[u8]) -> Result<Option<T>>,
+        lookup_suffix: impl Fn(&T) -> &[u8],
+        mut visit: impl FnMut(T, Option<&[u8]>) -> Result<()>,
+    ) -> Result<()>
+    where
+        Self: Sized,
+    {
+        let mut key = lookup_prefix.to_vec();
+        self.visit_prefix(prefix, |_, value| {
+            if let Some(row) = decode(value)? {
+                key.truncate(lookup_prefix.len());
+                key.extend_from_slice(lookup_suffix(&row));
+                self.with_value(&key, |matched| visit(row, matched))?;
+            }
+            Ok(())
+        })
     }
 
     /// Flush to disk
@@ -389,6 +415,66 @@ impl StorageBackend for RocksDbBackend {
         Ok(())
     }
 
+    fn visit_prefix_with_matches<T>(
+        &self,
+        prefix: &[u8],
+        lookup_prefix: &[u8],
+        mut decode: impl FnMut(&[u8]) -> Result<Option<T>>,
+        lookup_suffix: impl Fn(&T) -> &[u8],
+        mut visit: impl FnMut(T, Option<&[u8]>) -> Result<()>,
+    ) -> Result<()> {
+        let snapshot = self.db.snapshot();
+        let mut rows = snapshot.raw_iterator();
+        let mut matches = snapshot.raw_iterator();
+        let mut lookup_started = false;
+        let mut lookup_key = lookup_prefix.to_vec();
+        rows.seek(prefix);
+
+        while let Some((key, bytes)) = rows.item() {
+            let Some(suffix) = key.strip_prefix(prefix) else {
+                break;
+            };
+            let Some(row) = decode(bytes)? else {
+                rows.next();
+                continue;
+            };
+            let required = lookup_suffix(&row);
+            if required == suffix {
+                if !lookup_started {
+                    lookup_key.truncate(lookup_prefix.len());
+                    lookup_key.extend_from_slice(required);
+                    matches.seek(&lookup_key);
+                    lookup_started = true;
+                }
+                let matched = loop {
+                    let candidate = matches
+                        .key()
+                        .and_then(|key| key.strip_prefix(lookup_prefix));
+                    match candidate.map(|candidate| candidate.cmp(suffix)) {
+                        Some(Ordering::Less) => matches.next(),
+                        Some(Ordering::Equal) => break matches.value(),
+                        _ => break None,
+                    }
+                };
+                visit(row, matched)?;
+            } else {
+                // A row can name a lookup key different from its storage key.
+                // Read it from the same snapshot without advancing the cursor.
+                lookup_key.truncate(lookup_prefix.len());
+                lookup_key.extend_from_slice(required);
+                let matched = snapshot.get_pinned(&lookup_key).map_err(|error| {
+                    AkiDbError::StorageError(format!("RocksDB get error: {error}"))
+                })?;
+                visit(row, matched.as_deref())?;
+            }
+            rows.next();
+        }
+
+        rows.status()
+            .and_then(|()| matches.status())
+            .map_err(|error| AkiDbError::StorageError(format!("RocksDB scan error: {error}")))
+    }
+
     fn flush(&self) -> Result<()> {
         self.db
             .flush()
@@ -418,6 +504,49 @@ mod tests {
         // Delete
         backend.delete(b"key1").unwrap();
         assert!(!backend.exists(b"key1").unwrap());
+    }
+
+    #[test]
+    fn prefix_matches_share_one_snapshot_including_fallback_lookups() {
+        let dir = tempdir().unwrap();
+        let backend = RocksDbBackend::open(dir.path()).unwrap();
+        for (key, value) in [
+            (b"row:a".as_slice(), b"a".as_slice()),
+            (b"row:b", b"other"),
+            (b"row:c", b"c"),
+            (b"id:a", b"a-value"),
+            (b"id:c", b"c-value"),
+            (b"id:other", b"other-value"),
+        ] {
+            backend.put(key, value).unwrap();
+        }
+
+        let mut observed = Vec::new();
+        backend
+            .visit_prefix_with_matches(
+                b"row:",
+                b"id:",
+                |value| Ok(Some(value.to_vec())),
+                Vec::as_slice,
+                |suffix, matched| {
+                    if suffix == b"a" {
+                        backend.put(b"id:c", b"new-c")?;
+                        backend.put(b"id:other", b"new-other")?;
+                        backend.put(b"row:d", b"d")?;
+                    }
+                    observed.push((suffix, matched.unwrap().to_vec()));
+                    Ok(())
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            observed,
+            vec![
+                (b"a".to_vec(), b"a-value".to_vec()),
+                (b"other".to_vec(), b"other-value".to_vec()),
+                (b"c".to_vec(), b"c-value".to_vec()),
+            ]
+        );
     }
 
     #[test]

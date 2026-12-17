@@ -36,6 +36,13 @@ pub trait GraphIndex: Send + Sync {
     /// Count stored nodes of one kind using the kind index (exact, prefix
     /// count). Used by startup reconciliation to detect projection drift.
     fn count_nodes_of_kind(&self, kind: NodeKind) -> GraphResult<u64>;
+
+    /// Visit canonical chunk nodes. Returns false if enumeration is unsupported.
+    ///
+    /// If scanning fails, the visitor may already have observed some nodes.
+    fn visit_chunk_nodes(&self, _visit: &mut dyn FnMut(&GraphNode)) -> GraphResult<bool> {
+        Ok(false)
+    }
     fn get_edge(&self, edge_id: &GraphEdgeId) -> GraphResult<Option<GraphEdge>>;
     fn delete_node(&self, node_id: &GraphNodeId) -> GraphResult<DeleteNodeResult>;
     fn delete_edge(&self, edge_id: &GraphEdgeId) -> GraphResult<bool>;

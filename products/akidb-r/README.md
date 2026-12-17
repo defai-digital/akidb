@@ -59,9 +59,9 @@ top-k call and does not build that pack. `SearchResponse.candidate_limited`
 reports an underfilled, bounded filtered scan for vector and text calls even
 when `pack` is false; returned hits still satisfy the filter. The field is
 presence-tracked so older peers cannot silently claim a complete scan.
-A plain vector search loads response metadata only for the returned page.
-Metadata filtering, grouping, and score thresholds retain the configured
-ANN candidate pool.
+Vector and text search apply the score threshold before loading response
+metadata. Grouping can continue through the ranked candidates until the
+page fills or the pool runs out.
 Clients use gRPC, the Python and TypeScript SDKs, or the MCP `pack` tool. A
 terminal UI and JSON operations commands are included for the operator.
 
@@ -77,6 +77,14 @@ snapshot is missing or does not match the stored vectors and index settings,
 the HNSW graph is rebuilt from those vectors. A rebuild syncs changed internal
 ID assignments in batches and preserves existing source timestamps. The
 lexical index is rebuilt in memory from the persisted records.
+
+On a snapshot reopen, AkiDB-R can check native graph projections while loading
+HNSW. It compares each active chunk's workspace and ID with its graph node
+and projection manifest. References to unwritten chunks can add nodes, so a
+larger graph alone does not trigger a rebuild. Startup replays pending writes
+before applying repairs and discards a check if the database changed.
+Setting `index.rebuild.reconcile_at_startup = false` skips the optional check.
+Committed document, delete and refresh operations still replay.
 
 **Published generations are optional and off by default.** AX Fabric publishes
 an immutable, checksum-addressed knowledge generation. AkiDB builds a local
@@ -156,9 +164,11 @@ error is logged, `degraded_mode` is set, and the response keeps the remaining
 seeds. `candidate_limited` is true when a capped scan, including a truncated
 graph walk, leaves fewer hits than `top_k`.
 
-An ungrouped search that does not build a pack loads response metadata only
-for the selected page. A pack or `group_by` still reads the candidate pool
-that those stages need.
+MMR considers the full candidate pool and selects results on demand. A graph
+pack can include additional eligible evidence beyond the response page.
+Traversal can pass through unresolved references, but only active chunks
+can fill result slots or provide context. A failed graph candidate lookup
+sets `degraded_mode` and preserves the other results.
 
 Parent context in a pack must also belong to the caller's workspace when
 workspace ACLs are enabled.

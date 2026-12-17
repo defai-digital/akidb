@@ -9,7 +9,9 @@
 //! It is deliberately storage-agnostic: parent text is supplied via a closure,
 //! so the same logic serves the in-memory document store today and any future
 //! backing store. Children that share a parent collapse to a single parent
-//! passage (deduplicated, keeping the best-ranked occurrence's score).
+//! passage with the first occurrence's text and position.
+
+use std::collections::HashMap;
 
 use akidb_common::VectorId;
 
@@ -48,50 +50,45 @@ impl MatchedChunk {
 ///
 /// For each match in rank order:
 /// - if it has a `parent_id` whose text `parent_text` resolves, emit one passage
-///   for that parent (the first, best-ranked occurrence wins; later children of
-///   the same parent are skipped to avoid duplicate context);
+///   for that parent. Later matches can raise the score of that passage.
 /// - otherwise emit a passage from the child's own text.
 ///
 /// Rank order is preserved. Each emitted passage carries a citation to whatever
 /// it represents (parent id or child id).
-pub fn expand_to_parents<F>(matched: &[MatchedChunk], parent_text: F) -> Vec<Passage>
+pub fn expand_to_parents<F>(matched: &[MatchedChunk], mut parent_text: F) -> Vec<Passage>
 where
-    F: Fn(&str) -> Option<String>,
+    F: FnMut(&str) -> Option<String>,
 {
     let mut out: Vec<Passage> = Vec::new();
     // Dedup by the *resolved* passage id, so siblings collapse to one parent and
     // a parent that is itself retrieved isn't emitted twice (as parent + self).
-    let mut seen: Vec<String> = Vec::new();
+    let mut positions = HashMap::new();
 
     for m in matched {
         // Resolve each match to the (id, text) it should contribute: its parent
         // when one resolves, otherwise the child itself.
-        let (resolved_id, text) = match m.parent_id.as_deref().and_then(|pid| {
-            parent_text(pid).and_then(|text| {
-                if text.trim().is_empty() {
-                    None
-                } else {
-                    Some((pid.to_string(), text))
-                }
-            })
-        }) {
-            Some(parent) => parent,
-            None => (m.id.to_string(), m.text.clone()),
+        let parent = m.parent_id.as_deref().and_then(|id| {
+            let text = parent_text(id)?;
+            (!text.trim().is_empty()).then_some((id, text))
+        });
+        let (resolved_id, text) = match parent {
+            Some((id, text)) => (id, Some(text)),
+            None => (m.id.as_str(), None),
         };
 
-        if let Some(existing) = out.iter_mut().find(|p| p.id.as_str() == resolved_id) {
+        let index = *positions.entry(resolved_id).or_insert(out.len());
+        if let Some(existing) = out.get_mut(index) {
             if m.score > existing.score {
                 existing.score = m.score;
             }
-            continue; // already represented (best-ranked occurrence wins)
+        } else {
+            out.push(Passage::new(
+                VectorId::new(resolved_id),
+                text.unwrap_or_else(|| m.text.clone()),
+                m.score,
+                Citation::new(resolved_id),
+            ));
         }
-        seen.push(resolved_id.clone());
-        out.push(Passage::new(
-            VectorId::new(resolved_id.clone()),
-            text,
-            m.score,
-            Citation::new(resolved_id),
-        ));
     }
 
     out
@@ -99,8 +96,9 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
-    use std::collections::HashMap;
 
     fn id(s: &str) -> VectorId {
         VectorId::new(s)
@@ -163,6 +161,30 @@ mod tests {
             out[0].score, 0.9,
             "parent score must reflect the best matching child even when it appears later"
         );
+    }
+
+    #[test]
+    fn test_direct_parent_keeps_its_text_and_each_child_resolves_independently() {
+        let calls = Cell::new(0);
+        let matched = [
+            MatchedChunk::new(id("P1"), None, "direct parent text", 0.3),
+            MatchedChunk::new(id("solo"), None, "standalone text", 0.5),
+            MatchedChunk::new(id("c1"), Some("P1".into()), "first child", 0.9),
+            MatchedChunk::new(id("c2"), Some("P1".into()), "second child", 0.7),
+        ];
+        let out = expand_to_parents(&matched, |id| {
+            assert_eq!(id, "P1");
+            let count = calls.get();
+            calls.set(count + 1);
+            (count == 0).then(|| "resolved parent text".to_string())
+        });
+
+        let ids: Vec<_> = out.iter().map(|passage| passage.id.as_str()).collect();
+        assert_eq!(ids, ["P1", "solo", "c2"]);
+        assert_eq!(out[0].text, "direct parent text");
+        assert_eq!(out[0].score, 0.9);
+        assert_eq!(out[2].text, "second child");
+        assert_eq!(calls.get(), 2);
     }
 
     #[test]

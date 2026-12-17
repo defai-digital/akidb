@@ -282,17 +282,18 @@ impl<S: StorageBackend> IdMapping<S> {
         bincode::serialize(entry).map_err(|e| AkiDbError::SerializationError(e.to_string()))
     }
 
+    fn deserialize_mapping(data: &[u8]) -> Result<IdMappingEntry> {
+        bincode::deserialize(data).map_err(|e| AkiDbError::SerializationError(e.to_string()))
+    }
+
     /// Get the mapping entry for an external ID
     pub fn get(&self, external_id: &VectorId) -> Result<Option<IdMappingEntry>> {
         let key = self.make_key(external_id);
-        match self.storage.get(&key)? {
-            Some(data) => {
-                let entry: IdMappingEntry = bincode::deserialize(&data)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
-                Ok(Some(entry))
-            }
-            None => Ok(None),
-        }
+        self.storage
+            .get(&key)?
+            .as_deref()
+            .map(Self::deserialize_mapping)
+            .transpose()
     }
 
     /// Create a new mapping (fails if ID already exists and is not deleted)
@@ -793,24 +794,39 @@ impl<S: StorageBackend> IdMapping<S> {
         &self,
         mut collect: impl FnMut(StoredVectorEntry, InternalId) -> T,
     ) -> Result<Vec<T>> {
-        let prefix = self.make_collection_prefix(VECTOR_PREFIX);
         let mut vectors = Vec::new();
-
-        self.storage.visit_prefix(&prefix, |_, data| {
-            let entry: StoredVectorEntry = bincode::deserialize(data)
-                .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
-            if entry.deleted {
-                return Ok(());
-            }
-
-            let vector_id = VectorId::new(&entry.external_id);
-            if let Some(mapping_id) = self.get_internal_id(&vector_id)? {
-                vectors.push(collect(entry, mapping_id));
-            }
-            Ok(())
-        })?;
-
+        self.visit_active_vectors(|entry, mapping_id| vectors.push(collect(entry, mapping_id)))?;
         Ok(vectors)
+    }
+
+    /// Stream durable payloads with their live mapping IDs. The visitor can
+    /// discard embeddings immediately. Publish its results only on success.
+    pub fn visit_active_vectors(
+        &self,
+        mut visit: impl FnMut(StoredVectorEntry, InternalId),
+    ) -> Result<()> {
+        let vector_prefix = self.make_collection_prefix(VECTOR_PREFIX);
+        let mapping_prefix = self.make_collection_prefix(ID_MAPPING_PREFIX);
+
+        self.storage.visit_prefix_with_matches(
+            &vector_prefix,
+            &mapping_prefix,
+            |data| {
+                let entry: StoredVectorEntry = bincode::deserialize(data)
+                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+                Ok((!entry.deleted).then_some(entry))
+            },
+            |entry| entry.external_id.as_bytes(),
+            |entry, matched| {
+                if let Some(data) = matched {
+                    let mapping = Self::deserialize_mapping(data)?;
+                    if !mapping.deleted {
+                        visit(entry, InternalId(mapping.internal_id));
+                    }
+                }
+                Ok(())
+            },
+        )
     }
 
     /// Commit a batch of internal ID assignments from a rebuilt index.
@@ -1101,6 +1117,89 @@ mod tests {
         let active = mapping.load_active_vectors().unwrap();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0].external_id, "vec-1");
+    }
+
+    #[test]
+    fn active_vector_scan_uses_payload_ids_and_validates_only_matching_active_mappings() {
+        let dir = tempdir().unwrap();
+        let storage = Arc::new(RocksDbBackend::open(dir.path()).unwrap());
+        let mapping = IdMapping::new(storage.clone(), "test:é");
+        let legacy = VectorId::new("legacy");
+        let no_mapping = VectorId::new("no-mapping");
+        let deleted_mapping = VectorId::new("deleted-mapping");
+        let deleted_payload = VectorId::new("deleted-payload");
+        let moved = VectorId::new("moved");
+        for id in [
+            &legacy,
+            &no_mapping,
+            &deleted_mapping,
+            &deleted_payload,
+            &moved,
+        ] {
+            mapping
+                .upsert_with_vector(id, InternalId(42), &[1.0, 0.0], b"{}")
+                .unwrap();
+        }
+
+        let legacy_key = mapping.make_key(&legacy);
+        storage
+            .put(
+                &legacy_key,
+                &bincode::serialize(&IdMappingEntry::new(51)).unwrap(),
+            )
+            .unwrap();
+        storage.delete(&mapping.make_key(&no_mapping)).unwrap();
+
+        let mut entry = IdMappingEntry::new(42);
+        entry.mark_deleted();
+        storage
+            .put(
+                &mapping.make_key(&deleted_mapping),
+                &bincode::serialize(&entry).unwrap(),
+            )
+            .unwrap();
+        let mut payload = mapping.get_vector(&deleted_payload).unwrap().unwrap();
+        payload.deleted = true;
+        storage
+            .put(
+                &mapping.make_vector_key(&deleted_payload),
+                &bincode::serialize(&payload).unwrap(),
+            )
+            .unwrap();
+        storage
+            .put(&mapping.make_key(&deleted_payload), b"invalid")
+            .unwrap();
+        storage
+            .put(
+                &mapping.make_key(&VectorId::new("mapping-only")),
+                b"invalid",
+            )
+            .unwrap();
+
+        let moved_key = mapping.make_vector_key(&moved);
+        let bytes = storage.get(&moved_key).unwrap().unwrap();
+        storage
+            .put(&mapping.make_vector_key(&VectorId::new("alias")), &bytes)
+            .unwrap();
+        storage.delete(&moved_key).unwrap();
+
+        let rows = mapping.load_active_vectors_with_mapping_ids().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(
+            (&*rows[0].0.external_id, rows[0].1),
+            ("moved", InternalId(42))
+        );
+        assert_eq!(
+            (&*rows[1].0.external_id, rows[1].1),
+            ("legacy", InternalId(51))
+        );
+        assert_eq!(rows[1].0.internal_id, 42);
+
+        storage.put(&legacy_key, b"invalid").unwrap();
+        assert!(matches!(
+            mapping.load_active_vectors_with_mapping_ids(),
+            Err(AkiDbError::SerializationError(_))
+        ));
     }
 
     #[test]

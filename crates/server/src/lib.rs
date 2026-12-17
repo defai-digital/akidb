@@ -1271,7 +1271,11 @@ fn build_service(
     );
 
     let mut stored_vectors = id_mapping.load_active_vectors_with_mapping_ids()?;
-    let durable_vector_count = stored_vectors.len() as u64;
+    let durable_count = stored_vectors.len() as u64;
+    let graph_index = Arc::new(NativeGraphIndex::new(storage.clone()));
+    let bootstrap_graph = graph_index.is_empty()?;
+    let reconcile = config.index.rebuild.reconcile_at_startup;
+    let mut projection_check = None;
     let snapshot_dir = hnsw_snapshot_dir(Path::new(&rocksdb_path));
     let reload_hnsw = |stored_vectors: &mut [(StoredVectorEntry, akidb_common::InternalId)]|
      -> Result<Arc<HnswIndex>, Box<dyn std::error::Error>> {
@@ -1329,17 +1333,48 @@ fn build_service(
         Ok(index)
     };
     let index = if snapshot_dir.join("manifest.json").is_file() {
-        let payload_fingerprint = durable_vector_fingerprint(
-            &stored_vectors
-                .iter()
-                .map(|(stored, _)| DurableVectorRef {
-                    external_id: stored.external_id.as_str(),
-                    internal_id: stored.internal_id,
-                    vector: stored.vector.as_slice(),
-                })
-                .collect::<Vec<_>>(),
-        );
-        match HnswIndex::load_snapshot(&snapshot_dir, &hnsw_config, &payload_fingerprint) {
+        // Both checks read the same durable rows. Keep the graph observation
+        // only if no RocksDB writes intervene before reconciliation.
+        let loaded = std::thread::scope(|scope| {
+            let check = if reconcile && !bootstrap_graph {
+                let sequence = storage.inner().latest_sequence_number();
+                let worker = std::thread::Builder::new().spawn_scoped(scope, || {
+                    AkiDbService::<HnswIndex, RocksDbBackend>::prepare_projection_check(
+                        graph_index.as_ref(),
+                        stored_vectors.iter().map(|(stored, _)| stored),
+                    )
+                });
+                match worker {
+                    Ok(worker) => Some((sequence, worker)),
+                    Err(error) => {
+                        warn!(%error, "deferring graph validation to post-recovery scan");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let payload_fingerprint = durable_vector_fingerprint(
+                &stored_vectors
+                    .iter()
+                    .map(|(stored, _)| DurableVectorRef {
+                        external_id: stored.external_id.as_str(),
+                        internal_id: stored.internal_id,
+                        vector: stored.vector.as_slice(),
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            let loaded =
+                HnswIndex::load_snapshot(&snapshot_dir, &hnsw_config, &payload_fingerprint);
+            projection_check = check.map(|(sequence, worker)| {
+                let snapshot = worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                (sequence, snapshot)
+            });
+            loaded
+        });
+        match loaded {
             Ok(index)
                 if stored_vectors.iter().all(|(stored, mapping_id)| {
                     stored.internal_id == mapping_id.0
@@ -1370,8 +1405,6 @@ fn build_service(
     };
 
     // Create gRPC service
-    let graph_index = Arc::new(NativeGraphIndex::new(storage));
-    let bootstrap_graph = graph_index.is_empty()?;
     let admission = AdmissionController::new(&config.admission);
     if admission.is_enabled() {
         info!(
@@ -1382,7 +1415,7 @@ fn build_service(
         );
     }
     let mut service = AkiDbService::new(index, id_mapping, "default")
-        .with_graph_index(graph_index)
+        .with_graph_index(graph_index.clone())
         .with_acl(config.auth.acl.clone())
         .with_filter_settings(config.index.filter.clone())
         .with_embedding_model_id(config.embedding.model.clone())
@@ -1394,6 +1427,25 @@ fn build_service(
         &config.embedding.model,
     );
     info!("Native graph index enabled");
+
+    // Reuse the validated active rows before the SQL adapter consumes them.
+    // On an empty graph there are no stale nodes or manifests to retire.
+    if bootstrap_graph && !stored_vectors.is_empty() {
+        let chunks = service
+            .bootstrap_graph_from_vectors(stored_vectors.iter().map(|(stored, _)| stored))?;
+        info!(
+            chunks,
+            "Bootstrapped native graph projections from persisted vectors"
+        );
+    }
+    if reconcile && projection_check.is_none() {
+        let sequence = storage.inner().latest_sequence_number();
+        let snapshot = AkiDbService::<HnswIndex, RocksDbBackend>::prepare_projection_check(
+            graph_index.as_ref(),
+            stored_vectors.iter().map(|(stored, _)| stored),
+        );
+        projection_check = Some((sequence, snapshot));
+    }
 
     if config.sql.enabled {
         let sql_vectors: Vec<_> = stored_vectors
@@ -1480,21 +1532,6 @@ fn build_service(
 
     // Rebuild the lexical index / document store from persisted source text so
     // hybrid retrieval and context packing work after a restart.
-    // Bootstrap a newly enabled/empty graph from durable vectors. A full
-    // rebuild remains an explicit repair operation because replaying every
-    // projection on each start would make large-index startup unbounded.
-    let graph_chunks = if bootstrap_graph {
-        service.rebuild_graph_index()?
-    } else {
-        0
-    };
-    if graph_chunks > 0 {
-        info!(
-            "Rebuilt native graph projections from {} persisted vectors",
-            graph_chunks
-        );
-    }
-
     let loaded = service.try_rebuild_lexical_index()?;
     if loaded > 0 {
         info!("Rebuilt lexical index from {} persisted documents", loaded);
@@ -1506,8 +1543,17 @@ fn build_service(
 
     // Reconcile the derived projections against durable storage so partial
     // failures from a previous run cannot drift permanently.
-    if config.index.rebuild.reconcile_at_startup {
-        service.reconcile_projections_from_count(durable_vector_count, true);
+    if reconcile {
+        match projection_check {
+            Some((sequence, snapshot)) if sequence == storage.inner().latest_sequence_number() => {
+                service.reconcile_projections_from_snapshot(snapshot, true);
+            }
+            // HNSW remapping or marker replay may have changed the graph or
+            // its inputs. Check the post-recovery state instead.
+            _ => {
+                service.reconcile_projections_from_count(durable_count, true);
+            }
+        }
     }
 
     // ADR-0009 emit-only access records. Off by default; when enabled the
@@ -1709,6 +1755,74 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&rocksdb_path);
         let _ = std::fs::remove_dir_all(snapshot);
+    }
+
+    #[test]
+    fn graph_replay_invalidates_the_parallel_startup_check() {
+        use akidb_graph::{GraphIndex, GraphNodeId};
+
+        let writes_during_reopen = |reconcile| {
+            let path = unique_temp_path("graph-replay");
+            let mut config = AkiDbConfig::default();
+            config.storage.rocksdb_path = path.display().to_string();
+            config.slo.reference.dimensions = 2;
+            config.slo.reference.vectors_per_shard = 8;
+            config.embedding.enabled = false;
+            config.sql.enabled = false;
+            config.index.rebuild.reconcile_at_startup = reconcile;
+            let target = VectorId::new("target");
+            let chunk = GraphNodeId::new("chunk:target");
+            {
+                let storage = Arc::new(RocksDbBackend::open(&path).unwrap());
+                let mapping = IdMapping::new(storage, "default");
+                for (i, key) in ["anchor", "target"].into_iter().enumerate() {
+                    mapping
+                        .upsert_with_vector(
+                            &VectorId::new(key),
+                            akidb_common::InternalId(i as i64),
+                            &[1.0, i as f32],
+                            b"{}",
+                        )
+                        .unwrap();
+                }
+            }
+            drop(build_service(&config).unwrap());
+            let before = {
+                let storage = Arc::new(RocksDbBackend::open(&path).unwrap());
+                let mapping = IdMapping::new(storage.clone(), "default");
+                let graph = NativeGraphIndex::new(storage.clone());
+                graph.delete_node(&chunk).unwrap();
+                // Metadata changes preserve the HNSW payload fingerprint.
+                mapping
+                    .upsert_with_vector_and_graph_refresh(
+                        &target,
+                        mapping.get_internal_id(&target).unwrap().unwrap(),
+                        &[1.0, 1.0],
+                        br#"{"source_object_id":"latest"}"#,
+                        None,
+                        b"{}",
+                    )
+                    .unwrap();
+                storage.inner().latest_sequence_number()
+            };
+            drop(build_service(&config).unwrap());
+            let after = {
+                let storage = Arc::new(RocksDbBackend::open(&path).unwrap());
+                let mapping = IdMapping::new(storage.clone(), "default");
+                let graph = NativeGraphIndex::new(storage.clone());
+                assert!(mapping.pending_graph_refreshes().unwrap().is_empty());
+                let node = graph.get_node(&chunk).unwrap().unwrap();
+                assert_eq!(node.properties["source_object_id"], "latest");
+                storage.inner().latest_sequence_number()
+            };
+            std::fs::remove_dir_all(hnsw_snapshot_dir(&path)).unwrap();
+            std::fs::remove_dir_all(path).unwrap();
+            after - before
+        };
+        // A stale observation would project the same chunk a second time.
+        let replay_only = writes_during_reopen(false);
+        assert!(replay_only > 0);
+        assert_eq!(writes_during_reopen(true), replay_only);
     }
 
     #[test]

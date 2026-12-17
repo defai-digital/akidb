@@ -15,14 +15,19 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use akidb_common::{InternalId, VectorId};
 use akidb_faiss::{HnswConfig, HnswIndex};
-use akidb_graph::{GraphIndex, NativeGraphIndex, NodeKind};
+use akidb_graph::{
+    EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphNode, GraphNodeId, NativeGraphIndex,
+    NodeKind,
+};
 use akidb_grpc::proto::akidb_server::Akidb;
 use akidb_grpc::proto::{
     DeleteRequest, GetRequest, InsertRequest, SearchRequest, TextSearchRequest,
 };
 use akidb_grpc::AkiDbService;
 use akidb_storage::{IdMapping, RocksDbBackend};
+use serde_json::json;
 use tonic::{Code, Request};
 
 const DIMS: usize = 3;
@@ -67,11 +72,21 @@ async fn insert(
     embedding: Vec<f32>,
     text: &str,
 ) {
+    insert_with_metadata(svc, id, embedding, text, br#"{"k":"v"}"#).await;
+}
+
+async fn insert_with_metadata(
+    svc: &AkiDbService<HnswIndex, RocksDbBackend>,
+    id: &str,
+    embedding: Vec<f32>,
+    text: &str,
+    metadata: &[u8],
+) {
     svc.insert(Request::new(InsertRequest {
         collection: "test".into(),
         id: id.into(),
         vector: embedding,
-        metadata: br#"{"k":"v"}"#.to_vec(),
+        metadata: metadata.to_vec(),
         text: text.into(),
     }))
     .await
@@ -272,6 +287,347 @@ async fn graph_drift_is_detected_and_repaired() {
     let report = fx.svc.reconcile_projections(true);
     assert!(report.graph_repaired, "drift must be repaired when asked");
     assert_eq!(graph.count_nodes_of_kind(NodeKind::Chunk).unwrap(), 2);
+}
+
+#[tokio::test]
+async fn unresolved_graph_references_do_not_trigger_repair_after_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let fx = open_service_with_graph(dir.path());
+        insert(&fx.svc, "deleted", vec![1.0, 0.0, 0.0], "").await;
+        insert(&fx.svc, "still-absent", vec![1.0, 1.0, 0.0], "").await;
+        insert_with_metadata(
+            &fx.svc,
+            "source",
+            vec![0.0, 1.0, 0.0],
+            "",
+            br#"{"related_ids":["deleted","not-inserted","still-absent"]}"#,
+        )
+        .await;
+        for id in ["deleted", "still-absent"] {
+            let response = fx
+                .svc
+                .delete(Request::new(DeleteRequest {
+                    collection: "test".into(),
+                    id: id.into(),
+                }))
+                .await
+                .unwrap();
+            assert!(response.into_inner().success);
+        }
+
+        // A later reference can recreate the tombstoned target as a placeholder.
+        insert_with_metadata(
+            &fx.svc,
+            "second-source",
+            vec![0.0, 0.0, 1.0],
+            "",
+            br#"{"parent_id":"deleted"}"#,
+        )
+        .await;
+    }
+
+    for _ in 0..2 {
+        let fx = open_service_with_graph(dir.path());
+        let graph = fx.graph.as_ref().unwrap();
+        let report = fx.svc.reconcile_projections(true);
+        assert_eq!(report.durable_vectors, 2);
+        assert_eq!(report.graph_chunk_nodes, 4);
+        assert!(!report.graph_repaired);
+        let deleted = graph.get_node(&"chunk:deleted".into()).unwrap().unwrap();
+        assert!(!deleted.properties.contains_key("_projection_edge_ids"));
+        assert!(graph
+            .get_node(&"chunk:still-absent".into())
+            .unwrap()
+            .is_none());
+    }
+}
+
+#[test]
+fn graph_bootstrap_preserves_rich_chunks_referenced_within_and_across_batches() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = open_service_with_graph(dir.path());
+    let graph = fx.graph.as_ref().unwrap();
+    for i in 0..132 {
+        let id = format!("seed-{i:03}");
+        let mut metadata = json!({"source_object_id": id});
+        if i == 0 {
+            metadata["calls"] = json!(["seed-001", "seed-130"]);
+        } else if i == 130 {
+            metadata["parent_id"] = json!("seed-001");
+        }
+        fx.id_mapping
+            .upsert_with_vector(
+                &VectorId::new(id),
+                InternalId(i),
+                &[1.0, 0.0, 0.0],
+                &serde_json::to_vec(&metadata).unwrap(),
+            )
+            .unwrap();
+    }
+    fx.id_mapping
+        .mark_deleted(&VectorId::new("seed-131"))
+        .unwrap();
+    let rows = fx.id_mapping.load_active_vectors().unwrap();
+    assert_eq!(
+        fx.svc.bootstrap_graph_from_vectors(rows.iter()).unwrap(),
+        131
+    );
+    assert_eq!(graph.count_nodes_of_kind(NodeKind::Chunk).unwrap(), 131);
+    for name in ["seed-000", "seed-001", "seed-130"] {
+        let node = graph
+            .get_node(&GraphNodeId::new(format!("chunk:{name}")))
+            .unwrap()
+            .unwrap();
+        assert_eq!(node.properties["source_object_id"], name);
+        assert!(node.properties["_projection_edge_ids"].is_array());
+    }
+    for edge in [
+        "auto:calls:chunk:seed-000:chunk:seed-001",
+        "auto:calls:chunk:seed-000:chunk:seed-130",
+        "auto:parent_of:seed-001:seed-130",
+    ] {
+        assert!(graph.get_edge(&GraphEdgeId::new(edge)).unwrap().is_some());
+    }
+    assert!(!fx.svc.reconcile_projections(true).graph_repaired);
+}
+
+#[tokio::test]
+async fn equal_graph_counts_do_not_hide_a_missing_chunk_or_remove_healthy_edges() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = open_service_with_graph(dir.path());
+    let graph = fx.graph.as_ref().unwrap();
+    insert_with_metadata(
+        &fx.svc,
+        "healthy",
+        vec![1.0, 0.0, 0.0],
+        "",
+        br#"{"related_ids":["not-inserted"]}"#,
+    )
+    .await;
+    graph
+        .upsert_node(GraphNode::new("entity:domain", NodeKind::Entity))
+        .unwrap();
+    let edge_id = GraphEdgeId::new("domain:mentions-healthy");
+    graph
+        .upsert_edge(GraphEdge::new(
+            edge_id.clone(),
+            "entity:domain",
+            "chunk:healthy",
+            EdgeKind::Mentions,
+        ))
+        .unwrap();
+    fx.id_mapping
+        .upsert_with_vector(
+            &VectorId::new("missing"),
+            InternalId(99),
+            &[0.0, 1.0, 0.0],
+            br#"{}"#,
+        )
+        .unwrap();
+
+    let missing_id = GraphNodeId::new("chunk:missing");
+    assert!(!fx.svc.reconcile_projections(false).graph_repaired);
+    assert!(graph.get_node(&missing_id).unwrap().is_none());
+    let report = fx.svc.reconcile_projections(true);
+    assert_eq!(report.durable_vectors, 2);
+    assert_eq!(report.graph_chunk_nodes, 2);
+    assert!(report.graph_repaired);
+    let repaired = graph.get_node(&missing_id).unwrap().unwrap();
+    assert_eq!(repaired.properties["_projection_edge_ids"], json!([]));
+    assert!(graph.get_edge(&edge_id).unwrap().is_some());
+    assert!(!fx.svc.reconcile_projections(true).graph_repaired);
+}
+
+#[tokio::test]
+async fn reconciliation_materializes_an_active_chunk_previously_written_as_a_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = open_service_with_graph(dir.path());
+    let graph = fx.graph.as_ref().unwrap();
+    insert_with_metadata(
+        &fx.svc,
+        "source",
+        vec![1.0, 0.0, 0.0],
+        "",
+        br#"{"calls":["target"]}"#,
+    )
+    .await;
+    fx.id_mapping
+        .upsert_with_vector(
+            &VectorId::new("target"),
+            InternalId(99),
+            &[0.0, 1.0, 0.0],
+            br#"{"source_object_id":"durable-object"}"#,
+        )
+        .unwrap();
+
+    let target_id = GraphNodeId::new("chunk:target");
+    let placeholder = graph.get_node(&target_id).unwrap().unwrap();
+    assert!(!placeholder.properties.contains_key("_projection_edge_ids"));
+    let report = fx.svc.reconcile_projections(true);
+    assert_eq!(report.durable_vectors, 2);
+    assert_eq!(report.graph_chunk_nodes, 2);
+    assert!(report.graph_repaired);
+    let target = graph.get_node(&target_id).unwrap().unwrap();
+    assert_eq!(
+        target.properties["source_object_id"],
+        json!("durable-object")
+    );
+    assert_eq!(target.properties["_projection_edge_ids"], json!([]));
+    assert!(!fx.svc.reconcile_projections(true).graph_repaired);
+}
+
+#[test]
+fn reconciliation_waits_for_document_replay_after_reopen() {
+    use akidb_storage::{DocumentHead, DocumentVector};
+
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let fx = open_service_with_graph(dir.path());
+        let head = DocumentHead {
+            workspace_id: "default".into(),
+            revision: "v1".into(),
+            document_version: "one".into(),
+            settings_fingerprint: "settings".into(),
+            request_hash: "first".into(),
+            source_uri: "file:///doc.md".into(),
+            chunk_ids: vec!["committed".into()],
+        };
+        let chunk = DocumentVector {
+            id: VectorId::new("committed"),
+            internal_id: InternalId(42),
+            vector: vec![1.0, 0.0, 0.0],
+            metadata: br#"{"document_version":"one"}"#.to_vec(),
+            text: "first version".into(),
+        };
+        fx.id_mapping
+            .replace_document("doc", "", &head, &[chunk], &[])
+            .unwrap();
+    }
+
+    let fx = open_service_with_graph(dir.path());
+    let graph = fx.graph.as_ref().unwrap();
+    assert!(fx.id_mapping.document_projections_dirty().unwrap());
+    let report = fx.svc.reconcile_projections(true);
+    assert_eq!(report.durable_vectors, 1);
+    assert!(!report.graph_repaired);
+    assert!(graph.is_empty().unwrap());
+    assert!(fx.id_mapping.document_projections_dirty().unwrap());
+}
+
+#[test]
+fn reconciliation_repairs_a_legacy_chunk_without_touching_graph_only_nodes() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = open_service_with_graph(dir.path());
+    let graph = fx.graph.as_ref().unwrap();
+    fx.id_mapping
+        .upsert_with_vector(
+            &VectorId::new("legacy"),
+            InternalId(99),
+            &[1.0, 0.0, 0.0],
+            br#"{"workspace_id":"tenant-a","source_object_id":"durable-object"}"#,
+        )
+        .unwrap();
+    let legacy_id = GraphNodeId::scoped("tenant-a", "chunk:legacy");
+    graph
+        .upsert_node(
+            GraphNode::new(legacy_id.clone(), NodeKind::Chunk)
+                .with_property("id", json!("legacy"))
+                .with_property("vector_id", json!("legacy"))
+                .with_property("workspace_id", json!("tenant-a")),
+        )
+        .unwrap();
+    let other_id = GraphNodeId::scoped("tenant-b", "chunk:legacy");
+    let local_id = GraphNodeId::scoped("tenant-a", "chunk:unmapped");
+    let local = GraphNode::new(local_id.clone(), NodeKind::Chunk)
+        .with_property("vector_id", json!("unmapped"))
+        .with_property("workspace_id", json!("tenant-a"))
+        .with_property("_projection_edge_ids", json!([]));
+    graph.upsert_node(local.clone()).unwrap();
+    graph
+        .upsert_node(
+            GraphNode::new(other_id.clone(), NodeKind::Chunk)
+                .with_property("vector_id", json!("legacy"))
+                .with_property("workspace_id", json!("tenant-b"))
+                .with_property("source_object_id", json!("graph-only-object"))
+                .with_property("_projection_edge_ids", json!([])),
+        )
+        .unwrap();
+
+    let report = fx.svc.reconcile_projections(true);
+    assert_eq!(report.durable_vectors, 1);
+    assert_eq!(report.graph_chunk_nodes, 3);
+    assert!(report.graph_repaired);
+    assert_eq!(
+        graph.get_node(&local_id).unwrap().unwrap().properties,
+        local.properties
+    );
+    let legacy = graph.get_node(&legacy_id).unwrap().unwrap();
+    assert_eq!(
+        legacy.properties["source_object_id"],
+        json!("durable-object")
+    );
+    assert_eq!(legacy.properties["_projection_edge_ids"], json!([]));
+    let other = graph.get_node(&other_id).unwrap().unwrap();
+    assert_eq!(
+        other.properties["source_object_id"],
+        json!("graph-only-object")
+    );
+    assert!(!fx.svc.reconcile_projections(true).graph_repaired);
+}
+
+#[tokio::test]
+async fn reconciliation_restores_incoming_links_and_corrects_mismatched_identities() {
+    let dir = tempfile::tempdir().unwrap();
+    let fx = open_service_with_graph(dir.path());
+    let graph = fx.graph.as_ref().unwrap();
+    let id = GraphNodeId::new("chunk:target");
+    let edge = GraphEdgeId::new("auto:calls:chunk:owner:chunk:target");
+    insert(&fx.svc, "target", vec![1.0, 0.0, 0.0], "target").await;
+    insert(&fx.svc, "retired", vec![0.0, 0.0, 1.0], "retired").await;
+    insert_with_metadata(
+        &fx.svc,
+        "owner",
+        vec![0.0, 1.0, 0.0],
+        "owner",
+        br#"{"calls":["target","retired"]}"#,
+    )
+    .await;
+    fx.svc
+        .delete(Request::new(DeleteRequest {
+            collection: "test".into(),
+            id: "retired".into(),
+        }))
+        .await
+        .unwrap();
+    let owner_id = GraphNodeId::new("chunk:owner");
+    let owner = graph.get_node(&owner_id).unwrap().unwrap();
+    graph
+        .upsert_node(owner.with_property("domain_label", json!("keep")))
+        .unwrap();
+    assert!(graph.get_edge(&edge).unwrap().is_some());
+    graph.delete_node(&id).unwrap();
+    assert!(graph.get_edge(&edge).unwrap().is_none());
+    assert!(fx.svc.reconcile_projections(true).graph_repaired);
+    assert!(graph.get_edge(&edge).unwrap().is_some());
+
+    let target = graph.get_node(&id).unwrap().unwrap();
+    graph
+        .upsert_node(target.with_property("vector_id", json!("unrelated")))
+        .unwrap();
+    assert!(fx.svc.reconcile_projections(true).graph_repaired);
+    let target = graph.get_node(&id).unwrap().unwrap();
+    assert_eq!(target.properties["vector_id"], "target");
+    assert!(graph.get_edge(&edge).unwrap().is_some());
+    assert_eq!(
+        graph.get_node(&owner_id).unwrap().unwrap().properties["domain_label"],
+        "keep"
+    );
+    assert!(graph
+        .get_node(&GraphNodeId::new("chunk:retired"))
+        .unwrap()
+        .is_none());
+    assert!(!fx.svc.reconcile_projections(true).graph_repaired);
 }
 
 /// A2 detection contract: a legacy partial write (vector durable, text lost —

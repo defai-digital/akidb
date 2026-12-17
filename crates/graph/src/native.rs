@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BinaryHeap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use akidb_common::VectorId;
+use akidb_common::{AkiDbError, VectorId};
 use akidb_storage::{BatchOperation, StorageBackend};
 
 use crate::error::{GraphError, GraphResult};
@@ -505,6 +505,29 @@ impl<S: StorageBackend> GraphIndex for NativeGraphIndex<S> {
         Ok(self.storage.count_prefix(&keys::kind_prefix(kind))?)
     }
 
+    fn visit_chunk_nodes(&self, visit: &mut dyn FnMut(&GraphNode)) -> GraphResult<bool> {
+        let prefix = keys::node_prefix();
+        let scan = self.storage.visit_prefix(prefix, |key, value| {
+            let node: GraphNode = serde_json::from_slice(value)
+                .map_err(|error| AkiDbError::SerializationError(error.to_string()))?;
+            if key.strip_prefix(prefix) != Some(node.id.as_str().as_bytes()) {
+                return Err(AkiDbError::SerializationError(format!(
+                    "graph node ID {} does not match its canonical storage key",
+                    node.id
+                )));
+            }
+            if node.kind == NodeKind::Chunk {
+                visit(&node);
+            }
+            Ok(())
+        });
+        match scan {
+            Ok(()) => Ok(true),
+            Err(AkiDbError::SerializationError(error)) => Err(GraphError::Serialization(error)),
+            Err(error) => Err(error.into()),
+        }
+    }
+
     fn get_edge(&self, edge_id: &GraphEdgeId) -> GraphResult<Option<GraphEdge>> {
         self.storage
             .get(&keys::edge_key(edge_id))?
@@ -863,6 +886,60 @@ mod tests {
             .get_node(&GraphNodeId::from("file:src/main.rs"))
             .unwrap();
         assert_eq!(got.unwrap().properties["path"], json!("src/main.rs"));
+    }
+
+    #[test]
+    fn test_visit_chunk_nodes_streams_canonical_chunks_in_key_order() {
+        let (_dir, graph) = index();
+        let default_chunk = GraphNodeId::new("chunk:reference");
+        let scoped_chunk = GraphNodeId::scoped("書庫:one", "chunk:active");
+        let batch = GraphMutationBatch::new()
+            .with_node(GraphNode::new(scoped_chunk.clone(), NodeKind::Chunk))
+            .with_node(GraphNode::new(default_chunk.clone(), NodeKind::Chunk))
+            .with_node(node("file:source", NodeKind::File));
+        graph.upsert_batch(batch).unwrap();
+
+        // Canonical records determine membership even if the kind index drifts.
+        graph
+            .storage
+            .delete(&keys::kind_key(NodeKind::Chunk, &scoped_chunk))
+            .unwrap();
+        graph
+            .storage
+            .put(
+                &keys::kind_key(NodeKind::Chunk, &GraphNodeId::new("chunk:index-only")),
+                b"",
+            )
+            .unwrap();
+
+        let index: &dyn GraphIndex = &graph;
+        let mut ids = Vec::new();
+        assert!(index
+            .visit_chunk_nodes(&mut |node| ids.push(node.id.clone()))
+            .unwrap());
+        assert_eq!(ids, [default_chunk, scoped_chunk]);
+    }
+
+    #[test]
+    fn test_visit_chunk_nodes_rejects_corrupt_canonical_records() {
+        let (_dir, graph) = index();
+        let key = keys::node_key(&GraphNodeId::new("chunk:expected"));
+        graph.storage.put(&key, b"invalid node").unwrap();
+        let mut unexpected = |_: &GraphNode| panic!("an invalid node should not reach the visitor");
+        assert!(matches!(
+            graph.visit_chunk_nodes(&mut unexpected),
+            Err(GraphError::Serialization(_))
+        ));
+
+        let other = node("chunk:other", NodeKind::Chunk);
+        graph
+            .storage
+            .put(&key, &serde_json::to_vec(&other).unwrap())
+            .unwrap();
+        assert!(matches!(
+            graph.visit_chunk_nodes(&mut unexpected),
+            Err(GraphError::Serialization(message)) if message.contains("canonical storage key")
+        ));
     }
 
     #[test]

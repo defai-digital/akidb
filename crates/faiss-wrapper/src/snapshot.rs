@@ -38,29 +38,32 @@ pub struct DurableVectorRef<'a> {
 
 /// Canonical fingerprint of the vectors a snapshot is allowed to serve.
 ///
-/// Order does not matter. Two snapshots of the same multiset of
-/// `(external id, internal id, f32 bits)` produce the same digest.
+/// Records are ordered by external ID and then internal ID. Records with equal
+/// IDs retain their input order.
 pub fn durable_vector_fingerprint(records: &[DurableVectorRef<'_>]) -> String {
-    let mut order: Vec<usize> = (0..records.len()).collect();
-    order.sort_by(|&left, &right| {
-        records[left]
-            .external_id
-            .cmp(records[right].external_id)
-            .then(records[left].internal_id.cmp(&records[right].internal_id))
-    });
-
     let mut hasher = Sha256::new();
     hasher.update(b"akidb-hnsw-payload-v1");
     hasher.update((records.len() as u64).to_be_bytes());
-    for index in order {
-        let record = &records[index];
+    let mut vector_bytes = [[0; 4]; 64];
+    let hash_record = |record: &DurableVectorRef<'_>| {
         hasher.update((record.external_id.len() as u64).to_be_bytes());
         hasher.update(record.external_id.as_bytes());
         hasher.update(record.internal_id.to_be_bytes());
         hasher.update((record.vector.len() as u64).to_be_bytes());
-        for value in record.vector {
-            hasher.update(value.to_bits().to_be_bytes());
+        for chunk in record.vector.chunks(vector_bytes.len()) {
+            for (value, bytes) in chunk.iter().zip(&mut vector_bytes) {
+                *bytes = value.to_bits().to_be_bytes();
+            }
+            hasher.update(vector_bytes[..chunk.len()].as_flattened());
         }
+    };
+
+    if records.is_sorted_by_key(|record| (record.external_id, record.internal_id)) {
+        records.iter().for_each(hash_record);
+    } else {
+        let mut order: Vec<_> = records.iter().collect();
+        order.sort_by_key(|record| (record.external_id, record.internal_id));
+        order.into_iter().for_each(hash_record);
     }
     format!("{:x}", hasher.finalize())
 }
@@ -655,6 +658,57 @@ impl Drop for StagedDir {
 #[cfg(test)]
 mod checksum_tests {
     use super::*;
+
+    #[test]
+    fn durable_fingerprint_preserves_v1_payload_sha256() {
+        let special_bits = [
+            0.0,
+            -0.0,
+            f32::from_bits(0x7fc0_0001),
+            f32::from_bits(0x7fc0_0002),
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+        ];
+        let mut vector = vec![1.0; 1023];
+        vector.extend([3.0, -3.0]);
+        let first = DurableVectorRef {
+            external_id: "duplicate",
+            internal_id: i64::MIN,
+            vector: &special_bits,
+        };
+        let tied = DurableVectorRef {
+            vector: &vector,
+            ..first
+        };
+        let next_id = DurableVectorRef {
+            internal_id: 0,
+            vector: &[],
+            ..first
+        };
+        let last = DurableVectorRef {
+            external_id: "書庫:📚",
+            internal_id: i64::MAX,
+            vector: &vector,
+        };
+
+        let expected = "0cd66b82c7da3f86d168d1ad8019ac37fb3e0dcdd7d223e36bc49b261e0b4fde";
+        assert_eq!(
+            durable_vector_fingerprint(&[first, tied, next_id, last]),
+            expected
+        );
+        assert_eq!(
+            durable_vector_fingerprint(&[last, first, next_id, tied]),
+            expected
+        );
+        assert_eq!(
+            durable_vector_fingerprint(&[last, tied, next_id, first]),
+            "69228718021cfffee6058a6886c8875f215f9339f8768f5d1d22105f2a48b6db"
+        );
+        assert_eq!(
+            durable_vector_fingerprint(&[]),
+            "5f5ca880bfeb0aa7f5fc1bced19400bf1fc308c44267851883b47c4f81e171b4"
+        );
+    }
 
     #[test]
     fn streaming_checksum_covers_empty_partial_and_multiple_buffers() {
