@@ -104,6 +104,13 @@ test('replay reconstructs the transcript and rejects changes to results, reads, 
   await assert.rejects(replayTrace({ ...context, read: assert.fail }, timeout), /UNRECORDED_TIMEOUT_BOUNDARY/);
   timeout.turns.at(-1).finish_reason = 'timeout';
   assert.ok(await replayTrace(context, timeout) >= 0);
+  const over = structuredClone(trace);
+  over.reason = 'length';
+  over.answer = null;
+  over.turns.at(-1).output_tokens = 3073;
+  over.measures.output_tokens = 3085;
+  assert.ok(await replayTrace({ ...context, profile: { ...context.profile, max_tokens: 24_576 } }, over) >= 0);
+  await assert.rejects(replayTrace(context, { ...over, reason: 'answer', answer: trace.answer }));
   for (const mutate of [
     t => { t.group = 'B3'; }, t => { t.task_id = 'different'; }, t => { t.answer = null; },
     t => { t.messages[3].content = 'forged'; }, t => { t.messages[4].role = 'user'; },

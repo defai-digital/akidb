@@ -84,7 +84,8 @@ export async function replayTrace(context, trace) {
     assert.equal(messages[index].role, 'assistant');
     const { input_tokens, output_tokens, finish_reason } = turns[cursor++];
     assert.ok(['stop', 'length', 'timeout'].includes(finish_reason));
-    assert.ok(output_tokens <= request.max_output && input_tokens + output_tokens <= request.max_tokens);
+    // The host records over-budget replies but never parses them as answers.
+    // Replay the same refusal and retain the worker's full reported charges.
     return { input_tokens, output_tokens, finish_reason, text: messages[index].content };
   } });
   assert.equal(cursor, turns.length);

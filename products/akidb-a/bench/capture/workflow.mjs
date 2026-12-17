@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import assert from 'node:assert/strict';
+import { checkObservation, date } from '../../src/contract.mjs';
 import { runB2 } from './tools-b2.mjs';
 import { runB3 } from './tools-b3.mjs';
 
@@ -17,17 +18,24 @@ export const tools = {
   },
 };
 
+function validPeriod(period) {
+  return date(period?.start) && date(period.end_exclusive) && period.start < period.end_exclusive;
+}
+
 // Both workflows enforce the same policy, even if the model ignores the
 // available scope. Never forward a snapshot identifier or a row predicate.
 function permission(goal, grant) {
-  const { snapshot } = grant;
-  if (!grant.metrics.includes(goal.metric) ||
+  if (!Array.isArray(grant?.metrics) || !Array.isArray(grant.dimensions) || !grant.metrics.includes(goal.metric) ||
       (goal.allowed_dimensions ?? []).some(d => !grant.dimensions.includes(d)) ||
       (goal.time_dimension && !grant.dimensions.includes(goal.time_dimension))) return 'ACCESS_DENIED';
-  if (!snapshot.complete || !snapshot.coverage) return 'COVERAGE_UNKNOWN';
-  if (snapshot.coverage.start > goal.baseline_period.start ||
-      snapshot.coverage.end_exclusive < goal.period.end_exclusive) return 'OUTSIDE_COVERAGE';
-  if (snapshot.observed_at.slice(0, 10) < goal.period.end_exclusive) return 'SNAPSHOT_BEFORE_ASSESSMENT_END';
+  const { snapshot } = grant;
+  const coverage = snapshot?.coverage;
+  const periods = [goal.baseline_period, goal.period];
+  if (snapshot?.complete !== true || !validPeriod(coverage) || !periods.every(validPeriod)) return 'COVERAGE_UNKNOWN';
+  try { checkObservation(snapshot.observed_at); }
+  catch { return 'COVERAGE_UNKNOWN'; }
+  if (periods.some(p => p.start < coverage.start || p.end_exclusive > coverage.end_exclusive)) return 'OUTSIDE_COVERAGE';
+  if (periods.some(p => snapshot.observed_at.slice(0, 10) < p.end_exclusive)) return 'SNAPSHOT_BEFORE_ASSESSMENT_END';
   if (goal.metric === 'unit_price' && !grant.allow_ratio_contributions) return 'RATIO_CONTRIBUTIONS_NOT_AUTHORIZED';
 }
 
@@ -98,13 +106,13 @@ export async function workflow({ task, group, prompt, profile, grant, legacy, re
     const unsubmitted = text === '' && output_tokens === 0 && finish_reason === 'length';
     assert.ok(typeof text === 'string' && Number.isSafeInteger(input_tokens) &&
       (input_tokens > 0 || (input_tokens === 0 && unsubmitted)) &&
-      Number.isSafeInteger(output_tokens) && output_tokens >= 0);
+      Number.isSafeInteger(output_tokens) && output_tokens >= 0 && (text === '' || output_tokens > 0));
     measures.input_tokens += input_tokens;
     measures.output_tokens += output_tokens;
     turns.push({ input_tokens, output_tokens, finish_reason, model_ms: performance.now() - before });
     messages.push({ role: 'assistant', content: text });
     if (expired() || finish_reason === 'timeout') return finish('timeout');
-    if (remaining() < 0 || finish_reason !== 'stop') return finish('length');
+    if (remaining() < 0 || output_tokens > max_output_per_turn || finish_reason !== 'stop') return finish('length');
     const result = parse(text);
     if (Object.hasOwn(result, 'answer')) return finish('answer', result.answer);
     if (i + 1 === maxTurns) break;

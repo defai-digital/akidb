@@ -113,8 +113,67 @@ test('invalid calls, SQL, excess cost and out-of-budget responses never reach th
   assert.equal(noRoom.reason, 'length');
   assert.equal(noRoom.measures.input_tokens, 0);
   assert.equal(noRoom.measures.output_tokens, 0);
+  await assert.rejects(workflow({ ...context, generate: async () =>
+    ({ text: '{"answer":{}}', input_tokens: 1, output_tokens: 0, finish_reason: 'stop' }) }));
   const invalid = await workflow({ ...context, generate: respond(...Array(4).fill({ calls: Array(9).fill(aggregate) })) });
   assert.equal(invalid.reason, 'no_answer');
   assert.equal(invalid.turns.length, 4);
   assert.equal(invalid.measures.queries, 0);
+});
+
+test('malformed or missing coverage and observation times always block both model readers', async () => {
+  const context = setup();
+  const valid = context.grant.snapshot;
+  for (const snapshot of [
+    undefined, {}, { ...valid, complete: 'true' }, { ...valid, observed_at: undefined },
+    { ...valid, observed_at: '2050-02-30T00:00:00Z' }, { ...valid, coverage: {} }, { ...valid, coverage: [] },
+    { ...valid, coverage: { start: valid.coverage.start } },
+    { ...valid, coverage: { ...valid.coverage, start: '2020-00-00' } },
+    { ...valid, coverage: { ...valid.coverage, end_exclusive: 99999999 } },
+    { ...valid, coverage: { ...valid.coverage, end_exclusive: valid.coverage.start } },
+  ]) {
+    for (const group of ['B2', 'B3']) {
+      const run = await workflow({ ...context, group, grant: { ...context.grant, snapshot }, read: assert.fail,
+        generate: respond({ calls: [aggregate] }, data => {
+          assert.deepEqual(data.results, [{ error: 'COVERAGE_UNKNOWN' }]);
+          return { answer: {} };
+        }) });
+      assert.equal(run.measures.queries, 0);
+    }
+  }
+});
+
+test('coverage must include each authorized window in either chronological order', async () => {
+  const context = setup();
+  const { grant, task } = context;
+  const later = { start: '2069-01-01', end_exclusive: '2069-02-01' };
+  for (const [change, scope, error] of [
+    [{ baseline_period: later }, grant, 'OUTSIDE_COVERAGE'],
+    [{ period: { ...task.goal.period, start: '2010-01-01' } }, grant, 'OUTSIDE_COVERAGE'],
+    [{ baseline_period: null }, grant, 'COVERAGE_UNKNOWN'],
+    [{ period: { ...task.goal.period, end_exclusive: null } }, grant, 'COVERAGE_UNKNOWN'],
+    [{}, { ...grant, metrics: 'orders' }, 'ACCESS_DENIED'],
+    [{}, { ...grant, dimensions: null }, 'ACCESS_DENIED'],
+  ]) {
+    for (const group of ['B2', 'B3']) {
+      const changed = { ...task, goal: { ...task.goal, ...change } };
+      const run = await workflow({ ...context, group, grant: scope, task: changed, read: assert.fail,
+        generate: respond({ calls: [aggregate] }, data => {
+          assert.deepEqual(data.results, [{ error }]);
+          return { answer: {} };
+        }) });
+      assert.equal(run.measures.queries, 0);
+    }
+  }
+});
+
+test('the per-turn token limit applies even when the total budget has room', async () => {
+  const context = { ...setup(), profile: { ...profile, max_tokens: 24_576 }, read: assert.fail };
+  for (const output_tokens of [3072, 3073]) {
+    const trial = await workflow({ ...context, generate: async () => ({
+      text: '{"answer":{"status":"test"}}', input_tokens: 120, output_tokens, finish_reason: 'stop',
+    }) });
+    assert.equal(trial.reason, output_tokens === 3072 ? 'answer' : 'length');
+    assert.equal(trial.measures.output_tokens, output_tokens);
+  }
 });
