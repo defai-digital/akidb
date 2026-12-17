@@ -38,7 +38,10 @@ fallback on exact distinct. Absolute latency varied from the historical run.
 ## Compare DuckDB baselines
 
 Run these commands from `products/akidb-a` on the M0 source after installing
-its locked dependencies.
+its locked dependencies and fetching the pinned release commit. The
+benchmark verifies the original release lock and matches its DuckDB API,
+native binding and libc-detection entries against the current lock.
+The receipt records the full current lock hash separately.
 
 ```bash
 npm run bench:acceleration -- --baseline

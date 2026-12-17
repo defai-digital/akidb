@@ -3,6 +3,7 @@
 // M0 fixed SQL baselines. The only SDK operation shared with the reference
 // rollup is the release's snapshot validation, so the same rule is timed.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -169,8 +170,19 @@ export async function runSQLBaseline(engine, { full, rows: selected, clients: cl
     (selected === undefined || selected === String(counts[0])), '--rows must be 100000, 1000000, 5000000, or 10000000');
   const lock = readFileSync(new URL('../package-lock.json', import.meta.url));
   const package_lock_sha256 = digest(lock);
-  assert.equal(package_lock_sha256, releasePin.lock_sha256, 'Use the v2.5.0 dependency lock');
-  const locked = JSON.parse(lock).packages['node_modules/@duckdb/node-api'].version;
+  const releaseLock = execFileSync('git', ['cat-file', 'blob',
+    releasePin.commit + ':products/akidb-a/package-lock.json'], { cwd: new URL('..', import.meta.url) });
+  assert.equal(digest(releaseLock), releasePin.lock_sha256, 'Unexpected AkiDB v2.5.0 dependency lock');
+  const pinned = JSON.parse(releaseLock).packages;
+  const installed = JSON.parse(lock).packages;
+  // Compare the native runtime closure, including platform bindings and libc detection.
+  // Optional transports elsewhere in the current lock do not participate in these queries.
+  for (const path of Object.keys(pinned)) {
+    if (path.startsWith('node_modules/@duckdb/') || path === 'node_modules/detect-libc') {
+      assert.deepEqual(installed[path], pinned[path], 'DuckDB release dependency changed: ' + path);
+    }
+  }
+  const locked = pinned['node_modules/@duckdb/node-api'].version;
   assert.equal(engine.versions.node_api, locked, 'Install the DuckDB version in the release lock');
   const validator_sha256 = fileDigest(['catalog-query', 'catalog', 'contract', 'metrics']
     .map(name => `../src/${name}.mjs`));
