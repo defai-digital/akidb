@@ -173,10 +173,21 @@ impl Bm25Candidates {
     /// Return the highest-scoring eligible matches, breaking ties by ID.
     /// Test candidates in ranked order and stop as soon as the result is full.
     pub fn top_k_where(
-        mut self,
+        self,
         top_k: usize,
         mut eligible: impl FnMut(&VectorId) -> bool,
     ) -> Vec<ScoredId> {
+        self.try_top_k_where(top_k, |id| Ok::<_, std::convert::Infallible>(eligible(id)))
+            .unwrap_or_else(|never| match never {})
+    }
+
+    /// Stop immediately on an eligibility error. Treating cancellation as a
+    /// rejection would keep widening the search to fill the remaining slots.
+    pub fn try_top_k_where<E>(
+        mut self,
+        top_k: usize,
+        mut eligible: impl FnMut(&VectorId) -> Result<bool, E>,
+    ) -> Result<Vec<ScoredId>, E> {
         let mut results = Vec::with_capacity(top_k.min(self.0.len()));
         let mut remaining = self.0.as_mut_slice();
         let mut window_size = top_k;
@@ -195,20 +206,20 @@ impl Bm25Candidates {
             let (window, tail) = remaining.split_at_mut(take);
             window.sort_unstable_by(rank);
             for candidate in window {
-                if eligible(&candidate.id) {
+                if eligible(&candidate.id)? {
                     results.push(ScoredId::new(
                         candidate.id.as_ref().clone(),
                         candidate.score,
                     ));
                     if results.len() == top_k {
-                        return results;
+                        return Ok(results);
                     }
                 }
             }
             remaining = tail;
             window_size = window_size.saturating_mul(2);
         }
-        results
+        Ok(results)
     }
 }
 
@@ -551,6 +562,25 @@ mod tests {
                 .map(|hit| hit.id.clone())
                 .collect::<Vec<_>>()
         );
+    }
+
+    #[test]
+    fn failed_eligibility_check_stops_lexical_backfill() {
+        let mut index = Bm25Index::new();
+        for i in 0..20 {
+            index.insert(id(&format!("hit-{i:02}")), "shared");
+        }
+        let mut calls = 0;
+        let results = index.score_candidates("shared").try_top_k_where(2, |_| {
+            calls += 1;
+            match calls {
+                1 => Ok(true),
+                4 => Err("cancelled"),
+                _ => Ok(false),
+            }
+        });
+        assert_eq!(results, Err("cancelled"));
+        assert_eq!(calls, 4);
     }
 
     #[test]

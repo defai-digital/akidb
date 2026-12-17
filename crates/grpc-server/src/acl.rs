@@ -79,7 +79,11 @@ pub fn apply_workspace_scope(
 
 /// Whether stored metadata belongs to the caller's workspace.
 pub fn metadata_in_workspace(metadata: &Value, workspace_id: &str) -> bool {
-    match metadata.get(WORKSPACE_KEY) {
+    workspace_matches(metadata.get(WORKSPACE_KEY), workspace_id)
+}
+
+pub(crate) fn workspace_matches(field: Option<&Value>, workspace_id: &str) -> bool {
+    match field {
         // Legacy vectors without workspace are treated as default workspace.
         None | Some(Value::Null) => workspace_id == "default",
         Some(Value::String(ws)) => ws == workspace_id,

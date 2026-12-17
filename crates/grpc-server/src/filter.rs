@@ -92,6 +92,25 @@ impl MetadataFilter {
         }
     }
 
+    /// Evaluate a live mapping without materializing unrelated JSON fields
+    /// for the common workspace-only check. Invalid metadata never matches.
+    pub(crate) fn matches_bytes(&self, raw: &[u8]) -> bool {
+        if raw.is_empty() {
+            return self.matches(&Value::Null);
+        }
+        if let Self {
+            workspace_scope: Some(workspace),
+            legacy: None,
+            tag: None,
+            extra: None,
+        } = self
+        {
+            return akidb_common::json::object_field(raw, crate::acl::WORKSPACE_KEY)
+                .is_ok_and(|field| crate::acl::workspace_matches(field.as_ref(), workspace));
+        }
+        serde_json::from_slice(raw).is_ok_and(|value| self.matches(&value))
+    }
+
     /// Whether `metadata` (a candidate vector's stored metadata JSON) satisfies
     /// the filter. Both the legacy and tag filters must pass when present.
     pub fn matches(&self, metadata: &Value) -> bool {
@@ -642,6 +661,48 @@ mod tests {
         assert!(MetadataFilter::build(&[], Some(empty_tag))
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn byte_filters_preserve_workspace_and_user_constraints() {
+        let cases: &[&[u8]] = &[
+            b"",
+            b"null",
+            b"42",
+            b"[]",
+            b"{}",
+            br#"{"workspace_id":null}"#,
+            br#"{"workspace_id":false}"#,
+            br#"{"workspace_id":["default"]}"#,
+            br#"{"workspace_id":"hidden","workspace_id":"default"}"#,
+            br#"{"workspace_id":"default","\u0077orkspace_id":"hidden","tier":1}"#,
+            br#"{"workspace_id":"hidden","tier":2,"other":{"workspace_id":"default"}}"#,
+            br#"{"$serde_json::private::RawValue":"{\"workspace_id\":\"hidden\"}"}"#,
+            br#"{"workspace_id":"default","bad":1e999}"#,
+            br#"{"workspace_id":"hidden"} trailing"#,
+            b"{\"workspace_id\":\"default\",\"bad\":\"\xff\"}",
+        ];
+        for workspace in ["default", "hidden"] {
+            let scope = MetadataFilter::workspace_scope(workspace);
+            let user = MetadataFilter::build(br#"{"tier":1}"#, None)
+                .unwrap()
+                .unwrap();
+            let combined = MetadataFilter::and(user.clone(), scope.clone());
+            for filter in [scope, combined, user] {
+                for &raw in cases {
+                    let decoded = if raw.is_empty() {
+                        Some(Value::Null)
+                    } else {
+                        serde_json::from_slice(raw).ok()
+                    };
+                    assert_eq!(
+                        filter.matches_bytes(raw),
+                        decoded.is_some_and(|v| filter.matches(&v)),
+                        "{raw:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
