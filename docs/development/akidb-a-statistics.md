@@ -381,17 +381,20 @@ whether the group means are approximately normal and missing observations
 can be ignored. Paired, clustered and serially dependent observations need
 another design. The comparison makes no causal claim.
 
-One exact grouped catalog query computes a count or sum per observed unit
+One exact grouped catalog plan computes a count or sum per observed unit
 in each group. The sampling frame contains units present in the authorized
-facts during the period. Include zero-activity units explicitly in the input
-model when the question requires them. Check the metric's filter and null
-semantics. A sum with no non-null inputs gives a missing observation. Each
-unit receives equal weight regardless of the number of rows behind it.
+facts during the period. To include zero-activity units, represent them in
+those facts. For example, use a sum with an explicit zero-valued observation
+or a registered count whose filter excludes the placeholder row. A plain
+count includes the placeholder. A sum with no non-null inputs gives a
+missing observation. Each unit receives equal weight regardless of the
+number of rows behind it.
 
 The two dimensions must be distinct and authorized. The query needs depth
 two and reads at most 10,000 aggregated cells across all groups, subject to
 the owner's lower row and byte limits. Select two to five named groups in
-the exact order declared by the host. Other groups never enter the tests.
+the exact order declared by the host. Only those groups enter the tests.
+The cell bound covers the entire grouped result before selecting the family.
 The host sets a minimum of 2–5,000 units per group. Missing or overlapping
 unit identities within the family, a missing or lossy aggregate, an
 undersized group or an undefined contrast suppress the **entire** family.
@@ -416,15 +419,16 @@ comparison alone cannot establish equivalence.
 
 ## Trace and replay a published analysis
 
-The source SDK emits planner version 9. Start with a completed or partial
-session and inspect `result.outcome` and `result.warnings`. Insufficient
-data can still have a measured population or coverage report. The planner
-emits no business finding for a failed population check.
+Start with a completed or partial session and inspect `result.outcome`
+and `result.warnings`. A `completed` session can have an `insufficient_data`
+outcome with a measured population or coverage report. The planner emits
+no business finding for a failed population check. Read the planner version
+from `result.manifest.planner_version`.
 
 Each node in `result.claim_graph` identifies a complete typed value. For
 example, `/claims/1` addresses a contribution and `/series/trend` addresses
 the slope and its sample counts. Paths are JSON pointers relative to
-`result`. Follow `parent_claim_id` to the preceding total or summary.
+`result`. When present, `parent_claim_id` identifies the parent node.
 Each entry in `evidence_indices` points to a zero-based position in
 `result.evidence`. Those records carry query fingerprints, windows,
 dimensions, operator versions and a reference to the manifest. The
@@ -438,16 +442,21 @@ The grain describes the count of keys within one workspace. Physical columns,
 row predicates, principal IDs and raw samples stay private. Session parameters
 and limits are in `request`, with actual usage in `budget_usage`.
 
+Pass the original value from `await handle.result` to this helper. It
+looks up one cited evidence record and, when available, returns a replay.
+
 ```js
-const session = await (await startAnalysis(model, goal, host)).result
-if (session.result?.claim_graph.length) {
-  const [position] = session.result.claim_graph[0].evidence_indices
-  const { evidence_id } = session.result.evidence[position]
-  const metadata = await getAnalysisEvidence(model, session, evidence_id, host)
-  if (!session.result.manifest.replay_unavailable) {
-    const replay = await (await replayAnalysis(model, session, host)).result
-    if (replay.result) console.log(metadata.kind, replay.result.manifest.replay_of)
-  }
+import { getAnalysisEvidence, replayAnalysis } from 'akidb-a';
+
+export async function inspectEvidence(model, session, host) {
+  const { result } = session;
+  const node = result?.claim_graph.find(item => item.evidence_indices.length > 0);
+  if (!node) return null;
+  const evidenceId = result.evidence[node.evidence_indices[0]].evidence_id;
+  const metadata = await getAnalysisEvidence(model, session, evidenceId, host);
+  if (result.manifest.replay_unavailable) return { metadata };
+  const handle = await replayAnalysis(model, session, host);
+  return { metadata, replay: await handle.result };
 }
 ```
 
@@ -456,8 +465,8 @@ It records approved plans, including drill-down filters, and private scope
 digests. A JSON copy, a client-created object or a session from a different
 process cannot stand in for this receipt. Evidence lookup requires fresh
 authorization of the original goal and the requested query. It returns the
-published metadata without reading rows. Unknown evidence fails with
-`UNKNOWN_EVIDENCE`.
+published metadata without reading rows, even when replay retention is off.
+Unknown evidence fails with `UNKNOWN_EVIDENCE`.
 
 Replay is opt-in. Keep the snapshot available, set `retain_for_replay: true`
 on the host and supply a complete [reuse scope](akidb-a-runtime.md) with a
@@ -467,8 +476,10 @@ ratio components for these sessions. It retains no rows or database
 connections. An absent retention commitment or an incomplete initial scope
 sets `manifest.replay_unavailable`. Replay requires the same registration
 semantics, permits, budgets and source versions. The SDK checks each plan
-before starting and checks again on each read. A revoked permission or
-changed snapshot rejects the attempt.
+before starting and checks again on each read. A refused preflight rejects
+`replayAnalysis` before it returns a handle. After the handle is returned,
+`handle.result` resolves to the terminal session. Check its `status` and
+`error` when execution fails or is cancelled.
 
 On replay the SDK bypasses its result cache, snapshot check reuse and
 materialized rollups while retaining runtime admission and deadlines.
@@ -477,6 +488,15 @@ when the optional fourth argument has `purpose: 'replay'`. A metadata lookup
 uses `purpose: 'evidence'`. The owner remains responsible for snapshot
 immutability. Changes outside the measured aggregates are invisible to the
 SDK.
+
+Replaying a partial result preserves the original stopping point. The SDK
+reauthorizes each approved query, including one stopped by an owner limit,
+but rereads only steps that produced observations. This includes the first
+half of a pair when the second half could not finish. If a rollup failed
+and the owner read the facts, the planner reserves both original query
+credits on replay. The replay's `budget_usage.queries` excludes the skipped
+rollup and stopped reads. To use newly available capacity, start a new
+analysis.
 
 Every replay has new session, manifest and query identifiers. The result
 fingerprint binds the resolved request, semantic plan, warnings, values and

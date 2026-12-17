@@ -113,6 +113,8 @@ The server checks every original permission before starting, then reads
 the facts again. It compares the aggregate inputs and the complete report
 before publishing. A changed answer fails with `INVALID_RESULT`. A successful
 replay has a new manifest with `replay_of` set to the prior identifier.
+Replaying a partial result preserves its limits. To explore a branch
+that could not be read earlier, call `start_analysis` again.
 See [how the SDK verifies replay](akidb-a-statistics.md#trace-and-replay-a-published-analysis).
 
 Both `start_analysis` with the `diagnose_change` goal and the one-shot

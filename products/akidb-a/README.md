@@ -104,9 +104,13 @@ database and prints independently reconciled contributions by region.
 It also looks up one evidence record and replays the analysis against the
 same open snapshot. Both checks run in the installed-package test.
 
-`startAnalysis(model, goal, host)` returns a handle with `getStatus()`,
-`result` and `cancel()`. Provide an earlier, non-overlapping `baseline_period`
-and the dimensions the analysis may use. The host certifies coverage of both
+`await startAnalysis(model, goal, host)` returns a handle with `getStatus()`,
+`result` and `cancel()`. Check the session's `status` after awaiting
+`handle.result`. Published sessions include `result.outcome` and warnings.
+Validation and authorization can reject the call before a handle exists.
+
+For `diagnose_change`, provide `allowed_dimensions` and a `baseline_period`
+ending on or before `period.start`. The host certifies coverage of both
 periods on one snapshot and authorizes every query. Counts and sums keep
 their exact decimal-string deltas. By default each dimension independently
 breaks down the same total. For a truncated ranking, add the entries in one
@@ -155,21 +159,30 @@ before diagnosis or anomaly detection. Missing or undersized buckets
 return the population summary and an `insufficient_data` outcome.
 
 Run `npm run example:comparison` to compare means across a family of
-independent groups fixed by the host. The `compare_groups` goal reports all
-planned contrasts with simultaneous intervals and adjusted p-values.
+independent groups fixed by the host. Pass one `period` and the metric,
+dimensions and ordered groups declared in `host.comparison_design`. A verified
+`compare_groups` report contains all planned contrasts with simultaneous
+intervals and adjusted p-values.
 See [group comparisons](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#compare-predeclared-groups-on-a-snapshot).
 
 The [local MCP session API](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-mcp.md#run-analyses-in-a-session)
-accepts these goals via `start_analysis`. Clients can poll status, cancel
-work, read published results and look up the associated evidence metadata.
+accepts these goals via `start_analysis`. Use the returned `session_id` to
+poll `get_analysis_status`, read `get_analysis_result` or cancel the run.
+Pass `session_id` and `evidence_id` to `get_analysis_evidence`. When the
+operator has enabled retention, call `replay_analysis` with the original
+`session_id` and poll the new session. The local server retains terminal
+sessions for up to five minutes and can evict them earlier.
 
 Each published report includes a `claim_graph` linking findings to ordered
 query evidence and a manifest with stable plan and result fingerprints.
 Pass the original terminal session to `getAnalysisEvidence(model, session,
-evidenceId, host)` for a fresh permission check. To enable
+evidenceId, host)` for a fresh permission check and metadata lookup. The
+lookup works without enabling replay. To enable
 `replayAnalysis(model, session, host)`, the host must retain the immutable
 snapshot, set `retain_for_replay: true` and include a complete `reuse` scope
-in its grants. A replay receives a new handle and reads the facts again.
+in its grants. A replay receives a new handle, rereads the measured facts
+and checks the result fingerprint before publication. To revisit a branch
+that ran out of capacity, start a new analysis.
 The SDK keeps its receipts in process memory. Saving the JSON report
 does not preserve the ability to replay it.
 [Evidence and replay contract](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#trace-and-replay-a-published-analysis)
