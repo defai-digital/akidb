@@ -42,7 +42,7 @@ async function withFixture(api, run) {
   }
 }
 
-async function runSdk(goal, effective, read) {
+export async function runSdk(goal, effective, read) {
   const { dataset, allow_ratio_contributions, snapshot } = effective;
   const runtime = createAnalyticsRuntime(runtimeOptions);
   const reuse = { principal_id: 'local-operator', policy_version: '1', source_version: '1', data_revision: snapshot.id };

@@ -92,6 +92,8 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run test:types
       - run: npm run test:duckdb
+      - name: Check bounded sales benchmark tools without a model
+        run: node --test bench/capture/tools-b2.test.mjs bench/capture/tools-b3.test.mjs bench/capture/workflow.test.mjs
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
