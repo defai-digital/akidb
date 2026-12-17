@@ -2,13 +2,62 @@
 
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { cases, fixtureSha256, fixtureVersion, seed } from '../bench/verified-fixtures.mjs';
+import { prepareHandoff, recoverHandoff } from '../bench/verified-handoff.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const command = promisify(execFile);
+
+test('compare both native B4 routes to synthetic slots without crediting external evidence', async t => {
+  const folder = await mkdtemp(join(tmpdir(), 'akidb-a-comparison-'));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const profile = { model: 'test', model_revision: 'fixture-1', prompt_sha256: '1'.repeat(64),
+    hardware_sha256: '2'.repeat(64), runtime_sha256: '3'.repeat(64), b2_tools_sha256: '4'.repeat(64),
+    b3_tools_sha256: '5'.repeat(64), max_tokens: 1000, timeout_ms: 5000, repetitions: 2 };
+  const { operator } = prepareHandoff(profile);
+  const { entries } = recoverHandoff(operator);
+  await writeFile(join(folder, 'operator'), JSON.stringify(operator));
+  for (const group of ['B2', 'B3']) {
+    const b2 = group === 'B2';
+    const observations = [...entries].flatMap(([task_id, entry]) => [1, 2].map(repetition => {
+      const { queries, ...answer } = entry.expected;
+      const correct = entry.id === 'orders-1' && (b2 || repetition === 2);
+      return { task_id, repetition, trace_sha256: task_id,
+        answer: correct ? answer : null,
+        measures: { workflow_ms: correct && b2 && repetition === 1 ? 6000 : 1,
+          queries: 1, tool_calls: 1, input_tokens: 2, output_tokens: 3, scanned_bytes: 4 } };
+    }));
+    await writeFile(join(folder, group), JSON.stringify({
+      format: 'akidb-a-verified-observations-v1', challenge_sha256: operator.challenge_sha256, group, profile,
+      tools_sha256: b2 ? profile.b2_tools_sha256 : profile.b3_tools_sha256,
+      implementation: b2 ? 'bounded-duckdb-sql' : '55d87e4214205b9e5c98d4f27b237ff9397dc2ea',
+      duckdb: 'v2.0.0', node_api: '2.0.0-r.1', observations,
+    }));
+  }
+  const { stdout } = await command(process.execPath, ['bench/verified-handoff.mjs', 'compare',
+    ...['operator', 'B3', 'B2'].map(file => join(folder, file))], { cwd: root });
+  const { answer_pairs, comparison_to_B4: comparison, groups } = JSON.parse(stdout);
+  assert.deepEqual(answer_pairs, { B2_only: 1, B3_only: 0, both: 1, neither: 242 });
+  assert.equal(groups.B2.evidence_verified, false);
+  assert.equal(groups.B2.business_correct, 2);
+  assert.equal(groups.B2.correct, 1);
+  assert.equal(groups.B2.over_budget, 1);
+  assert.equal(comparison.b4_repetitions_per_route, 1);
+  assert.equal(comparison.b4_measured_gates_met, false);
+  for (const route of [comparison.sdk, comparison.mcp]) {
+    assert.deepEqual(route.B2, { B2_only: 0, B4_only: 242, both: 2, neither: 0 });
+    assert.deepEqual(route.B3, { B3_only: 0, B4_only: 243, both: 1, neither: 0 });
+    assert.equal(route.b4_answers_correct, 122);
+    assert.equal(route.b4_verified_full_answers, 93);
+    assert.equal(route.b4_reads, 515);
+  }
+});
 
 test('run the frozen B4 receipt over both local transports', async () => {
   const { stdout, stderr } = await command(process.execPath, ['bench/verified.mjs'], { cwd: root });
@@ -30,6 +79,7 @@ test('run the frozen B4 receipt over both local transports', async () => {
   for (const [name, route] of Object.entries(report.routes)) {
     assert.equal(route.tasks, 122);
     assert.equal(route.correct, 122);
+    assert.deepEqual(route.business_answer_errors, []);
     assert.equal(route.cohorts.answerable.correct, 108);
     assert.deepEqual(route.answerable_completion, { tasks: 108, verified: 93, rate: 93 / 108,
       incomplete: cases.filter(item => item.cohort === 'answerable' && item.expected.outcome === 'partial')

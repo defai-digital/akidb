@@ -5,6 +5,7 @@ import test from 'node:test';
 import { registerDataset, startAnalysis } from 'akidb-a';
 import { cases, definition, policy, seedSql } from '../bench/verified-fixtures.mjs';
 import { gradeSession } from '../bench/verified-grader.mjs';
+import { gradeAnswer, projectAnswer } from '../bench/verified-answer.mjs';
 import { resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { loadEngine, withDirect, withFixture } from './support/duckdb.mjs';
 
@@ -22,6 +23,8 @@ test('grade the frozen holdout and identify incorrect values and evidence chains
       const grade = gradeSession(entry, session);
       assert.equal(grade.correct, true, `${entry.id}: ${grade.reason}`);
       assert.equal(grade.reason, null);
+      const answer = projectAnswer(JSON.parse(JSON.stringify(session)));
+      assert.equal(gradeAnswer(entry, answer).reason, null, entry.id);
       assert.equal(grade.evidence.verified, grade.evidence.published);
       assert.equal(grade.evidence.published, session.result?.evidence.length ?? 0);
       if (entry.expected.series) {

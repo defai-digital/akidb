@@ -13,11 +13,11 @@ import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession } from '../src/mcp.mjs';
 import { modelDigest } from '../src/runtime.mjs';
 import { cases, definition, fixtureSha256, fixtureVersion, policy, seed, seedSql } from './verified-fixtures.mjs';
-import { expectedMethod, gradeSession } from './verified-grader.mjs';
+import { expectedMethod, gradeSession, pinnedFixture } from './verified-grader.mjs';
+import { gradeAnswer, projectAnswer } from './verified-answer.mjs';
 
 const require = createRequire(import.meta.url);
 const command = 'node bench/verified.mjs';
-const pinnedFixture = '54562e266193434dfa0d96cb30ace9156232c4fe502a1a1cc2ed6e61e5b8f35d';
 const protocolVersion = '2025-11-25';
 const pollMs = 5;
 const runtimeOptions = { max_concurrent: 1, max_queued: 16 };
@@ -136,7 +136,10 @@ async function runTrial(route, entry, model, read, version) {
   const { session, elapsed_ms, wire_error = session.error } = await route(entry.goal, effective, measured, version);
   await pending?.catch(() => {});
   const { expected } = entry;
-  const grade = gradeSession(entry, JSON.parse(JSON.stringify(session)));
+  const serialized = JSON.parse(JSON.stringify(session));
+  const grade = gradeSession(entry, serialized);
+  const answer = gradeAnswer(entry, projectAnswer(serialized));
+  if (grade.correct && !answer.correct) throw new Error('B4 business answer diverged from the common contract: ' + answer.reason);
   const method = expected.series && expectedMethod(expected.series, entry.goal);
   const target = method ? { ...expected, series: { ...expected.series, method } } : expected;
   return {
@@ -144,7 +147,7 @@ async function runTrial(route, entry, model, read, version) {
     expected: { status: expected.status, outcome: expected.outcome ?? null, error: expected.error ?? null },
     observed: { status: session.status, outcome: session.result?.outcome ?? null, error: session.error ?? null,
       wire_error: wire_error ?? null },
-    grade, reads, expected_reads: expected.queries,
+    grade, answer, reads, expected_reads: expected.queries,
     numerical: { expected: numerical(target, method), published: numerical(session.result, method) },
     expected_query_evidence: expected.outcome ? expected.queries : 0,
   };
@@ -220,6 +223,7 @@ function summarize(trials) {
     expected: trial.expected, observed: trial.observed });
   return {
     tasks: trials.length, correct: correct.length, incorrect: trials.length - correct.length, cohorts,
+    business_answer_errors: trials.filter(trial => !trial.answer.correct).map(trial => trial.id),
     answerable_completion: answerableCompletion,
     status_counts: counts('status'), outcome_counts: counts('outcome'), error_counts: counts('error'),
     wire_error_counts: counts('wire_error'),

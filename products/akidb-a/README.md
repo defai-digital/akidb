@@ -318,6 +318,7 @@ npm run bench:acceleration
 npm run bench:dashboard -- --smoke
 npm run check:scale
 npm run bench:verified
+npm run bench:handoff -- --help
 npm run bench:rollup-workload -- --full
 npm run bench:controls
 npm run bench:calibration -- --full
@@ -346,3 +347,9 @@ to count only fully verified answers and `npm run bench:controls -- --require-de
 to enforce the noisy-series precision and recall goals. Both strict checks
 currently fail. The default commands enforce the frozen answers and their
 evidence, including expected partial results.
+
+Use the [workflow handoff](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-verified-handoff.md)
+to export the same business goals with opaque task IDs. Score captured B2
+and B3 responses offline, or compare their answers to a fresh local B4 run.
+External trace hashes identify operator records. The scorer cannot verify
+the underlying tool evidence from a hash.

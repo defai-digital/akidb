@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { definition, policy } from './verified-fixtures.mjs';
 
+export const pinnedFixture = '54562e266193434dfa0d96cb30ace9156232c4fe502a1a1cc2ed6e61e5b8f35d';
+
 const id = value => typeof value === 'string' && value.length > 0;
 const digest = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const fieldsMatch = (actual, expected) => actual != null &&
@@ -153,7 +155,7 @@ function qualityReason(quality, expected) {
   return null;
 }
 
-function warningsMatch(actual, expected) {
+export function expectedWarnings(expected) {
   const warnings = new Set(expected.warnings);
   const { quality, series } = expected;
   if (quality) {
@@ -166,7 +168,7 @@ function warningsMatch(actual, expected) {
     if (series.baseline_missing || series.assessment_missing) warnings.add('MISSING_OBSERVATIONS');
     if (series.assessed === 0 && !warnings.has('UNSAFE_SERIES_VALUE')) warnings.add('NO_ASSESSABLE_OBSERVATIONS');
   }
-  return Array.isArray(actual) && equal(new Set(actual), warnings) && actual.length === warnings.size;
+  return warnings;
 }
 
 function claimReason(result, entry) {
@@ -360,7 +362,9 @@ export function gradeSession(entry, session) {
   const evidenceReason = auditEvidence(session, entry, evidence, tally);
   const reason = claimReason(result, entry);
   if (reason) return grade(reason);
-  if (!warningsMatch(result.warnings, expected)) return grade('WARNINGS');
+  const warnings = expectedWarnings(expected);
+  if (!Array.isArray(result.warnings) || !equal(new Set(result.warnings), warnings) ||
+      result.warnings.length !== warnings.size) return grade('WARNINGS');
   const series = expected.series ? seriesReason(result.series, expected.series, entry.goal)
     : result.series === undefined ? null : 'UNEXPECTED_SERIES';
   const quality = expected.quality ? qualityReason(result.quality, expected.quality)

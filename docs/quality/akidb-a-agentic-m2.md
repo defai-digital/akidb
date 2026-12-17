@@ -148,6 +148,11 @@ from a non-significant test. These results assume independent units.
 ## Open comparisons
 
 The [M0 baseline](akidb-a-agentic-m0.md) defines the comparison groups.
+The [offline handoff](akidb-a-verified-handoff.md) exports the same 122 goals
+without the grading labels or answer keys. Both local B4 routes now also
+pass the external business-answer scorer on all 122 tasks. The native
+manifest, graph and numeric checks still run independently.
+
 Matched B2 and B3 runs over these same tasks are unavailable. Relative
 accuracy, model tokens, bytes scanned and the target 30% reduction in
 queries against B3 remain unmeasured. The [M1 planner timings](akidb-a-agentic-m1.md)
