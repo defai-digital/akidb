@@ -1,11 +1,14 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { anomalyBucketStarts, bucketDistance, bucketStart, maxAnomalyBuckets } from './analysis-calendar.mjs';
+import { claimGraph, resultFingerprint } from './analysis-fingerprint.mjs';
+import { planDetails, plannerVersion } from './analysis-manifest.mjs';
 import { validateSeasonalMadMethod } from './anomaly-method.mjs';
 import { requireModel } from './catalog.mjs';
 import { comparisonScope, groupNames, validateComparison } from './comparison-contract.mjs';
 import { compareKeys } from './contribution-ranking.mjs';
 import { copyPopulationGate, validatePopulation } from './population-gate.mjs';
+import { digest } from './runtime.mjs';
 import {
   AnalysisError, check, checkObservation, fields, freeze, identifier, items, names, periodOf, positive,
 } from './contract.mjs';
@@ -14,7 +17,7 @@ const budgets = {
   max_queries: 40, timeout_ms: 120_000, max_depth: 3, top_k: 10, max_candidate_dimensions: 5,
 };
 const budgetKeys = Object.keys(budgets);
-const resolvedRequests = new WeakSet();
+const resolvedRequests = new WeakMap();
 const errors = new Set(['ACCESS_DENIED', 'INCOMPLETE_SOURCE', 'INVALID_SOURCE', 'INVALID_RESULT',
   'INVALID_GRAIN', 'INVALID_RELATIONSHIP', 'LIMIT_EXCEEDED', 'OWNER_BUSY', 'TIMEOUT', 'EXECUTION_FAILED']);
 export const isAnalysisSessionFailure = code => errors.has(code);
@@ -161,8 +164,21 @@ export function validateAnalysisRequest(input, grant) {
     allow_ratio_contributions: input.goal === 'diagnose_change' && aggregation === 'ratio_of_sums' &&
       grant.allow_ratio_contributions === true,
   });
-  resolvedRequests.add(request);
+  let coverage;
+  if (snapshot.coverage !== undefined) {
+    try {
+      coverage = period(snapshot.coverage);
+    } catch {
+      throw new AnalysisError('INVALID_SOURCE');
+    }
+  }
+  resolvedRequests.set(request, planDetails(model, request, coverage));
   return request;
+}
+
+export function sessionPlan(request) {
+  check(resolvedRequests.has(request));
+  return resolvedRequests.get(request);
 }
 
 function checkedList(value, parse) {
@@ -177,9 +193,25 @@ function indexBy(records, key) {
 
 function manifestOf(input, request) {
   fields(input, ['manifest_id', 'source', 'metric', 'plan_fingerprint', 'planner_version', 'operators'],
-    ['replay_unavailable']);
+    ['replay_unavailable', 'semantics', 'replay_of', 'result_fingerprint']);
   const { manifest_id, source, metric, plan_fingerprint, planner_version } = input;
   check(identifier(manifest_id) && sha256(plan_fingerprint) && positive(planner_version));
+  const unavailable = has(input, 'replay_unavailable');
+  if (unavailable) check(identifier(input.replay_unavailable));
+  if (planner_version >= 9) {
+    const expected = sessionPlan(request);
+    check(planner_version === plannerVersion && plan_fingerprint === expected.plan_fingerprint);
+    for (const key of ['source', 'metric', 'semantics', 'operators']) {
+      check(has(input, key) && (input[key] === expected[key] || digest(input[key]) === digest(expected[key])));
+    }
+    check(has(input, 'result_fingerprint') && sha256(input.result_fingerprint));
+    const replay = has(input, 'replay_of');
+    if (replay) check(!unavailable && identifier(input.replay_of));
+    return { manifest_id, ...expected, result_fingerprint: input.result_fingerprint,
+      ...(replay && { replay_of: input.replay_of }),
+      ...(unavailable && { replay_unavailable: input.replay_unavailable }) };
+  }
+  check(!has(input, 'semantics') && !has(input, 'result_fingerprint') && !has(input, 'replay_of'));
   fields(source, ['dataset', 'version', 'snapshot_id', 'observed_at', 'complete']);
   check(source.dataset === request.dataset && source.version === request.dataset_version &&
     source.snapshot_id === request.snapshot.id && source.observed_at === request.snapshot.observed_at &&
@@ -192,11 +224,9 @@ function manifestOf(input, request) {
     check(identifier(entry.operator) && positive(entry.version));
     return recordCopy(entry);
   });
-  const replay = has(input, 'replay_unavailable');
-  if (replay) check(identifier(input.replay_unavailable));
   return {
     manifest_id, source: recordCopy(source), metric: recordCopy(metric), plan_fingerprint, planner_version, operators,
-    ...(replay && { replay_unavailable: input.replay_unavailable }),
+    ...(unavailable && { replay_unavailable: input.replay_unavailable }),
   };
 }
 
@@ -593,7 +623,7 @@ function sessionOf(input, request) {
   const diagnosis = request.goal === 'diagnose_change';
   const compare = request.goal === 'compare_groups';
   fields(result, ['outcome', 'manifest', 'claims', 'evidence', 'warnings'],
-    [anomaly ? 'series' : profiling ? 'quality' : compare ? 'comparison' : 'remainders',
+    ['claim_graph', anomaly ? 'series' : profiling ? 'quality' : compare ? 'comparison' : 'remainders',
       ...(request.population_gate ? ['population'] : [])]);
   check(result.outcome === 'insufficient_data' || result.outcome === (status === 'completed' ? 'verified' : 'partial'));
   const { queries, elapsed_ms, depth } = budget_usage;
@@ -678,9 +708,28 @@ function sessionOf(input, request) {
     check((remainders.length > 0) === warnings.includes('TOP_K_TRUNCATED'));
     checkBreakdowns(claims, remainders, request, evidenceIndex, depth, result.outcome, warnings);
   }
-  return { ...state, result: { outcome: result.outcome, manifest, claims, evidence, warnings,
+  const verified = { outcome: result.outcome, manifest, claims, evidence, warnings,
     ...(series && { series }), ...(quality && { quality }), ...(comparison && { comparison }),
-    ...(population && { population }), ...(remainders.length && { remainders }) } };
+    ...(population && { population }), ...(remainders.length && { remainders }) };
+  if (manifest.planner_version >= 9) {
+    check(manifest.manifest_id === session_id + ':manifest' && manifest.replay_of !== session_id);
+    const graph = claimGraph(verified);
+    const nodes = items(result.claim_graph, graph.length);
+    check(nodes.length === graph.length);
+    for (const [i, expected] of graph.entries()) {
+      const node = nodes[i];
+      fields(node, Object.keys(expected));
+      check(node.claim_id === expected.claim_id && node.path === expected.path &&
+        node.operator === expected.operator && operatorIndex.has(node.operator) &&
+        node.parent_claim_id === expected.parent_claim_id);
+      const indices = items(node.evidence_indices, evidence.length);
+      check(indices.length === expected.evidence_indices.length &&
+        indices.every((index, j) => index === expected.evidence_indices[j]));
+    }
+    verified.claim_graph = graph;
+    check(manifest.result_fingerprint === resultFingerprint(request, verified));
+  } else check(!has(result, 'claim_graph'));
+  return { ...state, result: verified };
 }
 
 /** Check the shape of a session record built from a resolved request and already verified evidence. */

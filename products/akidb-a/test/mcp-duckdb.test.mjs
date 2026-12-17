@@ -98,6 +98,74 @@ test('MCP session and one-shot tools follow only the authorized leading region',
         single.result.evidence.map(e => e.query_fingerprint));
     }));
 
+test('only a trusted boolean policy enables MCP replay on the retained snapshot', async () => {
+  const snapshot = { ...policy.snapshot, coverage: { start: october.start, end_exclusive: november.end_exclusive } };
+  const goal = { goal: 'diagnose_change', dataset: 'orders', metric: 'orders', allowed_dimensions: ['region'],
+    period: november, baseline_period: october };
+
+  await served(seed, { snapshot, retain_for_replay: 'true' }, async ({ closed, transcript }) => {
+    const end = await closed;
+    assert.equal(end.status, 1);
+    assert.deepEqual(JSON.parse(end.stderr), { error: 'INVALID_POLICY' });
+    assert.deepEqual(transcript, []);
+  });
+  for (const retain of [{}, { retain_for_replay: false }]) {
+    await served(seed, { snapshot, ...retain }, async ({ call }) => {
+      assert.deepEqual((await call('start_analysis', { ...goal, retain_for_replay: true })).structuredContent,
+        { error: 'INVALID_REQUEST' });
+      const { session_id } = (await call('start_analysis', goal)).structuredContent;
+      const original = await waitForAnalysis(call, session_id);
+      assert.equal(original.status, 'completed');
+      assert.match(original.result.manifest.replay_unavailable, /\S/);
+      assert.deepEqual((await call('replay_analysis', { session_id })).structuredContent, { error: 'REPLAY_UNAVAILABLE' });
+    });
+  }
+
+  await served(seed, { snapshot, retain_for_replay: true }, async ({ call }) => {
+    const { session_id } = (await call('start_analysis', goal)).structuredContent;
+    const original = await waitForAnalysis(call, session_id);
+    assert.equal(original.status, 'completed', JSON.stringify(original));
+    const { manifest, evidence } = original.result;
+    assert.equal(manifest.replay_unavailable, undefined);
+    assert.match(manifest.result_fingerprint, /^[a-f0-9]{64}$/);
+    for (const extra of [{ retain_for_replay: true }, { source: manifest.source }, { period: october }, { session: original }]) {
+      assert.deepEqual((await call('replay_analysis', { session_id, ...extra })).structuredContent,
+        { error: 'INVALID_REQUEST' });
+    }
+
+    const handoff = (await call('replay_analysis', { session_id })).structuredContent;
+    assert.equal(typeof handoff.session_id, 'string', JSON.stringify(handoff));
+    assert.notEqual(handoff.session_id, session_id);
+    assert.equal(Object.hasOwn(handoff, 'result'), false);
+    const replay = await waitForAnalysis(call, handoff.session_id);
+    assert.equal(replay.status, 'completed', JSON.stringify(replay));
+    assert.equal(replay.result.outcome, 'verified');
+    assert.equal(replay.result.manifest.replay_of, session_id);
+    assert.notEqual(replay.result.manifest.manifest_id, manifest.manifest_id);
+    assert.deepEqual(replay.result.manifest.source, manifest.source);
+    assert.equal(replay.result.manifest.plan_fingerprint, manifest.plan_fingerprint);
+    assert.equal(replay.result.manifest.result_fingerprint, manifest.result_fingerprint);
+    const claimValues = result => result.claims.map(({ group, delta }) => [group, delta]);
+    assert.deepEqual(claimValues(replay.result), claimValues(original.result));
+    assert.deepEqual(claimValues(replay.result)[0], [{}, '4']);
+    assert.deepEqual(replay.result.evidence.map(item => item.query_fingerprint), evidence.map(item => item.query_fingerprint));
+    for (const [index, item] of replay.result.evidence.entries()) {
+      assert.notEqual(item.evidence_id, evidence[index].evidence_id);
+      assert.notEqual(item.query_id, evidence[index].query_id);
+      assert.equal(item.manifest_ref, replay.result.manifest.manifest_id);
+    }
+    const [record] = replay.result.evidence;
+    assert.deepEqual((await call('get_analysis_evidence', {
+      session_id: handoff.session_id, evidence_id: evidence[0].evidence_id,
+    })).structuredContent, { error: 'UNKNOWN_EVIDENCE' });
+    const fetched = (await call('get_analysis_evidence', {
+      session_id: handoff.session_id, evidence_id: record.evidence_id,
+    })).structuredContent;
+    assert.deepEqual(fetched, { session_id: handoff.session_id, evidence: record });
+    assert.doesNotMatch(JSON.stringify(fetched), /\bSELECT\b|bindings|constraints|workspace_id/);
+  });
+});
+
 test('a trusted MCP floor withholds diagnosis and alerts on an incomplete calendar', async () => {
   const population_gate = { metric: 'orders', time_dimension: 'day', minimum_per_bucket: 2 };
   const snapshot = { ...policy.snapshot, coverage: { start: october.start, end_exclusive: november.end_exclusive } };

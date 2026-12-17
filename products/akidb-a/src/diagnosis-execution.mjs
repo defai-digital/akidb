@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { analyze, analyzeRatioComponents, profileDataset } from './analysis.mjs';
+import { replayContext } from './analysis-replay.mjs';
 import { authorizeDataset } from './catalog.mjs';
 import { AnalysisError, check, fields, names } from './contract.mjs';
 import { digest, inheritRuntimeHost } from './runtime.mjs';
@@ -16,7 +17,7 @@ function pinnedAccess(model, request, plan, grant) {
 }
 
 /** Execute one session's authorized catalog queries against its pinned owner scope. */
-export function createDiagnosisExecution(model, request, host, manifestId, signal, initialGrant) {
+export function createDiagnosisExecution(model, request, host, manifestId, signal, initialGrant, history) {
   const started = performance.now();
   const controller = new AbortController();
   const activeSignal = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
@@ -35,11 +36,11 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
 
   const elapsed = () => performance.now() - started;
   function active() {
+    if (!activeSignal.aborted && elapsed() >= timeout_ms) controller.abort(new AnalysisError('TIMEOUT'));
     if (activeSignal.aborted) {
       throw new AnalysisError(activeSignal.reason instanceof AnalysisError && activeSignal.reason.code === 'TIMEOUT'
         ? 'TIMEOUT' : 'CANCELLED');
     }
-    check(elapsed() < timeout_ms, 'TIMEOUT');
   }
   active();
   const queryPlan = { dataset: model.dataset, version: model.version, mode: 'exact', metrics: [request.metric] };
@@ -90,19 +91,27 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
     running = true;
     let readCount = 0;
     let grantFailure;
+    let observed;
     const guarded = inheritRuntimeHost(host, {
       signal: activeSignal,
       async authorize(plan, querySignal, operation) {
-        const grant = await host.authorize(plan, querySignal, operation);
+        const grant = history?.replay ? await host.authorize(plan, querySignal, operation, replayContext)
+          : await host.authorize(plan, querySignal, operation);
+        querySignal.throwIfAborted();
+        active();
         try {
           const pinned = pinnedAccess(model, request, plan, grant);
           check(pinned.identity === identity, 'ACCESS_DENIED');
           const { access } = pinned;
+          observed = history?.approved(plan, operation, access, grant);
           const snapshot = { ...grant.snapshot };
           if (snapshot.coverage !== undefined) snapshot.coverage = { ...snapshot.coverage };
           return {
             ...grant, snapshot, budget: { ...grant.budget },
             ...(grant.reuse !== undefined && { reuse: { ...grant.reuse } }),
+            // Replay from facts under normal runtime admission, bypassing
+            // cached rows, cached integrity checks and materialized cells.
+            ...(history?.replay && { reuse: undefined, rollups: undefined }),
             ...(grant.constraints !== undefined && { constraints: access.constraints }),
             read(sql, bindings, readSignal) {
               active();
@@ -137,6 +146,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
         source.complete === true, 'INVALID_SOURCE');
       check(result.exact === true && (profile ? plan.field === group_by[0]
         : plan.metrics.length === 1 && plan.metrics[0] === metric), 'INVALID_RESULT');
+      observed?.(result);
       const query_fingerprint = digest([
         plan, source, result.schema, result.method, result.exact, ...(filters ? [filters] : []),
       ]);

@@ -101,6 +101,8 @@ sessions. The published 1.1.0-rc.1 tarball and starter ZIP predate these APIs.
 Run `npm run example:diagnosis` from `products/akidb-a` with the locked
 DuckDB peer installed. The example compares two sales periods on a disposable
 database and prints independently reconciled contributions by region.
+It also looks up one evidence record and replays the analysis against the
+same open snapshot. Both checks run in the installed-package test.
 
 `startAnalysis(model, goal, host)` returns a handle with `getStatus()`,
 `result` and `cancel()`. Provide an earlier, non-overlapping `baseline_period`
@@ -160,6 +162,17 @@ See [group comparisons](https://github.com/defai-digital/akidb/blob/main/docs/de
 The [local MCP session API](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-mcp.md#run-analyses-in-a-session)
 accepts these goals via `start_analysis`. Clients can poll status, cancel
 work, read published results and look up the associated evidence metadata.
+
+Each published report includes a `claim_graph` linking findings to ordered
+query evidence and a manifest with stable plan and result fingerprints.
+Pass the original terminal session to `getAnalysisEvidence(model, session,
+evidenceId, host)` for a fresh permission check. To enable
+`replayAnalysis(model, session, host)`, the host must retain the immutable
+snapshot, set `retain_for_replay: true` and include a complete `reuse` scope
+in its grants. A replay receives a new handle and reads the facts again.
+The SDK keeps its receipts in process memory. Saving the JSON report
+does not preserve the ability to replay it.
+[Evidence and replay contract](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#trace-and-replay-a-published-analysis)
 
 ## New in 1.1.0-rc.1
 

@@ -621,8 +621,9 @@ test('closed tool surface rejects sql, path, workspace and prototype fields', as
       'list_metrics', 'explain_metric', 'query_metrics',
       'profile_dimension', 'compare_periods', 'explain_change', 'diagnose_change', 'discover_anomaly',
       'start_analysis', 'get_analysis_status', 'get_analysis_result', 'cancel_analysis', 'get_analysis_evidence',
+      'replay_analysis',
     ]);
-    const forbidden = ['sql', 'path', 'workspace_id', 'workspace', 'dataset', 'version', 'mode'];
+    const forbidden = ['sql', 'path', 'workspace_id', 'workspace', 'dataset', 'version', 'mode', 'retain_for_replay'];
     const checkSchema = (schema, start = false) => {
       if (schema.oneOf) {
         for (const branch of schema.oneOf) checkSchema(branch, start);
@@ -636,9 +637,16 @@ test('closed tool surface rejects sql, path, workspace and prototype fields', as
       if (schema.items) checkSchema(schema.items);
     };
     for (const item of tools) {
-      assert.equal(item.annotations.readOnlyHint, !['start_analysis', 'cancel_analysis'].includes(item.name));
+      assert.equal(item.annotations.readOnlyHint, !['start_analysis', 'cancel_analysis', 'replay_analysis'].includes(item.name));
       checkSchema(item.inputSchema, item.name === 'start_analysis');
     }
+    const replay = tools.find(item => item.name === 'replay_analysis');
+    assert.deepEqual(replay.inputSchema, {
+      type: 'object', properties: { session_id: { type: 'string' } }, required: ['session_id'], additionalProperties: false,
+    });
+    assert.deepEqual(replay.annotations, {
+      readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false,
+    });
   } finally {
     await session.close();
   }
@@ -854,13 +862,18 @@ test('MCP keeps draft results private and serves only the local session evidence
     assert.equal(Object.hasOwn(draft, 'result'), false);
     assert.deepEqual(await payload(server, 'get_analysis_evidence', { session_id, evidence_id: 'attempt' }),
       { error: 'UNKNOWN_EVIDENCE' });
+    assert.deepEqual(await payload(server, 'replay_analysis', { session_id }), { error: 'REPLAY_UNAVAILABLE' });
     assert.deepEqual(await payload(other, 'get_analysis_result', { session_id }), { error: 'UNKNOWN_SESSION' });
+    assert.deepEqual(await payload(other, 'replay_analysis', { session_id }), { error: 'REPLAY_UNAVAILABLE' });
     assert.deepEqual(await payload(server, 'start_analysis', sessionStart), { error: 'OWNER_BUSY' });
     gate.resolve();
     const finished = await waitAnalysis(server, session_id);
     assert.equal(finished.status, 'completed');
     assert.equal(finished.result.outcome, 'verified');
     assert.equal(finished.result.claims[0].delta, '4.00');
+    assert.deepEqual(await payload(server, 'replay_analysis', { session_id, retain_for_replay: true }),
+      { error: 'INVALID_REQUEST' });
+    assert.deepEqual(await payload(server, 'replay_analysis', { session_id }), { error: 'REPLAY_UNAVAILABLE' });
     const evidence = finished.result.evidence[0];
     assert.deepEqual(await payload(server, 'get_analysis_evidence', { session_id, evidence_id: evidence.evidence_id }),
       { session_id, evidence });
@@ -871,6 +884,29 @@ test('MCP keeps draft results private and serves only the local session evidence
   } finally {
     gate.resolve();
     await Promise.all([server.close(), other.close()]);
+  }
+});
+
+test('MCP reauthorizes published evidence and replay against the current row scope', async () => {
+  const policy = { ...basePolicy, dataset: model, ...sessionCoverage, retain_for_replay: true };
+  let reads = 0;
+  const server = createMcpSession({ policy, version, read: async (_sql, bindings) => {
+    reads++;
+    return rawRows([{ m0_0: bindings.includes(sessionStart.period.end_exclusive) ? '5.00' : '1.00' }]);
+  } });
+  try {
+    const { session_id } = await payload(server, 'start_analysis', sessionStart);
+    const original = await waitAnalysis(server, session_id);
+    assert.equal(original.status, 'completed');
+    const [evidence] = original.result.evidence;
+    const reference = { session_id, evidence_id: evidence.evidence_id };
+    assert.deepEqual(await payload(server, 'get_analysis_evidence', reference), { session_id, evidence });
+    policy.constraints = [{ column: 'visible', op: 'eq', value: 'false' }];
+    assert.deepEqual(await payload(server, 'get_analysis_evidence', reference), { error: 'ACCESS_DENIED' });
+    assert.deepEqual(await payload(server, 'replay_analysis', { session_id }), { error: 'ACCESS_DENIED' });
+    assert.equal(reads, 2);
+  } finally {
+    await server.close();
   }
 });
 

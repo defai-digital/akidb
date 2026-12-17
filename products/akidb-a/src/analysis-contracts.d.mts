@@ -1,6 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
-import type { AnalysisResult, DatasetGrant, MetricDefinition, MetricReference } from '../catalog.mjs';
+import type { AnalysisResult, DatasetGrant, DimensionDefinition, MetricDefinition, MetricReference } from '../catalog.mjs';
 import type { EvidenceReference } from '../evidence.mjs';
 import type { GroupComparisonResult } from '../statistics.mjs';
 
@@ -127,13 +127,36 @@ export type ResolvedAnalysisRequest = ResolvedChangeRequest | ResolvedAnomalyReq
 
 export interface SessionManifest {
   readonly manifest_id: string;
-  readonly source: Readonly<Pick<AnalysisResult['source'], 'dataset' | 'version' | 'snapshot_id' | 'observed_at' | 'complete'>>;
+  readonly source: Readonly<Pick<AnalysisResult['source'], 'dataset' | 'version' | 'snapshot_id' | 'observed_at' | 'complete'>
+    & { coverage: Period | null }>;
   readonly metric: MetricReference;
+  readonly semantics: Readonly<{
+    grain: Readonly<{ scope: 'workspace'; key_count: number }>;
+    dimensions: readonly Readonly<{
+      dimension: string; version: number; nullable: boolean; bucket?: DimensionDefinition['bucket'];
+      join?: Readonly<{ version: number; cardinality: 'many_to_one' | 'one_to_one' }>;
+    }>[];
+    unit: string; timezone: 'UTC'; aggregation: MetricDefinition['aggregation'];
+    nulls: 'sql_aggregate'; division_by_zero: 'null';
+    ranking?: Readonly<{ order: 'absolute_contribution_desc'; tie_break: 'utf16_asc_nulls_last'; prefer_visible: boolean }>;
+  }>;
   /** SHA-256 of the plan fingerprint input. */
   readonly plan_fingerprint: string;
+  /** Stable over replay, including evidence links and excluding volatile query IDs. */
+  readonly result_fingerprint: string;
   readonly planner_version: number;
   readonly operators: readonly Readonly<{ operator: string; version: number }>[];
   readonly replay_unavailable?: string;
+  readonly replay_of?: string;
+}
+
+export interface ClaimNode {
+  readonly claim_id: string;
+  /** JSON pointer relative to the session result. */
+  readonly path: string;
+  readonly operator: string;
+  readonly evidence_indices: readonly number[];
+  readonly parent_claim_id?: string;
 }
 
 export type Evidence = Readonly<{ evidence_id: string; manifest_ref: string }> & (
@@ -254,6 +277,7 @@ export interface VerifiedComparison extends GroupComparisonResult {
 interface SessionResult<Outcome> {
   readonly outcome: Outcome;
   readonly manifest: SessionManifest;
+  readonly claim_graph: readonly ClaimNode[];
   readonly claims: readonly Claim[];
   readonly remainders?: readonly ContributionRemainder[];
   readonly evidence: readonly Evidence[];

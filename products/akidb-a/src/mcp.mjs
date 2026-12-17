@@ -2,7 +2,7 @@
 
 import { once } from 'node:events';
 import { analyze } from './analysis.mjs';
-import { startAnalysis } from './analysis-session.mjs';
+import { getAnalysisEvidence, replayAnalysis, startAnalysis } from './analysis-session.mjs';
 import { AnalysisError, check, fields, freeze, identifier, names } from './contract.mjs';
 import { createLocalAnalytics } from './local-analytics.mjs';
 import { compiledMetric } from './metrics.mjs';
@@ -98,6 +98,11 @@ const tools = freeze([
   },
   tool('get_analysis_evidence', 'Get one published evidence metadata record by session and evidence ID.',
     { ...sessionId, evidence_id: text }, ['session_id', 'evidence_id']),
+  {
+    ...tool('replay_analysis', 'Recompute a retained local analysis on its authorized snapshot and return a fresh session ID.',
+      sessionId, ['session_id']),
+    annotations: { ...localMutation, idempotentHint: false },
+  },
 ]);
 
 const pick = (source, keys) => Object.fromEntries(
@@ -151,9 +156,12 @@ function pairRows(keys, newer, older) {
 function operations({ policy, read }, runtime) {
   const { model, allowed, plan, owner, run, tools } = createLocalAnalytics({ policy, read }, runtime);
   const utc = input => ({ timezone: 'UTC', ...input });
-  const begin = (request, signal) => startAnalysis(model, request,
-    owner(signal, pick(policy, ['allow_ratio_contributions', 'comparison_design', 'population_gate'])));
-  const sessions = createMcpAnalysisSessions(begin, policy.budget.max_bytes);
+  const sessionHost = signal => owner(signal,
+    pick(policy, ['allow_ratio_contributions', 'comparison_design', 'population_gate', 'retain_for_replay']));
+  const begin = (request, signal) => startAnalysis(model, request, sessionHost(signal));
+  const sessions = createMcpAnalysisSessions(begin, policy.budget.max_bytes,
+    (session, signal) => replayAnalysis(model, session, sessionHost(signal)),
+    (session, evidenceId, signal) => getAnalysisEvidence(model, session, evidenceId, sessionHost(signal)));
 
   // Several reads answer one call, so they share its time budget. The first
   // read gets the budget as given, because the SDK validates it.
@@ -273,6 +281,7 @@ function operations({ policy, read }, runtime) {
     get_analysis_result: sessions.result,
     cancel_analysis: sessions.cancel,
     get_analysis_evidence: sessions.evidence,
+    replay_analysis: sessions.replay,
     finishStart: sessions.finishStart,
     close: sessions.close,
   };

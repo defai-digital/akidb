@@ -405,6 +405,78 @@ simulation and inspect the per-design error, power and interval coverage.
 Power depends on the sample sizes and variances. A non-significant
 comparison alone cannot establish equivalence.
 
+## Trace and replay a published analysis
+
+The source SDK emits planner version 9. Start with a completed or partial
+session and inspect `result.outcome` and `result.warnings`. Insufficient
+data can still have a measured population or coverage report. The planner
+emits no business finding for a failed population check.
+
+Each node in `result.claim_graph` identifies a complete typed value. For
+example, `/claims/1` addresses a contribution and `/series/trend` addresses
+the slope and its sample counts. Paths are JSON pointers relative to
+`result`. Follow `parent_claim_id` to the preceding total or summary.
+Each entry in `evidence_indices` points to a zero-based position in
+`result.evidence`. Those records carry query fingerprints, windows,
+dimensions, operator versions and a reference to the manifest. The
+publisher rebuilds the graph from the validated values and checks every
+path, ordered edge and operator before admitting the report.
+
+The manifest records the registered dataset and metric versions, snapshot
+ID, observation time, certified UTC coverage, visible dimensions and join
+cardinalities. A time predicate on the owner's facts makes coverage unknown.
+The grain describes the count of keys within one workspace. Physical columns,
+row predicates, principal IDs and raw samples stay private. Session parameters
+and limits are in `request`, with actual usage in `budget_usage`.
+
+```js
+const session = await (await startAnalysis(model, goal, host)).result
+if (session.result?.claim_graph.length) {
+  const [position] = session.result.claim_graph[0].evidence_indices
+  const { evidence_id } = session.result.evidence[position]
+  const metadata = await getAnalysisEvidence(model, session, evidence_id, host)
+  if (!session.result.manifest.replay_unavailable) {
+    const replay = await (await replayAnalysis(model, session, host)).result
+    if (replay.result) console.log(metadata.kind, replay.result.manifest.replay_of)
+  }
+}
+```
+
+The SDK keeps an in-memory receipt keyed by the original frozen session.
+It records approved plans, including drill-down filters, and private scope
+digests. A JSON copy, a client-created object or a session from a different
+process cannot stand in for this receipt. Evidence lookup requires fresh
+authorization of the original goal and the requested query. It returns the
+published metadata without reading rows. Unknown evidence fails with
+`UNKNOWN_EVIDENCE`.
+
+Replay is opt-in. Keep the snapshot available, set `retain_for_replay: true`
+on the host and supply a complete [reuse scope](akidb-a-runtime.md) with a
+principal, policy version, source version and data revision. The SDK keeps
+private SHA-256 digests of authorized aggregate rows, profiles and exact
+ratio components for these sessions. It retains no rows or database
+connections. An absent retention commitment or an incomplete initial scope
+sets `manifest.replay_unavailable`. Replay requires the same registration
+semantics, permits, budgets and source versions. The SDK checks each plan
+before starting and checks again on each read. A revoked permission or
+changed snapshot rejects the attempt.
+
+On replay the SDK bypasses its result cache, snapshot check reuse and
+materialized rollups while retaining runtime admission and deadlines.
+If the host caches data, its `authorize` callback must return a fresh reader
+when the optional fourth argument has `purpose: 'replay'`. A metadata lookup
+uses `purpose: 'evidence'`. The owner remains responsible for snapshot
+immutability. Changes outside the measured aggregates are invisible to the
+SDK.
+
+Every replay has new session, manifest and query identifiers. The result
+fingerprint binds the resolved request, semantic plan, warnings, values and
+ordered evidence links, excluding those volatile IDs, replay lineage and
+elapsed time. Both input and result checks must pass before publication.
+A mismatch fails with `INVALID_RESULT` and leaves the original intact.
+Fingerprints support comparison. They provide no signature or new access
+rights. Run `npm run example:diagnosis` for the complete example.
+
 ## Reproduce the checks
 
 Run from `products/akidb-a` with Node.js 24 and Python 3.12.

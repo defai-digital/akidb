@@ -30,7 +30,10 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
     active();
     let grant;
     try {
-      grant = await host.authorize(plan, signal, operation);
+      // A pending permit owns no database read. On cancellation, release
+      // admission even if the host never resolves it. Once a read has
+      // started the slot must instead drain with its owner.
+      grant = await Promise.race([host.authorize(plan, signal, operation), stopped]);
     } catch {
       active();
       throw new AnalysisError('ACCESS_DENIED');

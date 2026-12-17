@@ -1,13 +1,15 @@
 // Licensed under the Apache License, Version 2.0.
 
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { addAbortListener } from 'node:events';
 import {
-  copyAnalysisGoal, isAnalysisSessionFailure, validateAnalysisRequest, validateAnalysisSession,
+  copyAnalysisGoal, isAnalysisSessionFailure, sessionPlan, validateAnalysisRequest, validateAnalysisSession,
 } from './analysis-contracts.mjs';
+import { claimGraph, resultFingerprint } from './analysis-fingerprint.mjs';
+import { createAnalysisHistory, evidenceContext, historyFor, preflight, replayContext } from './analysis-replay.mjs';
 import { catalogPlan, requireModel } from './catalog.mjs';
 import { copyComparisonDesign } from './comparison-contract.mjs';
-import { AnalysisError, check, fields, periodOf, positive } from './contract.mjs';
+import { AnalysisError, check, fields, identifier, positive } from './contract.mjs';
 import { runDataQuality } from './data-quality.mjs';
 import { runAnomalyDiscovery } from './discover-anomaly.mjs';
 import { runDiagnosis } from './diagnosis.mjs';
@@ -15,31 +17,36 @@ import { createDiagnosisExecution } from './diagnosis-execution.mjs';
 import { runGroupComparison } from './session-comparison.mjs';
 import { checkPopulation, copyPopulationGate } from './population-gate.mjs';
 
-const plannerVersion = 8;
 const budgetFields = ['max_queries', 'timeout_ms', 'max_depth', 'top_k', 'max_candidate_dimensions'];
 const activeStates = new Set(['queued', 'running', 'verifying']);
 
-function analysisPeriod(span) {
-  fields(span, ['start', 'end_exclusive'], ['timezone']);
-  return periodOf({ start: span.start, end_exclusive: span.end_exclusive,
-    timezone: Object.hasOwn(span, 'timezone') ? span.timezone : 'UTC' });
-}
-
-function coverageWarning(grant, timeField, constraints, period, baseline) {
-  if (grant.snapshot.coverage === undefined || constraints.some(item => item.column === timeField)) {
-    return 'COVERAGE_UNKNOWN';
-  }
-  let coverage;
-  try {
-    coverage = analysisPeriod(grant.snapshot.coverage);
-  } catch {
-    throw new AnalysisError('INVALID_SOURCE');
-  }
+function coverageWarning(coverage, period, baseline) {
+  if (!coverage) return 'COVERAGE_UNKNOWN';
   if (coverage.start > baseline.start || coverage.end_exclusive < period.end_exclusive) return 'OUTSIDE_COVERAGE';
 }
 
 /** Start a bounded analysis over the immutable snapshot certified by the host. */
-export async function startAnalysis(model, goal, host) {
+export function startAnalysis(model, goal, host) {
+  return beginAnalysis(model, goal, host);
+}
+
+/** Recompute a published, retained session with fresh authorization and reads. */
+export async function replayAnalysis(model, session, host) {
+  requireModel(model);
+  const prior = historyFor(model, session);
+  check(host?.retain_for_replay === true, 'REPLAY_UNAVAILABLE');
+  return beginAnalysis(model, prior.receipt.input, host, prior);
+}
+
+/** Reauthorize the original catalog plan before returning evidence metadata. */
+export async function getAnalysisEvidence(model, session, evidenceId, host) {
+  requireModel(model);
+  check(identifier(evidenceId), 'UNKNOWN_EVIDENCE');
+  const prior = historyFor(model, session, evidenceId);
+  return beginAnalysis(model, prior.receipt.input, host, prior);
+}
+
+async function beginAnalysis(model, goal, host, prior) {
   const started = performance.now();
   requireModel(model);
   const input = copyAnalysisGoal(goal);
@@ -53,6 +60,8 @@ export async function startAnalysis(model, goal, host) {
   check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
   check(!host.signal?.aborted, 'CANCELLED');
   const allowRatio = host.allow_ratio_contributions;
+  const retain = host.retain_for_replay;
+  check(retain === undefined || typeof retain === 'boolean', 'ACCESS_DENIED');
   const comparison_design = comparison && copyComparisonDesign(host.comparison_design, model);
   const gate = !quality && !comparison && host.population_gate !== undefined && copyPopulationGate(host.population_gate, model);
   check(allowRatio === undefined || typeof allowRatio === 'boolean', 'ACCESS_DENIED');
@@ -83,65 +92,64 @@ export async function startAnalysis(model, goal, host) {
   const bound = limit => positive(limit) ? limit : 120_000;
   arm(Math.min(120_000, bound(input.budget?.timeout_ms), bound(limits.timeout_ms)));
 
-  let stopAuthorization;
-  const interrupted = new Promise((_, reject) => {
-    stopAuthorization = () => reject(signal.reason);
-    signal.addEventListener('abort', stopAuthorization, { once: true });
-  });
   function cleanup() {
     clearTimeout(timer);
     parent?.[Symbol.dispose]();
   }
 
-  try {
-    let grant;
+  async function authorize(plan, operation) {
+    active();
+    const stopped = Promise.withResolvers();
+    const listener = addAbortListener(signal, () => stopped.reject(signal.reason));
     try {
-      grant = await Promise.race([Promise.resolve().then(() => {
+      const current = await Promise.race([Promise.resolve().then(() => {
         active();
-        return host.authorize(permit.plan, signal, 'analyze');
-      }), interrupted]);
+        return prior ? host.authorize(plan, signal, operation, prior.evidence ? evidenceContext : replayContext)
+          : host.authorize(plan, signal, operation);
+      }), stopped.promise]);
+      active();
+      return current;
     } catch {
       active();
       throw new AnalysisError('ACCESS_DENIED');
     } finally {
-      signal.removeEventListener('abort', stopAuthorization);
+      listener[Symbol.dispose]();
     }
+  }
+  try {
+    const grant = await authorize(permit.plan, 'analyze');
     active();
     const permitAccess = permit.authorize(permit.plan, grant);
+    const constrained = permitAccess.constraints.some(item => item.column === model.time_field);
     const request = validateAnalysisRequest(input, {
       dataset: grant.dataset, metrics: grant.metrics, dimensions: grant.dimensions, profiles: grant.profiles,
-      snapshot: grant.snapshot,
+      snapshot: constrained ? { ...grant.snapshot, coverage: undefined } : grant.snapshot,
       budget: { ...limits, timeout_ms: Math.min(bound(limits.timeout_ms), grant.budget.timeout_ms) },
       allow_ratio_contributions: allowRatio,
       ...(comparison && { comparison_design }),
       ...(gate && { population_gate: gate }),
     });
-    let warning = coverageWarning(grant, model.time_field, permitAccess.constraints, period, baseline_period ?? period);
+    const details = sessionPlan(request);
+    let warning = coverageWarning(details.source.coverage, period, baseline_period ?? period);
     if (!warning && request.snapshot.observed_at.slice(0, 10) < period.end_exclusive) {
       warning = 'SNAPSHOT_BEFORE_ASSESSMENT_END';
     }
     const maxBytes = grant.budget.max_bytes;
     arm(request.budget.timeout_ms);
     active();
+    if (prior) {
+      await preflight(model, prior, permitAccess, grant, details, authorize);
+      active();
+      if (prior.evidence) {
+        cleanup();
+        return prior.evidence;
+      }
+    }
 
     const id = randomUUID();
-    const manifestId = `${id}:manifest`;
-    const operators = comparison ? ['welch_t'] : quality ? ['catalog_profile', 'total_variation']
-      : discovery ? ['seasonal_mad', 'seasonal_theil_sen']
-      : [request.allow_ratio_contributions ? 'symmetric_ratio_change' : 'additive_difference'];
-    if (request.drill_down) operators.push('ranked_drill_down');
-    if (request.population_gate) operators.push('catalog_population');
-    const manifest = {
-      manifest_id: manifestId,
-      source: { dataset: request.dataset, version: request.dataset_version, snapshot_id: request.snapshot.id,
-        observed_at: request.snapshot.observed_at, complete: true },
-      metric: { metric: request.metric, version: request.metric_version },
-      plan_fingerprint: createHash('sha256').update(JSON.stringify(request)).digest('hex'),
-      planner_version: plannerVersion,
-      operators: ['catalog_aggregate', ...operators].map(operator => ({ operator, version: 1 })),
-      replay_unavailable: 'The host has not provided a retained replay source.',
-    };
-    const execution = createDiagnosisExecution(model, request, host, manifestId, signal, grant);
+    const history = createAnalysisHistory(model, input, permitAccess, grant, retain, prior);
+    const manifest = { manifest_id: id + ':manifest', ...details, ...history.manifest };
+    const execution = createDiagnosisExecution(model, request, host, manifest.manifest_id, signal, grant, history);
     const analyzeGoal = comparison ? runGroupComparison : quality ? runDataQuality : discovery ? runAnomalyDiscovery : runDiagnosis;
     const usage = () => ({ ...execution.usage(), elapsed_ms: performance.now() - started });
     const record = (status, detail) => validateAnalysisSession({
@@ -178,9 +186,12 @@ export async function startAnalysis(model, goal, host) {
         const result = await analyze();
         active();
         state = record('verifying');
-        const next = record(result.outcome === 'partial' ? 'partial' : 'completed', { result: { ...result, manifest } });
+        const publication = { ...result, claim_graph: claimGraph(result), manifest };
+        manifest.result_fingerprint = resultFingerprint(request, publication);
+        const next = record(result.outcome === 'partial' ? 'partial' : 'completed', { result: publication });
         check(Buffer.byteLength(JSON.stringify(next)) <= maxBytes, 'LIMIT_EXCEEDED');
         active();
+        history.publish(next);
         state = next;
       } catch (error) {
         const code = (signal.aborted ? signal.reason : error)?.code;

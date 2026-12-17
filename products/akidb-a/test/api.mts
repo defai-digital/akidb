@@ -2,7 +2,8 @@
 
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
-  startAnalysis, type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
+  getAnalysisEvidence, replayAnalysis, startAnalysis,
+  type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
 
@@ -63,6 +64,22 @@ const diagnosis = {
 const handle = await startAnalysis(sales, { ...diagnosis, allowed_dimensions: ['region', 'status'], drill_down: true }, salesHost);
 const terminal = await handle.result;
 if (terminal.status === 'completed' || terminal.status === 'partial') {
+  const fingerprint: string = terminal.result.manifest.result_fingerprint;
+  const id: string | undefined = terminal.result.manifest.replay_of;
+  const first = terminal.result.claim_graph[0]?.evidence_indices[0];
+  if (first !== undefined) {
+    const record = await getAnalysisEvidence(sales, terminal, terminal.result.evidence[first].evidence_id, salesHost);
+    const evidenceId: string = record.evidence_id;
+    void evidenceId;
+  }
+  const replay = await replayAnalysis(sales, terminal, { ...salesHost, retain_for_replay: true });
+  replay.cancel();
+  void fingerprint;
+  void id;
+  // @ts-expect-error Replay retention is a host option.
+  await startAnalysis(sales, { ...diagnosis, retain_for_replay: true }, salesHost);
+  // @ts-expect-error Replay requires a session, not a serialized identifier.
+  await replayAnalysis(sales, terminal.session_id, salesHost);
   const delta: string | undefined = terminal.result.claims[0]?.delta;
   const parent: string | undefined = terminal.result.claims[1]?.parent_claim_id;
   void parent;

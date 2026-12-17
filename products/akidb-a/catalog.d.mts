@@ -128,7 +128,9 @@ export interface DatasetGrant {
 }
 export interface DatasetHost {
   readonly signal?: AbortSignal;
-  authorize(plan: AnalysisRequest | DatasetProfileRequest, signal: AbortSignal, operation: 'analyze' | 'profile'):
+  /** On replay supply fresh snapshot reads, bypassing any host-managed result cache. */
+  authorize(plan: AnalysisRequest | DatasetProfileRequest, signal: AbortSignal, operation: 'analyze' | 'profile',
+    context?: Readonly<{ purpose: 'replay' | 'evidence' }>):
     DatasetGrant | null | Promise<DatasetGrant | null>;
 }
 export interface ResultColumn {

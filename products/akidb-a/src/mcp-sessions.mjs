@@ -6,7 +6,8 @@ import { AnalysisError, check, fields, identifier } from './contract.mjs';
 const maxSessions = 16;
 const maxRetainedBytes = 4 * 1024 * 1024;
 const retentionMs = 5 * 60 * 1000;
-const terminal = new Set(['completed', 'partial', 'failed', 'cancelled']);
+const published = new Set(['completed', 'partial']);
+const terminal = new Set([...published, 'failed', 'cancelled']);
 
 function statusOf(session) {
   const { session_id, status, budget_usage, error } = session;
@@ -14,7 +15,7 @@ function statusOf(session) {
 }
 
 /** Retain an opaque set of analysis results for one local policy and snapshot. */
-export function createMcpAnalysisSessions(startAnalysis, maxResponseBytes) {
+export function createMcpAnalysisSessions(startAnalysis, maxResponseBytes, replayAnalysis, getEvidence) {
   const entries = new Map();
   const openings = new Map();
   let running;
@@ -25,8 +26,11 @@ export function createMcpAnalysisSessions(startAnalysis, maxResponseBytes) {
     if (entry.discarded) return;
     entry.discarded = true;
     if (running === entry) running = undefined;
-    if (entries.delete(entry.id)) retainedBytes -= entry.bytes;
-    openings.delete(entry.request);
+    if (entries.get(entry.id) === entry) {
+      entries.delete(entry.id);
+      retainedBytes -= entry.bytes;
+    }
+    if (openings.get(entry.request) === entry) openings.delete(entry.request);
     entry.listener?.[Symbol.dispose]();
     clearTimeout(entry.timer);
     entry.controller.abort(new AnalysisError('CANCELLED'));
@@ -78,52 +82,93 @@ export function createMcpAnalysisSessions(startAnalysis, maxResponseBytes) {
     return entry.result;
   }
 
-  function find(args, evidence = false) {
+  function retained(entry) {
+    if (entry?.result && performance.now() >= entry.expires) forget(entry);
+    return entry && !entry.discarded;
+  }
+
+  function find(args, evidence = false, error = 'UNKNOWN_SESSION') {
     fields(args, evidence ? ['session_id', 'evidence_id'] : ['session_id']);
     check(identifier(args.session_id) && (!evidence || identifier(args.evidence_id)));
     const entry = entries.get(args.session_id);
-    if (entry?.result && performance.now() >= entry.expires) forget(entry);
-    check(entry && !entry.discarded, 'UNKNOWN_SESSION');
+    check(retained(entry), error);
     return entry;
   }
 
-  return {
-    async start(args, request) {
-      check(!closed && !request.aborted, 'CANCELLED');
-      check(!running && !openings.size, 'OWNER_BUSY');
-      const entry = { request, controller: new AbortController(), bytes: 0 };
-      running = entry;
-      openings.set(request, entry);
-      entry.listener = addAbortListener(request, () => forget(entry));
-      try {
-        const handle = await startAnalysis(args, entry.controller.signal);
-        if (entry.discarded) {
-          handle.cancel();
-          check(false, 'CANCELLED');
-        }
-        entry.id = handle.id;
-        entry.handle = handle;
-        void handle.result.then(result => settled(entry, result), () => {
-          const state = handle.getStatus();
-          settled(entry, terminal.has(state.status) ? state
-            : { ...statusOf(state), status: 'failed', error: 'EXECUTION_FAILED' });
-        }).catch(() => forget(entry));
-        return statusOf(current(entry));
-      } catch (error) {
-        forget(entry);
-        throw error;
+  async function open(request, start, source) {
+    check(!closed && !request?.aborted, 'CANCELLED');
+    check(!running && !openings.size, 'OWNER_BUSY');
+    const entry = { request, controller: new AbortController(), bytes: 0 };
+    running = entry;
+    openings.set(request, entry);
+    if (request) entry.listener = addAbortListener(request, () => forget(entry));
+    try {
+      const handle = await start(entry.controller.signal);
+      void handle.result.then(result => settled(entry, result), () => {
+        if (entry.discarded) return;
+        const state = handle.getStatus();
+        settled(entry, terminal.has(state.status) ? state
+          : { ...statusOf(state), status: 'failed', error: 'EXECUTION_FAILED' });
+      }).catch(() => forget(entry));
+      if (entry.discarded) {
+        handle.cancel();
+        check(false, 'CANCELLED');
       }
+      entry.handle = handle;
+      if (source) check(retained(source), 'REPLAY_UNAVAILABLE');
+      check(identifier(handle.id) && !entries.has(handle.id), 'INVALID_RESULT');
+      entry.id = handle.id;
+      return statusOf(current(entry));
+    } catch (error) {
+      forget(entry);
+      throw error;
+    }
+  }
+
+  async function authorizedEvidence(entry, session, evidence, request) {
+    function active() {
+      check(!closed && !request?.aborted, 'CANCELLED');
+      check(retained(entry), 'UNKNOWN_SESSION');
+    }
+    active();
+    const signal = request ? AbortSignal.any([request, entry.controller.signal]) : entry.controller.signal;
+    const stopped = Promise.withResolvers();
+    const listener = addAbortListener(signal, () => stopped.reject(signal.reason));
+    try {
+      const verified = await Promise.race([Promise.resolve().then(() => {
+        active();
+        return getEvidence(session, evidence.evidence_id, signal);
+      }), stopped.promise]);
+      check(verified === evidence, 'INVALID_RESULT');
+      return { session_id: entry.id, evidence };
+    } finally {
+      listener[Symbol.dispose]();
+      active();
+    }
+  }
+
+  return {
+    start(args, request) {
+      return open(request, signal => startAnalysis(args, signal));
+    },
+    async replay(args, request) {
+      check(!closed && !request?.aborted, 'CANCELLED');
+      const source = find(args, false, 'REPLAY_UNAVAILABLE');
+      check(typeof replayAnalysis === 'function', 'REPLAY_UNAVAILABLE');
+      const session = current(source);
+      check(published.has(session.status) && session.result, 'REPLAY_UNAVAILABLE');
+      return open(request, signal => replayAnalysis(session, signal), source);
     },
     // Keep a start only if the transport can return its identifier.
     finishStart(request, delivered) {
       const entry = openings.get(request);
       if (!entry) return;
-      if (!delivered || request.aborted) {
+      if (!delivered || request?.aborted || !entry.id) {
         forget(entry);
         return;
       }
       openings.delete(request);
-      entry.listener[Symbol.dispose]();
+      entry.listener?.[Symbol.dispose]();
       entries.set(entry.id, entry);
       retainedBytes += entry.bytes;
       trim(entry);
@@ -139,11 +184,13 @@ export function createMcpAnalysisSessions(startAnalysis, maxResponseBytes) {
       entry.handle?.cancel();
       return statusOf(current(entry));
     },
-    evidence(args) {
+    evidence(args, request) {
       const entry = find(args, true);
-      const published = current(entry).result?.evidence;
-      const evidence = Array.isArray(published) && published.find(record => record.evidence_id === args.evidence_id);
+      const session = current(entry);
+      const records = published.has(session.status) && session.result?.evidence;
+      const evidence = Array.isArray(records) && records.find(record => record.evidence_id === args.evidence_id);
       check(evidence, 'UNKNOWN_EVIDENCE');
+      if (typeof getEvidence === 'function') return authorizedEvidence(entry, session, evidence, request);
       return { session_id: entry.id, evidence };
     },
     close() {

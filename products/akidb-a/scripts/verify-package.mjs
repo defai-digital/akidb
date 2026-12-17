@@ -106,7 +106,8 @@ try {
     'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'import.d.mts', 'refresh.d.mts',
     'runtime.d.mts', 'statistics.d.mts', 'analysis-session.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
     'src/analysis-contracts.d.mts', 'src/proto/analytics.proto',
-    ...['analysis', 'analysis-calendar', 'analysis-contracts', 'analysis-session', 'anomaly-method',
+    ...['analysis', 'analysis-calendar', 'analysis-contracts', 'analysis-fingerprint', 'analysis-manifest',
+      'analysis-replay', 'analysis-session', 'anomaly-method',
       'catalog', 'catalog-query', 'contract',
       'comparison-contract', 'contribution-ranking', 'data-quality', 'diagnosis',
       'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'grpc', 'import', 'local', 'local-analytics',
@@ -140,7 +141,7 @@ try {
   assert.deepEqual(exports, ['AnalysisError', 'agentRuns', 'analyze', 'analyzeRuns', 'buildRollup', 'compareGroups',
     'comparePeriods', 'compileCountRollup', 'correlate', 'createAnalyticsRuntime', 'detectAnomalies',
     'explainChange', 'importSemanticModel', 'openRunMaterialization', 'profileDataset', 'profileRuns', 'registerDataset',
-    'startAnalysis', 'verifyRunEvidence'].sort());
+    'getAnalysisEvidence', 'replayAnalysis', 'startAnalysis', 'verifyRunEvidence'].sort());
   const declarations = (await readdir(join(root, 'test'))).filter(file => file.endsWith('.mts'));
   for (const file of declarations) await copyFile(join(root, 'test', file), join(consumer, file));
   node(join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit', '--strict',
@@ -171,6 +172,8 @@ try {
       const session = JSON.parse(node(file));
       assert.equal(session.status, name === 'discover-anomaly' ? 'partial' : 'completed');
       assert.ok(session.result.evidence.length > 0);
+      assert.ok(session.result.claim_graph.length > 0);
+      assert.match(session.result.manifest.result_fingerprint, /^[0-9a-f]{64}$/);
     }
     const cli = invoke();
     assert.equal(cli.status, 0, cli.stderr);

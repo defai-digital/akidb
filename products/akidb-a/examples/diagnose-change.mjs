@@ -3,7 +3,7 @@
 // Run after npm ci. The example creates an in-memory synthetic sales snapshot.
 import assert from 'node:assert/strict';
 import { DuckDBInstance } from '@duckdb/node-api';
-import { registerDataset, startAnalysis } from 'akidb-a';
+import { getAnalysisEvidence, registerDataset, replayAnalysis, startAnalysis } from 'akidb-a';
 
 const required = type => ({ type, nullable: false });
 const model = registerDataset({
@@ -39,9 +39,12 @@ try {
     `)).closeSync();
 
     const host = {
+      // This example keeps its snapshot open and unchanged for both runs.
+      retain_for_replay: true,
       analysis_budget: { max_queries: 10, max_candidate_dimensions: 1 },
       authorize: () => ({
         dataset: model, workspace_id: 'cedar', metrics: ['revenue'], dimensions: ['region'], profiles: [],
+        reuse: { principal_id: 'example', policy_version: 'paid-v1', source_version: 'v1', data_revision: 'oct-nov' },
         snapshot: {
           id: 'sales-oct-nov', observed_at: '2026-12-01T00:00:01Z', complete: true,
           coverage: { start: request.baseline_period.start, end_exclusive: request.period.end_exclusive },
@@ -70,6 +73,13 @@ try {
       .map(claim => [claim.group.region, claim.delta, claim.total_delta]), [
       ['South', '6.25', '5.20'], ['West', '-1.10', '5.20'], ['North', '0.05', '5.20'],
     ]);
+    const first = session.result.claim_graph[0].evidence_indices[0];
+    const evidence = session.result.evidence[first];
+    assert.equal(await getAnalysisEvidence(model, session, evidence.evidence_id, host), evidence);
+    const replay = await (await replayAnalysis(model, session, host)).result;
+    assert.equal(replay.status, 'completed');
+    assert.equal(replay.result.manifest.replay_of, session.session_id);
+    assert.equal(replay.result.manifest.result_fingerprint, session.result.manifest.result_fingerprint);
     console.log(JSON.stringify(session, null, 2));
   } finally {
     connection.closeSync();

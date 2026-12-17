@@ -51,6 +51,7 @@ user authentication. Do not expose it on a network.
 | `get_analysis_result` | Completed or partial analysis, or the current session status |
 | `cancel_analysis` | Request cancellation and return the current status |
 | `get_analysis_evidence` | Published metadata for one evidence identifier within a local session |
+| `replay_analysis` | Reauthorize a retained session and return a fresh session identifier |
 
 To enable `ratio_of_sums` diagnosis, the operator sets
 `"allow_ratio_contributions": true` in the trusted policy JSON. The caller
@@ -94,7 +95,20 @@ Use the returned `session_id` with `get_analysis_status`,
 `get_analysis_result`, and `cancel_analysis`. An active result request
 returns the state and budget. A completed or partial result contains the
 published analysis. Use its `evidence_id` with `session_id` in
-`get_analysis_evidence` to fetch authorized query metadata.
+`get_analysis_evidence` to fetch authorized query metadata. This rechecks
+the published query's exact plan and filter path without issuing SQL.
+For each `result.claim_graph` node, follow its JSON pointer from `result`
+and look up each zero-based `evidence_indices` position in `result.evidence`.
+
+To permit replay, an operator can set `"retain_for_replay": true` in the
+trusted local policy while keeping the same immutable database open.
+Clients cannot set it in an analysis goal. Call `replay_analysis` with
+`{"session_id":"<original session ID>"}` and poll the returned identifier.
+The server checks every original permission before starting, then reads
+the facts again. It compares the aggregate inputs and the complete report
+before publishing. A changed answer fails with `INVALID_RESULT`. A successful
+replay has a new manifest with `replay_of` set to the prior identifier.
+See [how the SDK verifies replay](akidb-a-statistics.md#trace-and-replay-a-published-analysis).
 
 Both `start_analysis` with the `diagnose_change` goal and the one-shot
 `diagnose_change` tool accept `drill_down: true`. By default each dimension
@@ -122,15 +136,16 @@ supply `time_dimension` for UTC days or months and an unfiltered `count`
 metric. Each field in `allowed_dimensions` needs profile permission.
 The quality run reports bucket coverage and populations for the two
 adjacent periods, and exact distribution distances for permitted profiles.
-All three goals accept an optional `budget`.
+All four goals accept an optional `budget`.
 
 One analysis session may run at a time. The server retains at most 16
 sessions with a combined 4 MiB budget for serialized results. A terminal
 session expires five minutes after completion and can be evicted earlier
 to make space. Keep any required result in the authorized client.
-Expired identifiers and identifiers from another server return
-`UNKNOWN_SESSION`. Restarting the local server starts with an empty session
-registry.
+Expired or foreign identifiers return `UNKNOWN_SESSION` for lookups.
+Replay returns `REPLAY_UNAVAILABLE` for expired, foreign, unfinished or
+unretained sessions. A replay occupies the same single running slot as
+a new analysis. Restarting the local server clears the registry.
 
 An operator can require minimum calendar coverage for `diagnose_change`
 and `discover_anomaly` by adding `"population_gate": {"metric": "orders",
