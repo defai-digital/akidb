@@ -41,7 +41,7 @@ choosing SQLite WAL or Turso MVCC. Live writes stay in the embedding process.
 This checkout can also serve registered reads of a pinned SQLite snapshot
 over the CLI, MCP, and loopback gRPC. That listener does not open the live
 file and does not call the other products.
-[AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0)
+[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
 includes AkiDB-S 1.1.0 source and three native diagnostics packages.
 
 | Task | Guide |
@@ -75,7 +75,7 @@ includes AkiDB-S 1.1.0 source and three native diagnostics packages.
 
 ## AkiDB-A analytics
 
-AkiDB v2.6.0 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
+AkiDB v2.6.1 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
 and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
 **AkiDB-A 1.1.0-rc.2** retains the count compiler shipped in v2.3.0.
 The [architecture diagram](images/akidb-a-architecture.svg) shows the SDK

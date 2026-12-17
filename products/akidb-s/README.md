@@ -15,9 +15,9 @@ path. Managed migrations exclude active operations. Foreign keys still
 serialize managed writers. Measure [validation costs](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
 on your own schema.
 
-The [AkiDB v2.6.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.6.0)
-contains the [AkiDB-S 1.1.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-source.tar.gz)
-and its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-source.tar.gz.sha256).
+The [AkiDB v2.6.1 release](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
+contains the [AkiDB-S 1.1.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-source.tar.gz)
+and its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-source.tar.gz.sha256).
 Use the [native diagnostic utilities](#platform-coverage) to test a machine.
 
 Keep verified backups. Physical power interruption, shared storage and
@@ -75,9 +75,9 @@ run the [qualification commands](#qualification) on your deployment target.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
-| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-macos-arm64.zip.sha256) |
-| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-linux-amd64.zip.sha256) |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
 checksums and `qualification.json` for that binary. Put stock `sqlite3`

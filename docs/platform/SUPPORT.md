@@ -5,7 +5,7 @@ contain several packages with different version numbers and test coverage.
 
 ## Choose a package
 
-| Product | What ships in v2.6.0 | Platform scope |
+| Product | What ships in v2.6.1 | Platform scope |
 | --- | --- | --- |
 | [AkiDB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
 | [AkiDB-A 1.1.0-rc.2](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |

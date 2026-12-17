@@ -2,7 +2,7 @@
 
 ## 1.1.0-rc.2
 
-[AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0)
+[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
 includes bounded analysis sessions, seasonal trend discovery, population
 gates, claim verification and replay, and loopback gRPC. See the
 [verified preview results and limits](akidb-a-verified-preview.md) and the

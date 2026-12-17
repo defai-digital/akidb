@@ -6,9 +6,9 @@ with the candidate SDK and the DuckDB peer. No BI server is required.
 
 ## Download a tested starter
 
-Download the [AkiDB-A 1.1.0-rc.2 ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip)
-and [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip.sha256)
-from AkiDB v2.6.0 into the same directory. The ZIP includes the SDK,
+Download the [AkiDB-A 1.1.0-rc.2 ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2-starter.zip)
+and [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2-starter.zip.sha256)
+from AkiDB v2.6.1 into the same directory. The ZIP includes the SDK,
 example, lockfile, package receipt and development dependency inventory.
 The native DuckDB package is selected during installation. Use the same
 archive on macOS Apple Silicon, Ubuntu AMD64 and Windows x64.

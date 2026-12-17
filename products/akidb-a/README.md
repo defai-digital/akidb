@@ -13,7 +13,7 @@ chooses the source, permission policy and resource limits.
 | AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
 | [AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1) · **1.0.0-rc.4** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.4.1/docs/quality/akidb-a-rc.md). |
 | [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) · **1.1.0-rc.1** | Composable metrics, reusable snapshot checks, optional rollups, MCP and model import. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/quality/akidb-a-1.1-rc.md). |
-| [AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0) · **1.1.0-rc.2** | Bounded analysis sessions, seasonal discovery, claim verification and replay, plus loopback gRPC. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
+| [AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1) · **1.1.0-rc.2** | Bounded analysis sessions, seasonal discovery, claim verification and replay, plus loopback gRPC. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only.
@@ -22,9 +22,9 @@ executor. The CLI opens a local DuckDB snapshot read-only.
 
 ## Try the release candidate
 
-Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip.sha256).
-[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.6.0/docs/development/akidb-a-charts.md#download-a-tested-starter)
+Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2-starter.zip)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2-starter.zip.sha256).
+[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.6.1/docs/development/akidb-a-charts.md#download-a-tested-starter)
 the archive to a fresh directory. Use Node.js 24 or later and npm there.
 
 ```sh
@@ -243,10 +243,10 @@ for the remaining work.
 
 ## Installation
 
-Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.tgz)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.tgz.sha256).
-Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.receipt.json)
-identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.development.cdx.json)
+Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2.tgz)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2.tgz.sha256).
+Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2.receipt.json)
+identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2.development.cdx.json)
 describes the development dependencies. The same tarball is in the starter.
 
 ```sh

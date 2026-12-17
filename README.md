@@ -17,7 +17,7 @@ them and controls what data each one can see.
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
 | [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. This checkout can also diagnose a change, score a seasonal series, and serve named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. |
 
-**[AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0)**
+**[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)**
 ships the AkiDB-R tools, AkiDB-S 1.1.0 Rust source and the standalone
 **AkiDB-A 1.1.0-rc.2** SDK, CLI and [chart starter](#try-akidb-a).
 The analytics SDK remains a release candidate pending 24-hour tests on
@@ -103,8 +103,8 @@ operations. For decisions that depend on several rows, configure the shared
 handle with `WritePolicy::Immediate`. Foreign keys serialize managed writers.
 Applications using 0.2.1 should also review the [managed session changes](products/akidb-s/README.md#upgrading-from-021).
 
-**Download the SQL package.** AkiDB v2.6.0 provides the
-[1.1.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-source.tar.gz)
+**Download the SQL package.** AkiDB v2.6.1 provides the
+[1.1.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-source.tar.gz)
 and [diagnostics ZIPs](products/akidb-s/README.md#platform-coverage) for
 Windows x64, macOS arm64 and Ubuntu AMD64. Verify the matching checksum.
 In a diagnostics ZIP, follow `RUN.md` to test a disposable database.
@@ -135,7 +135,7 @@ listener uses a pinned SQLite copy. See the
 
 ## Try AkiDB-A
 
-**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip)
+**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2-starter.zip)
 and [verify its SHA-256](docs/development/akidb-a-charts.md#download-a-tested-starter).
 Extract it in a new directory on macOS Apple Silicon, Windows x64 or Linux
 AMD64. With Node.js 24 or later, run these commands inside that directory.
