@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="760" viewBox="0 0 960 760" role="img">
   <title>AkiDB-R architecture</title>
-  <desc>Callers reach one akidb server. Inside that process, auth and a planner fan out to CPU HNSW, BM25, optional SQL metadata, and bounded graph expansion, then RRF fusion returns ContextPackV1. The default store is local RocksDB plus an HNSW snapshot. Immutable generations are off by default: SeaweedFS keeps the bundle, PostgreSQL keeps the pointer, and each replica builds its own projection. Embeddings are an external HTTP service, not a database.</desc>
+  <desc>Callers reach one akidb server. Inside that process, auth and a planner fan out to CPU HNSW, BM25, optional SQL metadata, and bounded graph expansion, then RRF fusion returns ContextPackV1. Optional rerank, MMR, and grouping run only when the request asks. Only active chunks fill a result slot. The default store is local RocksDB plus an HNSW snapshot. A repair can keep valid graph links. Immutable generations are off by default: SeaweedFS keeps the bundle, PostgreSQL keeps the pointer, and each replica builds its own projection. Embeddings are an external HTTP service, not a database.</desc>
   <rect width="960" height="760" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">AkiDB-R: one server process</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">Writable RocksDB is the default. The generation cell is off until you enable it.</text>
@@ -43,17 +43,18 @@
   <rect x="710" y="358" width="206" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
   <text x="724" y="388" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Bounded graph</text>
   <text x="724" y="410" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">Deadline fails the call</text>
+  <text x="724" y="428" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">Active chunks fill slots</text>
 
   <rect x="44" y="452" width="872" height="64" rx="10" fill="#f0fdf8" stroke="#0f766e"/>
-  <text x="60" y="478" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">RRF fusion, then optional rerank</text>
-  <text x="60" y="500" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Leaves the process as ContextPackV1: cited passages, or as top-k.</text>
+  <text x="60" y="478" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">RRF fusion, then optional rerank or MMR</text>
+  <text x="60" y="500" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">ContextPackV1 cites passages. Grouping runs only when asked.</text>
 
   <rect x="24" y="560" width="444" height="172" rx="14" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
   <text x="44" y="594" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">DEFAULT STORE</text>
   <text x="44" y="626" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">RocksDB + HNSW snapshot</text>
   <text x="44" y="656" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Writable local state on this host.</text>
   <text x="44" y="680" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Vectors, metadata, and the graph.</text>
-  <text x="44" y="708" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Not shared with another replica.</text>
+  <text x="44" y="708" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Not shared. A repair keeps valid links.</text>
 
   <rect x="492" y="560" width="444" height="172" rx="14" fill="#ffffff" stroke="#9a3412" stroke-dasharray="6 4"/>
   <text x="512" y="594" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">OPTIONAL, OFF BY DEFAULT</text>

@@ -120,7 +120,7 @@ That run used MinIO. Current deployments use SeaweedFS.
 Callers reach a single `akidb server` process. That process authenticates the
 request, plans retrieval, and returns either top-k hits or a cited pack.
 
-![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. The default store is RocksDB plus an HNSW snapshot. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](../../docs/images/system-block.svg)
+![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. Optional rerank, MMR, and grouping run only when asked. Only active chunks fill a result slot. The default store is RocksDB plus an HNSW snapshot, and a repair can keep valid graph links. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](../../docs/images/system-block.svg)
 
 Both lifecycles use this core. In the writable profile, vectors and metadata
 stay in RocksDB. Startup loads a persisted HNSW snapshot when it matches the
@@ -139,7 +139,7 @@ interface and can be disabled when clients provide vectors directly.
 `TextSearch` is the agent call. With `pack` set, the same pipeline returns
 `ContextPackV1`. Vector `Search` stays top-k and does not enter this path.
 
-![TextSearch workflow. The server authenticates the caller, plans a mode, recalls with CPU HNSW and BM25, keeps eligible lexical hits before fusion, optionally expands the graph inside the RPC deadline, then returns top-k or ContextPackV1. Deadline expiry fails the call. Another graph seed error sets degraded_mode.](../../docs/images/query-workflow.svg)
+![TextSearch workflow. The server authenticates the caller, plans a mode, recalls with CPU HNSW and BM25, keeps eligible lexical hits before fusion, optionally expands the graph inside the RPC deadline, then returns top-k or ContextPackV1. Only active chunks fill a result slot. Deadline expiry fails the call. Another graph seed error sets degraded_mode. MMR stops once the requested evidence is collected.](../../docs/images/query-workflow.svg)
 
 The planner selects vector, BM25, hybrid, graph, graph-hybrid, or SQL
 retrieval from explicit request controls and query signals. Dense or hybrid

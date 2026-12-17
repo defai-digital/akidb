@@ -3,7 +3,7 @@
 Choose the component that owns the data you need. Applications connect the
 components today. The engines do not call each other.
 
-![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses SQLite WAL or Turso MVCC. AkiDB-R stores in RocksDB. AkiDB-A sends SQL to DuckDB. No line joins the columns.](images/three-systems.svg)
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses SQLite WAL or Turso MVCC and keeps the live file in that process. AkiDB-R stores in RocksDB. AkiDB-A sends SQL to DuckDB. No line joins the columns. This checkout can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](images/three-systems.svg)
 
 Our [product requirements](product/agentic-data-platform.md)
 and [architecture decision](adr/0001-agentic-data-platform.md) describe the
@@ -21,6 +21,7 @@ planned unified experience, including task recovery and audit.
 | Compare periods, detect unusual values or quantify a change | [Statistical methods and limitations](development/akidb-a-statistics.md) |
 | Diagnose a change or score a seasonal series in this checkout | [Analysis session](images/analysis-workflow.svg), [statistics](development/akidb-a-statistics.md#profile-and-assess-an-authorized-series), and [MCP tools](development/akidb-a-mcp.md) |
 | Let an agent query named metrics without SQL | [AkiDB-A MCP server](development/akidb-a-mcp.md) |
+| Serve named metrics or a pinned snapshot read from this checkout | [Command and service interfaces](development/product-interfaces.md) |
 | Use verified knowledge with an outcome report | [Local AkiDB-S, AkiDB-R and AkiDB-A example](development/akidb-a-runs.md#5-check-a-report-across-the-three-components) |
 
 ## Get started and contribute
@@ -36,7 +37,10 @@ planned unified experience, including task recovery and audit.
 Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results.
 The [architecture diagram](images/akidb-s-architecture.svg) shows the library
-choosing SQLite WAL or Turso MVCC. There is no server.
+choosing SQLite WAL or Turso MVCC. Live writes stay in the embedding process.
+This checkout can also serve registered reads of a pinned SQLite snapshot
+over the CLI, MCP, and loopback gRPC. That listener does not open the live
+file and does not call the other products.
 [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
 includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 
@@ -52,6 +56,7 @@ includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 | Measure throughput and tail latency for contended immediate batches | [Managed immediate batch workload](../products/akidb-s/QUALIFICATION.md#managed-immediate-batches) |
 | Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
 | Convert files, verify backups and restore a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
+| Serve registered reads of a pinned snapshot from this checkout | [CLI, MCP, and gRPC](development/product-interfaces.md#akidb-s) |
 | Reopen an MVCC database after an interrupted checkpoint | [Keep the main file and both journals together](../products/akidb-s/README.md#interrupted-checkpoints) |
 | Run concurrent readers, writers and live restores | [Sustained load checks](../products/akidb-s/GA.md#sustained-load) |
 | Review Apple Silicon results, limits, and reproduction steps | [macOS qualification](../products/akidb-s/MACOS.md) |
@@ -66,7 +71,7 @@ includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 | Immutable single-node generation serving | Opt-in preview | [Immutable Generation Serving](development/generation-serving-preview.md) |
 | PostgreSQL-led full replicas | Three replicas on Ubuntu AMD64, measured at 100,000 vectors of 768 dimensions | [Knowledge serving](architecture/knowledge-serving.md), [qualification](quality/linux-amd64-knowledge-cell-qualification.md) |
 | Multi-shard coordinator | Fans queries out to independent shards. Each shard owns its data. | [Ansible deployment](../deploy/ansible/README.md) |
-| Native GraphRAG | Bounded expansion inside one server. The RPC deadline fails the call. Another seed error sets `degraded_mode`. | [Server architecture](images/system-block.svg), [query workflow](images/query-workflow.svg), [plan](development/native-graphrag-plan.md) |
+| Native GraphRAG | Bounded expansion inside one server. The RPC deadline fails the call. Another seed error sets `degraded_mode`. Only active chunks fill a result slot. MMR and grouping run when the request asks. A repair can keep valid graph links. | [Server architecture](images/system-block.svg), [query workflow](images/query-workflow.svg), [plan](development/native-graphrag-plan.md) |
 
 ## AkiDB-A analytics
 
@@ -75,8 +80,11 @@ and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
 **AkiDB-A 1.1.0-rc.1** retains the count compiler shipped in v2.3.0.
 The [architecture diagram](images/akidb-a-architecture.svg) shows the SDK
 sending read-only SQL to DuckDB. DuckDB does not open the other two engines.
-Diagnosis sessions and seasonal discovery are in this checkout and are not
-in that package. See the [analysis session](images/analysis-workflow.svg).
+Diagnosis sessions, seasonal discovery, population gates, claim graphs, and
+replay are in this checkout and are not in that package. `akidb-a serve`
+exposes the same named metrics on loopback gRPC. See the
+[analysis session](images/analysis-workflow.svg) and the
+[analytics interface](development/product-interfaces.md#akidb-a).
 
 | Topic | Guide |
 | --- | --- |
@@ -86,10 +94,12 @@ in that package. See the [analysis session](images/analysis-workflow.svg).
 | Limit queueing, manage a cache and rehearse rollback | [Runtime](development/akidb-a-runtime.md) |
 | Publish updates and rebuild after a gap | [Incremental refresh](development/akidb-a-refresh.md) |
 | Ask for named metrics over MCP | [MCP server](development/akidb-a-mcp.md) |
+| Serve named metrics on loopback from this checkout | [Analytics gRPC](development/product-interfaces.md#akidb-a) |
 | Import a dbt or Ossie draft | [Semantic import](development/akidb-a-import.md) |
 | Answer from stored totals on a larger table | [Optional rollups](development/akidb-a-rollups.md) |
 | Compare the pinned agentic baseline | [M0 measurements](quality/akidb-a-agentic-m0.md) |
 | Check session results and contribution ranking cost | [M1 validation](quality/akidb-a-agentic-m1.md) |
+| Grade frozen answers, evidence, and noisy controls | [M2 evaluation](quality/akidb-a-agentic-m2.md) |
 | Evaluate the release candidate | [Qualification](quality/akidb-a-1.1-rc.md), [duration checks](development/akidb-a-soak.md) |
 | Compare measurements | [Count baseline](quality/akidb-a-counts.md), [uncached overhead](quality/akidb-a-overhead.md), [SF1 and SF10](quality/akidb-a-tpch.md) |
 

@@ -6,7 +6,7 @@ Ask for a named metric over an authorized snapshot, inspect the definition
 and reproduce the result. Agents submit structured requests. The application
 chooses the source, permission policy and resource limits.
 
-![AkiDB-A architecture. The host, the CLI, or local MCP asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R.](../../docs/images/akidb-a-architecture.svg)
+![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, and claim checks are in this checkout, not in the 1.1.0-rc.1 package.](../../docs/images/akidb-a-architecture.svg)
 
 | Version | API |
 | --- | --- |
@@ -96,7 +96,7 @@ Check method, warnings and sample counts before interpreting an estimate.
 This checkout includes diagnosis, seasonal discovery, group comparison and data quality
 sessions. The published 1.1.0-rc.1 tarball and starter ZIP predate these APIs.
 
-![Analysis session. The host authorizes one snapshot. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The result cites the authorized queries.](../../docs/images/analysis-workflow.svg)
+![Analysis session. The host authorizes one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The claim graph cites the authorized queries. Replay reads the retained snapshot again.](../../docs/images/analysis-workflow.svg)
 
 Run `npm run example:diagnosis` from `products/akidb-a` with the locked
 DuckDB peer installed. The example compares two sales periods on a disposable

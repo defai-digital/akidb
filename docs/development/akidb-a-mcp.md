@@ -34,6 +34,11 @@ Start another process for other data or another caller. Whoever can start the
 process has the rights in the policy file. This is a local server without
 user authentication. Do not expose it on a network.
 
+Named metrics can also be served from this checkout with `akidb-a serve`.
+That listener is loopback gRPC with one bearer token and the same policy.
+It is not in the 1.1.0-rc.1 package. See the
+[analytics interface](product-interfaces.md#akidb-a).
+
 ## Tools
 
 | Tool | Answer |

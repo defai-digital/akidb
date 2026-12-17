@@ -3,11 +3,11 @@
 **1.0.1 Rust library** · [Support scope and qualification](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
 
 Embed transactional SQL in a Rust application. Run multiple connections
-in one process against private local storage. No server or cloud account
-is required. Use managed Turso MVCC sessions for concurrent writes to
-independent rows. Choose SQLite WAL for native file compatibility.
+in one process against private local storage. The live file does not need
+a server or a cloud account. Use managed Turso MVCC sessions for concurrent
+writes to independent rows. Choose SQLite WAL for native file compatibility.
 
-![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the AkiDB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. There is no server, and the library does not call AkiDB-R or AkiDB-A.](../../docs/images/akidb-s-architecture.svg)
+![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the AkiDB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. Live writes stay in that process. The library does not call AkiDB-R or AkiDB-A. Registered snapshot reads use a pinned copy.](../../docs/images/akidb-s-architecture.svg)
 
 In 1.0, applications can require an existing database at startup, reserve
 the writer for cross-row decisions and restore a verified backup to a new

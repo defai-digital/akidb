@@ -13,6 +13,10 @@ contain several packages with different version numbers and test coverage.
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
+Interfaces added in this source tree, including loopback `akidb-a serve` and
+`akidb-s serve`, are not in the v2.5.0 archives. See
+[command and service interfaces](../development/product-interfaces.md).
+
 The [AkiDB-A release candidate](../quality/akidb-a-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows

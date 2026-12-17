@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1232" viewBox="0 0 960 1232" role="img">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1256" viewBox="0 0 960 1256" role="img">
   <title>AkiDB TextSearch workflow</title>
-  <desc>TextSearch authenticates the caller, plans a retrieval mode, recalls with CPU HNSW and BM25, filters lexical hits before fusion, optionally expands the graph inside the RPC deadline, then returns top-k or ContextPackV1. Deadline expiry fails the call. Another graph seed error sets degraded mode.</desc>
-  <rect width="960" height="1232" fill="#f4f7fb"/>
+  <desc>TextSearch authenticates the caller, plans a retrieval mode, recalls with CPU HNSW and BM25, filters lexical hits before fusion, optionally expands the graph inside the RPC deadline, then returns top-k or ContextPackV1. Only active chunks fill a result slot. Deadline expiry fails the call. Another graph seed error sets degraded mode. MMR stops once the requested evidence is collected.</desc>
+  <rect width="960" height="1256" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">TextSearch workflow</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">The agent call. pack=true returns ContextPackV1 from this same path.</text>
 
@@ -58,13 +58,13 @@
   <text x="46" y="709" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">9</text>
   <rect x="76" y="676" width="860" height="56" rx="12" fill="#fff7ed" stroke="#fdba74"/>
   <text x="96" y="700" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Optional reorder</text>
-  <text x="96" y="720" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Lexical-overlap rerank, then MMR, only when the request asks for them.</text>
+  <text x="96" y="720" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Lexical-overlap rerank, then MMR, only when asked. MMR stops when the evidence is in.</text>
 
   <circle cx="46" cy="778" r="16" fill="#0f172a"/>
   <text x="46" y="783" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">10</text>
   <rect x="76" y="750" width="860" height="56" rx="12" fill="#ffffff" stroke="#d5deea"/>
   <text x="96" y="774" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Cut</text>
-  <text x="96" y="794" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Apply the score threshold and group_by, then keep top_k. Load that page's metadata.</text>
+  <text x="96" y="794" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Score and group cuts run as candidates arrive. Only active chunks fill a slot.</text>
 
   <circle cx="46" cy="852" r="16" fill="#0f766e"/>
   <text x="46" y="857" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" text-anchor="middle">11</text>
@@ -72,7 +72,7 @@
   <text x="96" y="848" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Pack or top-k</text>
   <text x="96" y="868" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">pack=true builds ContextPackV1. Otherwise the response is top-k only.</text>
 
-  <rect x="24" y="908" width="912" height="292" rx="16" fill="#ffffff" stroke="#d5deea"/>
+  <rect x="24" y="908" width="912" height="316" rx="16" fill="#ffffff" stroke="#d5deea"/>
   <text x="44" y="942" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Branches</text>
   <text x="44" y="970" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">sql mode reads IDs from the optional metadata index, then can still build a pack.</text>
   <text x="44" y="996" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">A citation is filled when metadata supplies source_uri, document_key, or file.</text>
@@ -83,4 +83,5 @@
   <text x="44" y="1120" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Another graph seed error sets degraded_mode and keeps the remaining seeds.</text>
   <text x="44" y="1144" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Neighbor ranking reads the whole adjacency list, then keeps the highest weights.</text>
   <text x="44" y="1168" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Without a pack or group_by, metadata is loaded only for the selected page.</text>
+  <text x="44" y="1192" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Unresolved graph hits are skipped before the result limit.</text>
 </svg>

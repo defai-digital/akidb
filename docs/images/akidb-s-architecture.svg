@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="760" viewBox="0 0 960 760" role="img">
   <title>AkiDB-S architecture</title>
-  <desc>A Rust application, or a preview Node.js binding, embeds the AkiDB-S library. AkiDB-S is not a storage engine. For one local file it opens either SQLite WAL, through akidb_s::open, or Turso 0.8.4 MVCC, through Database::open. Task state and audit rows commit in that file. The library does not call AkiDB-R or AkiDB-A.</desc>
+  <desc>A Rust application, or a preview Node.js binding, embeds the AkiDB-S library. AkiDB-S is not a storage engine. For one local file it opens either SQLite WAL, through akidb_s::open, or Turso 0.8.4 MVCC, through Database::open. Task state and audit rows commit in that file. The library does not call AkiDB-R or AkiDB-A. Registered snapshot reads, when built from this checkout, use a pinned SQLite copy and do not open the live file.</desc>
   <rect width="960" height="760" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">AkiDB-S: one SQL engine</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">The library is not a database. One file is SQLite WAL or Turso MVCC.</text>
@@ -20,7 +20,7 @@
   <text x="258" y="180" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">embeds</text>
 
   <rect x="168" y="196" width="624" height="36" rx="8" fill="#ffffff" stroke="#fdba74" stroke-dasharray="5 4"/>
-  <text x="480" y="219" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">No server. Does not call AkiDB-R or AkiDB-A.</text>
+  <text x="480" y="219" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">Does not call AkiDB-R or AkiDB-A. Snapshot reads use a pinned copy.</text>
 
   <rect x="24" y="248" width="912" height="292" rx="16" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
   <text x="44" y="278" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AKIDB-S LIBRARY</text>
@@ -32,7 +32,7 @@
 
   <rect x="44" y="358" width="420" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
   <text x="60" y="388" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">In this process</text>
-  <text x="60" y="412" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Policy wrapper, not a storage engine.</text>
+  <text x="60" y="412" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Live writes stay here. Not a SQL server.</text>
   <rect x="480" y="358" width="436" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
   <text x="496" y="388" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Same transaction</text>
   <text x="496" y="412" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Task state and the audit row together.</text>
