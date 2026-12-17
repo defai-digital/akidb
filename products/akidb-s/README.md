@@ -7,6 +7,8 @@ in one process against private local storage. No server or cloud account
 is required. Use managed Turso MVCC sessions for concurrent writes to
 independent rows. Choose SQLite WAL for native file compatibility.
 
+![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the library in one process. Sessions share one local file through Turso MVCC or SQLite WAL. Task state and audit rows commit together. There is no server, and this library does not call AkiDB-R or AkiDB-A.](../../docs/images/akidb-s-architecture.svg)
+
 In 1.0, applications can require an existing database at startup, reserve
 the writer for cross-row decisions and restore a verified backup to a new
 path. Managed migrations exclude active operations. Foreign keys still

@@ -43,9 +43,17 @@ starter do not include the behavior below. Build from this tree to use it.
 
 ![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S is an embedded Rust library over SQLite WAL or Turso MVCC and owns task state. AkiDB-R is one server over RocksDB, CPU HNSW, and BM25 and returns cited passages. AkiDB-A is a Node.js SDK over DuckDB and reads one authorized snapshot. The three engines do not call each other.](docs/images/three-systems.svg)
 
+### AkiDB-S architecture
+
+![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the library in one process. Sessions share one local file through Turso MVCC or SQLite WAL. Task state and audit rows commit together. There is no server, and this library does not call AkiDB-R or AkiDB-A.](docs/images/akidb-s-architecture.svg)
+
 ### AkiDB-R architecture
 
 ![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. The default store is RocksDB plus an HNSW snapshot. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](docs/images/system-block.svg)
+
+### AkiDB-A architecture
+
+![AkiDB-A architecture. The host, the CLI, or local MCP asks the Node.js SDK for named metrics over one read-only DuckDB snapshot. Agents do not write SQL. The SDK does not open AkiDB-S or AkiDB-R. Diagnosis and seasonal scoring are in this checkout, not in the 1.1.0-rc.1 package.](docs/images/akidb-a-architecture.svg)
 
 Request paths for search, writes, and published generations stay in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). The analysis session stays in the [AkiDB-A guide](products/akidb-a/README.md#diagnose-an-additive-change-from-source).
 

@@ -6,6 +6,8 @@ Ask for a named metric over an authorized snapshot, inspect the definition
 and reproduce the result. Agents submit structured requests. The application
 chooses the source, permission policy and resource limits.
 
+![AkiDB-A architecture. The host, the CLI, or local MCP asks the Node.js SDK for named metrics over one read-only DuckDB snapshot. Agents do not write SQL. The SDK does not open AkiDB-S or AkiDB-R.](../../docs/images/akidb-a-architecture.svg)
+
 | Version | API |
 | --- | --- |
 | AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |

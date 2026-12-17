@@ -35,6 +35,8 @@ planned unified experience, including task recovery and audit.
 
 Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results.
+The [architecture diagram](images/akidb-s-architecture.svg) shows the library
+inside the application, with no server.
 [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
 includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 
@@ -71,6 +73,8 @@ includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 AkiDB v2.5.0 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
 and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
 **AkiDB-A 1.1.0-rc.1** retains the count compiler shipped in v2.3.0.
+The [architecture diagram](images/akidb-a-architecture.svg) shows the SDK
+over one DuckDB snapshot. It does not open the other two engines.
 Diagnosis sessions and seasonal discovery are in this checkout and are not
 in that package. See the [analysis session](images/analysis-workflow.svg).
 
@@ -85,6 +89,7 @@ in that package. See the [analysis session](images/analysis-workflow.svg).
 | Import a dbt or Ossie draft | [Semantic import](development/akidb-a-import.md) |
 | Answer from stored totals on a larger table | [Optional rollups](development/akidb-a-rollups.md) |
 | Compare the pinned agentic baseline | [M0 measurements](quality/akidb-a-agentic-m0.md) |
+| Check session results and contribution ranking cost | [M1 validation](quality/akidb-a-agentic-m1.md) |
 | Evaluate the release candidate | [Qualification](quality/akidb-a-1.1-rc.md), [duration checks](development/akidb-a-soak.md) |
 | Compare measurements | [Count baseline](quality/akidb-a-counts.md), [uncached overhead](quality/akidb-a-overhead.md), [SF1 and SF10](quality/akidb-a-tpch.md) |
 

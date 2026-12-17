@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="760" viewBox="0 0 960 760" role="img">
+  <title>AkiDB-S architecture</title>
+  <desc>AkiDB-S is an embedded Rust library inside the application process. There is no server. One process owns one local file. Workers use separate sessions. The engines are Turso MVCC or SQLite WAL. Task state and audit rows commit in the application's schema. The library does not call AkiDB-R or AkiDB-A.</desc>
+  <rect width="960" height="760" fill="#f4f7fb"/>
+  <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">AkiDB-S: inside the application</text>
+  <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">No server. One process owns one private local file.</text>
+
+  <rect x="24" y="88" width="444" height="72" rx="12" fill="#ffffff" stroke="#d5deea"/>
+  <text x="40" y="118" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Rust application</text>
+  <text x="40" y="140" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">The qualified 1.0 library</text>
+  <rect x="492" y="88" width="444" height="72" rx="12" fill="#ffffff" stroke="#9a3412" stroke-dasharray="6 4"/>
+  <text x="508" y="118" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Node.js binding</text>
+  <text x="508" y="140" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Preview. Outside the 1.0 profile.</text>
+
+  <path d="M246 160 V188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M240 180 L246 190 L252 180" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M714 160 V188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M708 180 L714 190 L720 180" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+
+  <rect x="24" y="204" width="912" height="292" rx="16" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="44" y="234" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">APPLICATION PROCESS</text>
+
+  <rect x="44" y="252" width="420" height="56" rx="10" fill="#f0fdf8" stroke="#99f6e4"/>
+  <text x="60" y="286" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Database handle</text>
+  <rect x="480" y="252" width="436" height="56" rx="10" fill="#f0fdf8" stroke="#99f6e4"/>
+  <text x="496" y="286" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">One session per worker</text>
+
+  <rect x="44" y="324" width="420" height="88" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="60" y="356" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Turso MVCC</text>
+  <text x="60" y="382" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Concurrent writes to independent rows.</text>
+  <rect x="480" y="324" width="436" height="88" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="496" y="356" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">SQLite WAL</text>
+  <text x="496" y="382" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">One writer. Stock sqlite3 can open the file.</text>
+
+  <rect x="44" y="428" width="872" height="48" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
+  <text x="60" y="458" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Foreign keys on. synchronous=FULL. Foreign keys serialize managed writers.</text>
+
+  <rect x="24" y="516" width="912" height="148" rx="14" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="44" y="550" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">ONE LOCAL FILE</text>
+  <text x="44" y="582" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">The application's own SQL schema</text>
+  <text x="44" y="612" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Task state and the audit row commit in the same transaction.</text>
+  <text x="44" y="636" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">A verified backup restores to a new path. It does not start a second writer.</text>
+
+  <text x="24" y="700" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Does not call AkiDB-R or AkiDB-A. A file checkpoint is not proof that a tool call succeeded.</text>
+  <text x="24" y="724" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Two processes must not open the same MVCC file.</text>
+</svg>
