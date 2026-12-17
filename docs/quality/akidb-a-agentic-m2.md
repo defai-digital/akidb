@@ -144,6 +144,88 @@ All three weak daily spikes had absolute robust scores below 3.5. The
 weekly null series has higher assessment dispersion than its baseline.
 Keep the holdout fixed and use separate development data for any tuning.
 
+### Can a single threshold meet both point goals?
+
+Run `node bench/detection-limit.mjs` in `products/akidb-a` at `8814df1`.
+It reconstructs the daily amounts in integer cents and uses the SDK's
+seasonal MAD scores. Each candidate cutoff keeps tied absolute scores
+together. The command exits with status 1 if the two goals are infeasible
+with the display cap. The check leaves the detector, labels and budgets
+unchanged.
+
+There are 19 injected points among 234 eligible observations. Reaching 80% recall
+requires at least 16 hits. With ten displayed dates per series, the
+rankings contain at most 3/3 daily spikes, 6/10 weekly shifts and 4/6 mixed
+events. This gives an optimistic ceiling of **13/19 (68.42%)**. Truncation
+can also make a result incomplete. Even without the cap, finding at least
+16 positives with a single shared threshold costs at least 48 false
+positives. At 85% precision the maximum is three hits in either setting.
+These bounds describe this fixture and these scores only.
+
+With Node.js 24.16.0 and 26.14.0, the SDK and MCP again verified 93/108
+answerable sales tasks. Both versions reproduced the meter counts above. Each route matched
+all 122 expected grades and 120 supplemental day-coverage pairs.
+Both strict gates still failed.
+
+## Seasonal detection latency at bfee1d4
+
+The SDK sorts each phase once and walks the two sides of its median to
+select the median absolute deviation. The comparison uses the same
+frozen arrays for the parent (`7ce1a55`) and candidate, alternating which
+version runs first in each pair. The timer includes input validation
+and detection in memory. It excludes SQL, transport and data preparation.
+
+On macOS arm64 with an Apple M5 Max, each row pools four fresh processes.
+Each process warmed up with 30 pairs and measured 100 pairs. Values in
+microseconds are the median and nearest-rank p95 of the time per call in
+each batch. Savings are the median of the 400 paired percentage changes.
+
+| Node.js | History / assessment | Season | Calls per batch | Parent median / p95 (µs) | Candidate median / p95 (µs) | Saving | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24.16.0 | 84 / 48 | 7 | 48 | 15.621 / 19.993 | 11.500 / 12.397 | 26.19% | 398 |
+| 24.16.0 | 1,820 / 5,460 | 7 | 2 | 805.729 / 854.667 | 645.875 / 695.438 | 20.02% | 399 |
+| 24.16.0 | 9,300 / 9,300 | 31 | 1 | 2,592.625 / 2,873.416 | 2,093.542 / 2,246.167 | 19.05% | 399 |
+| 26.14.0 | 84 / 48 | 7 | 48 | 17.419 / 24.786 | 11.367 / 17.630 | 27.00% | 390 |
+| 26.14.0 | 1,820 / 5,460 | 7 | 2 | 766.188 / 1,034.708 | 619.208 / 881.417 | 19.63% | 396 |
+| 26.14.0 | 9,300 / 9,300 | 31 | 1 | 2,527.729 / 2,849.417 | 2,097.771 / 2,252.000 | 17.51% | 397 |
+
+Run from the repository root. The benchmark imports the two trusted
+local revisions, checks result equality before timing and records both
+source digests and all samples. Repeat with each Node.js version.
+
+```sh
+out=$(mktemp -d)
+git archive --prefix=parent/ 7ce1a55 products/akidb-a/src | tar -xf - -C "$out"
+git archive --prefix=candidate/ bfee1d4 products/akidb-a/src \
+  products/akidb-a/bench/seasonal-latency.mjs | tar -xf - -C "$out"
+for run in 1 2 3 4; do
+  order=
+  case "$run" in 2|3) order=--reverse ;; esac
+  node "$out/candidate/products/akidb-a/bench/seasonal-latency.mjs" \
+    --reference "$out/parent/products/akidb-a" $order > "$out/run-$run.json"
+done
+python3 - "$out" <<'PY'
+import json
+import sys
+from pathlib import Path
+from statistics import median
+
+runs = [json.loads((Path(sys.argv[1]) / f"run-{i}.json").read_text()) for i in range(1, 5)]
+assert [r["reverse"] for r in runs] == [False, True, True, False]
+for key in ("node", "sha256", "arch", "platform", "columns"):
+    assert all(r[key] == runs[0][key] for r in runs)
+for group in zip(*(r["results"] for r in runs)):
+    samples = [pair for result in group for pair in result["samples_ns"]]
+    assert len(samples) == 400
+    times = []
+    for column in zip(*samples):
+        times.extend([median(column) / 1000, sorted(column)[379] / 1000])
+    saving = median(100 * (a - b) / a for a, b in samples)
+    print(group[0]["history"], *(round(t, 3) for t in times),
+          round(saving, 2), sum(b < a for a, b in samples))
+PY
+```
+
 ## Recheck after the local cancellation fix
 
 At `fc65342`, both routes repeated the 122 expected grades on three local
