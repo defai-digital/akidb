@@ -11,7 +11,7 @@ function magnitude(value) {
   return value < 0n ? -value : value;
 }
 
-function compareParts(left, right) {
+function compareParts(left, right, preferVisible = false) {
   const leftMagnitude = magnitude(left.contribution);
   const rightMagnitude = magnitude(right.contribution);
 
@@ -19,6 +19,9 @@ function compareParts(left, right) {
     return leftMagnitude > rightMagnitude ? -1 : 1;
   }
 
+  // A residual correction can erase one of two equally strong leaders.
+  // A drill path needs the visible one even when only one cell fits.
+  if (preferVisible && (left.rounded === 0n) !== (right.rounded === 0n)) return left.rounded ? -1 : 1;
   return compareKeys(left.key[0], right.key[0]);
 }
 
@@ -30,15 +33,15 @@ function shareOf(portion, total) {
 }
 
 // Keep only the requested leaders. The planner caps this list at ten.
-function selectTop(parts, limit) {
+function selectTop(parts, limit, compare) {
   const selected = [];
   for (const part of parts) {
     let low = 0;
     let high = selected.length;
-    if (high === limit && compareParts(part, selected[high - 1]) >= 0) continue;
+    if (high === limit && compare(part, selected[high - 1]) >= 0) continue;
     while (low < high) {
       const middle = (low + high) >>> 1;
-      if (compareParts(part, selected[middle]) < 0) high = middle;
+      if (compare(part, selected[middle]) < 0) high = middle;
       else low = middle + 1;
     }
     selected.splice(low, 0, part);
@@ -47,9 +50,10 @@ function selectTop(parts, limit) {
   return selected;
 }
 
-export function rankContributions(parts, total, target, format, limit) {
+export function rankContributions(parts, total, target, format, limit, preferVisible = false) {
   const truncated = limit !== undefined && limit < parts.length;
-  const ranked = truncated ? selectTop(parts, limit) : parts.toSorted(compareParts);
+  const compare = preferVisible ? (a, b) => compareParts(a, b, true) : compareParts;
+  const ranked = truncated ? selectTop(parts, limit, compare) : parts.toSorted(compare);
 
   const contributions = [];
   let selectedRounded = 0n;
@@ -69,6 +73,9 @@ export function rankContributions(parts, total, target, format, limit) {
   }
 
   const result = { contributions };
+  if (preferVisible && ranked[0]?.rounded === 0n && ranked[0].contribution !== 0n) {
+    result.leaderBelowPrecision = true;
+  }
 
   // Subtract in both exact spaces. Display rounding can hide a nonzero share.
   if (truncated) {

@@ -154,6 +154,49 @@ for (const [name, engine, connect] of routes) {
   }
 }
 
+test('a tied ratio leader retaining the only display quantum stays eligible for drill-down', async () => {
+  const data = seed + `
+    DELETE FROM sales;
+    INSERT INTO sales VALUES
+      ('cedar', 1, '2026-01-01', 'a', 'offline', 'A', '', 3, 15000, true),
+      ('cedar', 2, '2026-01-01', 'b', 'online',  'B', '', 2, 15000, true),
+      ('cedar', 3, '2026-01-04', 'a', 'offline', 'A', '', 3, 14999, true),
+      ('cedar', 4, '2026-01-04', 'b', 'online',  'B', '', 2, 14999, true);
+  `;
+  await withSales(async read => {
+    for (const top_k of [1, 2, 10]) {
+      const session = await run({ ...goal, metric: 'unit_price', budget: { top_k } }, owner(read, []));
+      assert.equal(session.status, 'completed');
+      assert.equal(session.budget_usage.queries, 8);
+      assert.deepEqual(session.result.claims[1].group, { region: 'b' });
+      assert.equal(session.result.claims[1].delta, '0.00000001');
+      assert.equal(session.result.claims[1].contribution_share, 0.5);
+      assert.deepEqual(session.result.claims.at(-1).group, { region: 'b', channel: 'online', product: 'B' });
+      assert.equal(session.result.claims.at(-1).delta, '0.00000001');
+    }
+    const independent = await run({ ...goal, metric: 'unit_price', drill_down: false }, owner(read, []));
+    assert.deepEqual(independent.result.claims[1].group, { region: 'a' });
+    assert.equal(independent.result.claims[1].delta, '0.00000000');
+  }, direct, withDirect, data);
+});
+
+test('a nonzero ratio below display precision stops with the exact-change warning', async () => {
+  const data = seed + `
+    DELETE FROM sales;
+    INSERT INTO sales VALUES
+      ('cedar', 1, '2026-01-01', 'a', 'offline', 'A', '', 3.00, 5000000, true),
+      ('cedar', 2, '2026-01-04', 'a', 'offline', 'A', '', 3.01, 5000000, true);
+  `;
+  await withSales(async read => {
+    const session = await run({ ...goal, metric: 'unit_price' }, owner(read, []));
+    assert.equal(session.status, 'completed');
+    assert.equal(session.budget_usage.queries, 4);
+    assert.equal(session.result.claims[1].delta, '0.00000000');
+    assert.equal(session.result.claims[1].contribution_share, 1);
+    assert.deepEqual(session.result.warnings, ['LEADER_BELOW_DISPLAY_PRECISION']);
+  }, direct, withDirect, data);
+});
+
 test('preserve entrant and exit claims and follow dimensions in the requested order', async () => {
   await withSales(async read => {
     const request = { ...goal, allowed_dimensions: ['channel', 'region', 'product'], budget: { top_k: 10 } };

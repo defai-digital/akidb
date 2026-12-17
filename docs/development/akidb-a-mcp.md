@@ -106,8 +106,10 @@ their parent with `parent_claim_id`. Each level reports the signed local
 total and local shares. Ratios keep the full-period weights across levels.
 
 Use `budget.max_depth` and `budget.max_queries` to cap work. When a
-dimension remains, an empty ranking or a displayed delta of zero for the
-leader stops the path with `NO_DISPLAYED_CONTRIBUTION`. `budget.top_k` is a
+dimension remains, an empty ranking or a zero leading contribution stops
+the path with `NO_DISPLAYED_CONTRIBUTION`. Tied ratio leaders favor a
+visible amount. A nonzero leader rounding to zero stops with
+`LEADER_BELOW_DISPLAY_PRECISION`. `budget.top_k` is a
 per-level display limit. Include the matching `result.remainders`
 delta to recover the exact displayed
 total for that level. Every read stays within the policy's authorized

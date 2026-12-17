@@ -288,7 +288,7 @@ test('a result bucket outside the permitted span cannot enter the published seri
 test('normal observations do not become findings solely because the series was assessed', async () => {
   const clean = dailyAssessment.map(() => '10.00');
   await withData(daily, dailyBaseline, clean, async read => {
-    const { result } = await run(daily, owner(read, daily));
+    const { session_id, request, status, budget_usage, result } = await run(daily, owner(read, daily));
     assert.equal(result.outcome, 'verified');
     assert.equal(result.series.assessed, clean.length);
     assert.deepEqual(result.series.anomalies, []);
@@ -296,6 +296,22 @@ test('normal observations do not become findings solely because the series was a
     assert.equal(result.series.trend.direction, 'flat');
     assert.equal(result.series.trend.slope_per_bucket, 0);
     assert.ok(result.warnings.includes('NO_FINDINGS'));
+    assert.deepEqual(result.series.method, {
+      name: 'seasonal_mad', version: 1, threshold: 3.5, shift_threshold: 2,
+      change_window: 3, minimum_deviation: 0, minimum_samples: 5,
+      phases: [{ phase: 0, baseline_samples: 6, assessment_samples: 9 }],
+    });
+    for (const mutate of [
+      series => { delete series.method; },
+      series => { series.method.threshold = 4; },
+      series => { series.method.phases[0].baseline_samples--; },
+      series => { series.method.phases[0].assessment_samples--; },
+    ]) {
+      const copy = structuredClone(result);
+      mutate(copy.series);
+      assert.throws(() => validateAnalysisSession({ session_id, status, budget_usage, result: copy }, request),
+        { code: 'INVALID_RESULT' });
+    }
   });
 });
 

@@ -57,7 +57,7 @@ function reconcileRounded(cells, target) {
  * Decompose a ratio-of-sums change as the average of the two possible
  * numerator/denominator update orders. Only the displayed output is rounded.
  */
-export function decomposeRatioChange(input, limit, parent) {
+export function decomposeRatioChange(input, limit, parent, drillDown = false) {
   fields(input, ['before', 'after'], ['rows']);
   const before = pair(input.before);
   const after = pair(input.after);
@@ -148,5 +148,5 @@ export function decomposeRatioChange(input, limit, parent) {
   check(complete, 'INCOMPLETE_SOURCE');
 
   reconcileRounded(parts, target);
-  return { ...output, ...rankContributions(parts, unrounded, target, format, limit) };
+  return { ...output, ...rankContributions(parts, unrounded, target, format, limit, drillDown) };
 }

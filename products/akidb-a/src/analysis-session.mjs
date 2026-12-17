@@ -12,7 +12,7 @@ import { runAnomalyDiscovery } from './discover-anomaly.mjs';
 import { runDiagnosis } from './diagnosis.mjs';
 import { createDiagnosisExecution } from './diagnosis-execution.mjs';
 
-const plannerVersion = 5;
+const plannerVersion = 6;
 const budgetFields = ['max_queries', 'timeout_ms', 'max_depth', 'top_k', 'max_candidate_dimensions'];
 const activeStates = new Set(['queued', 'running', 'verifying']);
 

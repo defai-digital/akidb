@@ -112,6 +112,9 @@ The catalog returns exact bucket values. The planner inserts nulls for missing
 buckets before assigning seasonal phases. Every assessed phase needs five
 valid historical readings. The planner preserves observed values as decimal
 strings and refuses values that lose precision when converted for the detector.
+The session's `series.method` records the version, point and shift thresholds,
+confirmation window, minimum deviation and sample floor. Each phase reports
+both observed sample counts, even when there are no findings.
 The series report supplies coverage counts and evidence IDs. `top_k` bounds
 each finding list while the assessment counts cover the entire series.
 
@@ -235,6 +238,8 @@ const session = await handle.result;
 
 The first level groups the full authorized population by region. The
 planner ranks groups by the absolute value of their unrounded contribution.
+For equal magnitudes in a ratio drill-down, a visible contribution precedes
+one rounded to zero. The usual key order resolves any remaining tie.
 It uses the leading displayed group to filter the next pair of queries, then
 groups those rows by channel. Each deeper level retains every selected
 ancestor filter. The host authorizes each planned read, including the group
@@ -262,9 +267,9 @@ The planner budgets two queries for the overall comparison and two for
 each level, plus any additional owner reads for a fallback. It leaves a
 level unstarted when its pair exceeds the remaining query budget. A cap
 reached before the requested path is complete yields a partial result
-with the reconciled levels. When a dimension remains, an empty ranking or
-a displayed delta of zero for the leader stops the drill-down with
-`NO_DISPLAYED_CONTRIBUTION`.
+with the reconciled levels. An empty ranking or zero leading contribution
+stops further drill-down with `NO_DISPLAYED_CONTRIBUTION`. A nonzero ratio
+leader rounded to zero stops with `LEADER_BELOW_DISPLAY_PRECISION`.
 
 ## Describe associations and compare independent means
 

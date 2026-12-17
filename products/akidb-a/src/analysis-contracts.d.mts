@@ -127,7 +127,7 @@ export interface Claim {
   readonly causal_claim: false;
 }
 
-/** One aggregate of the omitted cells for each independently ranked dimension. */
+/** One aggregate of the omitted cells for each ranked breakdown. */
 export interface ContributionRemainder extends Omit<Claim, 'group'> {
   readonly dimension: string;
   readonly omitted_groups: number;
@@ -152,6 +152,11 @@ export interface SeasonalTrend {
 }
 
 export interface AnomalySeries {
+  readonly method: Readonly<{
+    name: 'seasonal_mad'; version: 1; threshold: 3.5; shift_threshold: 2;
+    change_window: 3; minimum_deviation: 0; minimum_samples: 5;
+    phases: readonly Readonly<{ phase: number; baseline_samples: number; assessment_samples: number }>[];
+  }>;
   readonly time_dimension: string;
   readonly bucket: AnomalyBucket;
   readonly season_length: number;

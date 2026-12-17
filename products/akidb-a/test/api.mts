@@ -82,6 +82,8 @@ const discovery = {
 const discovered = await (await startAnalysis(sales, discovery, salesHost)).result;
 if (discovered.status === 'completed' || discovered.status === 'partial') {
   const observed: string | undefined = discovered.result.series?.anomalies[0]?.observed;
+  const threshold: 3.5 | undefined = discovered.result.series?.method.threshold;
+  void threshold;
   const slope: number | undefined = discovered.result.series?.trend?.slope_per_bucket;
   void slope;
   void observed;

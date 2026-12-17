@@ -1,5 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
+import { seasonalMad } from './anomaly-method.mjs';
 import { check, date, fields, items, positive } from './contract.mjs';
 
 // The operators consume small, authorized results, never arbitrary relations.
@@ -259,8 +260,8 @@ export function detectAnomalies(input) {
   fields(input, ['baseline', 'values'], [
     'season_length', 'threshold', 'shift_threshold', 'change_window', 'minimum_deviation',
   ]);
-  const { season_length = 1, threshold = 3.5, shift_threshold = 2,
-    change_window = 3, minimum_deviation = 0 } = { ...input };
+  const { season_length = 1, threshold = seasonalMad.threshold, shift_threshold = seasonalMad.shift_threshold,
+    change_window = seasonalMad.change_window, minimum_deviation = seasonalMad.minimum_deviation } = { ...input };
   check(positive(season_length) && season_length <= 366);
   check(positive(change_window) && change_window >= 2 && change_window <= 366);
   check(Number.isFinite(threshold) && threshold > 0 && Number.isFinite(shift_threshold) && shift_threshold > 0);
@@ -275,7 +276,7 @@ export function detectAnomalies(input) {
   const remainders = [];
   const phases = samples.map((sample, phase) => {
     const n = sample.length;
-    if (n < 5) {
+    if (n < seasonalMad.minimum_samples) {
       warnings.add('INSUFFICIENT_BASELINE');
       return { phase, n, median: null, mad: null };
     }
@@ -312,7 +313,7 @@ export function detectAnomalies(input) {
   const baseline_missing = baseline.filter(x => x === null).length;
   if (missing || baseline_missing) warnings.add('MISSING_OBSERVATIONS');
   if (!assessed) warnings.add('NO_ASSESSABLE_OBSERVATIONS');
-  return { version: 1, method: 'seasonal_mad', season_length, threshold, shift_threshold, change_window,
+  return { version: seasonalMad.version, method: seasonalMad.name, season_length, threshold, shift_threshold, change_window,
     minimum_deviation, phases, baseline_missing, missing, n: values.length - missing,
     assessed, anomalies, changes, warnings: [...warnings] };
 }

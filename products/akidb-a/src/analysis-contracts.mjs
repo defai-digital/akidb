@@ -1,5 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
+import { validateSeasonalMadMethod } from './anomaly-method.mjs';
 import { requireModel } from './catalog.mjs';
 import { compareKeys } from './contribution-ranking.mjs';
 import {
@@ -361,7 +362,9 @@ function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, 
       const ids = metrics.filter(item => item.dimension === dimensions[level]).map(item => item.evidence_id);
       checkPair(ids, evidence, dimensions[level]);
     }
-    const stopped = warnings.includes('NO_DISPLAYED_CONTRIBUTION');
+    const tiny = warnings.includes('LEADER_BELOW_DISPLAY_PRECISION');
+    if (tiny) check(ratio && lastLevel > 0 && !warnings.includes('NO_DISPLAYED_CONTRIBUTION'));
+    const stopped = tiny || warnings.includes('NO_DISPLAYED_CONTRIBUTION');
     const limited = warnings.some(code => ['DEPTH_LIMIT', 'QUERY_BUDGET_LIMIT', 'DIMENSION_CELL_LIMIT',
       'MISSING_DIMENSION_VALUES', 'UNDEFINED_RATIO_DIMENSION'].includes(code));
     check((outcome === 'partial') === limited);
@@ -391,9 +394,10 @@ function maxAssessedSlots(baseline, assessment, season, available) {
   return capacity.slice(0, Math.floor(available / 5)).reduce((total, count) => total + count, 0);
 }
 
-function anomalySeriesOf(input, request, evidence) {
+function anomalySeriesOf(input, request, evidence, scoped, scoringStopped) {
   fields(input, ['time_dimension', 'bucket', 'season_length', 'baseline_buckets', 'baseline_missing',
-    'assessment_buckets', 'assessment_missing', 'assessed', 'anomalies', 'changes', 'evidence_ids'], ['trend']);
+    'assessment_buckets', 'assessment_missing', 'assessed', 'anomalies', 'changes', 'evidence_ids',
+    ...(scoped ? ['method'] : [])], ['trend']);
   const { time_dimension, bucket, season_length, baseline_buckets, baseline_missing,
     assessment_buckets, assessment_missing, assessed } = input;
   check(time_dimension === request.time_dimension && bucket === request.bucket && season_length === request.season_length);
@@ -404,7 +408,7 @@ function anomalySeriesOf(input, request, evidence) {
     unsigned(assessment_missing) && assessment_missing <= assessment_buckets &&
     unsigned(assessed) && assessed <= assessment_buckets - assessment_missing);
   const available = baseline_buckets - baseline_missing;
-  check(!assessed || assessed <= maxAssessedSlots(baseline_buckets, assessment_buckets, season_length, available));
+  if (!scoped && assessed) check(assessed <= maxAssessedSlots(baseline_buckets, assessment_buckets, season_length, available));
   const inAssessment = day => bucketStart(day, bucket) && day >= start && day < end_exclusive;
   const validDirection = direction => direction === 'up' || direction === 'down';
   const reportedPhases = new Map();
@@ -443,13 +447,17 @@ function anomalySeriesOf(input, request, evidence) {
   });
   indexBy(changes, 'start');
   check(anomalies.length <= assessed && changes.length <= assessed);
+  const method = scoped && validateSeasonalMadMethod(input.method, {
+    season_length, baseline_buckets, baseline_missing, assessment_buckets, assessment_missing,
+    assessed, anomalies, changes,
+  }, day => bucketDistance(start, day, bucket), { scoringStopped });
 
   let trend;
   if (has(input, 'trend')) {
     fields(input.trend, ['method', 'slope_per_bucket', 'direction', 'observations', 'pairs', 'phases',
       'phase_observations', 'first_period', 'last_period']);
-    const { method, slope_per_bucket, direction, observations, pairs, phases, first_period, last_period } = input.trend;
-    check(method === 'seasonal_theil_sen' && phases === season_length && available >= 5 * phases);
+    const { slope_per_bucket, direction, observations, pairs, phases, first_period, last_period } = input.trend;
+    check(input.trend.method === 'seasonal_theil_sen' && phases === season_length && available >= 5 * phases);
     check(Number.isFinite(slope_per_bucket) &&
       direction === (slope_per_bucket > 0 ? 'up' : slope_per_bucket < 0 ? 'down' : 'flat'));
     check(inAssessment(first_period) && inAssessment(last_period) && first_period < last_period);
@@ -463,6 +471,8 @@ function anomalySeriesOf(input, request, evidence) {
     for (const [phase, n] of phase_observations.entries()) {
       const offset = (phase + phases - (baseline_buckets + first) % phases) % phases;
       check(positive(n) && n >= 5 && n <= phaseBuckets(span, phases, offset));
+      if (method) check(n === method.phases[phase].assessment_samples &&
+        method.phases[phase].baseline_samples >= method.minimum_samples);
       samples += n;
       pairCount += n * (n - 1) / 2;
     }
@@ -475,7 +485,8 @@ function anomalySeriesOf(input, request, evidence) {
   check(evidence_ids.length === 2 && evidence_ids.every(id => evidence.get(id).kind === 'metric'));
   check(evidence.get(evidence_ids[0]).query_id !== evidence.get(evidence_ids[1]).query_id);
   return { time_dimension, bucket, season_length, baseline_buckets, baseline_missing,
-    assessment_buckets, assessment_missing, assessed, anomalies, changes, evidence_ids, ...(trend && { trend }) };
+    assessment_buckets, assessment_missing, assessed, anomalies, changes, evidence_ids,
+    ...(method && { method }), ...(trend && { trend }) };
 }
 
 function usageOf(input) {
@@ -610,10 +621,17 @@ function sessionOf(input, request) {
   } else if (profiling) {
     check(insufficient && queries === 0 && evidence.length === 0);
   }
+  const warnings = checkedList(result.warnings, warning => {
+    check(identifier(warning));
+    return warning;
+  });
   let series;
   if (has(result, 'series')) {
     check(queries >= 2);
-    series = anomalySeriesOf(result.series, request, evidenceIndex);
+    const scoped = manifest.planner_version >= 6;
+    const stopped = warnings.some(code => ['UNSAFE_SERIES_VALUE', 'OUTSIDE_COVERAGE', 'COVERAGE_UNKNOWN'].includes(code));
+    series = anomalySeriesOf(result.series, request, evidenceIndex, scoped, stopped);
+    if (scoped) check(operatorIndex.get(series.method.name)?.version === series.method.version);
     if (manifest.planner_version >= 4) checkPair(series.evidence_ids, evidenceIndex, request.time_dimension);
     if (series.trend) check(operatorIndex.get('seasonal_theil_sen')?.version === 1);
     const outcome = series.assessed === 0 ? 'insufficient_data'
@@ -622,10 +640,6 @@ function sessionOf(input, request) {
   } else if (anomaly) {
     check(insufficient && queries === 0 && evidence.length === 0);
   }
-  const warnings = checkedList(result.warnings, warning => {
-    check(identifier(warning));
-    return warning;
-  });
   if (diagnosis && !insufficient && (manifest.planner_version >= 4 || has(result, 'remainders'))) {
     check((remainders.length > 0) === warnings.includes('TOP_K_TRUNCATED'));
     checkBreakdowns(claims, remainders, request, evidenceIndex, depth, result.outcome, warnings);

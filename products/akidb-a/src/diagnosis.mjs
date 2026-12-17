@@ -161,7 +161,7 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
     let result;
     try {
       result = ratio ? decomposeRatioChange({ ...ratioTotals, rows }, top_k,
-        branch && { before: branch.before, after: branch.after, delta: parent.delta }) :
+        branch && { before: branch.before, after: branch.after, delta: parent.delta }, request.drill_down) :
         additiveChange({ ...context, before_total: branch?.before ?? before_total,
           after_total: branch?.after ?? after_total, dimensions: [dimension], rows }, top_k);
       invalidResult(result.difference === (parent?.delta ?? totalDelta));
@@ -189,7 +189,7 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
     if (request.drill_down && level + 1 < request.allowed_dimensions.length) {
       const leader = claims[first];
       if (!leader || !/[1-9]/.test(leader.delta)) {
-        warnings.add('NO_DISPLAYED_CONTRIBUTION');
+        warnings.add(result.leaderBelowPrecision ? 'LEADER_BELOW_DISPLAY_PRECISION' : 'NO_DISPLAYED_CONTRIBUTION');
         break;
       }
       // Only one path is queried. Keep both exact components for ratios
