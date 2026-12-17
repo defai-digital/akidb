@@ -3,85 +3,83 @@
   <title>AkiDB three databases</title>
   <desc>The application calls three products, and each product points at its own engine. AkiDB-S chooses one engine for a file: SQLite WAL or Turso MVCC. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns.</desc>
   <rect width="960" height="760" fill="#f4f7fb"/>
-  <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Each product points at its own engine</text>
-  <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">The arrow is the relationship. No arrow runs from one column to another.</text>
+  <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Three databases, each on its own engine</text>
+  <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">The product is the upper card. The engine is the card it points to.</text>
 
-  <rect x="24" y="86" width="912" height="64" rx="14" fill="#0f172a"/>
-  <text x="44" y="114" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Application</text>
-  <text x="44" y="136" fill="#cbd5e1" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Calls each product itself. The products do not call each other.</text>
+  <rect x="24" y="88" width="912" height="72" rx="12" fill="#ffffff" stroke="#d5deea"/>
+  <text x="44" y="118" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Application</text>
+  <text x="44" y="140" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Calls each product itself. The products do not call each other.</text>
 
-  <path d="M172 150 V188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <path d="M166 180 L172 190 L178 180" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <path d="M480 150 V188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <path d="M474 180 L480 190 L486 180" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <path d="M788 150 V188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
-  <path d="M782 180 L788 190 L794 180" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M172 160 V196" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M166 188 L172 198 L178 188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M480 160 V196" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M474 188 L480 198 L486 188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M788 160 V196" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M782 188 L788 198 L794 188" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
 
-  <rect x="24" y="196" width="296" height="108" rx="14" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
-  <text x="40" y="226" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AKIDB-S</text>
-  <text x="40" y="254" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="700">Transactions</text>
-  <text x="40" y="280" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Embedded library. No server.</text>
+  <rect x="24" y="208" width="296" height="120" rx="14" fill="#ffffff" stroke="#0f766e" stroke-width="1.5"/>
+  <text x="40" y="240" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AKIDB-S</text>
+  <text x="40" y="268" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Transactions</text>
+  <text x="40" y="296" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Embedded library. No server.</text>
 
-  <rect x="332" y="196" width="296" height="108" rx="14" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
-  <text x="348" y="226" fill="#1d4ed8" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AKIDB-R</text>
-  <text x="348" y="254" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="700">Knowledge</text>
-  <text x="348" y="280" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">One akidb server.</text>
+  <rect x="332" y="208" width="296" height="120" rx="14" fill="#ffffff" stroke="#1d4ed8" stroke-width="1.5"/>
+  <text x="348" y="240" fill="#1d4ed8" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AKIDB-R</text>
+  <text x="348" y="268" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Knowledge</text>
+  <text x="348" y="296" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">One akidb server.</text>
 
-  <rect x="640" y="196" width="296" height="108" rx="14" fill="#ffffff" stroke="#9a3412" stroke-width="1.5"/>
-  <text x="656" y="226" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AKIDB-A</text>
-  <text x="656" y="254" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="20" font-weight="700">Analytics</text>
-  <text x="656" y="280" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Node.js SDK. Named metrics.</text>
+  <rect x="640" y="208" width="296" height="120" rx="14" fill="#ffffff" stroke="#9a3412" stroke-width="1.5"/>
+  <text x="656" y="240" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">AKIDB-A</text>
+  <text x="656" y="268" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Analytics</text>
+  <text x="656" y="296" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Node.js SDK. Named metrics.</text>
 
-  <path d="M172 304 V336" fill="none" stroke="#0f766e" stroke-width="1.75"/>
-  <path d="M88 336 H256" fill="none" stroke="#0f766e" stroke-width="1.75"/>
-  <path d="M88 336 V364" fill="none" stroke="#0f766e" stroke-width="1.75"/>
-  <path d="M82 356 L88 366 L94 356" fill="none" stroke="#0f766e" stroke-width="1.75"/>
-  <path d="M256 336 V364" fill="none" stroke="#0f766e" stroke-width="1.75"/>
-  <path d="M250 356 L256 366 L262 356" fill="none" stroke="#0f766e" stroke-width="1.75"/>
-  <text x="180" y="328" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">one engine</text>
+  <path d="M172 328 V360" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M92 360 H252" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M92 360 V388" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M86 380 L92 390 L98 380" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M252 360 V388" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M246 380 L252 390 L258 380" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="180" y="352" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">one engine</text>
 
-  <path d="M480 304 V356" fill="none" stroke="#1d4ed8" stroke-width="1.75"/>
-  <path d="M474 348 L480 358 L486 348" fill="none" stroke="#1d4ed8" stroke-width="1.75"/>
-  <text x="488" y="334" fill="#1d4ed8" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">stores in</text>
+  <path d="M480 328 V388" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M474 380 L480 390 L486 380" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="488" y="362" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">stores in</text>
 
-  <path d="M788 304 V356" fill="none" stroke="#9a3412" stroke-width="1.75"/>
-  <path d="M782 348 L788 358 L794 348" fill="none" stroke="#9a3412" stroke-width="1.75"/>
-  <text x="796" y="334" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">SQL in</text>
+  <path d="M788 328 V388" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <path d="M782 380 L788 390 L794 380" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="796" y="362" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12">SQL in</text>
 
-  <rect x="24" y="372" width="128" height="188" rx="12" fill="#fffbeb" stroke="#0f172a" stroke-width="1.75"/>
-  <text x="36" y="400" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">ENGINE</text>
-  <text x="36" y="432" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">SQLite</text>
-  <text x="36" y="456" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">WAL</text>
-  <text x="36" y="490" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">One writer.</text>
-  <text x="36" y="512" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">sqlite3 can</text>
-  <text x="36" y="534" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">open the file.</text>
+  <rect x="24" y="400" width="136" height="168" rx="14" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="36" y="428" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">ENGINE</text>
+  <text x="36" y="458" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">SQLite</text>
+  <text x="36" y="480" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">WAL</text>
+  <text x="36" y="512" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">One writer.</text>
+  <text x="36" y="534" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">sqlite3 file.</text>
 
-  <text x="172" y="470" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" text-anchor="middle">or</text>
+  <text x="172" y="490" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" text-anchor="middle">or</text>
 
-  <rect x="192" y="372" width="128" height="188" rx="12" fill="#fffbeb" stroke="#0f172a" stroke-width="1.75"/>
-  <text x="204" y="400" fill="#0f766e" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">ENGINE</text>
-  <text x="204" y="432" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Turso</text>
-  <text x="204" y="456" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">MVCC</text>
-  <text x="204" y="490" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Independent</text>
-  <text x="204" y="512" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">row writes.</text>
-  <text x="204" y="534" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Own format.</text>
+  <rect x="184" y="400" width="136" height="168" rx="14" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="196" y="428" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">ENGINE</text>
+  <text x="196" y="458" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Turso</text>
+  <text x="196" y="480" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">MVCC</text>
+  <text x="196" y="512" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Row writes.</text>
+  <text x="196" y="534" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Own format.</text>
 
-  <rect x="332" y="372" width="296" height="188" rx="12" fill="#fffbeb" stroke="#0f172a" stroke-width="1.75"/>
-  <text x="352" y="404" fill="#1d4ed8" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">ENGINE</text>
-  <text x="352" y="444" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700">RocksDB</text>
-  <text x="352" y="478" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Local default store on this server.</text>
-  <text x="352" y="504" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Vectors, metadata, and the graph.</text>
-  <text x="352" y="530" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Replicas do not share the files.</text>
+  <rect x="332" y="400" width="296" height="168" rx="14" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="348" y="432" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">ENGINE</text>
+  <text x="348" y="466" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">RocksDB</text>
+  <text x="348" y="498" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Local default store on this server.</text>
+  <text x="348" y="522" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Vectors, metadata, and the graph.</text>
+  <text x="348" y="546" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Replicas do not share the files.</text>
 
-  <rect x="640" y="372" width="296" height="188" rx="12" fill="#fffbeb" stroke="#0f172a" stroke-width="1.75"/>
-  <text x="660" y="404" fill="#9a3412" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="12" font-weight="700">ENGINE</text>
-  <text x="660" y="444" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="28" font-weight="700">DuckDB</text>
-  <text x="660" y="478" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Read-only snapshot, in process.</text>
-  <text x="660" y="504" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">The host certifies that file.</text>
-  <text x="660" y="530" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Not the AkiDB-S file.</text>
+  <rect x="640" y="400" width="296" height="168" rx="14" fill="#ffffff" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="656" y="432" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">ENGINE</text>
+  <text x="656" y="466" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">DuckDB</text>
+  <text x="656" y="498" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Read-only snapshot, in process.</text>
+  <text x="656" y="522" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">The host certifies that file.</text>
+  <text x="656" y="546" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Not the AkiDB-S file.</text>
 
-  <rect x="24" y="588" width="912" height="140" rx="14" fill="#ffffff" stroke="#d5deea"/>
-  <text x="44" y="624" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Not connected</text>
-  <text x="44" y="654" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">AkiDB-S keeps task state in the one engine it opened. AkiDB-R returns cited passages. AkiDB-A asks DuckDB for a metric.</text>
-  <text x="44" y="682" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">No shared transaction. Automatic delivery and coordinated restore are not drawn: they do not exist yet.</text>
+  <rect x="24" y="592" width="912" height="136" rx="14" fill="#ffffff" stroke="#d5deea"/>
+  <text x="44" y="628" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Not connected</text>
+  <text x="44" y="658" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">AkiDB-S keeps task state in the engine it opened. AkiDB-R returns cited passages. AkiDB-A asks DuckDB for a metric.</text>
+  <text x="44" y="686" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">No shared transaction. Automatic delivery and coordinated restore are not drawn: they do not exist yet.</text>
 </svg>
