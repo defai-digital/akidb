@@ -16,6 +16,7 @@ symlinkSync(fileURLToPath(new URL('../', import.meta.url)), link, process.platfo
 
 const cliCases = [
   ['verified.mjs', ['--help'], 0, 'stdout', /Usage:/],
+  ['verified-coverage.mjs', ['--help'], 0, 'stdout', /Usage:/],
   ['verified-handoff.mjs', ['--help'], 0, 'stderr', /Usage:/],
   ['seasonal-robustness.mjs', ['--help'], 0, 'stdout', /Usage:/],
   ['verified-controls.mjs', ['--bogus-option'], 1, 'stderr', /unknown option/i],

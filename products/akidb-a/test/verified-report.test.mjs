@@ -8,6 +8,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { fixtureSha256 as coverageSha256, pairs } from '../bench/coverage-fixtures.mjs';
+import { summarizeCoverage } from '../bench/verified-coverage.mjs';
 import { cases, fixtureSha256, fixtureVersion, seed } from '../bench/verified-fixtures.mjs';
 import { prepareHandoff, recoverHandoff } from '../bench/verified-handoff.mjs';
 import { completionLimit } from '../bench/verified.mjs';
@@ -174,4 +176,57 @@ test('show benchmark usage without opening the database', async () => {
   const { stdout, stderr } = await command(process.execPath, ['bench/verified.mjs', '--help'], { cwd: root });
   assert.equal(stderr, '');
   assert.match(stdout, /Usage: node bench\/verified\.mjs/);
+});
+
+test('matched coverage scores reject missing, duplicated and substituted tasks and unverified evidence', () => {
+  const trials = pairs.flatMap(({ full, gap }, i) => i % 2 ? [gap, full] : [full, gap]).map(entry => {
+    const { status, outcome, series } = entry.expected;
+    const { positive, negative } = series.denominators;
+    const counts = { series_summaries: 1, series_methods: 1, trends: 1, anomalies: positive, changes: series.changes.length };
+    return { entry, id: entry.id, cohort: entry.cohort, reads: 2, elapsed_ms: 1, observed: { status, outcome },
+      grade: { correct: true, evidence: { verified: 2, published: 2 }, detection: { tp: positive, tn: negative, fp: 0, fn: 0 } },
+      answer: { correct: true }, numerical: { expected: counts, published: { ...counts } } };
+  });
+  assert.equal(summarizeCoverage(trials).correct_pairs, 120);
+  for (const bad of [trials.slice(1), trials.toReversed(), trials.with(0, trials[1]),
+    trials.with(0, { ...trials[0], entry: structuredClone(trials[0].entry) })]) {
+    assert.throws(() => summarizeCoverage(bad), /coverage task/);
+  }
+  trials[0].reads++;
+  trials[1].observed.outcome = 'verified';
+  trials[2].grade.evidence.verified--;
+  trials[4].numerical.published.trends--;
+  trials[6].grade.detection.out_of_scope = 1;
+  const score = summarizeCoverage(trials);
+  assert.equal(score.correct_pairs, 116);
+  assert.deepEqual([...score.full.failures, ...score.gap.failures].map(row => row.reason).sort(),
+    ['DETECTION', 'NUMERICAL_EVIDENCE', 'OWNER_READS', 'QUERY_EVIDENCE', 'STATUS']);
+});
+
+test('the coverage diagnostic keeps missing days separate from verified completions on both routes', async () => {
+  const script = 'bench/verified-coverage.mjs';
+  await assert.rejects(command(process.execPath, ['--no-addons', script, '--require-completion'], { cwd: root }),
+    error => error.code === 1 && error.stdout === '' && /Usage/.test(error.stderr));
+  const { stdout, stderr } = await command(process.execPath, [script], { cwd: root });
+  assert.equal(stderr, '');
+  const report = JSON.parse(stdout);
+  assert.equal(report.format, 'akidb-a-day-coverage-report-v1');
+  assert.equal(report.mode, 'supplemental');
+  assert.equal(report.fixture.sha256, coverageSha256);
+  assert.equal(report.passed, true);
+  assert.ok(!Object.hasOwn(report, 'measured_gates_met'));
+  assert.equal(report.run.alternating_pair_order && report.run.alternating_route_order, true);
+  for (const route of [report.routes.sdk, report.routes.mcp]) {
+    assert.equal(route.correct_pairs, 120);
+    for (const [member, tp, tn, numerical_records] of [[route.full, 144, 4896, 528], [route.gap, 120, 4800, 496]]) {
+      assert.equal(member.correct, 120);
+      assert.deepEqual(member.failures, []);
+      assert.equal(member.reads, 240);
+      assert.deepEqual(member.verified, { query_records: 240, numerical_records });
+      const d = member.detection;
+      assert.deepEqual([d.tp, d.tn, d.fp, d.fn, d.eligible], [tp, tn, 0, 0, tp + tn]);
+      assert.equal(member.samples.length, 120);
+      assert.ok(member.samples.every(item => Number.isFinite(item.elapsed_ms) && item.elapsed_ms >= 0));
+    }
+  }
 });

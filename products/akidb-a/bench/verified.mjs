@@ -25,14 +25,14 @@ const runtimeOptions = { max_concurrent: 1, max_queued: 16 };
 const terminal = new Set(['completed', 'partial', 'failed', 'cancelled']);
 const safeCode = value => typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : 'EXECUTION_FAILED';
 
-async function withFixture(api, run) {
+async function withFixture(api, sql, run) {
   const directory = await mkdtemp(join(tmpdir(), 'akidb-a-verified-'));
   try {
     const path = join(await realpath(directory), 'holdout.duckdb');
     const database = await api.DuckDBInstance.create(path, { threads: '1', enable_external_access: 'false' });
     try {
       const connection = await database.connect();
-      try { (await connection.run(seedSql)).closeSync(); }
+      try { (await connection.run(sql)).closeSync(); }
       finally { connection.closeSync(); }
     } finally {
       database.closeSync();
@@ -166,7 +166,7 @@ function latency(trials) {
   return { samples: times.length, p50_ms: at(0.50), p95_ms: at(0.95), p99_ms: at(0.99) };
 }
 
-function detection(trials) {
+export function detection(trials) {
   const rows = trials.map(trial => trial.grade.detection).filter(Boolean);
   const tp = sum(rows, 'tp'), fp = sum(rows, 'fp'), fn = sum(rows, 'fn'), tn = sum(rows, 'tn');
   const outside = rows.reduce((total, row) => total + (row.out_of_scope ?? 0), 0);
@@ -284,8 +284,8 @@ function deterministicGatesMet({ strata_with_positives, answerable_completion, .
     Object.values(strata_with_positives).every(item => item.precision.met && item.recall.met);
 }
 
-export async function runVerifiedReport() {
-  const completion_limit = frozenCompletionLimit();
+// Both local benchmarks grade trusted, separately pinned sales fixtures.
+export async function measureSalesCases({ tasks, sql, command, summarize }) {
   const { version } = require('../package.json');
   const api = require('@duckdb/node-api');
   const model = registerDataset(definition);
@@ -293,18 +293,16 @@ export async function runVerifiedReport() {
   const started_at = new Date().toISOString();
   const trials = { sdk: [], mcp: [] };
   let setup_ms;
-  await withFixture(api, async read => {
+  await withFixture(api, sql, async read => {
     setup_ms = performance.now() - start;
-    for (const [index, entry] of cases.entries()) {
+    for (const [index, entry] of tasks.entries()) {
       const routes = index % 2 ? ['mcp', 'sdk'] : ['sdk', 'mcp'];
       for (const route of routes) trials[route].push(await runTrial(route === 'sdk' ? runSdk : runMcp, entry, model, read, version));
     }
   });
   const routes = { sdk: summarize(trials.sdk), mcp: summarize(trials.mcp) };
   return {
-    format: 'akidb-a-verified-report-v1', group: 'B4', mode: 'deterministic',
-    fixture: { version: fixtureVersion, sha256: fixtureSha256, seed, tasks: cases.length },
-    completion_limit,
+    routes,
     model: { dataset: model.dataset, version: model.version, sha256: modelDigest(model), llm: null },
     run: { command, started_at, setup_ms, elapsed_ms: performance.now() - start, concurrency: 1,
       repetitions_per_task_per_route: 1, alternating_route_order: true, owner: 'one shared local read-only DuckDB connection',
@@ -313,6 +311,17 @@ export async function runVerifiedReport() {
       duckdb_node_api: require('@duckdb/node-api/package.json').version,
       environment: { platform: process.platform, architecture: process.arch, available_parallelism: availableParallelism() },
     },
+  };
+}
+
+export async function runVerifiedReport() {
+  const completion_limit = frozenCompletionLimit();
+  const { model, run, routes } = await measureSalesCases({ tasks: cases, sql: seedSql, command, summarize });
+  return {
+    format: 'akidb-a-verified-report-v1', group: 'B4', mode: 'deterministic',
+    fixture: { version: fixtureVersion, sha256: fixtureSha256, seed, tasks: cases.length },
+    completion_limit,
+    model, run,
     measurement: {
       wall_clock: 'Monotonic milliseconds from workflow start to terminal response. MCP includes polling and tool calls. Initialization, fixture creation and grading are excluded. Percentiles use nearest rank.',
       operator_reads: 'Actual owner read invocations, including calls made by expected failed tasks.',
