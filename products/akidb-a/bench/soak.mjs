@@ -170,18 +170,20 @@ function clients(runtime, read) {
 }
 
 async function probe(filename, read) {
-  // The deadline test runs outside the measured queue. Only a real timeout is expected.
-  const deadline = { ...request, budget: { ...request.budget, timeout_ms: 25 } };
-  let aborted = false;
+  // The deadline includes validation and admission. Leave room for a cold
+  // process to reach the stalled permit before testing its abort signal.
+  const deadline = { ...request, budget: { ...request.budget, timeout_ms: 250 } };
+  let abortCode;
   await assert.rejects(sdk.analyzeRuns(deadline, {
     authorize: (_, signal) => new Promise(resolve => signal.addEventListener('abort', () => {
-      aborted = true;
+      abortCode = signal.reason?.code;
       resolve(null);
     }, { once: true })),
   }), { code: 'TIMEOUT' });
-  assert.equal(aborted, true);
+  assert.equal(abortCode, 'TIMEOUT');
   counts.expected_timeouts++;
 
+  phase = 'refresh-probe';
   const grant = {
     ...host(read).authorize(), source_id: 'stream-' + counts.probes, workspace_id: base.workspace_id,
     principal_id: 'reader', policy_version: 'p1',
@@ -288,7 +290,7 @@ async function soak(engine, file, read, progress) {
         phase = 'manifest';
         const source = await nativeSource(read, engine.api.version());
         assert.equal(manifest(engine, source).sha256, evidence.before.sha256);
-        phase = 'refresh-probe';
+        phase = 'timeout-probe';
         await probe(file + '.sqlite', read);
         evidence.peak_store_bytes = Math.max(evidence.peak_store_bytes, statSync(file + '.sqlite').size);
         nextProbe += period;
