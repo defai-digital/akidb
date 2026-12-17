@@ -1,6 +1,22 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { check, fields, items, positive } from './contract.mjs';
+import { digest } from './runtime.mjs';
+
+const anomalyProofs = new WeakMap();
+
+// Bind the detector's projection of the authorized calendar slots before the
+// session builds its publication. Each authorization resolves a new request.
+// Retain only a digest of the findings and warnings, never source slots.
+export function sealAnomalyResult(request, series, warnings) {
+  check(!anomalyProofs.has(request), 'INVALID_RESULT');
+  anomalyProofs.set(request, digest({ series, warnings }));
+}
+
+export function verifyAnomalyResult(request, series, warnings, required) {
+  const expected = anomalyProofs.get(request);
+  if (required || expected) check(digest({ series, warnings }) === expected);
+}
 
 export const seasonalMad = Object.freeze({
   name: 'seasonal_mad', version: 1, threshold: 3.5, shift_threshold: 2,

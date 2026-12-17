@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerDataset, startAnalysis } from 'akidb-a';
-import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
@@ -176,12 +177,53 @@ test('calendar months preserve seasonal phase across an odd baseline and a missi
   });
 });
 
-test('a missing assessment bucket breaks a potential run', async () => {
+test('anomaly publication requires the findings from the authorized bucket values', async t => {
   const broken = ['10.00', '20.50', '20.75', null, '21.00', '21.25', '10.00', '10.00', '10.00'];
   await withData(daily, dailyBaseline, broken, async read => {
-    const { result } = await run(daily, owner(read, daily));
-    assert.equal(result.series.anomalies.length, 4);
-    assert.deepEqual(result.series.changes, []);
+    const { request, schema_version, ...record } = await run(daily, owner(read, daily));
+    assert.equal(record.status, 'partial');
+    assert.equal(record.result.series.assessment_missing, 1);
+    assert.equal(record.result.series.anomalies.length, 4);
+    assert.deepEqual(record.result.series.changes, []);
+    assert.deepEqual(validateAnalysisSession(structuredClone(record), request).result.series, record.result.series);
+
+    await t.test('a new authorization needs its own detector run', async () => {
+      const grant = owner(read, daily).authorize();
+      const fresh = validateAnalysisRequest(daily, { ...grant, budget: request.budget });
+      assert.deepEqual(fresh, request);
+      assert.throws(() => validateAnalysisSession(structuredClone(record), fresh), { code: 'INVALID_RESULT' });
+      const next = await run(daily, owner(read, daily));
+      assert.notEqual(next.request, request);
+      assert.deepEqual(next.result.series.anomalies, record.result.series.anomalies);
+    });
+
+    for (const [description, alter] of [
+      ['shift across an absent day', series => {
+        series.changes.push({ start: '2026-01-10', confirmed_at: '2026-01-12', direction: 'up' });
+      }],
+      ['shift over three observed days below threshold', series => {
+        series.changes.push({ start: '2026-01-14', confirmed_at: '2026-01-16', direction: 'down' });
+      }],
+      ['anomaly moved onto a normal day', series => { series.anomalies[0].period = '2026-01-16'; }],
+      ['inflated finding on a real anomaly day', series => {
+        Object.assign(series.anomalies[0], { observed: '99.00', score: 0.6744897501960817 * 89 / 0.25 });
+      }],
+      ['omitted threshold-crossing finding', series => { series.anomalies.pop(); }],
+      ['removed missing-data warning', (_, result) => {
+        result.warnings = result.warnings.filter(code => code !== 'MISSING_OBSERVATIONS');
+      }],
+      ['invented no-findings warning', (_, result) => { result.warnings.push('NO_FINDINGS'); }],
+    ]) {
+      await t.test(description, () => {
+        const altered = structuredClone(record);
+        alter(altered.result.series, altered.result);
+        // A draft can recompute the public graph and fingerprint without access
+        // to the authorized observations.
+        altered.result.claim_graph = claimGraph(altered.result);
+        altered.result.manifest.result_fingerprint = resultFingerprint(request, altered.result);
+        assert.throws(() => validateAnalysisSession(altered, request), { code: 'INVALID_RESULT' });
+      });
+    }
   });
 });
 
@@ -219,6 +261,10 @@ test('absence of whole-period coverage prevents anomaly reads and findings', asy
     assert.deepEqual(session.result.claims, []);
     assert.equal(session.result.series?.anomalies.length ?? 0, 0);
     assert.ok(session.result.warnings.includes(warning));
+    const { request, schema_version, ...draft } = structuredClone(session);
+    draft.result.warnings = ['NO_FINDINGS'];
+    draft.result.manifest.result_fingerprint = resultFingerprint(request, draft.result);
+    assert.throws(() => validateAnalysisSession(draft, session.request), { code: 'INVALID_RESULT' });
   }
 });
 

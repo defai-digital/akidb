@@ -3,7 +3,7 @@
 import { anomalyBucketStarts, bucketDistance, bucketStart, maxAnomalyBuckets } from './analysis-calendar.mjs';
 import { claimGraph, resultFingerprint } from './analysis-fingerprint.mjs';
 import { planDetails, plannerVersion } from './analysis-manifest.mjs';
-import { validateSeasonalMadMethod } from './anomaly-method.mjs';
+import { validateSeasonalMadMethod, verifyAnomalyResult } from './anomaly-method.mjs';
 import { requireModel } from './catalog.mjs';
 import { comparisonScope, groupNames, validateComparison } from './comparison-contract.mjs';
 import { compareKeys } from './contribution-ranking.mjs';
@@ -704,6 +704,7 @@ function sessionOf(input, request) {
   } else if (anomaly) {
     check(insufficient && (population ? evidence.length === 2 : queries === 0 && evidence.length === 0));
   }
+  if (anomaly) verifyAnomalyResult(request, series, warnings, manifest.planner_version >= 9);
   if (diagnosis && !insufficient && (manifest.planner_version >= 4 || has(result, 'remainders'))) {
     check((remainders.length > 0) === warnings.includes('TOP_K_TRUNCATED'));
     checkBreakdowns(claims, remainders, request, evidenceIndex, depth, result.outcome, warnings);

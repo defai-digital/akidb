@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { anomalyBucketStarts, maxAnomalyBuckets } from './analysis-calendar.mjs';
-import { createSeasonalMadMethod } from './anomaly-method.mjs';
+import { createSeasonalMadMethod, sealAnomalyResult } from './anomaly-method.mjs';
 import { check } from './contract.mjs';
 import { toObservation } from './observations.mjs';
 import { detectAnomalies } from './series.mjs';
@@ -36,13 +36,15 @@ function rankAnomalies(left, right) {
 }
 
 /** Compare immutable calendar buckets against a fixed historical reference. */
-export async function runAnomalyDiscovery(model, request, execute, { coverageWarning, signal } = {}) {
+export async function runAnomalyDiscovery(model, request, execute, { coverageWarning, signal, populationWarnings } = {}) {
   const { time_dimension, bucket, season_length, baseline_period, period, metric } = request;
   const evidence = [];
-  const warnings = new Set();
-  const finish = (outcome, series) => ({
-    outcome, claims: [], evidence, warnings: [...warnings], ...(series && { series }),
-  });
+  const warnings = new Set(populationWarnings);
+  const finish = (outcome, series) => {
+    const codes = [...warnings];
+    sealAnomalyResult(request, series, codes);
+    return { outcome, claims: [], evidence, warnings: codes, ...(series && { series }) };
+  };
   if (!['count', 'sum', 'ratio_of_sums'].includes(model.metrics[metric].aggregation)) {
     warnings.add('UNSUPPORTED_SERIES_METRIC');
     return finish('insufficient_data');

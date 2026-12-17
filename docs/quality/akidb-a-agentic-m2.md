@@ -37,6 +37,15 @@ MCP session lifetime and replay limitations. A result digest verifies
 consistency with the recorded payload. To check the underlying source,
 replay against freshly authorized immutable facts.
 
+Before a current anomaly session publishes, the SDK also checks the
+findings and warnings against a private digest created for that specific
+authorization. A withheld result binds its reasons even when no series
+was produced. The SDK retains no source buckets for this check. It
+detects edits between evaluation and publication, including changing a
+shift across a missing day or dropping a warning and recomputing the
+public graph. The statistical reference tests still evaluate the scorer
+itself. Replay requires a new grant and a new evaluation.
+
 ## Frozen sales workflow
 
 The sales fixture fixes the dataset, policies, requests, cohort labels,

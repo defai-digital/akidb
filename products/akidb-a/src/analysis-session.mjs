@@ -7,6 +7,7 @@ import {
 } from './analysis-contracts.mjs';
 import { claimGraph, resultFingerprint } from './analysis-fingerprint.mjs';
 import { createAnalysisHistory, evidenceContext, historyFor, preflight, replayContext } from './analysis-replay.mjs';
+import { sealAnomalyResult } from './anomaly-method.mjs';
 import { catalogPlan, requireModel } from './catalog.mjs';
 import { copyComparisonDesign } from './comparison-contract.mjs';
 import { AnalysisError, check, fields, identifier, positive } from './contract.mjs';
@@ -159,18 +160,23 @@ async function beginAnalysis(model, goal, host, prior) {
       const remainingQueries = () => request.budget.max_queries - execution.usage().queries;
       const options = { coverageWarning: warning, signal, remainingQueries };
       if (!request.population_gate) return analyzeGoal(model, request, execution.execute, options);
-      if (warning) return { outcome: 'insufficient_data', evidence: [], warnings: [warning], claims: [] };
+      // A withheld analysis never reaches the detector. Protect the reasons
+      // for withholding it with the same check as a completed series.
+      function withhold(warnings, evidence = [], population) {
+        if (discovery) sealAnomalyResult(request, undefined, warnings);
+        return { outcome: 'insufficient_data', evidence, warnings, claims: [], ...(population && { population }) };
+      }
+      if (warning) return withhold([warning]);
       const { passed, population, evidence, warnings } = await checkPopulation(request, execution.execute);
       active();
-      const withheld = { outcome: 'insufficient_data', population, evidence, warnings, claims: [] };
-      if (!passed) return withheld;
+      if (!passed) return withhold(warnings, evidence, population);
       // A physical fallback can consume one of the two credits reserved
       // for the primary comparison. Retain only the certified population.
-      const limited = () => ({ ...withheld, warnings: [...warnings, 'QUERY_BUDGET_LIMIT'] });
+      const limited = () => withhold([...warnings, 'QUERY_BUDGET_LIMIT'], evidence, population);
       if (remainingQueries() < 2) return limited();
       let evaluated;
       try {
-        evaluated = await analyzeGoal(model, request, execution.execute, options);
+        evaluated = await analyzeGoal(model, request, execution.execute, { ...options, populationWarnings: warnings });
       } catch (error) {
         if (error?.code === 'LIMIT_EXCEEDED' && execution.queryCapReached()) return limited();
         throw error;

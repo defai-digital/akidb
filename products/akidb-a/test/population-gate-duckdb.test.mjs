@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerDataset, startAnalysis } from 'akidb-a';
 import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { loadEngine, withDirect, withFixture } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
@@ -130,7 +131,7 @@ test('the authorized population checks precede nested diagnosis and keep its evi
 test('a passing gate does not replace the independent authorized anomaly queries', async () => {
   await withSales(async read => {
     const { host, reads } = owner(read);
-    const { status, result, budget_usage } = await run(anomaly, host);
+    const { session_id, status, result, budget_usage, request } = await run(anomaly, host);
     assert.equal(status, 'completed');
     assert.equal(result.outcome, 'verified');
     assert.equal(budget_usage.queries, 4);
@@ -142,6 +143,11 @@ test('a passing gate does not replace the independent authorized anomaly queries
       ['2026-03-09', '20.00', 'up'], ['2026-03-10', '20.00', 'up'], ['2026-03-11', '20.00', 'up'],
     ]);
     assert.deepEqual(result.series.changes, [{ start: '2026-03-09', confirmed_at: '2026-03-11', direction: 'up' }]);
+    const changed = structuredClone(result);
+    changed.warnings.push('NO_FINDINGS');
+    changed.manifest.result_fingerprint = resultFingerprint(request, changed);
+    assert.throws(() => validateAnalysisSession({ session_id, status, budget_usage, result: changed }, request),
+      { code: 'INVALID_RESULT' });
   });
 });
 
@@ -160,7 +166,7 @@ test('known low and missing buckets block both goals while calls without a gate 
   await withSales(async read => {
     for (const goal of [diagnosis, anomaly]) {
       const { host, reads } = owner(read);
-      const { status, result, budget_usage } = await run(goal, host);
+      const { status, result, budget_usage, session_id, request } = await run(goal, host);
       assert.equal(status, 'completed');
       assert.equal(result.outcome, 'insufficient_data');
       assert.ok(result.warnings.includes('INSUFFICIENT_POPULATION'));
@@ -171,6 +177,13 @@ test('known low and missing buckets block both goals while calls without a gate 
       assert.equal(budget_usage.queries, 2);
       assert.deepEqual(scopes(reads), populationScopes);
       checkEvidence(result, []);
+      if (goal === anomaly) {
+        const changed = structuredClone(result);
+        changed.warnings.push('NO_FINDINGS');
+        changed.manifest.result_fingerprint = resultFingerprint(request, changed);
+        assert.throws(() => validateAnalysisSession({ session_id, status, budget_usage, result: changed }, request),
+          { code: 'INVALID_RESULT' });
+      }
 
       const ordinary = owner(read, { population_gate: null });
       const prior = await run(goal, ordinary.host);
