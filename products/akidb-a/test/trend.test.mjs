@@ -67,3 +67,61 @@ test('observe cancellation within the bounded pair work', async () => {
   setImmediate(() => controller.abort(reason));
   await assert.rejects(estimateSeasonalTrend(values, 5, [5], controller.signal), error => error === reason);
 });
+
+// Derive the reference directly from the calendar, without grouping,
+// partial sorting or sharing the selection code with the implementation.
+function sortedMedian(values, step) {
+  const slopes = [];
+  for (let i = 0; i < values.length; i++) {
+    if (values[i] === null) continue;
+    for (let j = i + step; j < values.length; j += step) {
+      if (values[j] !== null) slopes.push((values[j] - values[i]) / (j - i));
+    }
+  }
+  const sorted = Float64Array.from(slopes).sort();
+  const k = sorted.length >> 1;
+  const value = slopes.length % 2 ? sorted[k] : sorted[k - 1] / 2 + sorted[k] / 2;
+  return { count: slopes.length, value: value === 0 ? 0 : value };
+}
+
+test('match both middle ranks around the sort boundary, including ties and opposite extremes', async () => {
+  for (const n of [32, 33, 34, 181, 182, 184, 365]) {
+    for (const shape of [
+      i => (i * 37) % 101 - 50 + (i % 7) / 8 + i / 4,
+      i => (i % 2 ? 1 : -1) * (Number.MAX_SAFE_INTEGER - i % 19),
+      i => (i % 5 === 3 ? 9 : 7) + (i % 11 === 0 ? i : 0),
+      i => 3 - i / 4,
+      i => i * Number.MIN_VALUE, // Halving tied subnormal slopes can round to zero.
+      () => 42,
+    ]) {
+      const values = Array.from({ length: n }, (_, i) => shape(i));
+      const result = await estimateSeasonalTrend(values, 5, [5]);
+      const expected = sortedMedian(values, 1);
+      assert.equal(result.pairs, expected.count);
+      assert.equal(result.slope_per_bucket, expected.value);
+    }
+  }
+});
+
+test('match the exact slope with unequal phase populations and an offset baseline', async () => {
+  const counts = [110, 90, 70, 60, 50, 40, 30];
+  const values = Array.from({ length: 770 }, (_, i) => {
+    const phase = (41 + i) % 7;
+    const round = Math.floor(i / 7);
+    return round >= counts[phase] ? null : phase * 13 + round / 4 + ((round * 19 + i) % 11) / 2;
+  });
+  const result = await estimateSeasonalTrend(values, 41, [6, 6, 6, 6, 6, 6, 5]);
+  assert.deepEqual(result.phase_observations, counts);
+  assert.equal(result.observations, 450);
+  assert.equal(result.pairs, 16625);
+  assert.equal(result.slope_per_bucket, sortedMedian(values, 7).value);
+});
+
+test('cancel during median selection after the pair generation checkpoint', async () => {
+  // 16,471 pairs use one yield while generating and another while selecting.
+  const values = Array.from({ length: 182 }, (_, i) => i);
+  const controller = new AbortController();
+  const reason = new Error('stop selecting');
+  setImmediate(() => setImmediate(() => controller.abort(reason)));
+  await assert.rejects(estimateSeasonalTrend(values, 5, [5], controller.signal), error => error === reason);
+});

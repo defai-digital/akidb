@@ -8,20 +8,15 @@ import { numeric } from './series.mjs';
 const minPhaseSamples = 5;
 const pairsPerTurn = 16_384;
 const mergePerTurn = 2_048;
+const smallSortPairs = 512;
 
 function midpoint(lower, upper) {
   // Halve first so averaging cannot overflow or subtract opposite signs.
   return lower / 2 + upper / 2;
 }
 
-async function median(slopes, signal) {
-  const middle = Math.floor(slopes.length / 2);
-  const odd = slopes.length % 2;
-  if (slopes.length <= pairsPerTurn) {
-    slopes.sort();
-    return odd ? slopes[middle] : midpoint(slopes[middle - 1], slopes[middle]);
-  }
-  // Sort bounded views in place, then merge only through the middle pair.
+async function mergeToRank(slopes, middle, odd, signal) {
+  // Sort bounded views in place and merge up to the requested ranks.
   // One native sort over the entire array would delay cancellation.
   const runs = [];
   for (let start = 0; start < slopes.length; start += pairsPerTurn) {
@@ -52,6 +47,66 @@ async function median(slopes, signal) {
     }
   }
   return odd ? upper : midpoint(lower, upper);
+}
+
+// Keep both requested ranks in [start, end). If only one is in the
+// band equal to the pivot, retain that edge of the band for the midpoint.
+async function median(slopes, signal) {
+  const upper = Math.floor(slopes.length / 2);
+  const lower = Math.floor((slopes.length - 1) / 2);
+  const odd = lower === upper;
+  if (slopes.length <= smallSortPairs) {
+    slopes.sort();
+    return odd ? slopes[upper] : midpoint(slopes[lower], slopes[upper]);
+  }
+  const sample = new Float64Array(33);
+  let start = 0, end = slopes.length;
+  let remaining = pairsPerTurn;
+  // Bound the total partition work even for an adversarial input.
+  let budget = 4 * slopes.length;
+  while (end - start > smallSortPairs && end - start <= budget) {
+    const size = end - start;
+    budget -= size;
+    // An evenly spaced sample estimates the target quantile. Only the
+    // exact partition counts decide which ranks to discard.
+    for (let i = 0; i < sample.length; i++) {
+      sample[i] = slopes[start + Math.floor((i + 0.5) * size / sample.length)];
+    }
+    const pivot = sample.sort()[Math.floor((upper - start) * sample.length / size)];
+    let left = start, right = end;
+    for (let i = start; i < right;) {
+      const value = slopes[i];
+      if (value < pivot) {
+        slopes[i] = slopes[left];
+        slopes[left] = value;
+        i++;
+        left++;
+      } else if (value > pivot) {
+        right--;
+        slopes[i] = slopes[right];
+        slopes[right] = value;
+      } else {
+        i++;
+      }
+      if (--remaining === 0) {
+        await setImmediate();
+        signal?.throwIfAborted();
+        remaining = pairsPerTurn;
+      }
+    }
+    // [start, left) < pivot, [left, right) == pivot, [right, end) > pivot.
+    if (lower < left) end = Math.max(left, upper + 1);
+    else if (upper >= right) start = Math.min(right, lower);
+    else return odd ? pivot : midpoint(pivot, pivot);
+  }
+  const slice = slopes.subarray(start, end);
+  if (slice.length > remaining) {
+    await setImmediate();
+    signal?.throwIfAborted();
+  }
+  if (slice.length > pairsPerTurn) return mergeToRank(slice, upper - start, odd, signal);
+  slice.sort();
+  return odd ? slopes[upper] : midpoint(slopes[lower], slopes[upper]);
 }
 
 /**

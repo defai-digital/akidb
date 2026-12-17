@@ -129,9 +129,18 @@ and total pair count. It omits the estimate if any phase is too short.
 The slope uses binary64 arithmetic and has no random seed. A positive or
 negative slope describes direction. It does not test statistical significance
 or adjust for serial correlation. For `p` pairs the operator uses `O(p)`
-storage and sorts bounded runs before merging to the median. At the calendar
-limit the pair buffer holds fewer than 500,000 doubles. The calculation
-yields for cancellation between batches.
+storage. At the calendar limit the pair buffer holds fewer than 500,000
+doubles. The operator sorts up to 512 slopes directly. For larger inputs
+it partitions the buffer around a pivot chosen from 33 evenly spaced
+values. The sample guides the search. Exact counts on each side of the
+pivot determine which values can be discarded. With an even pair count
+the operator keeps both middle ranks and halves each slope before adding.
+
+Partitioning stops after at most `4p` visits. If the remaining range still
+exceeds 16,384 slopes, the operator sorts bounded runs and merges only
+through the required ranks. Otherwise it sorts the remaining range in
+place. It checks for cancellation between batches, including every 16,384
+partition visits and every 2,048 merge steps.
 
 ## Check data quality before interpreting a change
 
