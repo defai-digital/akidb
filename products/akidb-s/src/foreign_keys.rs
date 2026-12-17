@@ -11,7 +11,7 @@ use turso::{Connection, Error, Result};
 use turso_parser::{
     ast::{
         Cmd, ColumnConstraint, CreateTableBody, DeferSubclause, InitDeferredPred, InsertBody, Name,
-        ResolveType, Stmt, TableConstraint, TriggerCmd, TriggerEvent, Upsert, UpsertDo,
+        ResolveType, SortOrder, Stmt, TableConstraint, TriggerCmd, TriggerEvent, Upsert, UpsertDo,
     },
     parser::Parser,
 };
@@ -646,7 +646,7 @@ impl Reference {
             return Ok(format!("{scan} LIMIT 1"));
         };
         let parent_table = identifier(&self.parent);
-        if self.columns.iter().any(|(_, parent)| parent.is_empty()) {
+        let rowid_alias = if self.columns.iter().any(|(_, parent)| parent.is_empty()) {
             // REFERENCES parent without a column list targets its primary key.
             let primary = primary_key(connection, &parent_table).await?;
             if primary.len() != self.columns.len() {
@@ -655,19 +655,34 @@ impl Reference {
             for ((_, parent), name) in self.columns.iter_mut().zip(primary) {
                 *parent = name;
             }
+            None
         } else {
-            self.check_index_collations(connection, &parent_table, parent_sql)
+            let parent = ParentDefinition::read(parent_sql)?;
+            self.check_index_collations(connection, &parent_table, &parent.collations)
                 .await?;
-        }
+            parent.rowid_alias
+        };
         let mut matches = Vec::new();
         for (from, to) in &self.columns {
             // Put the parent on the left to use its collation. Unary + removes
             // the child column's affinity for SQLite-style comparisons.
             matches.push(format!("p.{} = +c.{}", identifier(to), identifier(from)));
         }
+        let matches = matches.join(" AND ");
+        if let Some(rowid) = rowid_alias.filter(
+            |name| matches!(&self.columns[..], [(_, to)] if to.eq_ignore_ascii_case(name.as_str())),
+        ) {
+            // A matching parent row always has a rowid. The left join avoids
+            // running a correlated subquery over each child row.
+            let rowid = identifier(rowid.as_str());
+            return Ok(format!(
+                "SELECT 1 FROM main.{child} AS c NOT INDEXED
+                 LEFT JOIN main.{parent_table} AS p ON {matches}
+                 WHERE {non_null} AND p.{rowid} IS NULL LIMIT 1"
+            ));
+        }
         Ok(format!(
-            "{scan} AND NOT EXISTS (SELECT 1 FROM main.{parent_table} AS p WHERE {}) LIMIT 1",
-            matches.join(" AND ")
+            "{scan} AND NOT EXISTS (SELECT 1 FROM main.{parent_table} AS p WHERE {matches}) LIMIT 1"
         ))
     }
 
@@ -678,9 +693,8 @@ impl Reference {
         &self,
         connection: &Connection,
         table: &str,
-        parent_sql: &str,
+        declared: &BTreeMap<String, Name>,
     ) -> Result<()> {
-        let declared = column_collations(parent_sql)?;
         let mut expected: Vec<_> = self
             .columns
             .iter()
@@ -736,27 +750,57 @@ impl Reference {
     }
 }
 
-// table_info omits the column's declared collation. index_xinfo reports
-// the effective index collation, including any override on the index term.
-fn column_collations(sql: &str) -> Result<BTreeMap<String, Name>> {
-    let mut declared = BTreeMap::new();
-    if let Stmt::CreateTable {
-        body: CreateTableBody::ColumnsAndConstraints { columns, .. },
-        ..
-    } = parse_statement(sql)?
-    {
-        for column in columns {
-            for item in column.constraints {
-                if let ColumnConstraint::Collate { collation_name } = item.constraint {
-                    declared.insert(
-                        column.col_name.as_str().to_ascii_lowercase(),
-                        collation_name,
-                    );
+#[derive(Default)]
+struct ParentDefinition {
+    collations: BTreeMap<String, Name>,
+    rowid_alias: Option<Name>,
+}
+
+impl ParentDefinition {
+    // table_info omits declared collations. Parse the table once to compare
+    // them to index_xinfo and recognize inline INTEGER PRIMARY KEY aliases.
+    fn read(sql: &str) -> Result<Self> {
+        let mut definition = Self::default();
+        if let Stmt::CreateTable {
+            body:
+                CreateTableBody::ColumnsAndConstraints {
+                    columns,
+                    constraints,
+                    options,
+                },
+            ..
+        } = parse_statement(sql)?
+        {
+            let inline_rowid = !options.contains_without_rowid()
+                && !constraints
+                    .iter()
+                    .any(|item| matches!(item.constraint, TableConstraint::PrimaryKey { .. }));
+            for column in columns {
+                let integer = inline_rowid
+                    && column.col_type.is_some_and(|ty| {
+                        ty.name.eq_ignore_ascii_case("INTEGER")
+                            && ty.size.is_none()
+                            && !ty.is_array()
+                    });
+                for item in column.constraints {
+                    match item.constraint {
+                        ColumnConstraint::Collate { collation_name } => {
+                            definition.collations.insert(
+                                column.col_name.as_str().to_ascii_lowercase(),
+                                collation_name,
+                            );
+                        }
+                        ColumnConstraint::PrimaryKey {
+                            order: None | Some(SortOrder::Asc),
+                            ..
+                        } if integer => definition.rowid_alias = Some(column.col_name.clone()),
+                        _ => {}
+                    }
                 }
             }
         }
+        Ok(definition)
     }
-    Ok(declared)
 }
 
 async fn primary_key(connection: &Connection, table: &str) -> Result<Vec<String>> {
@@ -786,6 +830,29 @@ mod tests {
          INSERT INTO ticks VALUES(0);
          INSERT INTO parent VALUES(1);
          INSERT INTO child VALUES(1);";
+
+    #[test]
+    fn only_inline_integer_primary_keys_qualify_as_rowid_aliases() -> Result<()> {
+        for (columns, tail, expected) in [
+            ("[Row Key] integer PRIMARY KEY", "", Some("Row Key")),
+            ("id INTEGER PRIMARY KEY ASC, v TEXT", "STRICT", Some("id")),
+            ("id INTEGER PRIMARY KEY DESC", "", None),
+            ("id INT PRIMARY KEY", "", None),
+            ("id INTEGER(8) PRIMARY KEY", "", None),
+            ("id INTEGER PRIMARY KEY", "WITHOUT ROWID", None),
+            ("id INTEGER, PRIMARY KEY(id)", "", None),
+            ("id INTEGER, v TEXT, PRIMARY KEY(id,v)", "", None),
+        ] {
+            let sql = format!("CREATE TABLE p({columns}) {tail}");
+            let definition = ParentDefinition::read(&sql)?;
+            assert_eq!(
+                definition.rowid_alias.as_ref().map(Name::as_str),
+                expected,
+                "{sql}"
+            );
+        }
+        Ok(())
+    }
 
     fn scans(keys: &ForeignKeys, child: &str) -> usize {
         keys.checks

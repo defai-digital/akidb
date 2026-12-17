@@ -1,7 +1,6 @@
 //! Finish a Turso 0.8.4 checkpoint interrupted between its two truncations.
 
-use crate::{regular_database, Error};
-use futures_util::lock::Mutex;
+use crate::{migration::Gate, regular_database, Error};
 use std::{
     fs::{self, File},
     io::{self, BufReader, ErrorKind, Read, Seek, SeekFrom},
@@ -12,12 +11,19 @@ const NO_LOG_HEADER: &str = "WAL has committed frames but logical log header is 
 const WAL_HEADER: u64 = 32;
 const FRAME_HEADER: u64 = 24;
 
-pub(crate) async fn open(filename: &str) -> Result<turso::Database, Error> {
+pub(crate) async fn open(filename: &str, gate: &Gate) -> Result<turso::Database, Error> {
     // Turso shares open handles by file identity. No other AkiDB-S opener
     // may pick up the temporary recovery handle, even through a path alias.
     // This guard is never held during user transactions or connect().
-    static BOOTSTRAP: Mutex<()> = Mutex::new(());
-    let _guard = BOOTSTRAP.lock().await;
+    #[cfg(any(unix, windows))]
+    let _guard = gate.bootstrap.lock().await;
+    #[cfg(not(any(unix, windows)))]
+    let _guard = {
+        // Other platforms cannot reliably identify every path alias.
+        let _ = gate;
+        static BOOTSTRAP: async_lock::Mutex<()> = async_lock::Mutex::new(());
+        BOOTSTRAP.lock().await
+    };
     let path = Path::new(filename);
     let wal = path.with_extension("db-wal");
     let log = path.with_extension("db-log");
@@ -114,4 +120,51 @@ fn fully_backfilled(path: &Path, wal: &Path) -> io::Result<bool> {
         }
     }
     Ok(true)
+}
+
+#[cfg(all(test, any(unix, windows)))]
+mod tests {
+    use super::*;
+    use crate::Database;
+    use futures_executor::block_on;
+    use futures_util::{
+        future::{select, Either},
+        FutureExt,
+    };
+    use std::{pin::pin, time::Duration};
+
+    #[test]
+    fn opening_a_different_file_does_not_wait_for_bootstrap() -> anyhow::Result<()> {
+        block_on(async {
+            let root = tempfile::tempdir()?;
+            let path = root.path().join("waiting.db");
+            let independent = root.path().join("independent.db");
+            drop(Database::open(&path).await?);
+            drop(Database::open(&independent).await?);
+            #[cfg(unix)]
+            let alias = {
+                let directory = root.path().join("alias");
+                std::os::unix::fs::symlink(root.path(), &directory)?;
+                directory.join("waiting.db")
+            };
+            #[cfg(windows)]
+            let alias = root.path().join("./waiting.db");
+
+            let gate = Gate::for_file(&path)?;
+            let guard = gate.bootstrap.lock().await;
+            let mut same_file = pin!(Database::open_existing(&alias));
+            assert!(same_file.as_mut().now_or_never().is_none());
+
+            // Bound the test if opening the other file ever waits on our guard.
+            let deadline = pin!(futures_timer::Delay::new(Duration::from_secs(5)));
+            let other_file = pin!(Database::open_existing(&independent));
+            match select(other_file, deadline).await {
+                Either::Left((opened, _)) => drop(opened?),
+                Either::Right(_) => panic!("unrelated open waited for guard"),
+            }
+            drop(guard);
+            drop(same_file.await?);
+            Ok(())
+        })
+    }
 }

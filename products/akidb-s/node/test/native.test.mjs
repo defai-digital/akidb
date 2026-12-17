@@ -95,12 +95,24 @@ test('closing twice settles both promises and later calls report closed', async 
     await rejectsWith(session.begin(false, 1), /^AKIDB_S_CLOSED: /);
     await Promise.all([db.close(), db.close()]);
     await rejectsWith(db.connect(), /^AKIDB_S_CLOSED: /);
+    await rejectsWith(db.writeBatch([], 0, false), /^AKIDB_S_CLOSED: /);
     await rejectsWith(db.backup(join(tempDir(t), 'copy.db')), /^AKIDB_S_CLOSED: /);
     // Give an orphaned rejection a chance to surface.
     await new Promise((resolve) => setTimeout(resolve, 20));
     assert.deepEqual(rejections, []);
   } finally {
     process.off('unhandledRejection', listener);
+  }
+});
+
+test('an empty native batch still validates retry options', async (t) => {
+  const { db, session } = await open(t);
+  try {
+    await rejectsWith(db.writeBatch([], 256, false), /^AKIDB_S_INVALID_ARGUMENT: /);
+    assert.deepEqual(await db.writeBatch([], 0, false), []);
+  } finally {
+    await session.close();
+    await db.close();
   }
 });
 

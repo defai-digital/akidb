@@ -192,6 +192,29 @@ test('bigint outside i64 and bad parameter types reject with INVALID_ARGUMENT', 
   }
 });
 
+test('detached and out-of-bounds byte views reject as invalid parameters', async (t) => {
+  const { db, session } = await setup(t);
+  const detached = new Uint8Array([1, 2, 3]);
+  structuredClone(detached.buffer, { transfer: [detached.buffer] });
+  const resizable = new ArrayBuffer(8, { maxByteLength: 16 });
+  const outOfBounds = new Uint8Array(resizable, 2, 4);
+  resizable.resize(1);
+
+  try {
+    for (const bytes of [detached, outOfBounds]) {
+      await assert.rejects(
+        session.execute('INSERT INTO samples (v) VALUES (?)', [bytes]),
+        expectInvalidArgument,
+      );
+    }
+    assert.deepEqual(await session.query('SELECT count(*) AS count FROM samples'), [
+      { count: 0 },
+    ]);
+  } finally {
+    await db.close();
+  }
+});
+
 test('parameter count and name mismatches reject with AKIDB_S_MISUSE', async (t) => {
   const { db, session } = await setup(t);
   try {
@@ -246,12 +269,39 @@ test('duplicate result columns reject in query but are kept by queryArrays', asy
       rows: [[1, 2]],
     });
 
-    const [row] = await session.query('SELECT 7 AS "__proto__"');
-    assert.equal(Object.hasOwn(row, '__proto__'), true);
-    assert.equal(row.__proto__, 7);
-    assert.equal(Object.getPrototypeOf(row), Object.prototype);
+    await assert.rejects(
+      session.query('SELECT 1 AS x, 2 AS x WHERE 0'),
+      expectCode('AKIDB_S_DUPLICATE_COLUMNS'),
+    );
+    assert.deepEqual(await session.query('SELECT 1 AS x, 2 AS y WHERE 0'), []);
   } finally {
     await session.close();
+    await db.close();
+  }
+});
+
+test('object rows have ordinary own properties even when aliases match prototype keys', async (t) => {
+  const { db, session } = await setup(t);
+  try {
+    const sql = `SELECT 7 AS "__proto__", 8 AS "constructor", 9 AS "toString", 10 AS "0"
+                 UNION ALL SELECT 11, 12, 13, 14`;
+    const { columns, rows } = await session.queryArrays(sql);
+    const objects = await session.query(sql);
+    assert.equal(objects.length, 2);
+    assert.notEqual(objects[0], objects[1]);
+    for (const [index, row] of objects.entries()) {
+      assert.equal(Object.getPrototypeOf(row), Object.prototype);
+      assert.deepEqual(Object.keys(row), ['0', '__proto__', 'constructor', 'toString']);
+      for (const [columnIndex, key] of columns.entries()) {
+        assert.deepEqual(Object.getOwnPropertyDescriptor(row, key), {
+          value: rows[index][columnIndex],
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
+  } finally {
     await db.close();
   }
 });

@@ -28,22 +28,27 @@ fn percentile(samples: &[Duration], percent: usize) -> Option<f64> {
 fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let [policy, workload, writers, operations, retries] = args.as_slice() else {
-        bail!("usage: managed_hotpath automatic|immediate hot|disjoint WRITERS OPERATIONS RETRIES");
+        bail!("usage: managed_hotpath automatic|immediate hot|disjoint|mixed[-fk] WRITERS OPERATIONS RETRIES");
     };
     let writer_policy = match policy.as_str() {
         "automatic" => WritePolicy::Automatic,
         "immediate" => WritePolicy::Immediate,
         _ => bail!("expected automatic or immediate"),
     };
-    let hot = match workload.as_str() {
-        "hot" => true,
-        "disjoint" => false,
-        _ => bail!("expected hot or disjoint"),
-    };
     let writers: usize = writers.parse()?;
     let operations: usize = operations.parse()?;
     let retries: u8 = retries.parse()?;
     ensure!((1..=256).contains(&writers) && operations > 0);
+    let foreign_keys = workload.ends_with("-fk");
+    let hot_writers = match workload.strip_suffix("-fk").unwrap_or(workload) {
+        "hot" => writers,
+        "disjoint" => 0,
+        "mixed" => {
+            ensure!(writers >= 3, "mixed requires at least three writers");
+            writers.div_ceil(2)
+        }
+        _ => bail!("expected hot, disjoint or mixed with an optional -fk suffix"),
+    };
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("hotpath.db");
     let database = block_on(Database::open(&path))?.with_write_policy(writer_policy);
@@ -70,6 +75,16 @@ fn main() -> Result<()> {
                 .execute("INSERT INTO counter VALUES (?1, 0)", [id])
                 .await?;
         }
+        if foreign_keys {
+            // Force the managed writer reservation without making the cost
+            // of each reference check grow with the audit log.
+            session
+                .execute(
+                    "CREATE TABLE owner(counter_id INTEGER REFERENCES counter(id))",
+                    (),
+                )
+                .await?;
+        }
         Ok::<_, anyhow::Error>(())
     })?;
 
@@ -80,7 +95,11 @@ fn main() -> Result<()> {
                 let database = &database;
                 let barrier = barrier.clone();
                 scope.spawn(move || {
-                    let id = if hot { 1 } else { writer as i64 + 1 };
+                    let id = if writer < hot_writers {
+                        1
+                    } else {
+                        writer as i64 + 1
+                    };
                     let mut samples = Samples::default();
                     barrier.wait();
                     block_on(async {
@@ -117,18 +136,21 @@ fn main() -> Result<()> {
     drop(database);
     let mut committed = Vec::new();
     let mut exhausted = Vec::new();
+    let mut hot_committed = 0;
     let reopened = block_on(Database::open_existing(path))?;
     block_on(async {
         let session = reopened.connect().await?;
         for (writer, samples) in worker_samples.into_iter().enumerate() {
-            if !hot {
+            if writer < hot_writers {
+                hot_committed += samples.committed.len();
+            } else {
                 verify(&session, writer as i64 + 1, samples.committed.len()).await?;
             }
             committed.extend(samples.committed);
             exhausted.extend(samples.exhausted);
         }
-        if hot {
-            verify(&session, 1, committed.len()).await?;
+        if hot_writers != 0 {
+            verify(&session, 1, hot_committed).await?;
         }
         let totals = session
             .prepare("SELECT (SELECT sum(value) FROM counter), (SELECT count(*) FROM audit)")
@@ -146,6 +168,13 @@ fn main() -> Result<()> {
         Ok::<_, anyhow::Error>(())
     })?;
     ensure!(committed.len() + exhausted.len() == writers * operations);
+    // Results were joined in writer order, with the shared counter first.
+    let (hot, disjoint) = committed.split_at_mut(hot_committed);
+    hot.sort_unstable();
+    disjoint.sort_unstable();
+    let hot_p99 = percentile(hot, 99);
+    let disjoint_p99 = percentile(disjoint, 99);
+    let hot_exhausted = hot_writers * operations - hot_committed;
     committed.sort_unstable();
     exhausted.sort_unstable();
     println!(
@@ -154,6 +183,11 @@ fn main() -> Result<()> {
             "policy": policy,
             "workload": workload,
             "writers": writers,
+            "hot_writers": hot_writers,
+            "hot_exhausted": hot_exhausted,
+            "disjoint_exhausted": exhausted.len() - hot_exhausted,
+            "hot_committed_p99_ms": hot_p99,
+            "disjoint_committed_p99_ms": disjoint_p99,
             "operations_per_writer": operations,
             "max_retries": retries,
             "committed": committed.len(),

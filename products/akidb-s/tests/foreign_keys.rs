@@ -990,6 +990,57 @@ fn parent_collation_and_affinity_govern_reference_checks() -> Result<()> {
 }
 
 #[test]
+fn rowid_reference_checks_cover_integer_bounds_affinity_and_nulls() -> Result<()> {
+    block_on(async {
+        for orphan in [
+            "'-9223372036854775809'",
+            "'9223372036854775808'",
+            "42.5",
+            "x'3432'",
+        ] {
+            let dir = tempfile::tempdir()?;
+            let path = dir.path().join("rowid-check.db");
+            let db = Database::open(&path).await?;
+            {
+                let session = db.connect().await?;
+                session
+                    .execute_batch(
+                        r#"CREATE TABLE parent("Row Key" INTEGER PRIMARY KEY);
+                        CREATE TABLE child(ref BLOB REFERENCES parent("Row Key"));
+                        CREATE TABLE ticks(n INTEGER);
+                        INSERT INTO parent VALUES(-9223372036854775808), (42), (9223372036854775807);
+                        INSERT INTO child VALUES(NULL), ('-9223372036854775808'), (42.0),
+                            ('00042'), ('9223372036854775807');
+                        INSERT INTO ticks VALUES(0);"#,
+                    )
+                    .await?;
+                session.execute("UPDATE ticks SET n=1", ()).await?;
+                assert_eq!(number(&session, "SELECT count(*) FROM child").await?, 5);
+            }
+            {
+                // Simulate an existing file previously written without foreign keys.
+                let native = db.connect_native().await?;
+                native.execute("PRAGMA foreign_keys=OFF", ()).await?;
+                native
+                    .execute(format!("INSERT INTO child VALUES({orphan})"), ())
+                    .await?;
+            }
+            drop(db);
+
+            let db = Database::open_existing(&path).await?;
+            let session = db.connect().await?;
+            let result = session.execute("UPDATE ticks SET n=2", ()).await;
+            assert!(
+                matches!(result, Err(turso::Error::Constraint(_))),
+                "{orphan} {result:?}"
+            );
+            assert_eq!(number(&session, "SELECT n FROM ticks").await?, 1);
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn forward_references_and_reordered_primary_keys_allow_valid_deferred_writes() -> Result<()> {
     block_on(async {
         let dir = tempfile::tempdir()?;

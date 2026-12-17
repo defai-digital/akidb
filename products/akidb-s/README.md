@@ -316,10 +316,23 @@ Standalone reads still use separate snapshots. Independent opens and
 clones or sessions created earlier retain their previous policy. The
 choice is local to the configured handle and does not change the file.
 
-Managed `write_batch` calls using `Immediate` wait for each other before
-opening a connection to the same file. Each attempt can wait up to five
-seconds for its turn, then uses the engine's busy timeout for contention
-with other write APIs.
+Managed `write_batch` calls share a queue across handles to the same file
+in this process. Each `Immediate` attempt waits up to five seconds for
+its turn before opening a connection. A queue timeout returns a busy
+error. The engine's busy timeout applies separately once connected.
+
+Under `Automatic`, batches normally start concurrently. They can join the
+queue when a recent schema check found foreign keys. A batch that hits
+a write-write conflict queues its retries. When several such retries
+overlap or one reaches its last attempt, new retry-enabled batches can
+also queue until the conflicting calls finish. This can delay writes to
+unrelated rows in the same file. The queue guarantees neither ordering
+nor success within the retry budget.
+
+An automatic attempt that waits five seconds proceeds to the driver.
+While waiting for its turn, a caller holds no connection or migration
+permit. Every attempt checks the schema again before choosing its
+transaction mode.
 
 Use trusted local storage, a private directory and one UTF-8 filename
 ending in `.db` for each MVCC database. Supply a new path for creation.
@@ -560,10 +573,11 @@ ordinary and unique indexes, INTEGER, REAL, TEXT, BLOB, NULL,
 `application_id`, `user_version` and AUTOINCREMENT counters. Imports reject
 non-UTF-8 encodings, virtual tables, generated columns, WITHOUT ROWID,
 auto-vacuum, reserved `__turso_internal_` names, foreign-key violations
-and malformed, orphaned or duplicate counters. AUTOINCREMENT requires a
-table name without dots in this MVCC version. On import the next id must
-exceed both the highest surviving key and the SQLite counter. Implicit
-rowids can have gaps after a rollback and can differ between engines.
+and malformed, orphaned or duplicate counters. In this MVCC version, use
+table names without dots or embedded double quotes for `AUTOINCREMENT`.
+On import the next id must exceed both the highest surviving key and
+the SQLite counter. Implicit rowids can have gaps after a rollback and
+can differ between engines.
 Use an explicit key for application identity. Other dialect
 features can fail conversion. Test application schemas, queries and migrations
 before adoption. The Rust drivers expose distinct APIs. SQLite extensions,
@@ -586,9 +600,12 @@ log, a torn header or a page mismatch cannot trigger this fallback. If
 opening still fails, preserve the files and restore a verified backup to
 a new path.
 
-The library serializes native database opens in the process to isolate
-the temporary recovery handle. Connections and transactions on an open
-database keep their normal concurrency. The [macOS report](MACOS.md#interrupted-checkpoint-regression)
+On Unix and Windows, native opens of the same file in this process
+share a lock, including opens through path aliases. This isolates the
+temporary recovery handle while allowing different files to open in
+parallel. Other platforms use one process-wide lock. Connections and
+transactions on an open database keep their normal concurrency.
+The [macOS report](MACOS.md#interrupted-checkpoint-regression)
 describes the original failure and the regression tests.
 
 ## Qualification
