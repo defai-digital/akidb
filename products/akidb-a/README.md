@@ -331,6 +331,9 @@ npm run bench:acceleration
 npm run bench:dashboard -- --smoke
 npm run check:scale
 npm run bench:verified
+npm run bench:preview -- --check-completion-limit
+npm run bench:preview
+node --test bench/verified-replay.test.mjs
 npm run bench:handoff -- --help
 npm run bench:rollup-workload -- --full
 npm run bench:controls
@@ -353,13 +356,22 @@ compares three individual queries with one combined count at three scales.
 
 The [agentic analytics M0 guide](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m0.md)
 records the pinned v2.5.0 baseline and the matched DuckDB rollup comparison.
-The [M2 evaluation](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m2.md)
-reports sales tasks, meter controls, independent group calibration and
-seasonal detection sensitivity separately. Run `npm run bench:verified -- --require-completion`
-to count only fully verified answers and `npm run bench:controls -- --require-detection`
-to enforce the noisy-series precision and recall goals. Both strict checks
-currently fail. The default commands enforce the frozen answers and their
-evidence, including expected partial results.
+
+In a source checkout, `bench:preview` checks 188 frozen sales tasks on the
+SDK and local MCP. Use `--check-completion-limit` to check feasibility
+without running SQL. A full preview run enforces completion and evidence
+on both routes. The [M2 preview report](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-verified-preview.md)
+records 160/168 fully verified answers and 20/20 correct controls per
+route in both the primary and confirmation runs. The replay test
+checks retained sessions through the SDK and MCP stdio.
+
+Keep the [original evaluation and noisy controls](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m2.md)
+separate. `npm run bench:verified -- --require-completion` still fails on
+the original missing-day cases. `npm run bench:controls -- --require-detection`
+still fails on the noisy-series precision and recall targets. Without the
+strict flags, the sales benchmark checks answers and evidence and the
+meter benchmark checks result structure. Partial results never earn full
+completion credit.
 
 Use the [workflow handoff](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-verified-handoff.md)
 to export the same business goals with opaque task IDs. Score captured B2
