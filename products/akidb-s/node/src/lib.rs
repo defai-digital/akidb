@@ -9,8 +9,8 @@ use akidb_s::{rusqlite, turso::params::Params, Database, WritePolicy};
 use error::{Failure, INVALID_ARGUMENT, UNSUPPORTED};
 use futures_executor::block_on;
 use napi::{
-    bindgen_prelude::{Either, Null, Object, ToNapiValue},
-    Env,
+    bindgen_prelude::{Either, Null, Object, PromiseRaw, ToNapiValue},
+    Env, JsValue,
 };
 use napi_derive::napi;
 use std::{
@@ -212,6 +212,10 @@ impl NativeDatabase {
             Ok(prepared) => prepared,
             Err(failure) => return rejected(env, failure),
         };
+        if statements.is_empty() {
+            drop(db);
+            return PromiseRaw::resolve(env, Vec::<BatchItem>::new())?.coerce_to_object();
+        }
         operation(
             env,
             move || {

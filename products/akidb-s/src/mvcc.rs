@@ -38,6 +38,30 @@ pub(crate) struct Settings {
     pub(crate) policy: WritePolicy,
 }
 
+impl Settings {
+    async fn batch_writer(
+        &self,
+        max_retries: u8,
+        retrying_conflict: bool,
+        timeout: Duration,
+    ) -> turso::Result<Option<async_lock::MutexGuard<'_, ()>>> {
+        let immediate = self.policy == WritePolicy::Immediate;
+        let queue = immediate
+            || self.gate.expects_foreign_keys()
+            || retrying_conflict
+            || (max_retries != 0 && self.gate.queue_new_batches());
+        if !queue {
+            return Ok(None);
+        }
+        // Automatic scheduling is advisory. On timeout, try the driver
+        // instead of consuming a retry based on a possibly stale hint.
+        match self.gate.wait_for_batch(timeout).await {
+            None if immediate => Err(turso::Error::Busy("waiting for an immediate batch".into())),
+            guard => Ok(guard),
+        }
+    }
+}
+
 /// Share this handle between workers and open a connection per session.
 #[derive(Clone, Debug)]
 pub struct Database {
@@ -79,7 +103,7 @@ impl Database {
         let gate = Gate::for_file(Path::new(filename))?;
         let _permit = gate.enter(false)?;
         let database = Self {
-            inner: crate::checkpoint::open(filename).await?,
+            inner: crate::checkpoint::open(filename, &gate).await?,
             settings: Settings {
                 gate: gate.clone(),
                 schema: SchemaCache::default(),
@@ -211,7 +235,10 @@ impl Database {
     /// Retry only contention, replaying the entire batch with a fresh snapshot.
     /// A retry limit of zero gives the caller the first conflict.
     /// With [`WritePolicy::Immediate`], each attempt waits up to five seconds
-    /// for other immediate batches to the same file before opening a session.
+    /// for other queued batches to the same file before opening a session.
+    /// Automatic batches can also wait when the schema has foreign keys.
+    /// With retries enabled, write-write conflicts can temporarily queue
+    /// batches to the same file. Each begin still checks the schema.
     pub async fn write_batch<S: Into<String>, P: IntoParams>(
         &self,
         statements: impl IntoIterator<Item = (S, P)>,
@@ -234,21 +261,15 @@ impl Database {
             return Ok(Vec::new());
         }
         let mut retries = 0;
+        let mut conflict = None;
         loop {
             let result = async {
-                // These transactions already need the exclusive writer. Queue
-                // managed batches before connecting to avoid having each one
-                // poll the engine's busy handler for the same writer lock.
-                let _writer = if self.settings.policy == WritePolicy::Immediate {
-                    Some(
-                        self.settings
-                            .gate
-                            .wait_for_immediate_batch(crate::BUSY_TIMEOUT)
-                            .await?,
-                    )
-                } else {
-                    None
-                };
+                // Wait without a connection or migration permit. Release
+                // the writer after the session closes and before backoff.
+                let _writer = self
+                    .settings
+                    .batch_writer(max_retries, conflict.is_some(), crate::BUSY_TIMEOUT)
+                    .await?;
                 let mut session = self.connect().await?;
                 let mut tx = session.transaction().await?;
                 let result = tx.batch(&statements).await;
@@ -257,10 +278,19 @@ impl Database {
             .await;
             match result {
                 Ok(results) => return Ok(results),
-                // The session is closed after the attempt. A rollback failure
-                // preserves both errors and is never classified as contention.
-                Err(e) if retries < max_retries && is_contention(&e) => {}
-                Err(e) => return Err(e),
+                Err(error) if retries == max_retries => return Err(error),
+                Err(error) => match contention(&error) {
+                    Some(Contention::WriteConflict) => {
+                        conflict.get_or_insert_with(|| self.settings.gate.register_conflict());
+                    }
+                    Some(Contention::Busy) => {}
+                    None => return Err(error),
+                },
+            }
+            if retries + 1 == max_retries {
+                if let Some(conflict) = &conflict {
+                    conflict.protect_last_retry();
+                }
             }
             let delay = Duration::from_micros(100 << retries.min(6));
             futures_timer::Delay::new(delay).await;
@@ -390,12 +420,26 @@ pub(crate) fn check_mvcc_header(path: &Path) -> Result<(), Error> {
 
 /// Recognize retryable conflicts from the native driver and atomic batches.
 pub fn is_contention(error: &turso::Error) -> bool {
+    contention(error).is_some()
+}
+
+enum Contention {
+    Busy,
+    WriteConflict,
+}
+
+fn contention(error: &turso::Error) -> Option<Contention> {
     match error {
-        turso::Error::Busy(_) | turso::Error::BusySnapshot(_) => true,
-        turso::Error::BatchStatementFailed { error, .. } => is_contention(error),
+        // Includes migration conflicts and timeouts. These don't imply
+        // concurrent batches are trying to modify the same row.
+        turso::Error::Busy(_) | turso::Error::BusySnapshot(_) => Some(Contention::Busy),
+        turso::Error::BatchStatementFailed { error, .. } => contention(error),
         // The pinned Turso Rust binding maps this MVCC error to its generic variant.
-        turso::Error::Error(message) => message == "Write-write conflict",
-        _ => false,
+        turso::Error::Error(message) if message == "Write-write conflict" => {
+            Some(Contention::WriteConflict)
+        }
+        // In particular, never replay a BatchRollbackFailed.
+        _ => None,
     }
 }
 
@@ -404,7 +448,179 @@ mod tests {
     use super::*;
     use futures_executor::block_on;
     use futures_util::FutureExt;
-    use std::pin::pin;
+    use std::{
+        future::{poll_fn, Future},
+        pin::pin,
+        task::Poll,
+    };
+
+    #[test]
+    fn only_write_conflicts_trigger_batch_queueing() {
+        use turso::Error::*;
+        let conflict = BatchStatementFailed {
+            index: 1,
+            error: Box::new(Error("Write-write conflict".into())),
+            results: Vec::new(),
+        };
+        assert!(matches!(
+            contention(&conflict),
+            Some(Contention::WriteConflict)
+        ));
+        for error in [Busy("migration".into()), BusySnapshot("aborted".into())] {
+            assert!(matches!(contention(&error), Some(Contention::Busy)));
+        }
+        assert!(!is_contention(&Error("Write-write conflict!".into())));
+        assert!(!is_contention(&BatchRollbackFailed {
+            error: Box::new(conflict),
+            rollback_error: Box::new(Busy("rollback".into())),
+        }));
+    }
+
+    #[test]
+    fn an_isolated_conflict_queues_only_the_retry() -> turso::Result<()> {
+        block_on(async {
+            let settings = Settings {
+                schema: SchemaCache::default(),
+                gate: Arc::default(),
+                policy: WritePolicy::Automatic,
+            };
+            let _conflict = settings.gate.register_conflict();
+            assert!(settings
+                .batch_writer(2, false, Duration::ZERO)
+                .await?
+                .is_none());
+            assert!(settings
+                .batch_writer(2, true, Duration::ZERO)
+                .await?
+                .is_some());
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn cancelled_retries_release_the_shared_queue() -> anyhow::Result<()> {
+        block_on(async {
+            let directory = tempfile::tempdir()?;
+            let path = directory.path().join("conflict.db");
+            let db = Database::open(&path).await?;
+            let other = Database::open_existing(&path).await?;
+            let mut session = db.connect().await?;
+            session
+                .execute_batch(
+                    "CREATE TABLE t(id INTEGER PRIMARY KEY, n INTEGER);
+                     INSERT INTO t VALUES(1,0),(2,0),(3,0);",
+                )
+                .await?;
+            let update = "UPDATE t SET n=n+1 WHERE id=?1";
+            let batch = [(update, [2]), ("DELETE FROM t WHERE id=?1", [1])];
+            let owner = session.transaction().await?;
+            owner.execute(update, [1]).await?;
+            let gate = &db.settings.gate;
+            let guard = gate.wait_for_batch(Duration::ZERO).await.unwrap();
+            let error = other.write_batch(batch, 0).await.unwrap_err();
+            assert!(is_contention(&error));
+            assert!(!gate.queue_new_batches());
+
+            for _ in 0..2 {
+                // The first attempt is concurrent. Pin the queue so the
+                // conflicting retry cannot run before we inspect it.
+                let mut retry = pin!(other.write_batch(batch, 1));
+                poll_fn(|cx| {
+                    assert!(retry.as_mut().poll(cx).is_pending());
+                    if gate.queue_new_batches() {
+                        Poll::Ready(())
+                    } else {
+                        Poll::Pending
+                    }
+                })
+                .await;
+                assert!(db
+                    .settings
+                    .batch_writer(1, false, crate::BUSY_TIMEOUT)
+                    .now_or_never()
+                    .is_none());
+                // Advisory timeout permits a real attempt. Zero-retry
+                // callers can still write other rows without waiting.
+                assert!(db
+                    .settings
+                    .batch_writer(1, false, Duration::ZERO)
+                    .await?
+                    .is_none());
+                db.write_batch([(update, [3])], 0).await?;
+            }
+            assert!(!gate.queue_new_batches());
+            drop(guard);
+            // Exhaustion must clear the same registration as cancellation.
+            let error = other.write_batch(batch, 2).await.unwrap_err();
+            assert!(matches!(
+                error,
+                turso::Error::BatchStatementFailed { index: 1, .. }
+            ));
+            assert!(is_contention(&error));
+            assert!(!gate.queue_new_batches());
+            owner.commit().await?;
+            let row = session
+                .prepare("SELECT sum(n), count(*) FROM t")
+                .await?
+                .query_row(())
+                .await?;
+            assert_eq!((row.get::<i64>(0)?, row.get::<i64>(1)?), (3, 3));
+            assert!(other
+                .settings
+                .batch_writer(1, false, Duration::ZERO)
+                .await?
+                .is_none());
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn foreign_key_queue_tracks_committed_ddl_and_rechecks_after_waiting() -> anyhow::Result<()> {
+        block_on(async {
+            let directory = tempfile::tempdir()?;
+            let path = directory.path().join("schema.db");
+            let db = Database::open(&path).await?;
+            let other = Database::open_existing(&path).await?;
+            let session = db.connect().await?;
+            session
+                .execute_batch(
+                    "CREATE TABLE parent(id INTEGER PRIMARY KEY);
+                     INSERT INTO parent VALUES(1);
+                     CREATE TABLE child(k INTEGER REFERENCES parent(id));",
+                )
+                .await?;
+            let gate = &other.settings.gate;
+            assert!(gate.expects_foreign_keys());
+            let guard = gate.wait_for_batch(Duration::ZERO).await.unwrap();
+            let mut pending = pin!(other.write_batch([("DELETE FROM parent", ())], 0));
+            assert!(pending.as_mut().now_or_never().is_none());
+            // A queued batch has no migration permit. The new relationship
+            // must be enforced even if the pre-queue hint becomes stale.
+            session.execute("DROP TABLE child", ()).await?;
+            assert!(!gate.expects_foreign_keys());
+            session
+                .execute_batch(
+                    "CREATE TABLE replacement(k INTEGER REFERENCES parent(id));
+                     INSERT INTO replacement VALUES(1);",
+                )
+                .await?;
+            gate.note_foreign_keys(false);
+            drop(guard);
+            let error = pending.await.unwrap_err();
+            assert!(!is_contention(&error), "{error:?}");
+            assert!(gate.expects_foreign_keys());
+            assert!(other
+                .settings
+                .batch_writer(0, false, Duration::ZERO)
+                .await?
+                .is_some());
+            session.execute("DROP TABLE replacement", ()).await?;
+            assert!(!gate.expects_foreign_keys());
+            let result = other.write_batch([("DELETE FROM parent", ())], 0).await?;
+            assert_eq!(result[0].rows_affected(), 1);
+            Ok(())
+        })
+    }
 
     #[test]
     fn cancelling_a_queued_batch_allows_the_next_writer() -> anyhow::Result<()> {
@@ -419,20 +635,16 @@ mod tests {
                 .with_write_policy(WritePolicy::Immediate);
             let insert = [("INSERT INTO t VALUES (1)", ())];
 
-            let guard = db
+            let guard = writer
                 .settings
-                .gate
-                .wait_for_immediate_batch(Duration::ZERO)
-                .await?;
+                .batch_writer(0, false, Duration::ZERO)
+                .await?
+                .unwrap();
             {
                 let mut pending = pin!(writer.write_batch(insert, 0));
                 assert!(pending.as_mut().now_or_never().is_none());
                 assert!(matches!(
-                    writer
-                        .settings
-                        .gate
-                        .wait_for_immediate_batch(Duration::ZERO)
-                        .await,
+                    writer.settings.batch_writer(0, false, Duration::ZERO).await,
                     Err(turso::Error::Busy(_))
                 ));
 

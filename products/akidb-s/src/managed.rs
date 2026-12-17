@@ -119,6 +119,7 @@ impl Session {
             return Err(Error::Misuse("nested transaction".into()));
         };
         let keys = settings.schema.current(&access).await?;
+        settings.gate.note_foreign_keys(keys.present());
         let reserve = keys.present() || settings.policy == WritePolicy::Immediate;
         let immediate = match requested {
             None => reserve,
@@ -298,7 +299,7 @@ pub struct Transaction<'a> {
     owner: MutexGuard<'a, Option<Connection>>,
     scoped: Session,
     // Drop the scoped driver connection before allowing migrations.
-    _permit: Option<Permit<'a>>,
+    permit: Option<Permit<'a>>,
 }
 
 impl Deref for Transaction<'_> {
@@ -331,7 +332,7 @@ impl<'a> Transaction<'a> {
         Ok(Self {
             owner,
             scoped,
-            _permit: access.permit,
+            permit: access.permit,
         })
     }
 
@@ -394,16 +395,22 @@ impl<'a> Transaction<'a> {
             return Err(Error::Misuse("transaction already aborted".into()));
         }
         let result = async {
-            match &self.scoped.scope {
-                Scope::Transaction(Some(keys)) => keys.verify(connection).await?,
-                _ => {
-                    ForeignKeys::read(connection)
-                        .await?
-                        .verify(connection)
-                        .await?
+            let schema = match &self.scoped.scope {
+                Scope::Transaction(Some(keys)) => {
+                    keys.verify(connection).await?;
+                    None
                 }
+                _ => {
+                    let keys = ForeignKeys::read(connection).await?;
+                    keys.verify(connection).await?;
+                    Some(keys.present())
+                }
+            };
+            connection.execute("COMMIT", ()).await?;
+            if let (Some(permit), Some(present)) = (&self.permit, schema) {
+                permit.schema_committed(present);
             }
-            connection.execute("COMMIT", ()).await
+            Ok(())
         }
         .await;
         if let Err(error) = result {

@@ -208,7 +208,14 @@ function convertParam(value, label) {
       // Hand it a private copy: the source may be shared with a worker
       // thread, resizable, or from another realm.
       if (types.isUint8Array(value)) {
-        return new Uint8Array(value);
+        try {
+          return new Uint8Array(value);
+        } catch (error) {
+          if (error instanceof TypeError) {
+            throw invalidArgument(`${label} must have an attached, in-bounds byte buffer`);
+          }
+          throw error;
+        }
       }
       throw invalidArgument(`${label} has an unsupported type`);
     default:
@@ -257,17 +264,12 @@ function rowsToObjects(columns, rows) {
       'the result has duplicate column names; alias the columns or use queryArrays. A statement that wrote data outside a transaction has already been committed.',
     );
   }
+  const entries = columns.map((column) => [column, undefined]);
   return rows.map((row) => {
-    const object = {};
-    for (let index = 0; index < columns.length; index += 1) {
-      Object.defineProperty(object, columns[index], {
-        value: row[index],
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
+    for (let index = 0; index < entries.length; index += 1) {
+      entries[index][1] = row[index];
     }
-    return object;
+    return Object.fromEntries(entries);
   });
 }
 

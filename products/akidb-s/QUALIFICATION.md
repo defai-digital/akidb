@@ -173,6 +173,24 @@ Run this from the development package. For the beta comparison, copy
 cargo run --locked --release --example managed_fk_cost
 ```
 
+### Explicit rowid references
+
+The current check uses a left join when a single child column explicitly
+references an inline `INTEGER PRIMARY KEY` rowid alias. It still scans the
+child table, skips null child keys and compares with the parent's affinity.
+Implicit references, composite keys and other parent definitions keep the
+correlated check. The [regression tests](tests/foreign_keys.rs) cover
+numeric text, fractional values, blobs, signed integer limits and rollback
+when an existing orphan is found.
+
+On the [automatic batch test machine](#automatic-batches-under-contention),
+the [foreign key benchmark](examples/managed_fk_cost.rs) compared this
+check with `c34e415`. With 50,000 child rows, a transaction containing
+one unrelated update fell from 23.07 to 15.12 ms without a child index
+and from 26.77 to 20.55 ms with the index. These times include connection
+setup and commit. Each is the median of four round medians, with eleven
+transactions per round and alternating build order.
+
 ### Other engines
 
 SQLite BEGIN CONCURRENT validates pages read by a transaction, which
@@ -274,9 +292,56 @@ policy runs. Latency includes queueing and retries. The improvement
 applies to callers already using `WritePolicy::Immediate` with
 `write_batch`. In the automatic-policy hot workload, the unmodified
 release exhausted the retry budget for 728 to 1,466 of 3,200 requests
-per run. The queue is exclusive to immediate batches.
+per run. The queue introduced in `67b1d93` covered only immediate batches.
 
 ```sh
+cargo run --locked --release --example managed_hotpath -- immediate hot 64 50 20
+```
+
+### Automatic batches under contention
+
+On 2026-12-17 the [managed batch workload](examples/managed_hotpath.rs)
+compared `c34e415` with the updated queue on an Apple M5 Max running
+macOS 27.3 on local APFS. Both used Rust 1.100.1 release builds, Turso
+0.8.4 and `synchronous=FULL`. Each worker submitted 50 batches with up
+to 20 retries, except the single writer, which submitted 200. Each
+batch incremented a counter and inserted an audit row. After reopening,
+the benchmark verified the counters, audit counts and database integrity.
+
+Throughput and p99 are medians of eight runs per build, alternating which
+ran first. Throughput counts successful commits over the full run. The
+p99 covers successful calls including queueing and backoff. Exhausted
+counts give the range of requests that ran out of retries per run.
+All rows use `Automatic` except the final `Immediate` control.
+
+| Workload | Writers | Before commits/s | After commits/s | Before p99 | After p99 | Exhausted before | Exhausted after |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Same row | 64 | 106 | 1,142 | 713.27 ms | 147.94 ms | 936–1,477 | 0 |
+| Separate rows | 64 | 1,478 | 1,574 | 93.55 ms | 88.93 ms | 0 | 0 |
+| Same row with FK | 64 | 346 | 1,135 | 2,839.11 ms | 76.66 ms | 0 | 0 |
+| Mixed | 32 | 1,375 | 1,918 | 137.46 ms | 81.77 ms | 5–15 | 0 |
+| One writer | 1 | 1,339 | 1,351 | 1.16 ms | 1.09 ms | 0 | 0 |
+| Immediate control | 64 | 1,298 | 1,397 | 130.20 ms | 109.64 ms | 0 | 0 |
+
+In Mixed, 16 workers shared one counter and 16 used separate counters.
+The p99 for the shared counter fell from 179.46 to 89.88 ms, while the
+p99 for the separate counters rose from 18.57 to 48.54 ms. The FK case
+used an empty child table to require a writer reservation without
+growing the reference scan. Its p50 rose from 1.40 to 57.26 ms as more
+callers waited their turn. Host load varied during the runs. The updated
+same-row p99 reached 1.57 seconds in the slowest run. A long-running
+writer can still exhaust another caller's retries.
+
+For the baseline, copy this revision's `examples/managed_hotpath.rs` to
+the same location in a clean checkout of `c34e415`. Run these commands
+from each package directory.
+
+```sh
+cargo run --locked --release --example managed_hotpath -- automatic hot 64 50 20
+cargo run --locked --release --example managed_hotpath -- automatic disjoint 64 50 20
+cargo run --locked --release --example managed_hotpath -- automatic hot-fk 64 50 20
+cargo run --locked --release --example managed_hotpath -- automatic mixed 32 50 20
+cargo run --locked --release --example managed_hotpath -- automatic hot 1 200 20
 cargo run --locked --release --example managed_hotpath -- immediate hot 64 50 20
 ```
 

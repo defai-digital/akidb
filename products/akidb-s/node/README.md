@@ -98,8 +98,9 @@ Open it once with SQLite first. On Windows pass a local path.
 
 Parameters are a positional array (`?`, `?N`) or a plain object whose keys
 are the SQL parameter names with their prefix (`:id`, `@id`, `$id`).
-`undefined`, `NaN`, `±Infinity`, out-of-range bigints and other types reject
-with a `TypeError` whose `code` is `AKIDB_S_INVALID_ARGUMENT`.
+`undefined`, `NaN`, `±Infinity`, out-of-range bigints, detached or
+out-of-bounds byte views and unsupported types reject with a `TypeError`
+whose `code` is `AKIDB_S_INVALID_ARGUMENT`.
 
 SQL results map NULL to `null`, REAL to `number`, TEXT to `string` and BLOB
 to `Buffer`. INTEGER maps to `number` by default; if any integer cell is
@@ -162,7 +163,11 @@ always closes it.
   concurrent task.
 * On `AKIDB_S_CONTENTION`, run the whole transaction again with
   `db.transaction`, which uses a fresh session each time. `writeBatch` does
-  this itself up to `maxRetries` times.
+  this itself up to `maxRetries` times. Batches can wait for other writers
+  on the same file before connecting. This includes automatic batches on
+  foreign-key schemas and retry-enabled batches during write-write conflicts.
+  The queue wait can add up to five seconds per attempt before the engine
+  applies its own busy timeout.
 * Not an analytic engine.
 * The stock-SQLite backend (`akidb_s::open`) and `connect_native` are not
   exposed.
