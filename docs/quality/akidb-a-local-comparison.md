@@ -1,17 +1,21 @@
 # AkiDB-A local model comparison
 
-On 17 December 2026 UTC the deterministic planner (B4) matched 122 of 122
-expected business answers on the [frozen synthetic sales workload](akidb-a-agentic-m2.md).
-The two local model workflows matched only a few negative cases. **No
-answerable diagnosis was correct in both a model workflow and B4.** The
-30% query saving against B3 remains unestablished. The same 15 incomplete
-series kept B4 at 93/108 fully verified answers, below the 90% target.
+On 17 December 2026 UTC we compared the deterministic planner (B4) with
+two local model workflows on synthetic sales tasks. The first two
+captures used the [original 122 tasks](akidb-a-agentic-m2.md). The
+[Verified Analytics Preview](#verified-analytics-preview) used a
+separate frozen set of 188 tasks. We report each capture independently.
+
+On the original tasks B4 matched all 122 expected business answers.
+The model workflows matched only a few negative cases. Fifteen
+incomplete series kept B4 at 93/108 fully verified answers, below
+the 90% target.
 
 ## Measurement
 
 The [capture procedure](akidb-a-verified-handoff.md#capture-and-replay-with-a-local-model)
 assigned opaque IDs and shuffled tasks separately for each capture. Within
-each capture B2 and B3 received the same 122 business goals, policies and
+each capture B2 and B3 received identical business goals, policies and a
 common prompt. Their order alternated by task, followed by B4. We recorded
 one attempt per task and workflow with result caches disabled. B2 executed
 fixed parameterized DuckDB aggregates. B3 used the local v2.5.0 MCP
@@ -87,6 +91,80 @@ attempted 106 and B4 used 306. B4 used fewer queries than B3 on one task
 and more on 46. Comparing all attempts includes failed workflows. The
 matched, correct, in-budget subset has zero pairs for each model arm.
 
+## Verified Analytics Preview
+
+The [preview protocol](akidb-a-agentic-m2.md#preview-qualification-protocol)
+fixed the JSON stop condition before this capture. We ran the AkiDB
+checkout at Git commit `7e7ee48` with DuckDB 2.0.0, native source ID
+`d54cbbe3df`. We used `--preview --json-stop`, new opaque IDs and the
+same prompt, tools, weights and budgets as the second capture.
+The 188 goals comprised 72 diagnoses, 32 profiles, 64 seasonal
+analyses and 20 controls. We used
+only the primary sample. The [confirmation sample](akidb-a-verified-preview.md)
+was reserved for independent checks of B4.
+
+| Arm | Correct | Correct negatives | Full answers | Queries | Tool calls | Input / output tokens | Rows scanned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| B2 | 9/188 | 9/20 | 0/168 | 463 | 514 | 885,031 / 166,216 | 8,147,411 |
+| B3 | 3/188 | 3/20 | 0/168 | 690 | 621 | 959,680 / 174,425 | 12,141,930 |
+| B4 SDK | 188/188 | 20/20 | 160/168 | 882 | — | 0 / 0 | 18,406,462 |
+
+All correct model answers were controls. Both workflows answered three
+correctly, B2 alone answered six more, and neither matched the remaining
+179. On each B4 route, B4 won 179 tasks against B2 and tied on nine.
+Against B3 it won 185 and tied on three. Neither workflow beat B4 on
+any task.
+These are business-answer comparisons. Eight correct B4 partials did
+not earn completion credit. Only B4 had its evidence verified.
+
+| Arm | Submitted | No answer after four turns | Length limit | Timeout | Bad answer shape | Other grading failures |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| B2 | 111 | 75 | 2 | 0 | 178 | 1 status |
+| B3 | 110 | 65 | 12 | 1 | 182 | 1 status, 1 outcome, 1 over budget |
+
+The first four columns after the arm partition the attempts by how
+generation ended. The final two columns count failures under the answer
+contract. Missing answers can fail the shape check. The B3 timeout
+counts once as over budget and earned no credit.
+
+| Arm | Workflow s | Model worker s | Tool calls s | p50 / p95 / p99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| B2 | 1,785.508 | 1,779.757 | 5.691 | 6,379 / 30,087 / 53,077 |
+| B3 | 2,066.639 | 2,056.014 | 10.577 | 5,562 / 38,318 / 92,831 |
+| B4 SDK | 13.588 | 0 | — | 68.8 / 144.1 / 191.9 |
+
+All three arms reported zero file bytes during profiled reads. B2
+made no owner read on nine tasks, B3 on 26 and B4 on ten. B4 timings
+here include per-query profiling with a new connection for each task.
+The [shared-connection measurements](akidb-a-verified-preview.md#local-timing)
+use a different setup.
+
+The host slept during the last B3 task. The worker reported a timeout
+on its second turn and the workflow recorded 120.607 seconds. We kept
+the original attempt, charges and elapsed time. The first audit also
+overlapped a sleep interval and exited with “Capture did not match the
+local source, runtime or replay.” That message leaves the exact failure
+point unknown.
+
+The SDK digest, 11 capture source digests, two tool adapters and prompt
+matched both AkiDB checkouts. Repeating the audit at `7e7ee48` and
+`81c8a20` reproduced all 376 model transcripts and 188 SDK answers
+from the same files. The two successful audits, route comparisons
+and offline scores matched byte for byte across checkouts. Both
+successful audit reports had SHA-256
+`e54aa025280fdb28ba2c144e1ecdc426b4193cce89842758baf4eb7db5cdced0`.
+We did not regenerate model replies.
+
+### Query cost of diagnosis
+
+On the 72 answerable diagnoses, B2 made 176 queries, B3 made 474
+and B4 made 504. B4 used fewer queries than B3 on 23 tasks, the same
+number on 22 and more on 27. Against B2 the counts were 2, 4 and 66.
+These totals include incorrect attempts. B4 used 30 more diagnosis
+queries than B3 (6.33% more). **Zero pairs** in either comparison had
+two correct, in-budget diagnoses. The target of 30% fewer queries than
+B3 remains unproven.
+
 ## Interpretation and replay
 
 Workflow time includes profiling, local model interaction and authorized
@@ -95,17 +173,17 @@ setup, independent grading and network transport. B4 time covers SDK start
 through terminal result. Percentiles use nearest rank. The machine had other
 work in progress. Never infer a database speedup from these timings.
 
-The DuckDB counter `io.total_bytes_read` was zero in every arm in both
-captures. It counts reads through DuckDB file handles during profiled
-queries. Opening the small database and all setup reads are outside that
-interval. `query.total_rows_scanned` counts repeated scans. An independent
+The DuckDB counter `io.total_bytes_read` was zero in every arm in the two
+original captures. It counts reads through DuckDB file handles during
+profiled queries. Opening the small database and all setup reads are
+outside that interval. `query.total_rows_scanned` counts repeated scans. An independent
 one-million-row test recorded 8,650,752 file bytes on the first sum and
 zero on the second, with a million rows scanned each time. Neither measure
 estimates logical bytes processed or storage-device traffic.
 
 The audit at `cb1dad8` reproduced 244 model transcripts and 122 SDK answers
-per capture from the corresponding source. The first capture predates the
-JSON stop option and reports that mode as unspecified. The later coverage
+per original capture from the corresponding source. The first capture
+predates the JSON stop option and reports that mode as unspecified. The later coverage
 and token checks at `cc4839b` also reproduced all 488 transcripts. To
 audit historical files, use a checkout of the capture source with the
 standalone `bench/capture/audit.mjs` from `cb1dad8`. Current captures
@@ -119,5 +197,5 @@ must perform arithmetic and conform to a strict response schema within
 four turns. The result cannot establish parity with other tool contracts,
 larger models or a trained analyst. Recorded token and timing data remain
 operator measurements. The business-answer scorer does not certify
-model evidence. Keep the [completion and noisy detection gates](akidb-a-agentic-m2.md)
-open.
+model evidence. The [original completion and noisy detection checks](akidb-a-agentic-m2.md)
+still miss their targets.

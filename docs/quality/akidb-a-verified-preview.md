@@ -107,6 +107,17 @@ within the observed half of an unfinished comparison. Replay preserves
 the original stopping point and rechecks permissions. A changed measured
 input fails before publication.
 
+### Group comparison over MCP stdio
+
+A separate [spawned-server test](../../products/akidb-a/test/mcp-duckdb.test.mjs)
+compares three independent groups of three units with means of 2, 4.5
+and 12. With `top_k` set to one, a single owner read still supplies all
+three Welch contrasts. For control minus pilot, Bonferroni adjustment
+raises the two-sided p-value from 0.03759 to 0.11277. The simultaneous
+95% interval includes zero. The other two contrasts remain significant.
+Replay preserves the full family and rejects an evidence ID from the
+original session. This check is outside the 188-task completion count.
+
 ## Detection by season and signal size
 
 Both samples produced the counts below on each route. Each row gives the
@@ -165,17 +176,26 @@ work was active, so these timings describe these runs only.
 
 ## Reproduce the qualification
 
-On each Node.js version the clean checkout at `ef67f62` passed 270
-unit, 255 native, 18 reference, 37 capture and six worker tests (586
-total, none skipped), the type checks, the packed install and all four
-analysis examples. The additional replay tests at `160609a` passed for
-the original, primary and confirmation samples on both versions.
+The clean macOS checkout at `81c8a20` passed 270 unit, 256 native,
+18 reference, 37 capture and six worker tests (587 total, none skipped)
+on each Node.js version. Type checks, the packed install, all four
+analysis examples and the two additional replay tests also passed.
+Both package builds produced SHA-256
+`b1edc9da2c58a73a8c49736298ac5499da6c0c328c71f7731082b0b0fef3332e`.
 
-Use commit `160609a` and a full checkout that contains `v2.5.0` for
-upgrade and model comparisons. It includes the opt-in replay check
-and the same runtime and benchmark inputs as the model capture at
-`7e7ee48`. Run the following from `products/akidb-a` with Node.js 24 or
-26 and Python 3.12. The reference checks and local replay need no model.
+A Linux arm64 virtual machine ran the primary sample at the same
+commit with Node.js 24.16.0, Python 3.11.2 and the pinned engine.
+Both routes matched the macOS grades after removing timing fields.
+The unit suite, type checks, nine statistical reference tests, 153
+selected native checks and the two replay tests passed there. These
+jobs overlap. This was a functional check on a virtual machine.
+
+Use AkiDB commit `81c8a20`. The upgrade and B3 checks also need the
+history of the AkiDB repository tag `v2.5.0` (commit `55d87e4`).
+The SDK and capture sources match AkiDB commit `7e7ee48`. The loaded
+DuckDB 2.0.0 library reported native source ID `d54cbbe3df`.
+Run the following from `products/akidb-a` with Node.js 24 or
+26 and Python 3.13. The reference checks and local replay need no model.
 The original strict commands and full simulation flags are
 [listed separately](akidb-a-agentic-m2.md#reproduce).
 
@@ -242,6 +262,15 @@ versions for each sample. To compare those results, use
 same filter on the confirmation report. Compare each sample only with
 its own rerun.
 
-Use the [blinded comparison procedure](akidb-a-verified-handoff.md#capture-and-replay-with-a-local-model)
-on the primary sample only. The [model results](akidb-a-local-comparison.md)
-report business answers separately from SDK and MCP evidence.
+## Blinded model comparison
+
+Use the [capture and replay procedure](akidb-a-verified-handoff.md#capture-and-replay-with-a-local-model)
+on the primary sample only. The deterministic planner matched 188/188
+business answers on each route. The same local model matched 9/188 with
+bounded SQL tools (B2) and 3/188 with the release candidate tools (B3).
+All correct model answers were negative controls. The
+[paired results](akidb-a-local-comparison.md#verified-analytics-preview)
+retain a B3 timeout during host sleep and report queries, latency,
+tokens, scans and replay separately. No diagnosis was correct and
+within budget on both sides of either comparison, so the 30% query
+reduction target against B3 remains open.
