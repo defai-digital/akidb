@@ -7,7 +7,7 @@ import {
 } from './analysis-contracts.mjs';
 import { claimGraph, resultFingerprint, sealAnalysisDraft } from './analysis-fingerprint.mjs';
 import { createAnalysisHistory, evidenceContext, historyFor, preflight, replayContext } from './analysis-replay.mjs';
-import { sealAnomalyResult } from './anomaly-method.mjs';
+import { copyAnomalyMinimumDeviations, sealAnomalyResult } from './anomaly-method.mjs';
 import { catalogPlan, requireModel } from './catalog.mjs';
 import { copyComparisonDesign } from './comparison-contract.mjs';
 import { AnalysisError, check, fields, identifier, positive } from './contract.mjs';
@@ -65,6 +65,9 @@ async function beginAnalysis(model, goal, host, prior) {
   check(retain === undefined || typeof retain === 'boolean', 'ACCESS_DENIED');
   const comparison_design = comparison && copyComparisonDesign(host.comparison_design, model);
   const gate = !quality && !comparison && host.population_gate !== undefined && copyPopulationGate(host.population_gate, model);
+  const minimumDeviations = host.anomaly_minimum_deviations;
+  const anomalyMinimumDeviations = discovery && minimumDeviations !== undefined &&
+    copyAnomalyMinimumDeviations(minimumDeviations, Object.keys(model.metrics));
   check(allowRatio === undefined || typeof allowRatio === 'boolean', 'ACCESS_DENIED');
   const hostLimits = host.analysis_budget ?? {};
   fields(hostLimits, [], budgetFields);
@@ -129,6 +132,7 @@ async function beginAnalysis(model, goal, host, prior) {
       allow_ratio_contributions: allowRatio,
       ...(comparison && { comparison_design }),
       ...(gate && { population_gate: gate }),
+      ...(anomalyMinimumDeviations && { anomaly_minimum_deviations: anomalyMinimumDeviations }),
     });
     const details = sessionPlan(request);
     let warning = coverageWarning(details.source.coverage, period, baseline_period ?? period);

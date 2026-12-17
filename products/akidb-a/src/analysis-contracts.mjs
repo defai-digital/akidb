@@ -3,7 +3,7 @@
 import { anomalyBucketStarts, bucketDistance, bucketStart, maxAnomalyBuckets } from './analysis-calendar.mjs';
 import { claimGraph, resultFingerprint, verifyAnalysisDraft } from './analysis-fingerprint.mjs';
 import { planDetails, plannerVersion } from './analysis-manifest.mjs';
-import { validateSeasonalMadMethod, verifyAnomalyResult } from './anomaly-method.mjs';
+import { copyAnomalyMinimumDeviations, validateSeasonalMadMethod, verifyAnomalyResult } from './anomaly-method.mjs';
 import { requireModel } from './catalog.mjs';
 import { comparisonScope, groupNames, validateComparison } from './comparison-contract.mjs';
 import { compareKeys } from './contribution-ranking.mjs';
@@ -140,6 +140,11 @@ export function validateAnalysisRequest(input, grant) {
   const { version, unit, aggregation } = model.metrics[input.metric];
   const assessment = period(input.period);
   const baseline = has(input, 'baseline_period') ? period(input.baseline_period) : undefined;
+  let minimum_deviation;
+  if (anomaly && grant.anomaly_minimum_deviations !== undefined) {
+    const deviations = copyAnomalyMinimumDeviations(grant.anomaly_minimum_deviations, Object.keys(model.metrics));
+    if (has(deviations, input.metric)) minimum_deviation = deviations[input.metric];
+  }
   let population_gate;
   if (grant.population_gate !== undefined && !compare && !quality) {
     const gate = copyPopulationGate(grant.population_gate, model);
@@ -157,6 +162,7 @@ export function validateAnalysisRequest(input, grant) {
     snapshot: { id, observed_at, complete: true },
     ...(baseline && { baseline_period: baseline }),
     ...(population_gate && { population_gate }),
+    ...(minimum_deviation > 0 && { minimum_deviation }),
     ...family,
     ...((anomaly || quality) && calendarScope(model, input, assessment, baseline)),
     ...(input.goal === 'diagnose_change' && input.drill_down === true && { drill_down: true }),
@@ -481,7 +487,7 @@ function anomalySeriesOf(input, request, evidence, scoped, scoringStopped) {
   const method = scoped && validateSeasonalMadMethod(input.method, {
     season_length, baseline_buckets, baseline_missing, assessment_buckets, assessment_missing,
     assessed, anomalies, changes,
-  }, day => bucketDistance(start, day, bucket), { scoringStopped });
+  }, day => bucketDistance(start, day, bucket), { scoringStopped, minimum_deviation: request.minimum_deviation });
 
   let trend;
   if (has(input, 'trend')) {

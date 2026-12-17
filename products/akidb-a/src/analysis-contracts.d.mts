@@ -78,6 +78,7 @@ export interface AnalysisSessionGrant extends Pick<DatasetGrant, 'dataset' | 'me
   readonly allow_ratio_contributions?: boolean;
   readonly comparison_design?: ComparisonDesign;
   readonly population_gate?: PopulationGate;
+  readonly anomaly_minimum_deviations?: Readonly<Record<string, number>>;
 }
 
 declare const resolution: unique symbol;
@@ -103,6 +104,7 @@ export type ResolvedAnomalyRequest = AnomalyGoalRequest & ResolvedScope & Readon
   readonly allowed_dimensions: readonly [string];
   readonly bucket: AnomalyBucket;
   readonly season_length: number;
+  readonly minimum_deviation?: number;
   readonly include_document_evidence: false;
   readonly allow_ratio_contributions: false;
 }>;
@@ -210,7 +212,7 @@ export interface SeasonalTrend {
 export interface AnomalySeries {
   readonly method: Readonly<{
     name: 'seasonal_mad'; version: 1; threshold: 3.5; shift_threshold: 2;
-    change_window: 3; minimum_deviation: 0; minimum_samples: 5;
+    change_window: 3; minimum_deviation: number; minimum_samples: 5;
     phases: readonly Readonly<{ phase: number; baseline_samples: number; assessment_samples: number }>[];
   }>;
   readonly time_dimension: string;

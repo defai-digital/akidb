@@ -28,13 +28,23 @@ binding between platforms.
 ## Run a smoke check
 
 From `products/akidb-a`, confirm the driver and verifier can run before
-reserving a machine for a full day. Use a new filename for each run.
-On Windows use Command Prompt for these redirections.
+reserving a machine for a full day. The [runner](../../products/akidb-a/scripts/run-soak.mjs)
+uses the same driver and verifier on all three platforms. Choose a new
+output directory under an existing parent for every attempt.
 
 ```sh
-node bench/soak.mjs --seconds 10 --progress > smoke.json
-node scripts/qualify-soak.mjs --inspect smoke.json
+node scripts/run-soak.mjs --seconds 10 --output smoke-01
 ```
+
+Each run directory holds `soak.json` for driver output, `soak.log` for
+progress and diagnostics, `inspection.json` for the verifier summary after
+a zero driver exit, and `result.json` for both exit statuses and signals.
+Retain the whole directory. The runner rejects an existing directory.
+Accept a completed run only when the result records zero for both exit
+statuses and the inspection matches the receipt. On macOS and Linux,
+the first interrupt lets the driver finish its failure report. A second
+interrupt forces the child to stop. A forced stop may leave incomplete
+evidence. Start a new attempt in a fresh directory.
 
 Compare `before.sdk_sha256` with the package receipt from the same checkout.
 The current driver emits `embedded-run-soak-v3`. Keep older receipts with
@@ -122,19 +132,21 @@ The driver checks for macOS 26 or later on arm64, Ubuntu 24.04 on x64
 with the glibc binding, or Windows on x64 before the timed workload.
 
 ```sh
-node bench/soak.mjs --hours 24 --progress > candidate-soak.json
+node scripts/run-soak.mjs --hours 24 --output candidate-01
 ```
 
-Keep standard error separate. Progress and Node.js warnings, including
-the SQLite warning on early Node.js 24 releases, would invalidate the
-JSON report if merged into standard output. To retain both streams,
-append `2> candidate-soak.log` to the command.
+Keep the process alive on each machine for the full day. Use a persistent
+local operator session or task supervisor if the connection may close.
+For example, on macOS run `caffeinate -i node scripts/run-soak.mjs --hours
+24 --output candidate-01` from an open session on AC power. Confirm
+that `soak.log` starts recording progress before leaving the host.
+For direct driver invocations, keep standard error separate. Progress
+and Node.js warnings would invalidate JSON on standard output if merged.
 
 Choose exactly one duration. Only `--hours 24` enables candidate mode.
-`--progress` sends aggregate counters to standard error approximately
-once per minute. Standard output is reserved for one JSON object.
-Capture the process exit status alongside the report. Starting a new
-process starts a new measurement. Do not concatenate partial runs.
+The runner enables driver progress, which emits aggregate counters
+approximately once per minute. Starting a new process starts a new
+measurement. Do not concatenate partial runs.
 
 ## Work exercised
 

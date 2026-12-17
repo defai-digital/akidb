@@ -174,8 +174,9 @@ decimals. A cast can change totals or ranking.
 AkiDB-A does not install itself into another application's chart route.
 The [mapped-query tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)
 exercise the direct DuckDB path and do not check displayed SQL.
-This leaves the full HTTP request, rendered chart, desktop CSV path and
-other application templates to qualify separately.
+The [warehouse request test](#qualify-one-ax-bi-kpi) covers one chart
+through the AX BI worker. Rails authorization, browser rendering, the
+desktop CSV path and other application templates need their own checks.
 
 A safe rollout starts with the existing authorized route serving the
 response. Compare candidate rows against the same source revision and
@@ -238,5 +239,43 @@ signal to make shutdown timely. Run `node --test test/chart-shadow.test.mjs`
 for the lifecycle and parity tests. The compiled local integration also
 exercises two isolated owners using copies of the same committed fixture.
 It served six baseline requests and matched two sampled results, including
-one empty result. Production traffic, HTTP handling and client rendering
-remain outside this check.
+one empty result.
+
+### Qualify one AX BI KPI
+
+Run the checkout tests with Node.js 24.16 or later in the 24.x line,
+a built AX BI `ax-services` checkout and the native AX BI SQL guard from
+that release. Supply the guard digest from the build or deployment
+receipt.
+
+```sh
+cd products/akidb-a
+AX_BI_ROOT=/path/to/built/ax-bi \
+  AXBI_WAREHOUSE_WORKER_SQL_GUARD=/path/to/ax-sql-guard \
+  AXBI_WAREHOUSE_WORKER_SQL_GUARD_SHA256="$guard_sha256" \
+  npm run test:ax-bi
+```
+
+The [warehouse request test](../../products/akidb-a/test/ax-bi-charts.test.mjs)
+uses Fastify's HTTP injection to send a sealed `chart_data` request through
+the real warehouse operation and native SQL guard. The fixture has rows
+from two workspaces and one saved count query. The candidate uses an
+independent owner on a copy of the committed fixture. Check that the
+scoped count is two and the empty input returns zero. The unauthorized
+request never reaches the operation,
+the granted shadow matches, a denied candidate performs no read and
+switching off shadow preserves the original response bytes. The HTTP test
+is skipped if neither guard setting is supplied.
+
+For an AX BI trial, record the deployment revision, one compatible saved
+KPI and the versioned definition of its count. Keep Rails responsible for
+caller identity, chart permissions and row policy. Map only the approved
+query to the SDK, and pin the baseline and candidate to the same source
+revision and effective row constraints. Keep the original HTTP response
+authoritative during sampling. Compare the typed rows, response shape and
+displayed value for allowed, denied and empty cases. Record mismatches,
+candidate read failures and request latency with the switch off and on.
+On any unexpected mismatch or access decision, disable sampling and drain
+the candidate. Recheck that the KPI still loads and candidate reads stop.
+Production qualification requires this evidence from the intended
+deployment through the saved chart's normal user-facing route.

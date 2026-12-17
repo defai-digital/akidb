@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { registerDataset, startAnalysis } from 'akidb-a';
+import { getAnalysisEvidence, registerDataset, replayAnalysis, startAnalysis } from 'akidb-a';
 import { validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
@@ -177,6 +177,65 @@ test('calendar months preserve seasonal phase across an odd baseline and a missi
   });
 });
 
+test('a calibrated per-metric floor filters routine meter jitter and is bound to the replay', async () => {
+  // The meter contract declares a quarter-unit tolerance before either
+  // window is evaluated. Routine deviations at that exact limit are null
+  // controls. The three high readings and one low reading are injected.
+  const baseline = ['10.00', '10.00', '9.75', '10.00', '10.25', '10.00', '10.00'];
+  const assessment = ['10.25', '10.25', '10.25', '10.00', '11.00', '11.00', '11.00', '10.00', '8.75'];
+  await withData(daily, baseline, assessment, async read => {
+    let reads = 0;
+    const host = {
+      ...owner((...args) => {
+        reads++;
+        return read(...args);
+      }, daily, { reuse: {
+        principal_id: 'operator', policy_version: 'v1', source_version: 'v1', data_revision: 'v1',
+      } }),
+      retain_for_replay: true,
+    };
+    const original = await run(daily, host);
+    const ordinaryAlerts = original.result.series.anomalies.map(item => item.period);
+    assert.equal(ordinaryAlerts.length, 7);
+    assert.equal(original.result.series.changes.length, 2);
+    const defaults = await run(daily, { ...host, anomaly_minimum_deviations: { revenue: 0, orders: 10 } });
+    assert.equal(defaults.result.manifest.plan_fingerprint, original.result.manifest.plan_fingerprint);
+    assert.equal(defaults.result.manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+
+    const floors = { revenue: 0.25 };
+    const calibrated = { ...host, anomaly_minimum_deviations: floors };
+    const session = await run(daily, { ...calibrated, authorize(...args) {
+      floors.revenue = 0;
+      return host.authorize(...args);
+    } });
+    assert.equal(session.status, 'completed');
+    const { series, manifest, evidence } = session.result;
+    assert.equal(series.method.minimum_deviation, 0.25);
+    assert.deepEqual(series.anomalies.map(item => item.period),
+      ['2026-01-12', '2026-01-13', '2026-01-14', '2026-01-16']);
+    assert.ok(series.anomalies.every(item => ordinaryAlerts.includes(item.period) && item.score === null));
+    assert.deepEqual(series.changes, [{ start: '2026-01-12', confirmed_at: '2026-01-14', direction: 'up' }]);
+    assert.notEqual(manifest.plan_fingerprint, original.result.manifest.plan_fingerprint);
+    assert.notEqual(manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+    const { request, schema_version, ...altered } = structuredClone(session);
+    altered.result.series.method.minimum_deviation = 0;
+    altered.result.manifest.result_fingerprint = resultFingerprint(request, altered.result);
+    assert.throws(() => validateAnalysisSession(altered, session.request), { code: 'INVALID_RESULT' });
+
+    const before = reads;
+    await assert.rejects(replayAnalysis(model, session, calibrated), { code: 'ACCESS_DENIED' });
+    await assert.rejects(getAnalysisEvidence(model, session, evidence[0].evidence_id, calibrated),
+      { code: 'ACCESS_DENIED' });
+    assert.equal(reads, before);
+    floors.revenue = 0.25;
+    assert.deepEqual(await getAnalysisEvidence(model, session, evidence[0].evidence_id, calibrated), evidence[0]);
+    const replayed = await (await replayAnalysis(model, session, calibrated)).result;
+    assert.equal(replayed.result.manifest.replay_of, session.session_id);
+    assert.equal(replayed.result.manifest.result_fingerprint, manifest.result_fingerprint);
+    assert.equal(reads, before + 2);
+  });
+});
+
 test('anomaly publication requires the findings from the authorized bucket values', async t => {
   const broken = ['10.00', '20.50', '20.75', null, '21.00', '21.25', '10.00', '10.00', '10.00'];
   await withData(daily, dailyBaseline, broken, async read => {
@@ -237,7 +296,7 @@ test('reject noncontiguous and misaligned periods, wrong dimensions and raw call
     { ...monthly, baseline_period: span('2025-01-02', '2025-12-01') },
     { ...daily, time_dimension: 'raw_date' }, { ...daily, time_dimension: 'delivery_day' },
     { ...daily, time_dimension: 'week' }, { ...daily, time_dimension: 'region' },
-    { ...daily, season_length: 0 }, { ...daily, observations: ['10.00'] },
+    { ...daily, season_length: 0 }, { ...daily, observations: ['10.00'] }, { ...daily, minimum_deviation: 1 },
   ]) {
     const allowed = owner(beforeSQL, daily, { dimensions: Object.keys(model.dimensions) });
     await assert.rejects(startAnalysis(model, request, allowed), { code: 'INVALID_REQUEST' });
@@ -246,6 +305,10 @@ test('reject noncontiguous and misaligned periods, wrong dimensions and raw call
   await assert.rejects(startAnalysis(model, daily, denied), { code: 'ACCESS_DENIED' });
   const tooWide = { ...daily, baseline_period: span('2020-01-01', daily.period.start) };
   await assert.rejects(startAnalysis(model, tooWide, owner(beforeSQL, daily)), { code: 'LIMIT_EXCEEDED' });
+  for (const floors of [null, { revenue: -1 }, { revenue: Infinity }, { revenue: '0.25' }, { unknown: 1 }]) {
+    const host = { authorize: beforeSQL, anomaly_minimum_deviations: floors };
+    await assert.rejects(startAnalysis(model, daily, host), { code: 'INVALID_REQUEST' });
+  }
 });
 
 test('absence of whole-period coverage prevents anomaly reads and findings', async () => {
@@ -284,12 +347,13 @@ test('too few historical samples suppress all findings without concealing calend
 test('refuse scoring when an exact decimal cannot be converted safely', async () => {
   const unsafe = dailyAssessment.with(6, '9007199254740993.25');
   await withData(daily, dailyBaseline, unsafe, async read => {
-    const { result } = await run(daily, owner(read, daily));
+    const { result } = await run(daily, { ...owner(read, daily), anomaly_minimum_deviations: { revenue: 0.25 } });
     assert.equal(result.outcome, 'insufficient_data');
     assert.deepEqual(result.claims, []);
     assert.deepEqual(result.series.anomalies, []);
     assert.deepEqual(result.series.changes, []);
     assert.equal(result.series.assessed, 0);
+    assert.equal(result.series.method.minimum_deviation, 0.25);
     assert.ok(result.warnings.includes('UNSAFE_SERIES_VALUE'));
     assert.doesNotMatch(JSON.stringify(result), /9007199254740993\.25/);
   });

@@ -6,6 +6,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { analyze, importSemanticModel, profileDataset, registerDataset } from '../index.mjs';
+import { copyAnomalyMinimumDeviations } from '../src/anomaly-method.mjs';
 import { copyComparisonDesign } from '../src/comparison-contract.mjs';
 import { AnalysisError, check, fields, identifier, names, positive, requestBudget } from '../src/contract.mjs';
 import { grpcConfiguration, serveGrpc } from '../src/grpc.mjs';
@@ -46,7 +47,8 @@ async function json(stream, limit, code) {
 function policyFor(input) {
   try {
     fields(input, ['model', 'workspace_id', 'metrics', 'dimensions', 'profiles', 'snapshot', 'budget'],
-      ['constraints', 'allow_ratio_contributions', 'comparison_design', 'population_gate', 'retain_for_replay']);
+      ['constraints', 'allow_ratio_contributions', 'comparison_design', 'population_gate', 'retain_for_replay',
+        'anomaly_minimum_deviations']);
     const { model, ...policy } = input;
     const dataset = registerDataset(model);
     check(identifier(policy.workspace_id));
@@ -54,6 +56,9 @@ function policyFor(input) {
       if (Object.hasOwn(policy, key)) check(typeof policy[key] === 'boolean');
     }
     names(policy.metrics, Object.keys(dataset.metrics));
+    if (Object.hasOwn(policy, 'anomaly_minimum_deviations')) {
+      policy.anomaly_minimum_deviations = copyAnomalyMinimumDeviations(policy.anomaly_minimum_deviations, policy.metrics);
+    }
     names(policy.dimensions, Object.keys(dataset.dimensions));
     names(policy.profiles, policy.dimensions);
     if (Object.hasOwn(policy, 'population_gate')) {

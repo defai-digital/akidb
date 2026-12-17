@@ -117,6 +117,19 @@ both observed sample counts, even when there are no findings.
 The series report supplies coverage counts and evidence IDs. `top_k` bounds
 each finding list while the assessment counts cover the entire series.
 
+Hosts can set `anomaly_minimum_deviations: { energy: 0.25 }` on the SDK host
+to apply a calibrated 0.25-unit floor to the registered `energy` metric.
+The floor uses the metric's units and the operator's binary64 arithmetic.
+A point and each bucket of a sustained shift must exceed this absolute
+deviation as well as the usual score threshold. For a zero-MAD phase, the
+absolute floor supplies the decision rule and the score remains null.
+Calibrate the floor from an independently known measurement tolerance or
+from separate development observations. A larger floor also excludes
+real changes below that level. Omitted metrics use a floor of zero.
+The caller's goal cannot set the floor. The resolved request and
+`series.method.minimum_deviation` record the selected value. Evidence
+lookup and replay require the same effective floor.
+
 With at least five valid readings per phase in both periods, the report
 also includes `series.trend`. The `seasonal_theil_sen` operator (version 1)
 takes the median of the slopes of all same-phase pairs in the assessment.

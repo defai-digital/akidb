@@ -23,7 +23,17 @@ export const seasonalMad = Object.freeze({
   change_window: 3, minimum_deviation: 0, minimum_samples: 5,
 });
 
-export function createSeasonalMadMethod(baselineSlots, assessmentSlots, seasonLength) {
+export function copyAnomalyMinimumDeviations(input, metrics) {
+  fields(input, [], metrics);
+  return Object.fromEntries(Object.getOwnPropertyNames(input).map(metric => {
+    const value = input[metric];
+    check(Number.isFinite(value) && value >= 0);
+    return [metric, value];
+  }));
+}
+
+export function createSeasonalMadMethod(baselineSlots, assessmentSlots, seasonLength,
+  minimum_deviation = seasonalMad.minimum_deviation) {
   check(positive(seasonLength) && seasonLength <= 366);
   const phases = Array.from({ length: seasonLength }, (_, phase) => ({
     phase, baseline_samples: 0, assessment_samples: 0,
@@ -34,13 +44,15 @@ export function createSeasonalMadMethod(baselineSlots, assessmentSlots, seasonLe
   for (const [index, value] of assessmentSlots.entries()) {
     if (value !== null) phases[(baselineSlots.length + index) % seasonLength].assessment_samples++;
   }
-  return { ...seasonalMad, phases };
+  return { ...seasonalMad, minimum_deviation, phases };
 }
 
-export function validateSeasonalMadMethod(input, series, assessmentOffset, { scoringStopped = false } = {}) {
-  const defaults = Object.keys(seasonalMad);
-  fields(input, [...defaults, 'phases']);
-  check(defaults.every(key => input[key] === seasonalMad[key]));
+export function validateSeasonalMadMethod(input, series, assessmentOffset,
+  { scoringStopped = false, minimum_deviation = seasonalMad.minimum_deviation } = {}) {
+  const method = { ...seasonalMad, minimum_deviation };
+  const settings = Object.keys(method);
+  fields(input, [...settings, 'phases']);
+  check(settings.every(key => input[key] === method[key]));
   const { season_length, baseline_buckets, baseline_missing, assessment_buckets, assessment_missing,
     assessed, anomalies, changes } = series;
   const { minimum_samples, threshold, change_window } = seasonalMad;
@@ -105,5 +117,5 @@ export function validateSeasonalMadMethod(input, series, assessmentOffset, { sco
     const { baseline_samples, assessment_samples } = phases[index];
     check(baseline_samples >= minimum_samples && ++claimed[index] <= assessment_samples);
   }
-  return { ...seasonalMad, phases };
+  return { ...method, phases };
 }

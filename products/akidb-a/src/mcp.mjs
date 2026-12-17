@@ -157,7 +157,8 @@ function operations({ policy, read }, runtime) {
   const { model, allowed, plan, owner, run, tools } = createLocalAnalytics({ policy, read }, runtime);
   const utc = input => ({ timezone: 'UTC', ...input });
   const sessionHost = signal => owner(signal,
-    pick(policy, ['allow_ratio_contributions', 'comparison_design', 'population_gate', 'retain_for_replay']));
+    pick(policy, ['allow_ratio_contributions', 'comparison_design', 'population_gate', 'retain_for_replay',
+      'anomaly_minimum_deviations']));
   const begin = (request, signal) => startAnalysis(model, request, sessionHost(signal));
   const sessions = createMcpAnalysisSessions(begin, policy.budget.max_bytes,
     (session, signal) => replayAnalysis(model, session, sessionHost(signal)),

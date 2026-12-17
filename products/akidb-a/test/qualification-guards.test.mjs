@@ -15,6 +15,7 @@ import pins from '../scripts/native-pins.json' with { type: 'json' };
 import lock from '../package-lock.json' with { type: 'json' };
 
 const driver = fileURLToPath(new URL('../bench/soak.mjs', import.meta.url));
+const runner = fileURLToPath(new URL('../scripts/run-soak.mjs', import.meta.url));
 const verifier = fileURLToPath(new URL('../scripts/qualify-soak.mjs', import.meta.url));
 const invoke = (path, ...args) => spawnSync(process.execPath, [path, ...args], { encoding: 'utf8', timeout: 30_000 });
 
@@ -32,6 +33,41 @@ test('offline verification covers each locked build and distinguishes a rebuild 
     assert.equal(isPinnedEngine({ ...native, addon_sha256: '0'.repeat(64) }, platform), false);
     assert.throws(() => isPinnedEngine(native, platform + '-other'));
   }
+});
+
+test('soak runner retains evidence and never reuses an existing run directory', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'akidb-a-soak-runner-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const output = join(directory, 'smoke run');
+  const read = async (root, file) => JSON.parse(await readFile(join(root, file), 'utf8'));
+
+  const success = invoke(runner, '--seconds', '2', '--output', output);
+  assert.equal(success.status, 0, success.stderr);
+  const receipt = await read(output, 'soak.json');
+  assert.equal(receipt.mode, 'smoke');
+  assert.equal(receipt.completed_24h, false);
+  const inspection = await read(output, 'inspection.json');
+  assert.equal(inspection.platform_durations_verified, false);
+  assert.equal(inspection.reports[0].sha256,
+    createHash('sha256').update(await readFile(join(output, 'soak.json'))).digest('hex'));
+  assert.deepEqual(await read(output, 'result.json'), {
+    soak: { exit_code: 0, signal: null }, inspection: { exit_code: 0, signal: null },
+  });
+  assert.match(await readFile(join(output, 'soak.log'), 'utf8'), /"elapsed_ms":\d+,"waves":/);
+
+  const duplicate = invoke(runner, '--seconds', '3', '--output', output);
+  assert.equal(duplicate.status, 1);
+  assert.equal(JSON.parse(duplicate.stderr).reason, 'EEXIST');
+  assert.deepEqual(await read(output, 'soak.json'), receipt);
+
+  const failedOutput = join(directory, 'failed run');
+  const failure = invoke(runner, '--hours', '25', '--output', failedOutput);
+  assert.equal(failure.status, 1);
+  assert.equal((await read(failedOutput, 'soak.json')).failure, 'arguments');
+  assert.deepEqual(await read(failedOutput, 'result.json'), {
+    soak: { exit_code: 1, signal: null }, inspection: null,
+  });
+  await assert.rejects(readFile(join(failedOutput, 'inspection.json')), { code: 'ENOENT' });
 });
 
 test('soak inspection rejects internally contradictory duration and engine receipts', async t => {

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { copyFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { analyze, registerDataset } from 'akidb-a';
@@ -17,7 +17,7 @@ const engine = loadEngine(true);
 const require = createRequire(resolve(process.env.AX_BI_ROOT, 'ax-services/package.json'));
 const { parseWarehousePayload } = require('./dist/warehouse/payload.js');
 const { prepareChartData, executeChartData } = require('./dist/warehouse/chartData/index.js');
-const { stringifyWithRawJson } = require('./dist/warehouse/chartData/rawJson.js');
+const { isRawJson, stringifyWithRawJson } = require('./dist/warehouse/chartData/rawJson.js');
 const { chargeChartRow } = require('./dist/warehouse/chartData/render.js');
 
 const seed = `CREATE TABLE chart_sales(workspace_id VARCHAR, id INTEGER, region VARCHAR, category VARCHAR, qty BIGINT);
@@ -43,16 +43,17 @@ const model = registerDataset({
 });
 const budget = { max_rows: 1000, timeout_ms: 5000 };
 const limits = { maxChartRows: 1000, maxChartCells: 10_000 };
+const snapshot = { id: 'store-v1', observed_at: '2026-12-01T00:00:00Z', complete: true };
 
 function host(read, policy = {}) {
   return { authorize: () => ({
     dataset: model, workspace_id: 'store', read, budget: { ...budget, max_bytes: 1_000_000 },
-    snapshot: { id: 'store-v1', observed_at: '2026-12-01T00:00:00Z', complete: true },
+    snapshot,
     dimensions: Object.keys(model.dimensions), metrics: Object.keys(model.metrics), ...policy,
   }) };
 }
 
-function prepare(file, query) {
+function chartPayload(file, query) {
   // Fixed host-approved row scope. No predicate comes from the chart.
   const scope = [{ clauses: [`"workspace_id" = 'store'`] }];
   const dataset = {
@@ -61,7 +62,7 @@ function prepare(file, query) {
       ({ column_name, type, is_dttm: false, expression: null, filterable: true, groupby: true })),
     metrics: Object.entries(expressions).map(([metric_name, expression]) => ({ metric_name, expression })),
   };
-  const { payload } = parseWarehousePayload({
+  return {
     contract_version: 'warehouse-v1', op: 'chart_data', request_id: randomUUID(),
     exp: Math.floor(Date.now() / 1000) + 30, deadline_ms: 10_000,
     connection: { engine: 'duckdb', uri: 'duckdb://' + pathToFileURL(file).pathname, extra: {}, encrypted_extra: {} },
@@ -69,8 +70,13 @@ function prepare(file, query) {
     limits: { row_limit_default: 1000, row_limit_max: 1000, server_pagination_max: 1000, samples_row_limit: 1000 },
     query_context: { queries: [query], result_type: 'full', result_format: 'json', force: false,
       form_data: { viz_type: 'table' } },
-  });
-  return prepareChartData(payload, limits, scope);
+  };
+}
+
+function prepare(file, query) {
+  const input = chartPayload(file, query);
+  const { payload } = parseWarehousePayload(input);
+  return prepareChartData(payload, limits, input.rls_predicates);
 }
 
 const chart = (columns, metrics, filters = []) =>
@@ -169,7 +175,7 @@ test('the compiled chart serves its baseline through sampled shadow reads, fallb
       let originals = 0;
       let candidates = 0;
       const candidateHost = host((...args) => { candidates++; return readCandidate(...args); });
-      const scope = { workspace_id: 'store', snapshot: { id: 'store-v1', observed_at: '2026-12-01T00:00:00Z', complete: true } };
+      const scope = { workspace_id: 'store', snapshot };
       const shadow = createChartShadow({ model, candidateHost, budget, sample_rate_bps: 5000 });
       const total = chart([], ['orders']);
       const grouped = chart(['region'], ['orders'], categoryFilter);
@@ -216,7 +222,7 @@ test('saved charts preserve the complete formatted baseline through disable', { 
       const query = chart(['region'], ['orders'], categoryFilter);
       const saved = prepare(file, query);
       const baseline_schema = [{ name: 'region', type: 'VARCHAR' }, { name: 'orders', type: 'BIGINT' }];
-      const scope = { workspace_id: 'store', snapshot: { id: 'store-v1', observed_at: '2026-12-01T00:00:00Z', complete: true } };
+      const scope = { workspace_id: 'store', snapshot };
       const entered = Promise.withResolvers();
       let originals = 0;
       let candidates = 0;
@@ -306,5 +312,103 @@ test('saved charts preserve the complete formatted baseline through disable', { 
       assert.equal(shadow.status().matched, 1);
       assert.equal(shadow.status().skip_reasons.cancelled, 1);
     }));
+  });
+});
+
+const guardConfigured = process.env.AXBI_WAREHOUSE_WORKER_SQL_GUARD ||
+  process.env.AXBI_WAREHOUSE_WORKER_SQL_GUARD_SHA256;
+
+test('the sealed AX BI chart_data route serves one scoped KPI during shadow and rollback', {
+  skip: !guardConfigured && 'Configure the native AX BI SQL guard and its digest to exercise HTTP row policy',
+  timeout: 30_000,
+}, async () => {
+  assert.ok(process.env.AXBI_WAREHOUSE_WORKER_SQL_GUARD);
+  assert.match(process.env.AXBI_WAREHOUSE_WORKER_SQL_GUARD_SHA256 ?? '', /^[a-f0-9]{64}$/i);
+  const { buildWarehouseServer } = require('./dist/warehouse/server.js');
+  const { runWarehouseOperation } = require('./dist/warehouse/ops.js');
+  const { sealEnvelope } = require('./dist/warehouse/sealing.js');
+  const token = 'a'.repeat(48);
+  const key = Buffer.alloc(32, 0x2a);
+  const goal = chart([], ['orders'], categoryFilter);
+  const emptyGoal = chart([], ['orders'], [{ col: 'category', op: '==', val: 'missing' }]);
+  const scope = { workspace_id: 'store', snapshot };
+  const httpSeed = `${seed}\nINSERT INTO chart_sales VALUES ('other',3,'Hidden','Q',99999);`;
+
+  await withFixture(engine, httpSeed, async file => {
+    const candidateFile = `${file}.http-shadow`;
+    await copyFile(file, candidateFile);
+    await withOwner(engine, candidateFile, async readCandidate => {
+      let originals = 0;
+      let candidates = 0;
+      let authorized = true;
+      const candidate = host((...args) => {
+        candidates++;
+        return readCandidate(...args);
+      }, { metrics: ['orders'], dimensions: ['category'] });
+      const shadow = createChartShadow({ model, budget, sample_rate_bps: 10_000,
+        candidateHost: { authorize: () => authorized ? candidate.authorize() : null } });
+      const baseline_schema = [{ name: 'orders', type: 'BIGINT' }];
+
+      // This test seam wraps the real operation for this one fixture. The
+      // worker still authenticates, opens the envelope and enforces row policy.
+      const app = buildWarehouseServer({ token, key, duckdbRoot: dirname(file), maxConcurrency: 1, maxItems: 1000,
+        ...limits }, { async operation(...args) {
+        originals++;
+        let result;
+        await shadow.run({ query: args[0].chart_data.query_context.queries[0], sample_bucket: 0, scope, baseline_schema,
+          signal: args[2], async readBaseline() {
+            result = await runWarehouseOperation(...args);
+            const chartResult = result.results[0];
+            assert.equal(chartResult.status, 'success');
+            assert.deepEqual(chartResult.colnames, ['orders']);
+            assert.equal(isRawJson(chartResult.data), true);
+            return JSON.parse(chartResult.data.text, (field, value, context) =>
+              field === 'orders' ? BigInt(context.source) : value);
+          } });
+        return result;
+      } });
+      const request = (query = goal, bearer = token) => app.inject({
+        method: 'POST', url: '/internal/v1/warehouse/chart_data',
+        headers: { authorization: `Bearer ${bearer}` },
+        payload: sealEnvelope(key, 'chart_data', JSON.stringify(chartPayload(file, query))),
+      });
+
+      try {
+        const baseline = await request();
+        assert.equal(baseline.statusCode, 200, baseline.body);
+        const kpi = baseline.json().results[0];
+        assert.deepEqual(kpi.data, [{ orders: 2 }]);
+        assert.match(kpi.query, /workspace_id/);
+        const emptyBaseline = await request(emptyGoal);
+        assert.equal(emptyBaseline.statusCode, 200, emptyBaseline.body);
+        assert.deepEqual(emptyBaseline.json().results[0].data, [{ orders: 0 }]);
+        shadow.setEnabled(true);
+        assert.equal((await request(goal, 'invalid')).statusCode, 401);
+        assert.deepEqual([originals, candidates], [2, 0]);
+
+        async function checkResponse(query = goal, expected = baseline) {
+          const response = await request(query);
+          assert.equal(response.statusCode, 200, response.body);
+          assert.equal(response.body, expected.body);
+          await shadow.drain();
+        }
+        await checkResponse();
+        await checkResponse(emptyGoal, emptyBaseline);
+        assert.equal(shadow.status().matched, 2);
+        authorized = false;
+        await checkResponse();
+        assert.equal(shadow.status().skip_reasons.denied, 1);
+        authorized = true;
+        shadow.setEnabled(false);
+        await checkResponse();
+        assert.deepEqual([originals, candidates], [6, 2]);
+        assert.equal(shadow.status().active, false);
+        assert.equal(shadow.status().mismatched, 0);
+      } finally {
+        shadow.setEnabled(false);
+        await shadow.drain();
+        await app.close();
+      }
+    });
   });
 });

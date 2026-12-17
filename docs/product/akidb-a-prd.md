@@ -1,9 +1,9 @@
 # AkiDB-A product requirements
 
-**Agentic Analytics Engine** · Release candidate and requirements, 16 December 2026
+**Agentic Analytics Engine** · Release candidate and requirements
 
-[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
-distributes the [1.1.0-rc.1 SDK and CLI](../../products/akidb-a/README.md)
+[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
+distributes the [1.1.0-rc.2 SDK and CLI](../../products/akidb-a/README.md)
 and a [chart starter](../development/akidb-a-charts.md). Section 2
 describes what the candidate implements. Performance targets and stable
 release criteria remain separate from measured results.
@@ -45,13 +45,17 @@ Python calculations.
 The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 uses verified S snapshots and bounded R citations through a local host.
 
-**1.1.0-rc.1** retains the embedded A01–A15 scope.
+**1.1.0-rc.2** retains the embedded A01–A15 scope.
 The [catalog and CLI](../development/akidb-a-catalog.md) register models,
 validate grain and controlled lookups, aggregate and rank exact measures
 and profile permitted dimensions. [Statistics](../development/akidb-a-statistics.md)
 cover period comparisons, detection, attribution and inference.
 The [runtime](../development/akidb-a-runtime.md) and
 [incremental refresh](../development/akidb-a-refresh.md) are optional.
+The [analysis session](../../products/akidb-a/README.md#run-an-analysis-session)
+supports change diagnosis, seasonal anomaly detection, quality profiling
+and predeclared group comparisons. The published claim graph points to
+query evidence. Replay requires a retained session and fresh authorization.
 
 See the [candidate evidence](../quality/akidb-a-1.1-rc.md) for platform and
 test boundaries. Production charts still follow their existing route.
@@ -126,11 +130,10 @@ and do not change the 1.0 candidate.
 
 ### Release 1.1 requirements
 
-**Implemented on a development branch, not released.** Keep the branch apart
-from the 1.0 candidate so that the [24-hour runs](../development/akidb-a-soak.md)
-use a frozen SDK. Existing SDK calls, models and results must keep working
-when a feature is unused. The [status table](#release-11-status) lists the
-tests that are still open.
+The 1.1 candidate includes these capabilities. Run the
+[24-hour qualification](../development/akidb-a-soak.md) on a frozen SDK.
+Existing SDK calls, models and results must keep working when a feature is
+unused. The [status table](#release-11-status) lists the tests still open.
 
 | ID | Requirement | Depends on |
 | --- | --- | --- |
@@ -252,17 +255,19 @@ dbt project and Python. Cube adds a service to an embedded library.
 
 #### Release 1.1 status
 
-As of 16 December 2026, on macOS ARM64 only.
+The feature-specific measurements below ran on macOS arm64.
 
 | ID | Guide | Open |
 | --- | --- | --- |
-| A19 | [MCP server](../development/akidb-a-mcp.md) | The agent benefit comparison has not been run. |
+| A19 | [MCP server](../development/akidb-a-mcp.md) | A local [model comparison](../quality/akidb-a-local-comparison.md#verified-analytics-preview) used one model on synthetic tasks. Matched successful diagnoses and broader workload coverage are still needed. |
 | A20 | [Reused checks](../development/akidb-a-runtime.md#reuse-snapshot-checks-11) | None on this platform. The [benchmark](../quality/akidb-a-acceleration.md) meets the target. |
 | A21 | [Rollups](../development/akidb-a-rollups.md) | Ships as an optional feature. The [performance target](../quality/akidb-a-acceleration.md) was missed: 29% to 57% instead of 10% at one million rows. |
 | A22 | [Metric types](../development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | None on this platform. |
 | A23 | [Import](../development/akidb-a-import.md) | None on this platform. |
 
-Ubuntu, Windows and the 24-hour run on a 1.1 candidate remain open for all five.
+See the [candidate qualification record](../quality/akidb-a-1.1-rc.md)
+for packaged checks. The 24-hour requirement remains open on all three
+native platforms.
 
 ## 7. Metric and source semantics
 
@@ -426,6 +431,24 @@ Require native Windows x64 qualification before claiming stable coverage.
 | 1.1 · Adoption | Each shipped item among A19–A23 passes its tests on the claimed platforms. Keep [ADR-0002](../adr/0002-agentic-analytics.md) current for reused checks and rollups. Repeat the 24-hour run on the 1.1 candidate. |
 | M4 · Advanced | Evaluate A16–A18 separately, with independent accuracy and performance evidence. |
 
+### Next qualification work
+
+Run these three workstreams in parallel. Freeze the candidate before
+starting duration runs. Record the SDK, driver, DuckDB and platform
+identities with each result.
+
+| Priority | Workstream | Acceptance evidence |
+| --- | --- | --- |
+| P0 | Improve noisy seasonal detection | Preserve the existing sales and meter fixtures. Use separate development data for threshold or method selection, then evaluate on held-out noise cases. Report point precision, recall and false alarms by noise and history length, plus separate onset and confirmation results for sustained shifts. The meter targets are 85% precision and 80% recall. Keep the coverage gate for missing or undersized buckets. |
+| P0 | Qualify platform stability | Collect continuous 24-hour reports from native Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. Verify the original reports using the matching checkout and the existing duration gate. Retain progress logs and any interrupted reports with the matching candidate identity. |
+| P0 | Validate a saved AX BI KPI | Compare one registered count KPI against the authoritative chart on the same snapshot and row policy. Exercise authorized, empty and denied requests, then switch the shadow off and verify the authoritative response. Run the local rehearsal before a production trial on an approved chart. |
+
+Use the pilot to identify cases where the ordered drill-down misses an
+important contribution. Qualify bounded multi-branch exploration against
+those cases and report its query cost. Cross-process replay requires a
+durable, versioned record that binds the plan to its source and policy
+identities and supports reauthorization after restart.
+
 ## 12. Success measures
 
 Track chart coverage, fallback success, time to first chart, bytes scanned,
@@ -455,7 +478,7 @@ measured parity and an exercised rollback before routing user traffic.
 
 ## 15. References
 
-- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.5.0/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
+- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.6.1/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
 - DuckDB [grouping sets](https://duckdb.org/docs/2.0/sql/query_syntax/grouping_sets), [aggregate functions](https://duckdb.org/docs/2.0/sql/functions/aggregates) and [profiling](https://duckdb.org/docs/2.0/dev/profiling)
 - DuckDB [workload tuning](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads) and [execution safeguards](https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview)
 - [dbt Semantic Layer architecture](https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture) for a comparison of shared metric definitions

@@ -37,7 +37,7 @@ function rankAnomalies(left, right) {
 
 /** Compare immutable calendar buckets against a fixed historical reference. */
 export async function runAnomalyDiscovery(model, request, execute, { coverageWarning, signal, populationWarnings } = {}) {
-  const { time_dimension, bucket, season_length, baseline_period, period, metric } = request;
+  const { time_dimension, bucket, season_length, baseline_period, period, metric, minimum_deviation } = request;
   const evidence = [];
   const warnings = new Set(populationWarnings);
   const finish = (outcome, series) => {
@@ -72,7 +72,7 @@ export async function runAnomalyDiscovery(model, request, execute, { coverageWar
   const baseline = await query(baseline_period, baselineStarts);
   const assessment = await query(period, assessmentStarts);
   const series = {
-    method: createSeasonalMadMethod(baseline.observed, assessment.observed, season_length),
+    method: createSeasonalMadMethod(baseline.observed, assessment.observed, season_length, minimum_deviation),
     time_dimension, bucket, season_length, baseline_buckets: baselineStarts.length,
     baseline_missing: baseline.missing, assessment_buckets: assessmentStarts.length,
     assessment_missing: assessment.missing, assessed: 0, anomalies: [], changes: [],
@@ -88,7 +88,9 @@ export async function runAnomalyDiscovery(model, request, execute, { coverageWar
     return finish('insufficient_data', series);
   }
 
-  const analysis = detectAnomalies({ baseline: baseline.values, values: assessment.values, season_length });
+  const analysis = detectAnomalies({
+    baseline: baseline.values, values: assessment.values, season_length, minimum_deviation,
+  });
   for (const warning of analysis.warnings) warnings.add(warning);
   series.assessed = analysis.assessed;
   if (!series.assessed) return finish('insufficient_data', series);

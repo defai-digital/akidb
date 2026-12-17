@@ -256,6 +256,17 @@ can also make a result incomplete. Even without the cap, finding at least
 positives. At 85% precision the maximum is three hits in either setting.
 These bounds describe this fixture and these scores only.
 
+The SDK and local MCP support an optional floor for a metric with an
+independently known absolute measurement tolerance. The
+[DuckDB regression](../../products/akidb-a/test/anomaly-duckdb.test.mjs)
+uses a declared quarter-unit tolerance, three ordinary deviations at the
+tolerance, three elevated readings and one low reading. The default reports
+four hits and three false alerts. The policy reports all four hits and zero
+false alerts. It also removes the spurious three-bucket shift. This verifies
+the behavior for a declared tolerance in a constructed discrete-noise case.
+The independent noisy meter gate keeps its original fixtures and defaults.
+General high-noise precision and recall remain open.
+
 With Node.js 24.16.0 and 26.14.0, the SDK and MCP again verified 93/108
 answerable sales tasks. Both versions reproduced the meter counts above. Each route matched
 all 122 expected grades and 120 supplemental day-coverage pairs.

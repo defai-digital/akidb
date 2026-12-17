@@ -143,6 +143,12 @@ The quality run reports bucket coverage and populations for the two
 adjacent periods, and exact distribution distances for permitted profiles.
 All four goals accept an optional `budget`.
 
+An operator can add `"anomaly_minimum_deviations": {"energy": 0.25}` to the
+trusted local policy if that policy permits the registered `energy` metric.
+Both the one-shot discovery tool and the session use the floor for that
+metric. Clients cannot override it. See the
+[noise-floor method and replay rules](akidb-a-statistics.md#profile-and-assess-an-authorized-series).
+
 One analysis session may run at a time. The server retains at most 16
 sessions with a combined 4 MiB budget for serialized results. A terminal
 session expires five minutes after completion and can be evicted earlier

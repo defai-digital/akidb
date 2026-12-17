@@ -25,6 +25,8 @@ export interface DiagnosisHost extends DatasetHost {
   readonly comparison_design?: ComparisonDesign;
   /** Require a minimum number of authorized rows per bucket before diagnosis or anomaly detection. */
   readonly population_gate?: PopulationGate;
+  /** Set a calibrated absolute floor, in each registered metric's units, for anomalies and shifts. */
+  readonly anomaly_minimum_deviations?: Readonly<Record<string, number>>;
 }
 
 export interface AnalysisHandle {
