@@ -39,7 +39,8 @@ pub use packer::{
 };
 pub use planner::{plan_query, PlannerInput, PlannerTrace, RetrievalMode};
 pub use rerank::{
-    cosine_similarity, mmr, IdentityReranker, LexicalOverlapReranker, MmrItem, RerankItem, Reranker,
+    cosine_similarity, mmr, mmr_ranked, IdentityReranker, LexicalOverlapReranker, MmrItem,
+    RerankItem, Reranker,
 };
 
 use akidb_common::VectorId;

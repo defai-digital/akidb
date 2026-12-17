@@ -1993,6 +1993,61 @@ async fn test_diversity_demotes_near_duplicate() {
 }
 
 #[tokio::test]
+async fn test_diversity_backfills_after_score_threshold_and_grouping() {
+    let svc = setup_without_embedder();
+    for (id, embedding, metadata) in [
+        ("a", vec![1.0, 0.0, 0.0], br#"{"group":"shared"}"#),
+        ("b", vec![-1.0, 0.0, 0.0], br#"{"group":"shared"}"#),
+        ("c", vec![0.0, 1.0, 0.0], br#"{"group":"unique"}"#),
+    ] {
+        insert(&svc, id, embedding, "needle", metadata).await;
+    }
+
+    let request = TextSearchRequest {
+        collection: "test".into(),
+        text: "needle".into(),
+        top_k: 1,
+        retrieval_mode: "bm25".into(),
+        diversity: true,
+        ..Default::default()
+    };
+    let plain = svc
+        .text_search(Request::new(request.clone()))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(plain.results.len(), 1);
+    assert_eq!(plain.results[0].id, "a");
+    assert!(plain.results[0].score < 0.3);
+
+    // The first pick has its raw BM25 score. The antipodal second pick's
+    // diversity bonus takes its MMR score above the cutoff.
+    let filtered = svc
+        .text_search(Request::new(TextSearchRequest {
+            score_threshold: Some(0.3),
+            ..request.clone()
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(filtered.results.len(), 1);
+    assert_eq!(filtered.results[0].id, "b");
+    assert!(filtered.results[0].score > 0.3);
+
+    let grouped = svc
+        .text_search(Request::new(TextSearchRequest {
+            top_k: 2,
+            group_by: "group".into(),
+            ..request
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    let ids: Vec<_> = grouped.results.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(ids, ["a", "c"]);
+}
+
+#[tokio::test]
 async fn test_diversity_rejects_invalid_mmr_lambda() {
     let svc = setup();
 
@@ -2169,15 +2224,85 @@ async fn test_pack_includes_graph_related_chunk() {
         ))
         .unwrap();
 
-    let pack = pack_for(&svc, "needle", 1).await;
-    assert!(
-        pack.contains("needle anchor text"),
-        "anchor context expected, got: {pack}"
-    );
-    assert!(
-        pack.contains("graph expanded implementation context"),
-        "graph-expanded context expected despite top_k=1, got: {pack}"
-    );
+    for diversity in [false, true] {
+        let response = svc
+            .text_search(Request::new(TextSearchRequest {
+                collection: "test".into(),
+                text: "needle".into(),
+                top_k: 1,
+                hybrid: true,
+                pack: true,
+                pack_token_budget: Some(1024),
+                diversity,
+                retrieval_mode: "graph_hybrid".into(),
+                ..Default::default()
+            }))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(response.results.len(), 1);
+        assert_eq!(response.results[0].id, "anchor");
+        let pack = response.context_pack_v1.unwrap();
+        assert!(pack.text.contains("needle anchor text"));
+        assert!(pack.text.contains("graph expanded implementation context"));
+        assert!(pack
+            .items
+            .iter()
+            .any(|item| item.chunk_id == "related" && item.reason == "graph_expansion"));
+    }
+}
+
+#[tokio::test]
+async fn diversity_pack_resumes_after_the_page_until_the_last_graph_hit() {
+    let (svc, _) = setup_with_graph();
+    insert(
+        &svc,
+        "a-anchor",
+        vec![1.0, 0.0, 0.0],
+        "needle",
+        br#"{"calls":["b-orthogonal","c-opposite"]}"#,
+    )
+    .await;
+    for (id, vector, text) in [
+        ("b-orthogonal", vec![0.0, 1.0, 0.0], "orthogonal"),
+        ("c-opposite", vec![-1.0, 0.0, 0.0], "opposite"),
+        ("z-plain", vec![1.0, 0.0, 0.0], "needle"),
+    ] {
+        insert(&svc, id, vector, text, b"").await;
+    }
+
+    // The last lexical hit is a duplicate embedding. Both graph hits outrank
+    // it under MMR, in the reverse of their original tie-break order.
+    let expected = ["a-anchor", "c-opposite", "b-orthogonal"];
+    for top_k in 1..=3 {
+        let reply = svc
+            .text_search(Request::new(TextSearchRequest {
+                collection: "test".into(),
+                text: "needle".into(),
+                retrieval_mode: "graph".into(),
+                graph_max_depth: Some(1),
+                top_k,
+                diversity: true,
+                mmr_lambda: Some(0.0),
+                pack: true,
+                include_diagnostics: true,
+                ..Default::default()
+            }))
+            .await
+            .unwrap()
+            .into_inner();
+        let ids: Vec<_> = reply.results.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(ids, expected[..top_k as usize]);
+        let pack = reply.context_pack_v1.unwrap();
+        let packed: Vec<_> = pack
+            .items
+            .iter()
+            .map(|item| item.chunk_id.as_str())
+            .collect();
+        assert_eq!(packed, expected);
+        assert_eq!(reply.diagnostics.unwrap().graph_expansions.len(), 2);
+        assert!(!pack.candidate_limited);
+    }
 }
 
 #[tokio::test]
@@ -2483,6 +2608,73 @@ async fn graph_filters_before_the_expansion_limit_and_reports_truncation() {
     assert!(capped_scan.results.is_empty());
     assert_eq!(capped_scan.candidate_limited, Some(true));
     assert!(capped_scan.diagnostics.unwrap().graph_truncated);
+}
+
+#[tokio::test]
+async fn graph_pack_keeps_workspace_and_group_limits_beyond_the_response() {
+    let (svc, _) = setup_with_graph();
+    let mut other = Request::new(InsertRequest {
+        collection: "test".into(),
+        id: "a-foreign".into(),
+        vector: vec![0.0, 1.0, 0.0],
+        metadata: br#"{"group":"foreign"}"#.to_vec(),
+        text: "unrelated private text".into(),
+    });
+    let mut ctx = auth_context(&other);
+    ctx.workspace_id = "other".into();
+    other.extensions_mut().insert(ctx);
+    svc.insert(other).await.unwrap();
+    insert(
+        &svc,
+        "anchor",
+        vec![1.0, 0.0, 0.0],
+        "needle",
+        br#"{"group":"same","calls":["a-foreign","b-full","c-eligible"]}"#,
+    )
+    .await;
+    insert(
+        &svc,
+        "b-full",
+        vec![0.0, 1.0, 0.0],
+        "full group",
+        br#"{"group":"same"}"#,
+    )
+    .await;
+    insert(
+        &svc,
+        "c-eligible",
+        vec![0.0, 0.0, 1.0],
+        "useful",
+        br#"{"group":"other"}"#,
+    )
+    .await;
+    let reply = svc
+        .text_search(Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: "needle".into(),
+            top_k: 1,
+            retrieval_mode: "graph".into(),
+            graph_max_expanded_nodes: Some(2),
+            group_by: "group".into(),
+            include_diagnostics: true,
+            pack: true,
+            ..Default::default()
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(reply.results.len(), 1);
+    assert_eq!(reply.results[0].id, "anchor");
+    let pack = reply.context_pack_v1.unwrap();
+    assert_eq!(pack.items.len(), 2);
+    assert_eq!(pack.items[0].chunk_id, "anchor");
+    assert_eq!(pack.items[1].chunk_id, "c-eligible");
+    assert!(!pack.text.contains("private"));
+    assert!(!pack.text.contains("full group"));
+    let trace = reply.diagnostics.unwrap();
+    assert!(!trace.graph_truncated);
+    assert_eq!(trace.graph_expansions.len(), 1);
+    assert_eq!(trace.graph_expansions[0].result_id, "c-eligible");
 }
 
 #[tokio::test]

@@ -9,7 +9,7 @@ use akidb_faiss::{HnswConfig, HnswIndex, VectorIndex};
 use akidb_graph::{EdgeKind, GraphEdge, GraphIndex, GraphNodeId, NativeGraphIndex};
 use akidb_grpc::proto::{
     akidb_server::Akidb, DeleteRequest, DeleteStatus, GetRequest, HealthRequest,
-    InsertBatchRequest, InsertRequest, TextSearchRequest, UpdateRequest, Vector,
+    InsertBatchRequest, InsertRequest, SearchRequest, TextSearchRequest, UpdateRequest, Vector,
 };
 use akidb_grpc::AkiDbService;
 use akidb_sql::{MetadataQuery, MetadataSqlIndex, SqliteMetadataIndex};
@@ -31,6 +31,9 @@ struct FaultingStorage {
     fail_next_read: AtomicBool,
     fail_next_scan: AtomicBool,
     delay_next_graph_scan: AtomicBool,
+    fail_next_mapping_read: AtomicBool,
+    delay_next_vector_read: AtomicBool,
+    vector_reads: AtomicUsize,
     mapping_reads: AtomicUsize,
 }
 
@@ -44,6 +47,16 @@ impl StorageBackend for FaultingStorage {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>> {
         if key.starts_with(b"id:") {
             self.mapping_reads.fetch_add(1, Ordering::Relaxed);
+            if self.fail_next_mapping_read.swap(false, Ordering::AcqRel) {
+                return Err(AkiDbError::StorageError(
+                    "injected mapping read failure".into(),
+                ));
+            }
+        } else if key.starts_with(b"vec:") {
+            self.vector_reads.fetch_add(1, Ordering::Relaxed);
+            if self.delay_next_vector_read.swap(false, Ordering::AcqRel) {
+                std::thread::sleep(Duration::from_millis(150));
+            }
         }
         if self.fail_next_read.swap(false, Ordering::AcqRel) {
             return Err(AkiDbError::StorageError("injected read failure".into()));
@@ -134,6 +147,9 @@ impl Fixture {
             fail_next_read: AtomicBool::new(false),
             fail_next_scan: AtomicBool::new(false),
             delay_next_graph_scan: AtomicBool::new(false),
+            fail_next_mapping_read: AtomicBool::new(false),
+            delay_next_vector_read: AtomicBool::new(false),
+            vector_reads: AtomicUsize::new(0),
             mapping_reads: AtomicUsize::new(0),
         });
         let mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
@@ -634,7 +650,7 @@ async fn sql_rebuild_preserves_the_mirror_if_canonical_loading_fails() {
 }
 
 #[tokio::test]
-async fn graph_search_hydrates_only_the_ungrouped_response_page() {
+async fn graph_search_stops_hydration_once_the_response_page_is_full() {
     let (mut fixture, graph) = Fixture::open().with_graph();
     fixture.service = fixture.service.with_acl(AclConfig {
         enforce_workspace: false,
@@ -655,10 +671,15 @@ async fn graph_search_hydrates_only_the_ungrouped_response_page() {
             .unwrap();
     }
 
-    for (threshold, expected_reads) in [(None, 1), (Some(f32::MAX), 0)] {
+    for (group_by, threshold, expected_reads) in [
+        ("  ", None, 1),
+        ("  ", Some(f32::MAX), 0),
+        ("version", None, 1),
+        ("version", Some(f32::MAX), 0),
+    ] {
         let mut request = text_request("graph");
         request.get_mut().include_diagnostics = true;
-        request.get_mut().group_by = "  ".into();
+        request.get_mut().group_by = group_by.into();
         request.get_mut().score_threshold = threshold;
         fixture.storage.mapping_reads.store(0, Ordering::Relaxed);
         let response = fixture
@@ -669,9 +690,10 @@ async fn graph_search_hydrates_only_the_ungrouped_response_page() {
             .into_inner();
         assert_eq!(response.diagnostics.unwrap().graph_expanded_nodes, 3);
         assert_eq!(response.results.len(), expected_reads);
+        // Each graph candidate first needs an active mapping check.
         assert_eq!(
             fixture.storage.mapping_reads.load(Ordering::Relaxed),
-            expected_reads
+            3 + expected_reads
         );
         assert_eq!(response.candidate_limited, Some(false));
         if let Some(result) = response.results.first() {
@@ -679,6 +701,244 @@ async fn graph_search_hydrates_only_the_ungrouped_response_page() {
             assert!(result.metadata.contains(r#""version":"original""#));
         }
     }
+}
+
+#[tokio::test]
+async fn grouped_search_hydrates_only_eligible_hits_and_reuses_direct_citations() {
+    let mut fixture = Fixture::open();
+    fixture.service = fixture.service.with_acl(AclConfig {
+        enforce_workspace: false,
+        ..Default::default()
+    });
+    for (i, id) in ["a", "b", "c", "d"].into_iter().enumerate() {
+        let mut item = insert_request(
+            [1.0, i as f32],
+            r#"{"version":"same","source_uri":"doc.txt"}"#,
+            "original",
+        );
+        item.get_mut().id = id.into();
+        fixture.service.insert(item).await.unwrap();
+    }
+    for (threshold, expected_reads) in [(Some(f32::MAX), 0), (None, 1)] {
+        fixture.storage.mapping_reads.store(0, Ordering::Relaxed);
+        let hits = fixture
+            .service
+            .search(Request::new(SearchRequest {
+                collection: "test".into(),
+                query: vec![1.0, 0.0],
+                top_k: 1,
+                group_by: "version".into(),
+                score_threshold: threshold,
+                ..Default::default()
+            }))
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(hits.results.len(), expected_reads);
+        assert_eq!(
+            fixture.storage.mapping_reads.load(Ordering::Relaxed),
+            expected_reads
+        );
+
+        let mut request = text_request("bm25");
+        request.get_mut().group_by = "version".into();
+        request.get_mut().score_threshold = threshold;
+        request.get_mut().pack = true;
+        fixture.storage.mapping_reads.store(0, Ordering::Relaxed);
+        let response = fixture
+            .service
+            .text_search(request)
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(response.results.len(), expected_reads);
+        let pack = response.context_pack_v1.unwrap();
+        assert_eq!(pack.items.len(), expected_reads);
+        if let Some(item) = pack.items.first() {
+            assert_eq!(item.citation.as_ref().unwrap().source_uri, "doc.txt");
+            assert!(pack.text.contains("doc.txt"));
+        }
+        assert_eq!(
+            fixture.storage.mapping_reads.load(Ordering::Relaxed),
+            expected_reads
+        );
+    }
+}
+
+#[tokio::test]
+async fn unfiltered_graph_skips_unresolved_and_retired_targets_before_the_result_limit() {
+    let (mut fixture, _) = Fixture::open().with_graph();
+    fixture.service = fixture.service.with_acl(AclConfig {
+        enforce_workspace: false,
+        ..AclConfig::default()
+    });
+    fixture.seed().await;
+    fixture.service.delete(delete_request()).await.unwrap();
+    for (id, metadata, text) in [
+        (
+            "anchor",
+            r#"{"related_ids":["absent","existing","live"]}"#,
+            "needle",
+        ),
+        ("live", "{}", "related"),
+    ] {
+        let mut insert = insert_request([1.0, 0.0], metadata, text);
+        insert.get_mut().id = id.into();
+        fixture.service.insert(insert).await.unwrap();
+    }
+    let response = fixture
+        .service
+        .text_search(Request::new(TextSearchRequest {
+            collection: "test".into(),
+            text: "needle".into(),
+            retrieval_mode: "graph".into(),
+            top_k: 3,
+            graph_max_expanded_nodes: Some(1),
+            include_diagnostics: true,
+            pack: true,
+            ..Default::default()
+        }))
+        .await
+        .unwrap()
+        .into_inner();
+    let ids: Vec<_> = response.results.iter().map(|hit| hit.id.as_str()).collect();
+    assert_eq!(ids, ["anchor", "live"]);
+    assert_eq!(response.candidate_limited, Some(false));
+    let pack = response.context_pack_v1.unwrap();
+    assert_eq!(
+        pack.items
+            .iter()
+            .map(|item| item.chunk_id.as_str())
+            .collect::<Vec<_>>(),
+        ids
+    );
+    assert_eq!(pack.items[1].reason, "graph_expansion");
+    assert!(!pack.candidate_limited);
+    let trace = response.diagnostics.unwrap();
+    assert_eq!(trace.graph_expanded_nodes, 1);
+    assert!(!trace.graph_truncated);
+    assert_eq!(trace.graph_expansions[0].result_id, "live");
+}
+
+#[tokio::test]
+async fn siblings_share_one_checked_parent_read_and_fall_back_after_retirement() {
+    let mut fixture = Fixture::open();
+    fixture.service = fixture.service.with_acl(AclConfig {
+        enforce_workspace: false,
+        ..Default::default()
+    });
+    for (id, metadata, text) in [
+        ("parent", r#"{"source_uri":"parent.txt"}"#, "whole"),
+        ("a", r#"{"parent_id":"parent"}"#, "needle first"),
+        ("b", r#"{"parent_id":"parent"}"#, "needle second"),
+    ] {
+        let mut insert = insert_request([1.0, 0.0], metadata, text);
+        insert.get_mut().id = id.into();
+        fixture.service.insert(insert).await.unwrap();
+    }
+    for retired in [false, true] {
+        if retired {
+            // The cached document text outlives a direct durable tombstone.
+            fixture
+                .mapping
+                .mark_deleted(&VectorId::new("parent"))
+                .unwrap();
+        }
+        fixture.storage.mapping_reads.store(0, Ordering::Relaxed);
+        let mut request = text_request("bm25");
+        request.get_mut().text = "needle".into();
+        request.get_mut().top_k = 2;
+        request.get_mut().pack = true;
+        let response = fixture
+            .service
+            .text_search(request)
+            .await
+            .unwrap()
+            .into_inner();
+        let pack = response.context_pack_v1.unwrap();
+        assert_eq!(fixture.storage.mapping_reads.load(Ordering::Relaxed), 3);
+        if retired {
+            assert_eq!(pack.items.len(), 2);
+            assert!(pack.items.iter().all(|item| item.reason == "direct_match"));
+            assert!(!pack.text.contains("whole"));
+        } else {
+            assert_eq!(pack.items.len(), 1);
+            let item = &pack.items[0];
+            assert_eq!(item.reason, "parent_expansion");
+            assert_eq!(item.text, "whole");
+            assert_eq!(item.citation.as_ref().unwrap().source_uri, "parent.txt");
+        }
+    }
+}
+
+#[tokio::test]
+async fn graph_lookup_error_is_degraded_but_a_missing_reference_is_not() {
+    let (mut fixture, _) = Fixture::open().with_graph();
+    fixture.service = fixture.service.with_acl(AclConfig {
+        enforce_workspace: false,
+        ..Default::default()
+    });
+    fixture
+        .service
+        .insert(insert_request(
+            [1.0, 0.0],
+            r#"{"calls":["unwritten"]}"#,
+            "original",
+        ))
+        .await
+        .unwrap();
+    fixture
+        .storage
+        .fail_next_mapping_read
+        .store(true, Ordering::Release);
+    for degraded in [true, false] {
+        let mut request = text_request("graph");
+        request.get_mut().include_diagnostics = true;
+        request.get_mut().top_k = 2;
+        let response = fixture
+            .service
+            .text_search(request)
+            .await
+            .unwrap()
+            .into_inner();
+        assert_eq!(response.results.len(), 1);
+        assert_eq!(response.results[0].id, "existing");
+        assert_eq!(response.degraded_mode, degraded);
+        assert_eq!(response.candidate_limited, Some(false));
+        assert!(!response.diagnostics.unwrap().graph_truncated);
+    }
+}
+
+#[tokio::test]
+async fn expired_diversity_request_stops_fetching_embeddings_and_releases_the_service() {
+    let fixture = Fixture::open();
+    fixture.seed().await;
+    let mut later = insert_request([0.0, 1.0], "{}", "original");
+    later.get_mut().id = "later".into();
+    fixture.service.insert(later).await.unwrap();
+    let mut request = text_request("bm25");
+    request.get_mut().top_k = 2;
+    request.get_mut().diversity = true;
+    request.set_timeout(Duration::from_millis(100));
+    fixture.storage.vector_reads.store(0, Ordering::Relaxed);
+    fixture
+        .storage
+        .delay_next_vector_read
+        .store(true, Ordering::Release);
+    let error = fixture.service.text_search(request).await.unwrap_err();
+    assert_eq!(error.code(), Code::DeadlineExceeded);
+    assert_eq!(fixture.storage.vector_reads.load(Ordering::Relaxed), 1);
+    fixture.assert_ready(true).await;
+    let mut retry = text_request("bm25");
+    retry.get_mut().top_k = 2;
+    retry.get_mut().diversity = true;
+    let response = fixture
+        .service
+        .text_search(retry)
+        .await
+        .unwrap()
+        .into_inner();
+    assert_eq!(response.results.len(), 2);
 }
 
 #[tokio::test]

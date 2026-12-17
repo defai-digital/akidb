@@ -26,7 +26,7 @@ use akidb_graph::{
     GraphStats, NodeKind, RelatedChunksRequest,
 };
 use akidb_retrieval::{
-    expand_to_parents, mmr, pack, plan_query, Bm25Index, Citation, HybridFuser,
+    expand_to_parents, mmr_ranked, pack, plan_query, Bm25Index, Citation, HybridFuser,
     LexicalOverlapReranker, MatchedChunk, MmrItem, PackerConfig, PlannerInput, PlannerTrace,
     RerankItem, Reranker, RetrievalMode, ScoredId, TOKEN_COUNTER_CONSERVATIVE_V1,
 };
@@ -81,11 +81,6 @@ fn time_batch_phase<T>(duration: Option<&mut Duration>, work: impl FnOnce() -> T
         }
         None => work(),
     }
-}
-
-struct BuiltContextPack {
-    legacy_text: String,
-    wire: ContextPackV1,
 }
 
 struct PreviousVector {
@@ -937,27 +932,13 @@ where
         let latency_us = elapsed.as_micros() as u64;
 
         let scan_limited = window.candidate_limited;
-        // Keep the full ANN exploration policy for recall. A simple page can
-        // omit metadata reads for ranked hits that cannot reach the response.
-        let hydrate_k = if grouped || req.score_threshold.is_some() {
-            window.results.len()
-        } else {
-            top_k
-        };
-        let mapped: Vec<SearchResult> = window
+        let ranked = window
             .results
             .into_iter()
-            .take(hydrate_k)
-            .map(|r| SearchResult {
-                id: r.id.to_string(),
-                score: r.score,
-                metadata: self.load_metadata_string(&r.id),
-            })
-            .collect();
-        let response_results = self.apply_score_and_group(
-            mapped,
+            .map(|r| ScoredId::new(r.id, r.score));
+        let response_results = Self::group_results(
+            self.hydrate_results(ranked, req.score_threshold),
             top_k,
-            req.score_threshold,
             &req.group_by,
             req.group_size,
         );
@@ -1704,16 +1685,31 @@ where
                         .with_per_hop_limit(graph_per_seed_fanout)
                         .with_limit(remaining);
 
+                    let lookup_failure = std::cell::Cell::new(None);
                     let eligible = |id: &VectorId| {
                         let relevant = if contributions.contains_key(id) {
                             revisit(id)
                         } else {
                             seek_new
                         };
-                        relevant
-                            && metadata_filter
-                                .as_deref()
-                                .is_none_or(|filter| self.metadata_matches_filter(id, filter))
+                        // A relationship may lead through an unresolved or retired chunk.
+                        // Only live vectors can take a slot in the result window.
+                        if !relevant {
+                            return false;
+                        }
+                        self.id_mapping
+                            .with_active_metadata(id, |metadata| {
+                                metadata.is_some_and(|raw| {
+                                    metadata_filter.as_deref().is_none_or(|filter| {
+                                        Self::decode_metadata(raw)
+                                            .is_some_and(|value| filter.matches(&value))
+                                    })
+                                })
+                            })
+                            .unwrap_or_else(|error| {
+                                lookup_failure.set(Some(error));
+                                false
+                            })
                     };
                     let window = graph.related_chunks_window_with_revisits_until(
                         graph_request,
@@ -1724,6 +1720,10 @@ where
                         deadline,
                     );
                     check_graph_deadline()?;
+                    if let Some(error) = lookup_failure.into_inner() {
+                        graph_failed = true;
+                        warn!(seed = %node_id, %error, "graph candidate lookup failed");
+                    }
                     let window = match window {
                         Ok(window) => window,
                         Err(error) => {
@@ -1797,75 +1797,8 @@ where
             ranked = LexicalOverlapReranker.rerank(&req.text, items);
         }
 
-        // Optional diversity (RET-006): MMR reselection over candidate embeddings
-        // to suppress near-duplicate results.
-        if req.diversity {
-            let lambda = req.mmr_lambda.unwrap_or(0.5);
-            let items: Vec<MmrItem> = ranked
-                .iter()
-                .filter_map(|s| {
-                    self.id_mapping
-                        .get_vector(&s.id)
-                        .ok()
-                        .flatten()
-                        .map(|e| MmrItem::new(s.id.clone(), s.score, e.vector))
-                })
-                .collect();
-            if !items.is_empty() {
-                ranked = mmr(&items, lambda, pool_cap);
-            }
-        }
-
-        ranked.truncate(pool_cap);
-        let hydrate = |s: ScoredId| SearchResult {
-            metadata: self.load_metadata_string(&s.id),
-            id: s.id.0,
-            score: s.score,
-        };
-        let (response_results, pack_candidates) = if req.pack {
-            let mapped: Vec<_> = ranked.into_iter().map(hydrate).collect();
-            let results = self.apply_score_and_group(
-                mapped.clone(),
-                top_k,
-                req.score_threshold,
-                &req.group_by,
-                req.group_size,
-            );
-            let response_ids: HashSet<&str> = results.iter().map(|r| r.id.as_str()).collect();
-            let candidates = mapped
-                .into_iter()
-                .filter(|result| {
-                    response_ids.contains(result.id.as_str())
-                        || graph_expanded_ids.contains(&VectorId::new(&result.id))
-                })
-                .collect();
-            let pack_candidates = self.apply_score_and_group(
-                candidates,
-                pool_cap,
-                req.score_threshold,
-                &req.group_by,
-                req.group_size,
-            );
-            (results, pack_candidates)
-        } else if req.group_by.trim().is_empty() {
-            let min_score = req.score_threshold.filter(|score| score.is_finite());
-            let results = ranked
-                .into_iter()
-                .filter(|r| Self::passes_score_threshold(r.score, min_score))
-                .take(top_k)
-                .map(hydrate)
-                .collect();
-            (results, Vec::new())
-        } else {
-            let results = self.apply_score_and_group(
-                ranked.into_iter().map(hydrate).collect(),
-                top_k,
-                req.score_threshold,
-                &req.group_by,
-                req.group_size,
-            );
-            (results, Vec::new())
-        };
+        let (response_results, pack_candidates) =
+            self.select_text_results(&req, ranked, pool_cap, &graph_expanded_ids, deadline)?;
         // Narrow once after the score/group cut: the flag reports an
         // underfilled page caused by a capped scan, and every consumer
         // (context pack and response field) shares this one value.
@@ -1875,9 +1808,9 @@ where
         // (PACK-*). Matched child chunks are expanded to their parent context
         // (CHUNK-003) via the `parent_id` metadata convention, deduped by parent,
         // then assembled within the token budget.
-        let built_context_pack = if req.pack {
+        let context_pack_v1 = if req.pack {
             Some(self.build_context_pack(
-                &pack_candidates,
+                pack_candidates.as_deref().unwrap_or(&response_results),
                 &ctx.workspace_id,
                 Some(&graph_expanded_ids),
                 req.pack_token_budget.unwrap_or(1024) as usize,
@@ -1886,15 +1819,14 @@ where
         } else {
             None
         };
-        let context_pack = built_context_pack
+        let context_pack = context_pack_v1
             .as_ref()
-            .map(|pack| pack.legacy_text.clone())
+            .map(|pack| pack.text.clone())
             .unwrap_or_default();
-        let context_pack_v1 = built_context_pack.map(|pack| pack.wire);
         if !graph_expansions.is_empty() {
             let diagnostic_ids: HashSet<&str> = response_results
                 .iter()
-                .chain(pack_candidates.iter())
+                .chain(pack_candidates.iter().flatten())
                 .map(|result| result.id.as_str())
                 .collect();
             graph_expansions
@@ -2301,29 +2233,123 @@ where
         }
     }
 
-    /// Apply score_threshold then optional group_by (Phase C knobs).
-    fn apply_score_and_group(
+    fn select_text_results(
         &self,
-        results: Vec<SearchResult>,
-        top_k: usize,
+        req: &TextSearchRequest,
+        ranked: Vec<ScoredId>,
+        pool_cap: usize,
+        graph_expanded_ids: &HashSet<VectorId>,
+        deadline: Option<Instant>,
+    ) -> Result<(Vec<SearchResult>, Option<Vec<SearchResult>>), Status> {
+        let top_k = req.top_k as usize;
+        // Keep every candidate as input to MMR. Its output is consumed one
+        // pick at a time so even a filtered or grouped page can stop early.
+        let expired = || deadline.is_some_and(|end| Instant::now() >= end);
+        let mut items = Vec::new();
+        if req.diversity {
+            items.reserve(ranked.len());
+            for hit in &ranked {
+                if expired() {
+                    return Err(Status::deadline_exceeded(
+                        "grpc deadline expired during diversity ranking",
+                    ));
+                }
+                if let Ok(Some(entry)) = self.id_mapping.get_vector(&hit.id) {
+                    items.push(MmrItem::new(hit.id.clone(), hit.score, entry.vector));
+                }
+            }
+        }
+        let mut selection =
+            (!items.is_empty()).then(|| mmr_ranked(&items, req.mmr_lambda.unwrap_or(0.5)));
+        // MMR emits each ID at most once. Once every graph hit has been
+        // examined, no further similarity rounds can add evidence to a pack.
+        // Custom non-MMR rankings need not have unique IDs.
+        let track_evidence = req.pack && selection.is_some();
+        let mut evidence_left = graph_expanded_ids.len();
+        let mut original = ranked.into_iter();
+        let mut picks = std::iter::from_fn(|| {
+            if expired() {
+                return None;
+            }
+            match &mut selection {
+                Some(diverse) => diverse.next(),
+                None => original.next(),
+            }
+        })
+        .take(pool_cap);
+        let page = picks.by_ref().inspect(|hit| {
+            if track_evidence && evidence_left > 0 && graph_expanded_ids.contains(&hit.id) {
+                evidence_left -= 1;
+            }
+        });
+        let results = Self::group_results(
+            self.hydrate_results(page, req.score_threshold),
+            top_k,
+            &req.group_by,
+            req.group_size,
+        );
+        let pack_candidates = if req.pack && evidence_left > 0 {
+            // Earlier rejected results either failed the threshold or belonged
+            // to a group already full in the response. The remaining evidence
+            // follows the page in rank order, subject to those same group caps.
+            let limit = if track_evidence {
+                evidence_left
+            } else {
+                pool_cap
+            };
+            let evidence = picks
+                .filter(|hit| graph_expanded_ids.contains(&hit.id))
+                .take(limit);
+            let tail = self.hydrate_results(evidence, req.score_threshold);
+            Some(Self::group_results(
+                results.iter().cloned().chain(tail),
+                pool_cap,
+                &req.group_by,
+                req.group_size,
+            ))
+        } else {
+            None
+        };
+        if expired() {
+            return Err(Status::deadline_exceeded(
+                "grpc deadline expired during result selection",
+            ));
+        }
+        Ok((results, pack_candidates))
+    }
+
+    /// Keep the full ranking for backfill, but read metadata only for eligible
+    /// hits and only until the consumer has filled its page.
+    fn hydrate_results<'a>(
+        &'a self,
+        ranked: impl Iterator<Item = ScoredId> + 'a,
         score_threshold: Option<f32>,
+    ) -> impl Iterator<Item = SearchResult> + 'a {
+        let min_score = score_threshold.filter(|score| score.is_finite());
+        ranked
+            .filter(move |r| min_score.is_none_or(|min| r.score.is_finite() && r.score >= min))
+            .map(move |r| SearchResult {
+                metadata: self.load_metadata_string(&r.id),
+                id: r.id.0,
+                score: r.score,
+            })
+    }
+
+    fn group_results(
+        results: impl Iterator<Item = SearchResult>,
+        top_k: usize,
         group_by: &str,
         group_size: Option<u32>,
     ) -> Vec<SearchResult> {
-        let min_score = score_threshold.filter(|score| score.is_finite());
-        let filtered = results
-            .into_iter()
-            .filter(|r| Self::passes_score_threshold(r.score, min_score));
-
         let key = group_by.trim();
         if key.is_empty() {
-            return filtered.take(top_k).collect();
+            return results.take(top_k).collect();
         }
 
         let per_group = group_size.unwrap_or(1).max(1) as usize;
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut out = Vec::new();
-        for r in filtered {
+        for r in results {
             let group_val = Self::metadata_group_key(&r.metadata, key);
             let n = counts.entry(group_val).or_insert(0);
             if *n < per_group {
@@ -2335,10 +2361,6 @@ where
             }
         }
         out
-    }
-
-    fn passes_score_threshold(score: f32, min_score: Option<f32>) -> bool {
-        min_score.is_none_or(|min| score.is_finite() && score >= min)
     }
 
     fn metadata_group_key(metadata: &str, key: &str) -> String {
@@ -2446,10 +2468,7 @@ where
             .is_some_and(|metadata| filter.matches(&metadata))
     }
 
-    fn citation_for_vector(&self, id: &VectorId) -> Citation {
-        let Some(metadata) = self.load_metadata_value(id) else {
-            return Citation::new(id.as_str());
-        };
+    fn citation_for_vector(id: &VectorId, metadata: &serde_json::Value) -> Citation {
         let source_uri = ["source_uri", "document_key", "file"]
             .iter()
             .find_map(|key| metadata.get(key).and_then(serde_json::Value::as_str))
@@ -2485,10 +2504,10 @@ where
         citation
     }
 
-    fn retrieval_citation_for_vector(&self, id: &VectorId) -> RetrievalCitationV1 {
-        let metadata = self
-            .load_metadata_value(id)
-            .unwrap_or(serde_json::Value::Null);
+    fn retrieval_citation_for_vector(
+        id: &VectorId,
+        metadata: &serde_json::Value,
+    ) -> RetrievalCitationV1 {
         let string_value = |keys: &[&str]| {
             keys.iter()
                 .find_map(|key| metadata.get(key).and_then(serde_json::Value::as_str))
@@ -2764,12 +2783,12 @@ where
         graph_expanded_ids: Option<&HashSet<VectorId>>,
         budget: usize,
         candidate_limited: bool,
-    ) -> BuiltContextPack {
-        let docs = self.documents.read();
-        let direct_ids: HashSet<VectorId> = response_results
+    ) -> ContextPackV1 {
+        let direct_metadata: HashMap<&str, &str> = response_results
             .iter()
-            .map(|result| VectorId::new(&result.id))
+            .map(|result| (result.id.as_str(), result.metadata.as_str()))
             .collect();
+        let docs = self.documents.read();
         let matched: Vec<MatchedChunk> = response_results
             .iter()
             .map(|r| {
@@ -2780,61 +2799,71 @@ where
             })
             .collect();
 
+        // Parents must pass their own workspace check. Siblings can share the
+        // same canonical read, including a missing or ineligible parent.
+        let mut parents = HashMap::new();
         let mut passages = expand_to_parents(&matched, |pid| {
             let id = VectorId::new(pid);
             let text = docs.get(&id)?;
-            // A parent reached by expansion must satisfy the caller's workspace
-            // scope independently of the matching child.
-            if self.acl.enforce_workspace
-                && !self
-                    .load_metadata_value(&id)
-                    .is_some_and(|metadata| acl::metadata_in_workspace(&metadata, workspace_id))
-            {
+            let metadata = parents
+                .entry(id)
+                .or_insert_with_key(|id| self.load_metadata_value(id));
+            let metadata = metadata.as_ref()?;
+            if self.acl.enforce_workspace && !acl::metadata_in_workspace(metadata, workspace_id) {
                 return None;
             }
             Some(text.clone())
         });
+        drop(docs);
+        drop(matched);
         passages.retain(|p| !p.text.is_empty());
+
+        // The rendered citation and its wire counterpart use the same metadata
+        // that qualified this hit. Avoid rereading each vector for both forms.
+        let mut citations = Vec::with_capacity(passages.len());
         for passage in &mut passages {
-            passage.citation = self.citation_for_vector(&passage.id);
+            let metadata = parents.remove(&passage.id).flatten().unwrap_or_else(|| {
+                let raw = direct_metadata
+                    .get(passage.id.as_str())
+                    .copied()
+                    .unwrap_or_default();
+                Self::metadata_value_from_bytes(raw.as_bytes())
+            });
+            passage.citation = Self::citation_for_vector(&passage.id, &metadata);
+            citations.push(Self::retrieval_citation_for_vector(&passage.id, &metadata));
         }
         let packed = pack(&passages, &PackerConfig::new(budget));
+        // Packing is rank-preserving but may skip an oversized passage.
+        let mut remaining = passages.into_iter().zip(citations);
         let items = packed
             .included
             .iter()
             .filter_map(|id| {
-                passages
-                    .iter()
-                    .find(|passage| passage.id == *id)
-                    .map(|passage| ContextPackItemV1 {
-                        chunk_id: id.to_string(),
-                        text: passage.text.clone(),
-                        score: passage.score,
-                        reason: if graph_expanded_ids.is_some_and(|ids| ids.contains(id)) {
-                            "graph_expansion".to_string()
-                        } else if direct_ids.contains(id) {
-                            "direct_match".to_string()
-                        } else {
-                            "parent_expansion".to_string()
-                        },
-                        citation: Some(self.retrieval_citation_for_vector(id)),
-                    })
+                let (passage, citation) = remaining.find(|(passage, _)| passage.id == *id)?;
+                Some(ContextPackItemV1 {
+                    chunk_id: passage.id.0,
+                    text: passage.text,
+                    score: passage.score,
+                    reason: if graph_expanded_ids.is_some_and(|ids| ids.contains(id)) {
+                        "graph_expansion".to_string()
+                    } else if direct_metadata.contains_key(id.as_str()) {
+                        "direct_match".to_string()
+                    } else {
+                        "parent_expansion".to_string()
+                    },
+                    citation: Some(citation),
+                })
             })
             .collect();
-        let used_tokens = u32::try_from(packed.used_tokens).unwrap_or(u32::MAX);
-        let token_budget = u32::try_from(budget).unwrap_or(u32::MAX);
-        BuiltContextPack {
-            legacy_text: packed.text.clone(),
-            wire: ContextPackV1 {
-                schema_version: "akidb.context-pack.v1".to_string(),
-                items,
-                token_budget,
-                used_tokens,
-                truncated: !packed.dropped.is_empty(),
-                text: packed.text,
-                token_counter: TOKEN_COUNTER_CONSERVATIVE_V1.to_string(),
-                candidate_limited,
-            },
+        ContextPackV1 {
+            schema_version: "akidb.context-pack.v1".to_string(),
+            items,
+            token_budget: u32::try_from(budget).unwrap_or(u32::MAX),
+            used_tokens: u32::try_from(packed.used_tokens).unwrap_or(u32::MAX),
+            truncated: !packed.dropped.is_empty(),
+            text: packed.text,
+            token_counter: TOKEN_COUNTER_CONSERVATIVE_V1.to_string(),
+            candidate_limited,
         }
     }
 
@@ -2918,7 +2947,7 @@ where
         }
         let candidate_limited = sql_limit_reached && results.len() < req.top_k as usize;
         let partial = candidate_limited || (needs_post_filter && sql_limit_reached);
-        let built_context_pack = if req.pack {
+        let context_pack_v1 = if req.pack {
             Some(self.build_context_pack(
                 &results,
                 &ctx.workspace_id,
@@ -2929,11 +2958,10 @@ where
         } else {
             None
         };
-        let context_pack = built_context_pack
+        let context_pack = context_pack_v1
             .as_ref()
-            .map(|pack| pack.legacy_text.clone())
+            .map(|pack| pack.text.clone())
             .unwrap_or_default();
-        let context_pack_v1 = built_context_pack.map(|pack| pack.wire);
         let latency_us = started_at.elapsed().as_micros() as u64;
 
         Ok(Response::new(SearchResponse {
@@ -4733,37 +4761,51 @@ mod tests {
             .unwrap();
         insert_text(&service, "bare", vec![0.0, 1.0], "no source").await;
 
-        let complete = service.retrieval_citation_for_vector(&VectorId::new("cited"));
-        assert_eq!(complete.source_uri, "file://policy.pdf");
-        assert_eq!(complete.citation_status, "complete");
-
-        let missing = service.retrieval_citation_for_vector(&VectorId::new("bare"));
-        assert!(missing.source_uri.is_empty());
-        assert_eq!(missing.citation_status, "missing_source");
-
         let pack = service.build_context_pack(
-            &[SearchResult {
-                id: "bare".to_string(),
+            &["cited", "bare"].map(|id| SearchResult {
+                id: id.to_string(),
                 score: 1.0,
-                metadata: String::new(),
-            }],
+                metadata: service.load_metadata_string(&VectorId::new(id)),
+            }),
             "default",
             None,
             32,
             true,
         );
-        assert_eq!(pack.wire.token_counter, TOKEN_COUNTER_CONSERVATIVE_V1);
-        assert!(pack.wire.candidate_limited);
-        assert_eq!(pack.wire.items.len(), 1);
-        assert_eq!(pack.wire.items[0].reason, "direct_match");
-        assert_eq!(
-            pack.wire.items[0]
-                .citation
-                .as_ref()
-                .unwrap()
-                .citation_status,
-            "missing_source"
-        );
+        assert_eq!(pack.token_counter, TOKEN_COUNTER_CONSERVATIVE_V1);
+        assert!(pack.candidate_limited);
+        assert_eq!(pack.items.len(), 2);
+        assert_eq!(pack.items[0].reason, "direct_match");
+        let complete = pack.items[0].citation.as_ref().unwrap();
+        assert_eq!(complete.source_uri, "file://policy.pdf");
+        assert_eq!(complete.citation_status, "complete");
+        let missing = pack.items[1].citation.as_ref().unwrap();
+        assert!(missing.source_uri.is_empty());
+        assert_eq!(missing.citation_status, "missing_source");
+    }
+
+    #[tokio::test]
+    async fn pack_keeps_citations_aligned_when_skipping_oversized_hits() {
+        let (service, _dir) = test_service();
+        let large = "long ".repeat(64);
+        for (id, text) in [("a", "first"), ("b", large.as_str()), ("c", "last")] {
+            insert_text(&service, id, vec![1.0, 0.0], text).await;
+        }
+        let hits = ["a", "b", "c"].map(|id| SearchResult {
+            id: id.into(),
+            score: 1.0,
+            metadata: serde_json::json!({"source_uri": format!("{id}.txt")}).to_string(),
+        });
+        let pack = service.build_context_pack(&hits, "default", None, 16, false);
+        assert!(pack.truncated);
+        assert_eq!(pack.items.len(), 2);
+        assert_eq!(pack.items[0].text, "first");
+        assert_eq!(pack.items[1].text, "last");
+        let citation = pack.items[1].citation.as_ref().unwrap();
+        assert_eq!(citation.chunk_id, "c");
+        assert_eq!(citation.source_uri, "c.txt");
+        assert!(pack.text.contains("[c.txt] last"));
+        assert!(!pack.text.contains("[b.txt]"));
     }
 
     #[tokio::test]
@@ -4788,9 +4830,9 @@ mod tests {
             score: 1.0,
         }];
         let pack = service.build_context_pack(&child, "default", None, 128, false);
-        assert_eq!(pack.wire.items.len(), 1);
-        assert_eq!(pack.wire.items[0].chunk_id, "child");
-        assert_eq!(pack.wire.items[0].text, "Child passage");
+        assert_eq!(pack.items.len(), 1);
+        assert_eq!(pack.items[0].chunk_id, "child");
+        assert_eq!(pack.items[0].text, "Child passage");
     }
 
     #[tokio::test]

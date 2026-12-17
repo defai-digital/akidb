@@ -7,6 +7,7 @@
 //!   implement it; [`LexicalOverlapReranker`] is a dependency-free default and
 //!   [`IdentityReranker`] is a passthrough.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use akidb_common::VectorId;
@@ -111,7 +112,7 @@ impl MmrItem {
     }
 }
 
-fn has_better_relevance(candidate: &MmrItem, current: &MmrItem) -> bool {
+fn compare_relevance(candidate: &MmrItem, current: &MmrItem) -> Ordering {
     candidate
         .relevance
         .is_finite()
@@ -119,20 +120,30 @@ fn has_better_relevance(candidate: &MmrItem, current: &MmrItem) -> bool {
         .then_with(|| {
             finite_score(candidate.relevance)
                 .partial_cmp(&finite_score(current.relevance))
-                .unwrap_or(std::cmp::Ordering::Equal)
+                .unwrap_or(Ordering::Equal)
         })
-        .is_gt()
 }
 
-fn deduplicate_mmr_items(items: &[MmrItem]) -> Vec<&MmrItem> {
+struct MmrCandidate<'a> {
+    item: &'a MmrItem,
+    norm: Option<f32>,
+    max_similarity: f32,
+}
+
+fn deduplicate_mmr_items(items: &[MmrItem]) -> Vec<MmrCandidate<'_>> {
     let mut positions = HashMap::<&VectorId, usize>::with_capacity(items.len());
-    let mut unique: Vec<&MmrItem> = Vec::with_capacity(items.len());
+    let mut unique: Vec<MmrCandidate<'_>> = Vec::with_capacity(items.len());
     for item in items {
         let index = *positions.entry(&item.id).or_insert(unique.len());
         if index == unique.len() {
-            unique.push(item);
-        } else if has_better_relevance(item, unique[index]) {
-            unique[index] = item;
+            unique.push(MmrCandidate {
+                item,
+                norm: None,
+                // Starting below all cosine scores preserves negative similarities.
+                max_similarity: f32::NEG_INFINITY,
+            });
+        } else if compare_relevance(item, unique[index].item).is_gt() {
+            unique[index].item = item;
         }
     }
     unique
@@ -144,93 +155,100 @@ fn deduplicate_mmr_items(items: &[MmrItem]) -> Vec<&MmrItem> {
 /// (orders by score), `0.0` maximizes novelty. The first pick is always the most
 /// relevant item; each subsequent pick maximizes
 /// `lambda * relevance - (1 - lambda) * max_sim_to_already_selected`.
-/// Ties break by ascending id for determinism. Returns up to `top_k` items, each
-/// scored with its MMR objective value.
+/// Ties break by ascending id for determinism. Returns up to `top_k` items.
 pub fn mmr(items: &[MmrItem], lambda: f32, top_k: usize) -> Vec<ScoredId> {
-    if items.is_empty() || top_k == 0 {
+    if top_k == 0 {
         return Vec::new();
     }
+    mmr_ranked(items, lambda).take(top_k).collect()
+}
+
+/// Yield unique candidates in MMR selection order.
+///
+/// The first pick carries its base relevance score. Later picks carry their MMR
+/// objective, which can exceed the first score. The iterator computes each
+/// round of similarities when that pick is requested.
+pub fn mmr_ranked(items: &[MmrItem], lambda: f32) -> impl ExactSizeIterator<Item = ScoredId> + '_ {
     let lambda = if lambda.is_finite() {
         lambda.clamp(0.0, 1.0)
     } else {
         0.5
     };
-
-    let mut remaining = deduplicate_mmr_items(items);
-    let mut out = Vec::with_capacity(top_k.min(remaining.len()));
-
-    // First pick: highest relevance (ties by id).
-    // SAFETY: remaining is non-empty because items was non-empty and dedup keeps at least one
-    let Some(first_idx) = (0..remaining.len()).max_by(|&i, &j| {
-        remaining[i]
-            .relevance
-            .is_finite()
-            .cmp(&remaining[j].relevance.is_finite())
-            .then_with(|| {
-                finite_score(remaining[i].relevance)
-                    .partial_cmp(&finite_score(remaining[j].relevance))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .then_with(|| remaining[j].id.as_str().cmp(remaining[i].id.as_str()))
-    }) else {
-        return Vec::new();
-    };
-    let first = remaining.swap_remove(first_idx);
-    out.push(ScoredId::new(
-        first.id.clone(),
-        finite_score(first.relevance),
-    ));
-    if top_k == 1 || remaining.is_empty() {
-        return out;
+    MmrRanked {
+        remaining: deduplicate_mmr_items(items),
+        last_picked: None,
+        lambda,
     }
-    let objective = |item: &MmrItem, max_sim: f32| {
-        lambda * finite_score(item.relevance) - (1.0 - lambda) * max_sim
-    };
-    if let [second] = remaining.as_slice() {
-        // One comparison needs no norm cache.
-        let similarity = cosine_similarity(&second.embedding, &first.embedding);
-        out.push(ScoredId::new(
-            second.id.clone(),
-            objective(second, similarity),
-        ));
-        return out;
-    }
+}
 
-    // Only the most recent pick can change a candidate's maximum similarity.
-    // Starting below all cosine scores also preserves negative similarities.
-    let mut remaining: Vec<_> = remaining
-        .into_iter()
-        .map(|item| (item, None, f32::NEG_INFINITY))
-        .collect();
-    let mut last_picked = first;
-    let mut last_norm = None;
+struct MmrRanked<'a> {
+    remaining: Vec<MmrCandidate<'a>>,
+    last_picked: Option<MmrCandidate<'a>>,
+    lambda: f32,
+}
 
-    while out.len() < top_k && !remaining.is_empty() {
+impl Iterator for MmrRanked<'_> {
+    type Item = ScoredId;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let first_remaining = self.remaining.first()?.item;
+        let Some(last) = &mut self.last_picked else {
+            let (index, _) = self.remaining.iter().enumerate().max_by(|(_, a), (_, b)| {
+                compare_relevance(a.item, b.item)
+                    .then_with(|| b.item.id.as_str().cmp(a.item.id.as_str()))
+            })?;
+            let picked = self.remaining.swap_remove(index);
+            let result = ScoredId::new(picked.item.id.clone(), finite_score(picked.item.relevance));
+            self.last_picked = Some(picked);
+            return Some(result);
+        };
+
+        let lambda = self.lambda;
+        let objective = |item: &MmrItem, max_similarity: f32| {
+            lambda * finite_score(item.relevance) - (1.0 - lambda) * max_similarity
+        };
+        if self.remaining.len() == 1 && self.remaining[0].max_similarity == f32::NEG_INFINITY {
+            // A two-candidate pool needs only one comparison.
+            let similarity = cosine_similarity(&first_remaining.embedding, &last.item.embedding);
+            self.remaining.pop();
+            return Some(ScoredId::new(
+                first_remaining.id.clone(),
+                objective(first_remaining, similarity),
+            ));
+        }
+
+        // Only the most recent pick can change a candidate's maximum similarity.
         let mut best_idx = 0usize;
         let mut best_score = f32::NEG_INFINITY;
-        let mut best_id = remaining[0].0.id.as_str();
-        for (i, (cand, norm, max_sim)) in remaining.iter_mut().enumerate() {
+        let mut best_id = first_remaining.id.as_str();
+        for (i, candidate) in self.remaining.iter_mut().enumerate() {
             let similarity = mmr_similarity(
-                &cand.embedding,
-                norm,
-                &last_picked.embedding,
-                &mut last_norm,
+                &candidate.item.embedding,
+                &mut candidate.norm,
+                &last.item.embedding,
+                &mut last.norm,
             );
-            *max_sim = max_sim.max(similarity);
-            let score = objective(cand, *max_sim);
-            let better = score > best_score || (score == best_score && cand.id.as_str() < best_id);
+            candidate.max_similarity = candidate.max_similarity.max(similarity);
+            let score = objective(candidate.item, candidate.max_similarity);
+            let id = candidate.item.id.as_str();
+            let better = score > best_score || (score == best_score && id < best_id);
             if better {
                 best_score = score;
                 best_idx = i;
-                best_id = cand.id.as_str();
+                best_id = id;
             }
         }
-        (last_picked, last_norm, _) = remaining.swap_remove(best_idx);
-        out.push(ScoredId::new(last_picked.id.clone(), best_score));
+        *last = self.remaining.swap_remove(best_idx);
+        Some(ScoredId::new(last.item.id.clone(), best_score))
     }
 
-    out
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.remaining.len();
+        (len, Some(len))
+    }
 }
+
+impl ExactSizeIterator for MmrRanked<'_> {}
 
 /// A candidate passed to a [`Reranker`].
 #[derive(Debug, Clone)]
@@ -449,6 +467,50 @@ mod tests {
         assert_eq!(mmr(&items, 0.5, items.len()), expected);
         assert_eq!(mmr(&items, 0.5, 3), expected[..3]);
         assert_eq!(mmr(&items, 0.5, 1), expected[..1]);
+    }
+
+    #[test]
+    fn test_mmr_ranked_preserves_exact_prefixes() {
+        let items = [
+            MmrItem::new(id("a"), 0.25, vec![1.0, 0.0]),
+            MmrItem::new(id("b"), 0.125, vec![-1.0, 0.0]),
+            MmrItem::new(id("z"), 0.125, vec![0.0, 1.0]),
+            MmrItem::new(id("y"), 0.125, vec![0.0, -1.0]),
+            MmrItem::new(id("d"), 0.125, vec![f32::NAN, 0.0]),
+            MmrItem::new(id("b"), f32::INFINITY, vec![1.0, 0.0]),
+            MmrItem::new(id("w"), f32::NAN, vec![0.0, 0.0]),
+        ];
+        let expected = [
+            ScoredId::new(id("a"), 0.25),
+            ScoredId::new(id("b"), 0.5625),
+            ScoredId::new(id("d"), 0.0625),
+            ScoredId::new(id("y"), 0.0625),
+            ScoredId::new(id("z"), 0.0625),
+            ScoredId::new(id("w"), 0.0),
+        ];
+        let bits = |item: ScoredId| (item.id, item.score.to_bits());
+        for (pool, want) in [
+            (&items[..0], &expected[..0]),
+            (&items[..1], &expected[..1]),
+            (&items[..2], &expected[..2]),
+            (&items[..], &expected[..]),
+        ] {
+            let mut ranked = mmr_ranked(pool, 0.5);
+            assert_eq!(ranked.len(), want.len());
+            for expected in want {
+                assert_eq!(ranked.next().map(bits), Some(bits(expected.clone())));
+            }
+            assert_eq!(ranked.len(), 0);
+            assert!(ranked.next().is_none());
+
+            for k in 0..=want.len() + 1 {
+                let prefix = want.iter().take(k).cloned().map(bits).collect::<Vec<_>>();
+                assert_eq!(
+                    mmr(pool, 0.5, k).into_iter().map(bits).collect::<Vec<_>>(),
+                    prefix
+                );
+            }
+        }
     }
 
     #[test]
