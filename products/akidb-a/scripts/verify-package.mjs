@@ -106,10 +106,10 @@ try {
     'runtime.d.mts', 'statistics.d.mts', 'analysis-session.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
     'src/analysis-contracts.d.mts',
     ...['analysis', 'analysis-contracts', 'analysis-session', 'anomaly-method', 'catalog', 'catalog-query', 'contract',
-      'contribution-ranking', 'data-quality', 'diagnosis',
+      'comparison-contract', 'contribution-ranking', 'data-quality', 'diagnosis',
       'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'import', 'local',
       'mcp', 'mcp-sessions', 'metrics', 'observations', 'ratio-change', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs',
-      'runtime', 'series', 'statistics', 'trend']
+      'runtime', 'series', 'session-comparison', 'statistics', 'trend']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
   const [second] = JSON.parse(npm(root, 'pack', '--json', '--pack-destination', scratch));
@@ -162,6 +162,13 @@ try {
     // Compare both canonical paths so a different peer still fails.
     const expectedPeer = join(scratch, 'node_modules/@duckdb/node-api/package.json');
     assert.equal(await realpath(resolvePeer()), await realpath(expectedPeer));
+    for (const name of ['diagnose-change', 'discover-anomaly', 'profile-quality', 'compare-groups']) {
+      const file = name + '.mjs';
+      await copyFile(join(root, 'examples', file), join(consumer, file));
+      const session = JSON.parse(node(file));
+      assert.equal(session.status, name === 'discover-anomaly' ? 'partial' : 'completed');
+      assert.ok(session.result.evidence.length > 0);
+    }
     const cli = invoke();
     assert.equal(cli.status, 0, cli.stderr);
     assert.equal(JSON.parse(cli.stdout).rows[0].sales, '3.00');

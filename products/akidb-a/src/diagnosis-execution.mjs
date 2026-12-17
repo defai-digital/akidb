@@ -68,7 +68,11 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
       check(group_by[0] === request.allowed_dimensions[0], 'ACCESS_DENIED');
     }
     const queryDepth = group_by.length + (filters?.length ?? 0);
-    check(group_by.length <= 1 && queryDepth <= request.budget.max_depth);
+    if (request.goal === 'compare_groups') {
+      check(group_by.length === 2 && group_by[0] === request.group_dimension &&
+        group_by[1] === request.unit_dimension, 'ACCESS_DENIED');
+    } else check(group_by.length <= 1);
+    check(queryDepth <= request.budget.max_depth);
     check(queries < max_queries, 'LIMIT_EXCEEDED');
     queries++;
     depth = Math.max(depth, queryDepth);

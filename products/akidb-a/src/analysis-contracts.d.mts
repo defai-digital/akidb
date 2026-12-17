@@ -2,6 +2,7 @@
 
 import type { AnalysisResult, DatasetGrant, MetricDefinition, MetricReference } from '../catalog.mjs';
 import type { EvidenceReference } from '../evidence.mjs';
+import type { GroupComparisonResult } from '../statistics.mjs';
 
 export interface SessionBudget {
   readonly max_queries: number;
@@ -43,8 +44,22 @@ export interface QualityGoalRequest extends Pick<AnalysisGoalRequest,
   readonly time_dimension: string;
 }
 
-export function copyAnalysisGoal(input: AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest):
-  (AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest) & { period: Period; baseline_period: Period };
+export interface ComparisonGoalRequest extends Pick<AnalysisGoalRequest, 'dataset' | 'metric' | 'period' | 'budget'> {
+  readonly goal: 'compare_groups';
+  readonly group_dimension: string;
+  readonly unit_dimension: string;
+  readonly groups: readonly string[];
+}
+
+export interface ComparisonDesign extends Pick<ComparisonGoalRequest,
+    'metric' | 'group_dimension' | 'unit_dimension' | 'groups'> {
+  readonly design: 'independent';
+  readonly version: number;
+  readonly minimum_units: number;
+}
+
+type AnalysisGoal = AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest | ComparisonGoalRequest;
+export function copyAnalysisGoal(input: AnalysisGoal): AnalysisGoal & { period: Period; baseline_period?: Period };
 
 export type AnomalyBucket = 'day' | 'month';
 export const maxAnomalyBuckets: 1000;
@@ -55,6 +70,7 @@ export interface AnalysisSessionGrant extends Pick<DatasetGrant, 'dataset' | 'me
   readonly budget?: Readonly<Partial<SessionBudget & Pick<DatasetGrant['budget'], 'max_rows' | 'max_bytes'>>>;
   readonly allow_document_evidence?: boolean;
   readonly allow_ratio_contributions?: boolean;
+  readonly comparison_design?: ComparisonDesign;
 }
 
 declare const resolution: unique symbol;
@@ -90,7 +106,16 @@ export type ResolvedQualityRequest = QualityGoalRequest & ResolvedScope & Readon
   readonly allow_ratio_contributions: false;
 }>;
 
-export type ResolvedAnalysisRequest = ResolvedChangeRequest | ResolvedAnomalyRequest | ResolvedQualityRequest;
+export type ResolvedComparisonRequest = ComparisonGoalRequest & ResolvedScope & Readonly<{
+  readonly allowed_dimensions: readonly [string, string];
+  readonly design_version: number;
+  readonly minimum_units: number;
+  readonly include_document_evidence: false;
+  readonly allow_ratio_contributions: false;
+}>;
+
+export type ResolvedAnalysisRequest = ResolvedChangeRequest | ResolvedAnomalyRequest | ResolvedQualityRequest
+  | ResolvedComparisonRequest;
 
 export interface SessionManifest {
   readonly manifest_id: string;
@@ -203,6 +228,16 @@ export interface DataQuality {
   }>[];
 }
 
+export interface VerifiedComparison extends GroupComparisonResult {
+  readonly confidence: 0.95;
+  readonly group_dimension: string;
+  readonly unit_dimension: string;
+  readonly design_version: number;
+  readonly minimum_units: number;
+  readonly causal_claim: false;
+  readonly evidence_ids: readonly [string];
+}
+
 interface SessionResult<Outcome> {
   readonly outcome: Outcome;
   readonly manifest: SessionManifest;
@@ -214,6 +249,8 @@ interface SessionResult<Outcome> {
   readonly series?: AnomalySeries;
   /** Present only when quality profiling measured both calendar windows. */
   readonly quality?: DataQuality;
+  /** The full predeclared family, available only after every planned test succeeds. */
+  readonly comparison?: VerifiedComparison;
 }
 
 type SessionRecord = Readonly<{
@@ -233,8 +270,8 @@ export type AnalysisSession = SessionRecord & Readonly<{ schema_version: 1; requ
 export function validateAnalysisRequest(input: AnalysisGoalRequest, grant: AnalysisSessionGrant): ResolvedChangeRequest;
 export function validateAnalysisRequest(input: AnomalyGoalRequest, grant: AnalysisSessionGrant): ResolvedAnomalyRequest;
 export function validateAnalysisRequest(input: QualityGoalRequest, grant: AnalysisSessionGrant): ResolvedQualityRequest;
-export function validateAnalysisRequest(input: AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest,
-  grant: AnalysisSessionGrant): ResolvedAnalysisRequest;
+export function validateAnalysisRequest(input: ComparisonGoalRequest, grant: AnalysisSessionGrant): ResolvedComparisonRequest;
+export function validateAnalysisRequest(input: AnalysisGoal, grant: AnalysisSessionGrant): ResolvedAnalysisRequest;
 
 /** Enumerate the canonical UTC bucket starts of a bounded anomaly window. */
 export function anomalyBucketStarts(window: Period, bucket: AnomalyBucket): string[];

@@ -43,9 +43,10 @@ const goalInputs = Object.fromEntries([
     { include_document_evidence: { const: false }, drill_down: { type: 'boolean' } }],
   ['discover_anomaly', { time_dimension: text }, { season_length: count(366) }],
   ['profile_quality', { time_dimension: text, allowed_dimensions: named(0, 5) }, {}],
+  ['compare_groups', { group_dimension: text, unit_dimension: text, groups: named(2, 5) }, {}],
 ].map(([goal, required, optional]) => {
   const base = { goal: { const: goal }, dataset: text, metric: text,
-    period: analysisPeriod, baseline_period: analysisPeriod, ...required };
+    period: analysisPeriod, ...(goal !== 'compare_groups' && { baseline_period: analysisPeriod }), ...required };
   return [goal, object({ ...base, budget: analysisBudget, ...optional }, Object.keys(base))];
 }));
 const sessionId = { session_id: text };
@@ -175,7 +176,7 @@ function operations({ policy, read }, runtime) {
     authorize: () => ({ ...policy, read, reuse }) });
   const run = (action, request, signal) => action(model, request, owner(signal));
   const begin = (request, signal) => startAnalysis(model, request,
-    owner(signal, { allow_ratio_contributions: policy.allow_ratio_contributions }));
+    owner(signal, pick(policy, ['allow_ratio_contributions', 'comparison_design'])));
   const sessions = createMcpAnalysisSessions(begin, policy.budget.max_bytes);
 
   // Several reads answer one call, so they share its time budget. The first
@@ -308,8 +309,9 @@ function operations({ policy, read }, runtime) {
       fields(args, required, Object.keys(properties).filter(key => !required.includes(key)));
       check(args.dataset === model.dataset, 'ACCESS_DENIED');
       const [metric] = allowed.metrics([args.metric]);
-      if (goal !== 'diagnose_change') allowed.dimensions([args.time_dimension]);
-      if (goal !== 'discover_anomaly') acrossPeriods(args.allowed_dimensions, goal === 'profile_quality');
+      if (goal === 'compare_groups') acrossPeriods([args.group_dimension, args.unit_dimension]);
+      if (goal === 'discover_anomaly' || goal === 'profile_quality') allowed.dimensions([args.time_dimension]);
+      if (goal === 'diagnose_change' || goal === 'profile_quality') acrossPeriods(args.allowed_dimensions, goal === 'profile_quality');
       if (goal === 'profile_quality') {
         const measure = model.metrics[metric];
         check(measure.aggregation === 'count' && !measure.filter, 'UNSUPPORTED_METRIC');

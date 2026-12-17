@@ -98,6 +98,36 @@ test('MCP session and one-shot tools follow only the authorized leading region',
         single.result.evidence.map(e => e.query_fingerprint));
     }));
 
+test('MCP group inference requires a host-attested complete family and never accepts inline observations', async () => {
+  const data = tables + `
+    INSERT INTO orders
+    SELECT 'cedar', row_number() OVER (), id, '2026-11-01', amount, 1, cohort, true
+    FROM (VALUES ('private-a',1,'control'), ('private-b',2,'control'), ('private-c',3,'control'),
+      ('private-x',11,'pilot'), ('private-y',12,'pilot'), ('private-z',13,'pilot')) t(id, amount, cohort);`;
+  const family = { metric: 'sales', group_dimension: 'status', unit_dimension: 'account', groups: ['control', 'pilot'] };
+  const goal = { goal: 'compare_groups', dataset: 'orders', ...family, period: november };
+  const comparison_design = { design: 'independent', version: 2, ...family, minimum_units: 3 };
+  const coverage = { snapshot: { ...policy.snapshot, coverage: november } };
+  await served(data, coverage, async ({ call }) => {
+    assert.deepEqual((await call('start_analysis', goal)).structuredContent, { error: 'ACCESS_DENIED' });
+  });
+  await served(data, { ...coverage, comparison_design }, async ({ call }) => {
+    for (const extra of [{ comparison_design }, { values: [1, 2] }, { minimum_units: 1 }]) {
+      assert.deepEqual((await call('start_analysis', { ...goal, ...extra })).structuredContent, { error: 'INVALID_REQUEST' });
+    }
+    const { session_id } = (await call('start_analysis', goal)).structuredContent;
+    const finished = await waitForAnalysis(call, session_id);
+    assert.equal(finished.status, 'completed', JSON.stringify(finished));
+    const { comparison } = finished.result;
+    assert.equal(comparison.design_version, 2);
+    assert.equal(comparison.family_size, 1);
+    assert.equal(comparison.contrasts[0].difference, -10);
+    assert.equal(comparison.contrasts[0].significant, true);
+    assert.equal(comparison.causal_claim, false);
+    assert.doesNotMatch(JSON.stringify(finished), /private-|\bvalues\b|\bSELECT\b/);
+  });
+});
+
 test('only a trusted MCP policy enables symmetric ratio contributions', async () => {
   const fixture = tables + `
     INSERT INTO accounts VALUES ('cedar','W','West'),('cedar','E','East');

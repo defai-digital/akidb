@@ -6,13 +6,15 @@ import {
   copyAnalysisGoal, isAnalysisSessionFailure, validateAnalysisRequest, validateAnalysisSession,
 } from './analysis-contracts.mjs';
 import { catalogPlan, requireModel } from './catalog.mjs';
+import { copyComparisonDesign } from './comparison-contract.mjs';
 import { AnalysisError, check, fields, periodOf, positive } from './contract.mjs';
 import { runDataQuality } from './data-quality.mjs';
 import { runAnomalyDiscovery } from './discover-anomaly.mjs';
 import { runDiagnosis } from './diagnosis.mjs';
 import { createDiagnosisExecution } from './diagnosis-execution.mjs';
+import { runGroupComparison } from './session-comparison.mjs';
 
-const plannerVersion = 6;
+const plannerVersion = 7;
 const budgetFields = ['max_queries', 'timeout_ms', 'max_depth', 'top_k', 'max_candidate_dimensions'];
 const activeStates = new Set(['queued', 'running', 'verifying']);
 
@@ -42,12 +44,15 @@ export async function startAnalysis(model, goal, host) {
   const input = copyAnalysisGoal(goal);
   const discovery = input.goal === 'discover_anomaly';
   const quality = input.goal === 'profile_quality';
+  const comparison = input.goal === 'compare_groups';
   const { period, baseline_period } = input;
   check(input.dataset === model.dataset);
-  check(discovery || quality ? period.start === baseline_period.end_exclusive : period.start >= baseline_period.end_exclusive);
+  if (!comparison) check(discovery || quality ? period.start === baseline_period.end_exclusive :
+    period.start >= baseline_period.end_exclusive);
   check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
   check(!host.signal?.aborted, 'CANCELLED');
   const allowRatio = host.allow_ratio_contributions;
+  const comparison_design = comparison && copyComparisonDesign(host.comparison_design, model);
   check(allowRatio === undefined || typeof allowRatio === 'boolean', 'ACCESS_DENIED');
   const hostLimits = host.analysis_budget ?? {};
   fields(hostLimits, [], budgetFields);
@@ -106,8 +111,9 @@ export async function startAnalysis(model, goal, host) {
       snapshot: grant.snapshot,
       budget: { ...limits, timeout_ms: Math.min(bound(limits.timeout_ms), grant.budget.timeout_ms) },
       allow_ratio_contributions: allowRatio,
+      ...(comparison && { comparison_design }),
     });
-    let warning = coverageWarning(grant, model.time_field, permitAccess.constraints, period, baseline_period);
+    let warning = coverageWarning(grant, model.time_field, permitAccess.constraints, period, baseline_period ?? period);
     if (!warning && request.snapshot.observed_at.slice(0, 10) < period.end_exclusive) {
       warning = 'SNAPSHOT_BEFORE_ASSESSMENT_END';
     }
@@ -117,7 +123,7 @@ export async function startAnalysis(model, goal, host) {
 
     const id = randomUUID();
     const manifestId = `${id}:manifest`;
-    const operators = quality ? ['catalog_profile', 'total_variation']
+    const operators = comparison ? ['welch_t'] : quality ? ['catalog_profile', 'total_variation']
       : discovery ? ['seasonal_mad', 'seasonal_theil_sen']
       : [request.allow_ratio_contributions ? 'symmetric_ratio_change' : 'additive_difference'];
     if (request.drill_down) operators.push('ranked_drill_down');
@@ -132,7 +138,7 @@ export async function startAnalysis(model, goal, host) {
       replay_unavailable: 'The host has not provided a retained replay source.',
     };
     const execution = createDiagnosisExecution(model, request, host, manifestId, signal, grant);
-    const analyzeGoal = quality ? runDataQuality : discovery ? runAnomalyDiscovery : runDiagnosis;
+    const analyzeGoal = comparison ? runGroupComparison : quality ? runDataQuality : discovery ? runAnomalyDiscovery : runDiagnosis;
     const usage = () => ({ ...execution.usage(), elapsed_ms: performance.now() - started });
     const record = (status, detail) => validateAnalysisSession({
       session_id: id, status, budget_usage: usage(), ...detail,

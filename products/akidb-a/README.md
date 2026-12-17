@@ -91,7 +91,7 @@ Check method, warnings and sample counts before interpreting an estimate.
 
 ## Run an analysis session from source
 
-This checkout includes diagnosis, seasonal discovery and data quality
+This checkout includes diagnosis, seasonal discovery, group comparison and data quality
 sessions. The published 1.1.0-rc.1 tarball and starter ZIP predate these APIs.
 
 ![Analysis session. The host authorizes one snapshot. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The result cites the authorized queries.](../../docs/images/analysis-workflow.svg)
@@ -145,8 +145,13 @@ fractions without disclosing category labels. A verified quality report can
 still warn of gaps or missing values. Inspect those warnings before treating
 any change as a business finding.
 
+Run `npm run example:comparison` to compare means across a family of
+independent groups fixed by the host. The `compare_groups` goal reports all
+planned contrasts with simultaneous intervals and adjusted p-values.
+See [group comparisons](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#compare-predeclared-groups-on-a-snapshot).
+
 The [local MCP session API](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-mcp.md#run-analyses-in-a-session)
-accepts all three goals via `start_analysis`. Clients can poll status, cancel
+accepts these goals via `start_analysis`. Clients can poll status, cancel
 work, read published results and look up the associated evidence metadata.
 
 ## New in 1.1.0-rc.1

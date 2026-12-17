@@ -2,11 +2,13 @@
 
 import type { DatasetHost, RegisteredDataset } from './catalog.mjs';
 import type {
-  AnalysisGoalRequest, AnalysisSession, AnomalyGoalRequest, QualityGoalRequest, SessionBudget,
+  AnalysisGoalRequest, AnalysisSession, AnomalyGoalRequest, ComparisonDesign, ComparisonGoalRequest,
+  QualityGoalRequest, SessionBudget,
 } from './src/analysis-contracts.mjs';
 
 export type {
-  AnalysisSession, AnomalySeries, Claim, ContributionRemainder, DataQuality, Evidence, SeasonalTrend, SessionBudget,
+  AnalysisSession, AnomalySeries, Claim, ComparisonDesign, ComparisonGoalRequest, ContributionRemainder, DataQuality,
+  Evidence, SeasonalTrend, SessionBudget, VerifiedComparison,
 } from './src/analysis-contracts.mjs';
 
 export type DiagnosisRequest = AnalysisGoalRequest & Required<Pick<AnalysisGoalRequest, 'baseline_period'>>;
@@ -17,6 +19,8 @@ export interface DiagnosisHost extends DatasetHost {
   readonly analysis_budget?: Readonly<Partial<SessionBudget>>;
   /** Permit derived contributions from the exact, internal components of an authorized ratio_of_sums. */
   readonly allow_ratio_contributions?: boolean;
+  /** Attest independent sampling and freeze the family before reading observations. */
+  readonly comparison_design?: ComparisonDesign;
 }
 
 export interface AnalysisHandle {
@@ -28,5 +32,6 @@ export interface AnalysisHandle {
 }
 
 /** Authorize and start a deterministic analysis of an immutable snapshot. */
-export function startAnalysis(model: RegisteredDataset, input: DiagnosisRequest | AnomalyDiscoveryRequest | QualityProfileRequest,
+export function startAnalysis(model: RegisteredDataset,
+  input: DiagnosisRequest | AnomalyDiscoveryRequest | QualityProfileRequest | ComparisonGoalRequest,
   host: DiagnosisHost): Promise<AnalysisHandle>;

@@ -212,12 +212,20 @@ function contrast(a, b, family, alpha) {
   const statistic = difference / se;
   if (!Number.isFinite(statistic)) return unavailable('NUMERIC_RANGE');
   const degrees = Math.max(1, 1 / ((a.se / se) ** 4 / (a.n - 1) + (b.se / se) ** 4 / (b.n - 1)));
+  return { left: a.name, right: b.name, ...welchInference(difference, se, degrees, family, alpha) };
+}
+
+// The session verifier repeats this calculation from the reported effect,
+// uncertainty and family size before publishing an interval or a decision.
+export function welchInference(difference, se, degrees, family, alpha) {
+  const statistic = difference / se;
+  check(Number.isFinite(statistic), 'INVALID_RESULT');
   const tail = studentTail(degrees);
   const p_value = tail(statistic);
   const p_adjusted = Math.min(1, family * p_value);
   const margin = criticalValue(tail, alpha / family) * se;
   return {
-    left: a.name, right: b.name, difference, standard_error: se, degrees_of_freedom: degrees,
+    difference, standard_error: se, degrees_of_freedom: degrees,
     p_value, p_adjusted, confidence_interval: [finite(difference - margin), finite(difference + margin)],
     significant: p_adjusted <= alpha, warning: p_value === 0 ? 'P_VALUE_UNDERFLOW' : null,
   };

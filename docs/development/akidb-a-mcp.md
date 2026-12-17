@@ -46,7 +46,7 @@ user authentication. Do not expose it on a network.
 | `explain_change` | The change of one `count` or `sum` metric split by dimension, adding up to the total |
 | `diagnose_change` | A bounded analysis of one `count`, `sum` or opted-in `ratio_of_sums`, with ranked contributions and optional ordered drill-down |
 | `discover_anomaly` | Profile missing buckets and flag anomalies or sustained shifts for an authorized metric on a UTC day or month series |
-| `start_analysis` | Start a diagnosis, anomaly discovery or data quality profile and get a local session identifier |
+| `start_analysis` | Start a diagnosis, anomaly discovery, group comparison or data quality profile and get a local session identifier |
 | `get_analysis_status` | Session state, used budget and a failure code when applicable |
 | `get_analysis_result` | Completed or partial analysis, or the current session status |
 | `cancel_analysis` | Request cancellation and return the current status |
@@ -131,6 +131,24 @@ to make space. Keep any required result in the authorized client.
 Expired identifiers and identifiers from another server return
 `UNKNOWN_SESSION`. Restarting the local server starts with an empty session
 registry.
+
+For `compare_groups`, the trusted policy must set a `comparison_design`
+with the metric, group and unit dimensions, ordered groups, `design` set
+to `independent`, a positive integer version and a `minimum_units` floor.
+The client supplies one period and the matching family in `start_analysis`.
+
+```json
+{
+  "goal": "compare_groups", "dataset": "sales", "metric": "orders",
+  "group_dimension": "cohort", "unit_dimension": "participant",
+  "groups": ["control", "pilot"],
+  "period": {"start": "2026-01-01", "end_exclusive": "2026-02-01"}
+}
+```
+
+The caller cannot provide raw samples, change the minimum or select just
+the favorable contrasts. Inspect the outcome and warnings before using
+`result.comparison`. See [sampling assumptions and limitations](akidb-a-statistics.md#compare-predeclared-groups-on-a-snapshot).
 
 ## What an agent can and cannot see
 

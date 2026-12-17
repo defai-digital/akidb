@@ -2,6 +2,7 @@
 
 import { validateSeasonalMadMethod } from './anomaly-method.mjs';
 import { requireModel } from './catalog.mjs';
+import { comparisonScope, groupNames, validateComparison } from './comparison-contract.mjs';
 import { compareKeys } from './contribution-ranking.mjs';
 import {
   AnalysisError, check, checkObservation, date, fields, freeze, identifier, items, names, periodOf, positive,
@@ -86,7 +87,10 @@ function sessionBudget(input, limits) {
 function goalFields(input) {
   const goal = Object.getOwnPropertyDescriptor(input ?? {}, 'goal')?.value;
   const common = ['goal', 'dataset', 'metric', 'period'];
-  if (goal === 'discover_anomaly') {
+  if (goal === 'compare_groups') {
+    fields(input, [...common, 'group_dimension', 'unit_dimension', 'groups'], ['budget']);
+    check(identifier(input.group_dimension) && identifier(input.unit_dimension));
+  } else if (goal === 'discover_anomaly') {
     fields(input, [...common, 'baseline_period', 'time_dimension'], ['budget', 'season_length']);
   } else if (goal === 'profile_quality') {
     fields(input, [...common, 'baseline_period', 'time_dimension', 'allowed_dimensions'], ['budget']);
@@ -104,7 +108,8 @@ export function copyAnalysisGoal(input) {
   goalFields(input);
   const copy = recordCopy(input);
   copy.period = period(input.period);
-  copy.baseline_period = period(input.baseline_period);
+  if (input.goal === 'compare_groups') copy.groups = groupNames(input.groups);
+  else copy.baseline_period = period(input.baseline_period);
   if (has(input, 'allowed_dimensions')) {
     copy.allowed_dimensions = items(input.allowed_dimensions, budgets.max_candidate_dimensions, 'LIMIT_EXCEEDED');
   }
@@ -120,12 +125,15 @@ export function validateAnalysisRequest(input, grant) {
   goalFields(input);
   const anomaly = input.goal === 'discover_anomaly';
   const quality = input.goal === 'profile_quality';
+  const compare = input.goal === 'compare_groups';
   check(grant && Array.isArray(grant.metrics) && Array.isArray(grant.dimensions), 'ACCESS_DENIED');
   const model = grant.dataset;
   requireModel(model);
   check(input.dataset === model.dataset && has(model.metrics, input.metric) &&
     grant.metrics.includes(input.metric), 'ACCESS_DENIED');
-  const selected = anomaly ? [input.time_dimension] : input.allowed_dimensions;
+  const family = compare && comparisonScope(input, grant.comparison_design, model);
+  const selected = compare ? [family.group_dimension, family.unit_dimension]
+    : anomaly ? [input.time_dimension] : input.allowed_dimensions;
   const allowed = names(selected, Object.keys(model.dimensions), 'UNKNOWN_DIMENSION');
   check(allowed.every(name => grant.dimensions.includes(name)), 'ACCESS_DENIED');
   if (!anomaly) {
@@ -141,6 +149,7 @@ export function validateAnalysisRequest(input, grant) {
   }
   const budget = sessionBudget(has(input, 'budget') ? input.budget : {}, grant.budget ?? {});
   check(allowed.length <= budget.max_candidate_dimensions, 'LIMIT_EXCEEDED');
+  if (compare) check(budget.max_depth >= 2, 'LIMIT_EXCEEDED');
   const wantsDocuments = has(input, 'include_document_evidence') ? input.include_document_evidence : false;
   check(typeof wantsDocuments === 'boolean');
   check(!wantsDocuments || grant.allow_document_evidence === true, 'ACCESS_DENIED');
@@ -157,6 +166,7 @@ export function validateAnalysisRequest(input, grant) {
     metric_version: version, aggregation, unit, period: assessment,
     snapshot: { id, observed_at, complete: true },
     ...(baseline && { baseline_period: baseline }),
+    ...family,
     ...((anomaly || quality) && calendarScope(model, input, assessment, baseline)),
     ...(input.goal === 'diagnose_change' && input.drill_down === true && { drill_down: true }),
     allowed_dimensions: allowed, budget, include_document_evidence: wantsDocuments,
@@ -590,8 +600,9 @@ function sessionOf(input, request) {
   const anomaly = request.goal === 'discover_anomaly';
   const profiling = request.goal === 'profile_quality';
   const diagnosis = request.goal === 'diagnose_change';
+  const compare = request.goal === 'compare_groups';
   fields(result, ['outcome', 'manifest', 'claims', 'evidence', 'warnings'],
-    [anomaly ? 'series' : profiling ? 'quality' : 'remainders']);
+    [anomaly ? 'series' : profiling ? 'quality' : compare ? 'comparison' : 'remainders']);
   check(result.outcome === 'insufficient_data' || result.outcome === (status === 'completed' ? 'verified' : 'partial'));
   const { queries, elapsed_ms, depth } = budget_usage;
   check(queries <= request.budget.max_queries && elapsed_ms <= request.budget.timeout_ms && depth <= request.budget.max_depth);
@@ -625,6 +636,21 @@ function sessionOf(input, request) {
     check(identifier(warning));
     return warning;
   });
+  let comparison;
+  if (compare) {
+    check(manifest.planner_version >= 7 && operatorIndex.get('welch_t')?.version === 1 && status === 'completed');
+    check(evidence.length <= 1 && depth === (evidence.length ? 2 : 0));
+    if (evidence.length) {
+      const [entry] = evidence;
+      check(entry.operator === 'catalog_aggregate' && entry.dimension === request.group_dimension &&
+        entry.window === 'assessment' && queries >= 1);
+    } else check(queries === 0);
+    check(has(result, 'comparison') === !insufficient);
+    if (!insufficient) {
+      comparison = validateComparison(result.comparison, request, evidenceIndex);
+      check(comparison.warnings.every(code => warnings.includes(code)));
+    }
+  }
   let series;
   if (has(result, 'series')) {
     check(queries >= 2);
@@ -645,7 +671,8 @@ function sessionOf(input, request) {
     checkBreakdowns(claims, remainders, request, evidenceIndex, depth, result.outcome, warnings);
   }
   return { ...state, result: { outcome: result.outcome, manifest, claims, evidence, warnings,
-    ...(series && { series }), ...(quality && { quality }), ...(remainders.length && { remainders }) } };
+    ...(series && { series }), ...(quality && { quality }), ...(comparison && { comparison }),
+    ...(remainders.length && { remainders }) } };
 }
 
 /** Check the shape of a session record built from a resolved request and already verified evidence. */

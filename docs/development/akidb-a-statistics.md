@@ -313,6 +313,67 @@ tails. The Student calculation uses the
 [incomplete beta continued fraction](https://dlmf.nist.gov/8.17#E22).
 `P_VALUE_UNDERFLOW` means a positive tail rounded to zero.
 
+## Compare predeclared groups on a snapshot
+
+Run `npm run example:comparison` in `products/akidb-a`. This example compares
+mean orders per participant in two synthetic cohorts over one UTC period.
+It observes means of three and five orders. The simultaneous 95% interval
+for control minus pilot includes zero.
+
+```js
+const family = {
+  metric: 'orders', group_dimension: 'cohort',
+  unit_dimension: 'participant', groups: ['control', 'pilot'],
+};
+const host = {
+  authorize,
+  comparison_design: { ...family, design: 'independent', version: 1, minimum_units: 5 },
+};
+const handle = await startAnalysis(model, {
+  goal: 'compare_groups', dataset: model.dataset, period, ...family,
+}, host);
+const session = await handle.result;
+```
+
+Declare the family and sampling design before seeing the outcomes. Only the
+host can attest independence within and between groups. It must also judge
+whether the group means are approximately normal and missing observations
+can be ignored. Paired, clustered and serially dependent observations need
+another design. The comparison makes no causal claim.
+
+One exact grouped catalog query computes a count or sum per observed unit
+in each group. The sampling frame contains units present in the authorized
+facts during the period. Include zero-activity units explicitly in the input
+model when the question requires them. Check the metric's filter and null
+semantics. A sum with no non-null inputs gives a missing observation. Each
+unit receives equal weight regardless of the number of rows behind it.
+
+The two dimensions must be distinct and authorized. The query needs depth
+two and reads at most 10,000 aggregated cells across all groups, subject to
+the owner's lower row and byte limits. Select two to five named groups in
+the exact order declared by the host. Other groups never enter the tests.
+The host sets a minimum of 2–5,000 units per group. Missing or overlapping
+unit identities within the family, a missing or lossy aggregate, an
+undersized group or an undefined contrast suppress the **entire** family.
+Small group summaries can still reveal individual information. Choose a
+minimum suited to the sensitivity and sampling design of the dataset.
+
+`result.comparison` contains group counts and means, all pairwise signed
+mean differences, standard errors, Welch degrees of freedom, two-sided
+p-values, Bonferroni adjustments and simultaneous 95% intervals. The
+family includes every pair even when `top_k` is one. Pairwise comparisons
+share groups, so the conservative Bonferroni correction requires no
+independence between their tests. Group names and the design version are
+public. The SDK withholds unit keys and vectors. Validation checks sample
+sizes, the ordered family, plausible degrees of freedom and the reference
+to the authorized aggregate. It recomputes tails, intervals and decisions
+from the reported effect, standard error and degrees of freedom.
+
+Run `npm run bench:calibration -- --full` for the independent-normal
+simulation and inspect the per-design error, power and interval coverage.
+Power depends on the sample sizes and variances. A non-significant
+comparison alone cannot establish equivalence.
+
 ## Reproduce the checks
 
 Run from `products/akidb-a` with Node.js 24 and Python 3.12.

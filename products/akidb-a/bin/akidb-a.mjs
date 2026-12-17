@@ -6,6 +6,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { parseArgs } from 'node:util';
 import { analyze, importSemanticModel, profileDataset, registerDataset } from '../index.mjs';
+import { copyComparisonDesign } from '../src/comparison-contract.mjs';
 import { AnalysisError, check, fields, identifier, names, positive, requestBudget } from '../src/contract.mjs';
 import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession, serveStdio } from '../src/mcp.mjs';
@@ -41,7 +42,7 @@ async function json(stream, limit, code) {
 function policyFor(input) {
   try {
     fields(input, ['model', 'workspace_id', 'metrics', 'dimensions', 'profiles', 'snapshot', 'budget'],
-      ['constraints', 'allow_ratio_contributions']);
+      ['constraints', 'allow_ratio_contributions', 'comparison_design']);
     const { model, ...policy } = input;
     const dataset = registerDataset(model);
     check(identifier(policy.workspace_id));
@@ -49,6 +50,11 @@ function policyFor(input) {
     names(policy.metrics, Object.keys(dataset.metrics));
     names(policy.dimensions, Object.keys(dataset.dimensions));
     names(policy.profiles, policy.dimensions);
+    if (Object.hasOwn(policy, 'comparison_design')) {
+      const design = copyComparisonDesign(policy.comparison_design, dataset);
+      names([design.metric], policy.metrics);
+      names([design.group_dimension, design.unit_dimension], policy.dimensions);
+    }
     fields(policy.snapshot, ['id', 'observed_at', 'complete'], ['coverage']);
     fields(policy.budget, ['max_rows', 'max_bytes', 'timeout_ms']);
     const { max_bytes, ...limits } = policy.budget;

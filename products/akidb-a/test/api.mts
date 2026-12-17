@@ -3,7 +3,7 @@
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
   startAnalysis, type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
-  type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
+  type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
 
 const plan = {
@@ -102,3 +102,18 @@ if (health.status === 'completed' || health.status === 'partial') {
 }
 // @ts-expect-error Quality profiles require an authorized time dimension.
 await startAnalysis(sales, { ...profile, time_dimension: undefined }, salesHost);
+
+const family = { metric: 'sales', group_dimension: 'region', unit_dimension: 'account', groups: ['East', 'West'] };
+const compare = {
+  ...family, goal: 'compare_groups', dataset: 'orders', period: diagnosis.period,
+} satisfies ComparisonGoalRequest;
+const comparison = await (await startAnalysis(sales, compare, {
+  ...salesHost, comparison_design: { ...family, design: 'independent', minimum_units: 5, version: 1 },
+})).result;
+if (comparison.status === 'completed' && comparison.result.comparison) {
+  const causal: false = comparison.result.comparison.causal_claim;
+  const confidence: 0.95 = comparison.result.comparison.confidence;
+  void [causal, confidence];
+}
+// @ts-expect-error A caller cannot attest independence.
+await startAnalysis(sales, { ...compare, design: 'independent' }, salesHost);
