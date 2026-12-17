@@ -41,11 +41,11 @@ starter do not include the behavior below. Build from this tree to use it.
 
 ### Three databases
 
-![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S is an embedded Rust library over SQLite WAL or Turso MVCC and owns task state. AkiDB-R is one server over RocksDB, CPU HNSW, and BM25 and returns cited passages. AkiDB-A is a Node.js SDK over DuckDB and reads one authorized snapshot. The three engines do not call each other.](docs/images/three-systems.svg)
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses one engine, SQLite WAL or Turso MVCC. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns.](docs/images/three-systems.svg)
 
 ### AkiDB-S architecture
 
-![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the library in one process. Sessions share one local file through Turso MVCC or SQLite WAL. Task state and audit rows commit together. There is no server, and this library does not call AkiDB-R or AkiDB-A.](docs/images/akidb-s-architecture.svg)
+![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the AkiDB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. There is no server, and the library does not call AkiDB-R or AkiDB-A.](docs/images/akidb-s-architecture.svg)
 
 ### AkiDB-R architecture
 
@@ -53,7 +53,7 @@ starter do not include the behavior below. Build from this tree to use it.
 
 ### AkiDB-A architecture
 
-![AkiDB-A architecture. The host, the CLI, or local MCP asks the Node.js SDK for named metrics over one read-only DuckDB snapshot. Agents do not write SQL. The SDK does not open AkiDB-S or AkiDB-R. Diagnosis and seasonal scoring are in this checkout, not in the 1.1.0-rc.1 package.](docs/images/akidb-a-architecture.svg)
+![AkiDB-A architecture. The host, the CLI, or local MCP asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis and seasonal scoring are in this checkout, not in the 1.1.0-rc.1 package.](docs/images/akidb-a-architecture.svg)
 
 Request paths for search, writes, and published generations stay in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). The analysis session stays in the [AkiDB-A guide](products/akidb-a/README.md#diagnose-an-additive-change-from-source).
 

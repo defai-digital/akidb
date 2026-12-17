@@ -3,7 +3,7 @@
 Choose the component that owns the data you need. Applications connect the
 components today. The engines do not call each other.
 
-![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A separately. AkiDB-S is embedded SQL, AkiDB-R is one retrieval server, and AkiDB-A is DuckDB analytics. No line joins the three engines.](images/three-systems.svg)
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses SQLite WAL or Turso MVCC. AkiDB-R stores in RocksDB. AkiDB-A sends SQL to DuckDB. No line joins the columns.](images/three-systems.svg)
 
 Our [product requirements](product/agentic-data-platform.md)
 and [architecture decision](adr/0001-agentic-data-platform.md) describe the
@@ -36,7 +36,7 @@ planned unified experience, including task recovery and audit.
 Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results.
 The [architecture diagram](images/akidb-s-architecture.svg) shows the library
-inside the application, with no server.
+choosing SQLite WAL or Turso MVCC. There is no server.
 [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
 includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 
@@ -74,7 +74,7 @@ AkiDB v2.5.0 includes an [installable SDK and local CLI](../products/akidb-a/REA
 and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
 **AkiDB-A 1.1.0-rc.1** retains the count compiler shipped in v2.3.0.
 The [architecture diagram](images/akidb-a-architecture.svg) shows the SDK
-over one DuckDB snapshot. It does not open the other two engines.
+sending read-only SQL to DuckDB. DuckDB does not open the other two engines.
 Diagnosis sessions and seasonal discovery are in this checkout and are not
 in that package. See the [analysis session](images/analysis-workflow.svg).
 
