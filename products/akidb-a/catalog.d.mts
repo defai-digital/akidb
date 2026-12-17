@@ -190,6 +190,36 @@ export function profileDataset(model: RegisteredDataset, request: DatasetProfile
   host: DatasetHost): Promise<DatasetProfileResult>;
 
 /** Plain data returned after a build commits. Keep it with the host's snapshot record. */
+export interface RollupWorkload {
+  readonly workload: readonly Readonly<{
+    id: string;
+    request: AnalysisRequest;
+    executions: number;
+    raw_us: number;
+    rollup_us: Readonly<Record<string, number>>;
+  }>[];
+  readonly candidates: readonly Readonly<{
+    rollup: string;
+    storage_bytes: number;
+    build_us: number;
+    maintenance_us: number;
+  }>[];
+  readonly budget: Readonly<{ max_bytes: number; max_build_us: number }>;
+}
+export interface RollupAdvice {
+  readonly selected: readonly string[];
+  readonly routes: readonly Readonly<{ id: string; rollup: string | null; read_us: number }>[];
+  readonly storage_bytes: number;
+  readonly build_us: number;
+  readonly maintenance_us: number;
+  readonly scan_us: number;
+  readonly raw_us: number;
+  readonly total_us: number;
+  readonly savings_us: number;
+}
+/** Recommend exact rollups for up to 256 queries and 8 measured candidates over one horizon. */
+export function adviseRollups(model: RegisteredDataset, input: RollupWorkload): RollupAdvice;
+
 export interface RollupReceipt {
   readonly rollup: string;
   readonly version: number;

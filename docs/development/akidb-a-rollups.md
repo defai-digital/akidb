@@ -92,3 +92,51 @@ constraints use one rollup. Do this only if the policy version covers all row
 access, including any filtering behind `read`.
 
 The SDK does not refresh rollups. Build a new one for each snapshot.
+
+## Choose rollups for a measured workload
+
+This checkout adds `adviseRollups` to the SDK. It takes measurements supplied
+by the host and returns a frozen recommendation. It never reads facts, builds
+tables or grants access. Measure both routes using the same model, snapshot,
+policy, hardware, validation strategy and cache settings.
+
+```js
+const advice = adviseRollups(model, {
+  workload: [{
+    id: 'regional-sales', request, executions: 60,
+    raw_us: 11972, rollup_us: { daily: 2503 },
+  }],
+  candidates: [{
+    rollup: 'daily', storage_bytes: 262144, build_us: 36358, maintenance_us: 38152,
+  }],
+  budget: { max_bytes: 67108864, max_build_us: 5000000 },
+});
+```
+
+Use one planning horizon for all inputs. For each unique query ID supply a
+regular `analyze` request, its execution count and per-read microseconds.
+For each candidate supply the initial build, all expected maintenance for
+that horizon and a conservative space estimate. Reserve extra space for
+temporary files, checkpoints and overlapping versions separately. Inputs
+are nonnegative safe integers. Storage per candidate and execution counts
+must be positive.
+
+The advisor evaluates all subsets of up to eight declared candidates for
+1–256 queries. It minimizes the total of build, maintenance and weighted
+read times subject to storage and initial build limits. It uses the same
+exact-answer rules as the SDK. A missing measurement or an ineligible
+candidate cannot reduce the estimated read cost. Equal read times favor
+facts, then the earliest rollup name. Equal totals favor fewer bytes,
+less build time, fewer rollups and then sorted names. With Q queries and
+C candidates the subset calculation takes O((Q + C) × 2^C) time.
+
+Build selected rollups through a trusted writer. For each request, let the
+host include only its suggested receipt in the authorized grant. A null
+route reads facts. Recheck permissions and snapshot identity on every
+call. The usual fallback rules still apply. If multiple receipts are
+granted together the reader chooses the smallest exact match by row count.
+Remeasure after changes in data distribution or request mix.
+
+Run `npm run bench:rollup-workload -- --full` to generate a measured example
+with a real append, replacement and stale-receipt checks.
+See the [workload measurements](../quality/akidb-a-rollup-workload.md).

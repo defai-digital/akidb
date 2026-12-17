@@ -6,6 +6,7 @@ export { analyze, profileDataset } from './src/analysis.mjs';
 export { getAnalysisEvidence, replayAnalysis, startAnalysis } from './src/analysis-session.mjs';
 export { importSemanticModel } from './src/import.mjs';
 export { buildRollup } from './src/rollup.mjs';
+export { adviseRollups } from './src/rollup-advisor.mjs';
 export { verifyRunEvidence } from './src/evidence.mjs';
 export { comparePeriods, detectAnomalies, explainChange, correlate, compareGroups } from './src/statistics.mjs';
 export { openRunMaterialization } from './src/refresh.mjs';

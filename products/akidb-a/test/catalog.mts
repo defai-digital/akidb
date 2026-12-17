@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import {
-  analyze, buildRollup, importSemanticModel, profileDataset, registerDataset, verifyRunEvidence, createAnalyticsRuntime,
+  adviseRollups, analyze, buildRollup, importSemanticModel, profileDataset, registerDataset, verifyRunEvidence, createAnalyticsRuntime,
   type AnalysisRequest, type DatasetDefinition, type RollupHost, type DatasetHost,
   type EvidenceHost, type EvidenceRequest,
 } from 'akidb-a';
@@ -25,6 +25,13 @@ const request = { ...plan, metrics: ['sales'], group_by: ['price'],
   top_k: { metric: 'sales', limit: 3 } } satisfies AnalysisRequest;
 
 declare const host: DatasetHost;
+const advice = adviseRollups(dataset, {
+  workload: [{ id: 'example', request, executions: 1, raw_us: 100, rollup_us: {} }],
+  candidates: [], budget: { max_bytes: 0, max_build_us: 0 },
+});
+const chosen: string | null = advice.routes[0].rollup;
+// @ts-expect-error Advice is immutable.
+advice.routes[0].read_us = 0;
 const runtime = createAnalyticsRuntime({ max_concurrent: 2 });
 const result = await analyze(dataset, request, runtime.host(host));
 const price: string | null = result.rows[0].price;

@@ -268,7 +268,7 @@ export function catalogPlan(model, input, profile) {
   // Bind this permit check to the exact validated pair. A host cannot
   // substitute a newer registration between planning and authorization.
   return {
-    plan: freeze(plan), publicPlan: freeze({ ...plan, filters: plan.filters.map(withoutValues) }),
+    plan: freeze(plan), window, publicPlan: freeze({ ...plan, filters: plan.filters.map(withoutValues) }),
     authorize: (_, grant) => authorizeDataset(model, plan, grant, window),
   };
 }

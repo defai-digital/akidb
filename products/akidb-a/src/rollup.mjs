@@ -54,7 +54,7 @@ function receiptsOf(model, input) {
 }
 
 /** Decide whether stored cells prove the same answer, and how to read them. */
-function match(model, name, plan, window) {
+export function matchRollup(model, name, plan, window) {
   const rollup = model.rollups[name];
   const stored = rollup.dimensions.map(key => model.dimensions[key]);
   function locate(wanted) {
@@ -115,7 +115,7 @@ export function chooseRollup(model, plan, access, grant) {
   if (!receipts.length) return { reason: 'NOT_BUILT' };
   let reason = 'NO_MATCH';
   for (const receipt of receipts.toSorted((a, b) => a.rows - b.rows)) {
-    const found = match(model, receipt.rollup, plan, access.window);
+    const found = matchRollup(model, receipt.rollup, plan, access.window);
     if (!found) continue;
     if (receipt.version !== model.rollups[receipt.rollup].version ||
         receipt.id !== identity(model, receipt.rollup, access, reuse, receipt.shared)) {

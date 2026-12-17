@@ -112,7 +112,7 @@ try {
       'comparison-contract', 'contribution-ranking', 'data-quality', 'diagnosis',
       'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'grpc', 'import', 'local', 'local-analytics',
       'mcp', 'mcp-sessions', 'metrics', 'observations', 'population-gate', 'ratio-change', 'refresh',
-      'refresh-store', 'rollup', 'run-query', 'runs',
+      'refresh-store', 'rollup', 'rollup-advisor', 'run-query', 'runs',
       'runtime', 'series', 'session-comparison', 'statistics', 'trend']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
@@ -138,7 +138,7 @@ try {
   assert.equal(node(bin, '--version').trim(), metadata.version);
   const exports = JSON.parse(node('--input-type=module', '--eval',
     "import * as sdk from 'akidb-a'; console.log(JSON.stringify(Object.keys(sdk).sort()))"));
-  assert.deepEqual(exports, ['AnalysisError', 'agentRuns', 'analyze', 'analyzeRuns', 'buildRollup', 'compareGroups',
+  assert.deepEqual(exports, ['AnalysisError', 'adviseRollups', 'agentRuns', 'analyze', 'analyzeRuns', 'buildRollup', 'compareGroups',
     'comparePeriods', 'compileCountRollup', 'correlate', 'createAnalyticsRuntime', 'detectAnomalies',
     'explainChange', 'importSemanticModel', 'openRunMaterialization', 'profileDataset', 'profileRuns', 'registerDataset',
     'getAnalysisEvidence', 'replayAnalysis', 'startAnalysis', 'verifyRunEvidence'].sort());
