@@ -9,12 +9,13 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, release, totalmem } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { registerDataset } from '../../index.mjs';
 import { isPinnedEngine, loadedNative, nativeSource } from '../../scripts/native-engine.mjs';
 import { qualificationManifest } from '../../scripts/qualification-manifest.mjs';
 import { limits, loadEngine, withFixture } from '../../test/support/duckdb.mjs';
+import { isEntry } from '../entry.mjs';
 import { gradeAnswer, projectAnswer } from '../verified-answer.mjs';
 import { definition, policy, seedSql } from '../verified-fixtures.mjs';
 import { gradeSession } from '../verified-grader.mjs';
@@ -27,7 +28,13 @@ import { generation, tools, workflow } from './workflow.mjs';
 const source = name => readFileSync(new URL(name, import.meta.url));
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const prompt = source('prompt.md').toString('utf8');
-const parameters = { repetitions: 1, max_tokens: 24_576, timeout_ms: 120_000 };
+export const parameters = Object.freeze({ repetitions: 1, max_tokens: 24_576, timeout_ms: 120_000 });
+
+export function sourceDigests() {
+  const files = ['run.mjs', 'workflow.mjs', 'generate.py', 'measured-read.mjs', '../entry.mjs', '../verified.mjs',
+    '../verified-fixtures.mjs', '../verified-handoff.mjs', '../verified-answer.mjs', '../verified-grader.mjs'];
+  return Object.fromEntries(files.map(name => [name, sha(source(name))]));
+}
 
 async function withModel(folder, jsonStop, run) {
   const worker = fileURLToPath(new URL('generate.py', import.meta.url));
@@ -66,10 +73,8 @@ async function withModel(folder, jsonStop, run) {
 function prepare(save, model, versions, native) {
   const hardware = { platform: process.platform, arch: process.arch, kernel: release(),
     cpu: cpus()[0].model, processors: cpus().length, memory_bytes: totalmem() };
-  const files = ['run.mjs', 'workflow.mjs', 'generate.py', 'measured-read.mjs', '../verified.mjs',
-    '../verified-fixtures.mjs', '../verified-handoff.mjs', '../verified-answer.mjs', '../verified-grader.mjs'];
   const runtime = { ...versions, native, limits, generation, node: process.version, model, sdk_sha256: qualificationManifest().sdk_sha256,
-    files: Object.fromEntries(files.map(name => [name, sha(source(name))])) };
+    files: sourceDigests() };
   const toolHash = group => save(group + '-tools.json', { tools: tools[group],
     implementation: group === 'B2' ? 'bounded-duckdb-sql' : legacyCommit,
     adapter_sha256: sha(source('tools-' + group.toLowerCase() + '.mjs')) });
@@ -152,7 +157,7 @@ async function capture(output, model, generate, legacy) {
   });
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntry(import.meta)) {
   const { positionals: [folder, output, ...extra], values } = parseArgs({
     options: { 'json-stop': { type: 'boolean', default: false } }, allowPositionals: true,
   });

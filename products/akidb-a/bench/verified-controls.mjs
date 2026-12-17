@@ -5,10 +5,10 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual as equal, parseArgs } from 'node:util';
 import { registerDataset, startAnalysis } from '../index.mjs';
 import { withLocalRead } from '../src/local.mjs';
+import { isEntry } from './entry.mjs';
 
 const require = createRequire(import.meta.url);
 const version = 'akidb-a-energy-controls-v1';
@@ -405,7 +405,7 @@ export async function runVerifiedControls() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntry(import.meta)) {
   const { values } = parseArgs({ options: { 'require-detection': { type: 'boolean' } } });
   const report = await runVerifiedControls();
   console.log(JSON.stringify(report, null, 2));

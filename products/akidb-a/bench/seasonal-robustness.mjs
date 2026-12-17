@@ -2,9 +2,9 @@
 
 import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { detectAnomalies } from '../index.mjs';
+import { isEntry } from './entry.mjs';
 
 function freeze(value) {
   if (value && typeof value === 'object') {
@@ -251,7 +251,7 @@ export function runSeasonalRobustness({ trials = design.smoke_trials } = {}) {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntry(import.meta)) {
   const { values } = parseArgs({ options: { full: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
   if (values.help) {
     console.log('Usage: node bench/seasonal-robustness.mjs [--full]\n\nSimulate 100 or 1,000 independent Gaussian windows per cell.');

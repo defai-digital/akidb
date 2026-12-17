@@ -4,18 +4,19 @@
 // observed time, tokens and physical I/O separate from replayed answers.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { registerDataset } from '../../index.mjs';
 import { isPinnedEngine, loadedNative, nativeSource } from '../../scripts/native-engine.mjs';
 import { qualificationManifest } from '../../scripts/qualification-manifest.mjs';
 import { limits, loadEngine, withDirect, withFixture } from '../../test/support/duckdb.mjs';
+import { isEntry } from '../entry.mjs';
 import { gradeAnswer, projectAnswer } from '../verified-answer.mjs';
 import { definition, policy, seedSql } from '../verified-fixtures.mjs';
 import { gradeSession } from '../verified-grader.mjs';
 import { recoverHandoff, scoreHandoff } from '../verified-handoff.mjs';
 import { runSdk } from '../verified.mjs';
+import { parameters, sourceDigests } from './run.mjs';
 import { legacyCommit, withLegacy } from './tools-b3.mjs';
 import { generation, tools, workflow } from './workflow.mjs';
 
@@ -123,10 +124,8 @@ function readCapture(directory) {
   const { entries, challenge } = recoverHandoff(operator);
   assert.deepEqual(file('challenge.json'), challenge);
   const { profile } = operator;
-  assert.equal(profile.repetitions, 1);
   assert.equal(profile.model, 'local-mlx');
-  assert.equal(profile.max_tokens, 24_576);
-  assert.equal(profile.timeout_ms, 120_000);
+  for (const [key, value] of Object.entries(parameters)) assert.equal(profile[key], value);
   const prompt = bytes('prompt.md', profile.prompt_sha256);
   assert.deepEqual(prompt, source('prompt.md'));
   file('hardware.json', profile.hardware_sha256);
@@ -139,9 +138,7 @@ function readCapture(directory) {
   assert.deepEqual(runtime.limits, limits);
   assert.equal(runtime.node, process.version);
   // The source list is local. A transcript cannot supply a file to read.
-  const sources = ['run.mjs', 'workflow.mjs', 'generate.py', 'measured-read.mjs', '../verified.mjs',
-    '../verified-fixtures.mjs', '../verified-handoff.mjs', '../verified-answer.mjs', '../verified-grader.mjs'];
-  assert.deepEqual(runtime.files, Object.fromEntries(sources.map(name => [name, sha(source(name))])));
+  assert.deepEqual(runtime.files, sourceDigests());
   const batches = ['B2', 'B3'].map(group => {
     const name = group.toLowerCase();
     assert.deepEqual(file(group + '-tools.json', profile[name + '_tools_sha256']), {
@@ -229,7 +226,7 @@ async function audit(directory) {
   return report;
 }
 
-if (import.meta.main ?? (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url))) {
+if (isEntry(import.meta)) {
   if (process.argv.length !== 3) {
     console.error('Usage: node bench/capture/audit.mjs CAPTURE_DIRECTORY');
     process.exitCode = 2;

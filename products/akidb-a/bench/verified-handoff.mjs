@@ -5,8 +5,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { isEntry } from './entry.mjs';
 import { gradeAnswer } from './verified-answer.mjs';
 import { cases, definition, fixtureSha256 } from './verified-fixtures.mjs';
 import { pinnedFixture } from './verified-grader.mjs';
@@ -191,7 +191,7 @@ function readJson(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntry(import.meta)) {
   const [command, file, ...args] = process.argv.slice(2);
   try {
     if (command === 'prepare' && file && args.length === 1) {

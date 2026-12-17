@@ -6,12 +6,12 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { AnalysisError, createAnalyticsRuntime, registerDataset, startAnalysis } from '../index.mjs';
 import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession } from '../src/mcp.mjs';
 import { modelDigest } from '../src/runtime.mjs';
+import { isEntry } from './entry.mjs';
 import { cases, definition, fixtureSha256, fixtureVersion, policy, seed, seedSql } from './verified-fixtures.mjs';
 import { expectedMethod, gradeSession, pinnedFixture } from './verified-grader.mjs';
 import { gradeAnswer, projectAnswer } from './verified-answer.mjs';
@@ -310,7 +310,7 @@ export async function runVerifiedReport() {
   };
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntry(import.meta)) {
   const args = process.argv.slice(2);
   const strict = args.length === 1 && args[0] === '--require-completion';
   if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
