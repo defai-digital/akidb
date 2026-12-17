@@ -5,6 +5,7 @@
 pub mod config;
 pub mod crash_point;
 pub mod error;
+pub mod json;
 pub mod metrics;
 pub mod scheduler;
 pub mod types;

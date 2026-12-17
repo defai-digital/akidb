@@ -85,7 +85,7 @@ pub trait GraphIndex: Send + Sync {
         &self,
         request: RelatedChunksRequest,
     ) -> GraphResult<Vec<RelatedChunkTrace>> {
-        collect_related_chunks(self, request, true)
+        collect_related_chunks(|req| self.neighbors(req), request, true)
     }
     /// Traverse a bounded neighborhood and include the hop count for every
     /// reachable chunk. The paths are empty when `include_path` is false.
@@ -131,7 +131,7 @@ pub trait GraphIndex: Send + Sync {
         revisit: Option<&dyn Fn(&VectorId) -> bool>,
     ) -> GraphResult<RelatedChunksWindow> {
         collect_related_chunks_window(
-            self,
+            |req| self.neighbors(req),
             request,
             include_path,
             remaining_candidates,
@@ -185,7 +185,7 @@ pub(crate) fn check_read_deadline(deadline: Option<Instant>) -> GraphResult<()> 
 }
 
 pub(crate) fn collect_related_chunks_window(
-    graph: &(impl GraphIndex + ?Sized),
+    neighbors: impl Fn(NeighborRequest) -> GraphResult<Vec<GraphNeighbor>>,
     request: RelatedChunksRequest,
     include_path: bool,
     remaining_candidates: &mut usize,
@@ -197,12 +197,12 @@ pub(crate) fn collect_related_chunks_window(
     let mut remaining_slots = request.limit;
     let mut result_limited = false;
     let truncated = walk_related_chunks(
-        graph,
+        neighbors,
         request,
         include_path,
         true,
         deadline,
-        |vector_id, via_node, hop, path_edges| {
+        |vector_id, via_node, hop, path| {
             let Some(remaining) = remaining_candidates.checked_sub(1) else {
                 return ControlFlow::Break(());
             };
@@ -226,7 +226,7 @@ pub(crate) fn collect_related_chunks_window(
                 vector_id,
                 via_node: via_node.clone(),
                 hop,
-                path_edges: path_edges.to_vec(),
+                path_edges: path.finish(),
             });
             ControlFlow::Continue(())
         },
@@ -238,7 +238,7 @@ pub(crate) fn collect_related_chunks_window(
 }
 
 pub(crate) fn collect_related_chunks(
-    graph: &(impl GraphIndex + ?Sized),
+    neighbors: impl Fn(NeighborRequest) -> GraphResult<Vec<GraphNeighbor>>,
     request: RelatedChunksRequest,
     include_path: bool,
 ) -> GraphResult<Vec<RelatedChunkTrace>> {
@@ -248,17 +248,17 @@ pub(crate) fn collect_related_chunks(
     let mut chunks = Vec::new();
     let limit = request.limit;
     walk_related_chunks(
-        graph,
+        neighbors,
         request,
         include_path,
         false,
         None,
-        |vector_id, via_node, hop, path_edges| {
+        |vector_id, via_node, hop, path| {
             chunks.push(RelatedChunkTrace {
                 vector_id,
                 via_node: via_node.clone(),
                 hop,
-                path_edges: path_edges.to_vec(),
+                path_edges: path.finish(),
             });
             if chunks.len() == limit {
                 ControlFlow::Break(())
@@ -270,13 +270,32 @@ pub(crate) fn collect_related_chunks(
     Ok(chunks)
 }
 
+// A path only needs to be assembled for an accepted hit or a queued node.
+// In particular, rejected leaves never copy the path to their parent.
+struct PathStep<'a> {
+    prefix: &'a [GraphEdge],
+    edge: Option<GraphEdge>,
+}
+
+impl PathStep<'_> {
+    fn finish(self) -> Vec<GraphEdge> {
+        let Some(edge) = self.edge else {
+            return Vec::new();
+        };
+        let mut path = Vec::with_capacity(self.prefix.len() + 1);
+        path.extend_from_slice(self.prefix);
+        path.push(edge);
+        path
+    }
+}
+
 fn walk_related_chunks(
-    graph: &(impl GraphIndex + ?Sized),
+    read_neighbors: impl Fn(NeighborRequest) -> GraphResult<Vec<GraphNeighbor>>,
     request: RelatedChunksRequest,
     include_path: bool,
     report_fanout_limit: bool,
     deadline: Option<Instant>,
-    mut visit: impl FnMut(VectorId, &GraphNodeId, u8, &[GraphEdge]) -> ControlFlow<()>,
+    mut visit: impl FnMut(VectorId, &GraphNodeId, u8, PathStep<'_>) -> ControlFlow<()>,
 ) -> GraphResult<bool> {
     check_read_deadline(deadline)?;
     if request.max_depth == 0 {
@@ -301,11 +320,7 @@ fn walk_related_chunks(
             .with_direction(Direction::Both)
             .with_edge_kinds(request.edge_kinds.clone())
             .with_limit(neighbor_limit);
-        let neighbors = if deadline.is_some() {
-            graph.neighbors_until(neighbor_request, deadline)
-        } else {
-            graph.neighbors(neighbor_request)
-        }?;
+        let neighbors = read_neighbors(neighbor_request)?;
         // Peek past the fan-out without following an extra edge.
         truncated |= neighbors.len() > request.per_hop_limit;
         for neighbor in neighbors.into_iter().take(request.per_hop_limit) {
@@ -314,25 +329,27 @@ fn walk_related_chunks(
             if !request.node_id.is_same_workspace(&neighbor_id) {
                 continue;
             }
-            let next_path = if include_path {
-                let mut next_path = path.clone();
-                next_path.push(neighbor.edge);
-                next_path
-            } else {
-                Vec::new()
-            };
             let hop = depth + 1;
+            let enqueue = hop < request.max_depth && visited.insert(neighbor_id.clone());
+            let mut edge = include_path.then_some(neighbor.edge);
             if let Some(vector_id) = neighbor_id.as_chunk_vector_id() {
-                if neighbor_id != request.node_id
-                    && seen_chunks.insert(vector_id.clone())
-                    && visit(vector_id, &neighbor_id, hop, &next_path).is_break()
-                {
-                    check_read_deadline(deadline)?;
-                    return Ok(true);
+                if neighbor_id != request.node_id && seen_chunks.insert(vector_id.clone()) {
+                    let step = PathStep {
+                        prefix: &path,
+                        edge: if enqueue { edge.clone() } else { edge.take() },
+                    };
+                    if visit(vector_id, &neighbor_id, hop, step).is_break() {
+                        check_read_deadline(deadline)?;
+                        return Ok(true);
+                    }
                 }
             }
-            if hop < request.max_depth && visited.insert(neighbor_id.clone()) {
-                queue.push_back((neighbor_id, hop, next_path));
+            if enqueue {
+                let step = PathStep {
+                    prefix: &path,
+                    edge,
+                };
+                queue.push_back((neighbor_id, hop, step.finish()));
             }
         }
     }
