@@ -218,6 +218,64 @@ test('MCP group inference requires a host-attested complete family and never acc
   });
 });
 
+test('MCP replays all Bonferroni contrasts with fresh evidence when top_k is one', async () => {
+  const data = tables + `
+    INSERT INTO orders
+    SELECT 'cedar', row_number() OVER (), 'private-' || cohort || i, '2026-11-01', base + i, 1, cohort, true
+    FROM (VALUES ('control', 1), ('pilot', 3.5), ('followup', 11)) t(cohort, base)
+    CROSS JOIN range(3) r(i);`;
+  const family = { metric: 'sales', group_dimension: 'status', unit_dimension: 'account',
+    groups: ['control', 'pilot', 'followup'] };
+  const goal = { goal: 'compare_groups', dataset: 'orders', ...family, period: november,
+    budget: { top_k: 1, max_queries: 1 } };
+  const comparison_design = { design: 'independent', version: 2, ...family, minimum_units: 3 };
+  const snapshot = { ...policy.snapshot, coverage: november };
+  await served(data, { snapshot, comparison_design, retain_for_replay: true }, async ({ call, transcript }) => {
+    const { session_id } = (await call('start_analysis', goal)).structuredContent;
+    const original = await waitForAnalysis(call, session_id);
+    assert.equal(original.status, 'completed');
+    const { comparison, evidence } = original.result;
+    assert.equal(comparison.adjustment, 'bonferroni');
+    assert.equal(comparison.family_size, 3);
+    assert.deepEqual(comparison.contrasts.map(({ left, right, difference, significant }) =>
+      [left, right, difference, significant]), [
+      ['control', 'pilot', -2.5, false], ['control', 'followup', -10, true], ['pilot', 'followup', -7.5, true],
+    ]);
+    const [first] = comparison.contrasts;
+    assert.ok(first.p_value < 0.05 && first.p_adjusted > 0.05);
+    assert.ok(first.confidence_interval[0] < 0 && first.confidence_interval[1] > 0);
+
+    assert.deepEqual((await call('replay_analysis', { session_id, comparison_design })).structuredContent,
+      { error: 'INVALID_REQUEST' });
+    const handoff = (await call('replay_analysis', { session_id })).structuredContent;
+    const replay = await waitForAnalysis(call, handoff.session_id);
+    assert.equal(replay.status, 'completed');
+    assert.equal(replay.result.manifest.replay_of, session_id);
+    assert.equal(replay.result.manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+    for (const session of [original, replay]) {
+      const { result } = session;
+      assert.equal(result.outcome, 'verified');
+      assert.equal(session.request.budget.top_k, 1);
+      assert.equal(session.budget_usage.queries, 1);
+      assert.deepEqual(result.claim_graph, [
+        { claim_id: 'comparison', path: '/comparison', operator: 'welch_t', evidence_indices: [0] },
+      ]);
+      assert.equal(result.evidence.length, 1);
+      const [record] = result.evidence;
+      assert.deepEqual(result.comparison, { ...comparison, evidence_ids: [record.evidence_id] });
+      assert.equal(record.manifest_ref, result.manifest.manifest_id);
+      const lookup = { session_id: session.session_id, evidence_id: record.evidence_id };
+      assert.deepEqual((await call('get_analysis_evidence', lookup)).structuredContent,
+        { session_id: session.session_id, evidence: record });
+    }
+    assert.notEqual(replay.result.evidence[0].query_id, evidence[0].query_id);
+    assert.deepEqual((await call('get_analysis_evidence', {
+      session_id: replay.session_id, evidence_id: evidence[0].evidence_id,
+    })).structuredContent, { error: 'UNKNOWN_EVIDENCE' });
+    assert.doesNotMatch(transcript.join('\n'), /private-|\bvalues\b|\bSELECT\b/);
+  });
+});
+
 test('only a trusted MCP policy enables symmetric ratio contributions', async () => {
   const fixture = tables + `
     INSERT INTO accounts VALUES ('cedar','W','West'),('cedar','E','East');
