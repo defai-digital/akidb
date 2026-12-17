@@ -4,8 +4,8 @@ use std::{
     fs,
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Output, Stdio},
-    time::Duration,
+    process::{Child, ChildStdin, ChildStdout, Command, Output, Stdio},
+    time::{Duration, Instant},
 };
 
 use akidb_s::rusqlite::Connection;
@@ -57,10 +57,14 @@ impl Fixture {
     }
 
     fn configure(&self, queries: Json) {
+        self.configure_with_limits(queries, 1, 8192);
+    }
+
+    fn configure_with_limits(&self, queries: Json, max_rows: usize, max_bytes: usize) {
         fs::write(
             &self.policy,
             json!({
-                "snapshot_id": "tasks-v1", "max_rows": 1, "max_bytes": 8192, "timeout_ms": 100,
+                "snapshot_id": "tasks-v1", "max_rows": max_rows, "max_bytes": max_bytes, "timeout_ms": 100,
                 "queries": queries
             })
             .to_string(),
@@ -180,6 +184,7 @@ fn cli_verifies_and_restores_backups_and_enforces_query_policy() {
     }
     for sql in [
         "DELETE FROM tasks RETURNING id",
+        "CREATE TEMP TABLE another(id INTEGER)",
         "PRAGMA user_version",
         "SELECT 1; SELECT 2",
     ] {
@@ -230,10 +235,7 @@ async fn mvcc_backup_restore_and_export_feed_the_snapshot_cli() {
     assert_eq!(assert_ok(fixture.query(request())), expected);
 }
 
-#[test]
-fn mcp_reads_the_same_pinned_snapshot_as_cli() {
-    let fixture = Fixture::new();
-    let expected = assert_ok(fixture.query(request()));
+fn start_mcp(fixture: &Fixture) -> (Process, ChildStdin, BufReader<ChildStdout>) {
     let mut child = Process(
         fixture
             .command("mcp")
@@ -258,6 +260,24 @@ fn mcp_reads_the_same_pinned_snapshot_as_cli() {
         json!({"jsonrpc":"2.0","method":"notifications/initialized"})
     )
     .unwrap();
+    (child, input, output)
+}
+
+fn mcp_query(input: &mut impl Write, output: &mut impl BufRead, id: u64, query: Json) -> Json {
+    let call = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+        "name":"query_snapshot","arguments":query
+    }});
+    writeln!(input, "{call}").unwrap();
+    let response = json_line(output);
+    assert_eq!(response["id"], id);
+    response["result"]["structuredContent"].clone()
+}
+
+#[test]
+fn mcp_reads_the_same_pinned_snapshot_as_cli() {
+    let fixture = Fixture::new();
+    let expected = assert_ok(fixture.query(request()));
+    let (mut child, mut input, mut output) = start_mcp(&fixture);
     writeln!(
         input,
         "{}",
@@ -272,14 +292,191 @@ fn mcp_reads_the_same_pinned_snapshot_as_cli() {
         .unwrap()
         .execute("UPDATE tasks SET state='changed'", [])
         .unwrap();
-    let call = json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
-        "name":"query_snapshot","arguments":request()
-    }});
-    writeln!(input, "{call}").unwrap();
+    assert_eq!(mcp_query(&mut input, &mut output, 3, request()), expected);
+    drop(input);
+    assert!(child.0.wait().unwrap().success());
+}
+
+#[test]
+fn mcp_snapshot_rebinds_parameters_and_recovers_after_errors() {
+    let fixture = Fixture::new();
+    fixture.configure(json!({
+        "read": "SELECT ?1, changes(), total_changes(), last_insert_rowid(), hex(randomblob(16))",
+        "slow": "WITH RECURSIVE seq(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM seq WHERE x<1000000000) SELECT SUM(x) FROM seq",
+    }));
+    let (mut child, mut input, mut output) = start_mcp(&fixture);
+    let read = |value| json!({"name":"read", "params":[value]});
+    let first = mcp_query(
+        &mut input,
+        &mut output,
+        2,
+        read(json!({"kind":"integer","value":"42"})),
+    );
+    let second = mcp_query(
+        &mut input,
+        &mut output,
+        3,
+        read(json!({"kind":"text","value":"new"})),
+    );
+    assert_eq!(first["rows"][0][0], json!({"kind":"integer","value":"42"}));
+    assert_eq!(second["rows"][0][0], json!({"kind":"text","value":"new"}));
+    assert_ne!(first["rows"][0][4], second["rows"][0][4]);
     assert_eq!(
-        json_line(&mut output)["result"]["structuredContent"],
+        mcp_query(&mut input, &mut output, 4, json!({"name":"read"})),
+        json!({"error":"INVALID_REQUEST"})
+    );
+    assert_eq!(
+        mcp_query(&mut input, &mut output, 5, json!({"name":"slow"})),
+        json!({"error":"TIMEOUT"})
+    );
+    // A timeout can reach the caller while SQLite is still stopping.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut id = 6;
+    let third = loop {
+        let response = mcp_query(&mut input, &mut output, id, read(json!({"kind":"null"})));
+        if response != json!({"error":"BUSY"}) {
+            break response;
+        }
+        assert!(Instant::now() < deadline, "reader still busy after timeout");
+        std::thread::sleep(Duration::from_millis(1));
+        id += 1;
+    };
+    assert_eq!(third["rows"][0][0], json!({"kind":"null"}));
+    for result in [first, second, third] {
+        for column in 1..4 {
+            assert_eq!(
+                result["rows"][0][column],
+                json!({"kind":"integer","value":"0"})
+            );
+        }
+    }
+    drop(input);
+    assert!(child.0.wait().unwrap().success());
+}
+
+#[test]
+fn mcp_snapshot_enforces_exact_json_bytes_with_escaping_and_blobs() {
+    let fixture = Fixture::new();
+    let limit = 1024;
+    fixture.configure_with_limits(
+        json!({
+            "echo": "SELECT ?1 AS value, 1 AS marker UNION ALL SELECT NULL, 2",
+            "blobs": "SELECT zeroblob(480), zeroblob(480)",
+            "texts": "SELECT hex(zeroblob(300)), hex(zeroblob(300))",
+            "page": "SELECT ?1 AS marker UNION ALL SELECT 2 UNION ALL SELECT 3 LIMIT ?2",
+            "large": "SELECT zeroblob(?1)",
+            "invalid_text": "SELECT zeroblob(480), zeroblob(480), CAST(x'ff' AS TEXT)"
+        }),
+        2,
+        limit,
+    );
+    let escaped = "\"\\\n\u{0001}字".repeat(16);
+    let mut expected = json!({"snapshot_id":"tasks-v1", "columns":["value", "marker"],
+        "rows":[[{"kind":"text","value":escaped},{"kind":"integer","value":"1"}],
+                 [{"kind":"null"},{"kind":"integer","value":"2"}]]});
+    let padding = limit - serde_json::to_vec(&expected).unwrap().len();
+    let value = format!("{escaped}{}", "x".repeat(padding));
+    expected["rows"][0][0]["value"] = json!(value);
+    assert_eq!(serde_json::to_vec(&expected).unwrap().len(), limit);
+    let read = |text: &str| json!({"name":"echo", "params":[{"kind":"text","value":text}]});
+    let (mut child, mut input, mut output) = start_mcp(&fixture);
+    assert_eq!(
+        mcp_query(&mut input, &mut output, 2, read(&value)),
         expected
     );
+    for (id, query) in [
+        (3, read(&format!("{value}x"))),
+        (4, json!({"name":"blobs"})),
+        (5, json!({"name":"texts"})),
+    ] {
+        assert_eq!(
+            mcp_query(&mut input, &mut output, id, query),
+            json!({"error":"LIMIT_EXCEEDED"})
+        );
+    }
+    assert_eq!(
+        mcp_query(&mut input, &mut output, 6, json!({"name":"invalid_text"})),
+        json!({"error":"EXECUTION_FAILED"})
+    );
+    assert_eq!(
+        mcp_query(&mut input, &mut output, 7, read(&value)),
+        expected
+    );
+    let integer = |n: i64| json!({"kind":"integer", "value":n.to_string()});
+    let page = |first, limit| json!({"name":"page","params":[integer(first),integer(limit)]});
+    let blob = |size| json!({"name":"large","params":[integer(size)]});
+    for (id, query) in [(8, page(11, 3)), (9, blob(1025))] {
+        assert_eq!(
+            mcp_query(&mut input, &mut output, id, query),
+            json!({"error":"LIMIT_EXCEEDED"})
+        );
+    }
+    let rows = mcp_query(&mut input, &mut output, 10, page(17, 1));
+    assert_eq!(rows["rows"], json!([[integer(17)]]));
+    let bytes = mcp_query(&mut input, &mut output, 11, blob(1));
+    assert_eq!(bytes["rows"], json!([[{"kind":"blob","value":"AA=="}]]));
+    drop(input);
+    assert!(child.0.wait().unwrap().success());
+}
+
+#[test]
+fn mcp_snapshot_keeps_statement_introspection_local_to_one_request() {
+    // The sqlite_stmt virtual table is optional in system SQLite builds.
+    if Connection::open_in_memory()
+        .unwrap()
+        .prepare("SELECT 1 FROM sqlite_stmt LIMIT 0")
+        .is_err()
+    {
+        return;
+    }
+    let fixture = Fixture::new();
+    let inspect = "SELECT sql, run FROM sqlite_stmt";
+    fixture.configure(json!({"read": "SELECT 42", "inspect": inspect}));
+    let (mut child, mut input, mut output) = start_mcp(&fixture);
+    for id in [2, 4] {
+        let read = mcp_query(&mut input, &mut output, id, json!({"name":"read"}));
+        assert_eq!(read["rows"][0][0]["value"], "42");
+        let result = mcp_query(&mut input, &mut output, id + 1, json!({"name":"inspect"}));
+        assert_eq!(
+            result["rows"],
+            json!([[
+                {"kind":"text","value":inspect}, {"kind":"integer","value":"1"}
+            ]])
+        );
+    }
+    drop(input);
+    assert!(child.0.wait().unwrap().success());
+}
+
+#[test]
+fn mcp_snapshot_executes_the_exact_registered_sql() {
+    let fixture = Fixture::new();
+    Connection::open(&fixture.snapshot)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE notes(id INTEGER); INSERT INTO notes VALUES(101);
+             CREATE TABLE \"notes\u{a0}\"(id INTEGER); INSERT INTO \"notes\u{a0}\" VALUES(202);",
+        )
+        .unwrap();
+    fixture.configure(json!({
+        "ordinary": "SELECT id FROM notes",
+        "identifier": "SELECT id FROM notes\u{a0}",
+        "alias": "SELECT 1 AS name\u{a0}",
+    }));
+    let (mut child, mut input, mut output) = start_mcp(&fixture);
+    for (id, name, expected) in [
+        (2, "ordinary", "101"),
+        (3, "identifier", "202"),
+        (4, "identifier", "202"),
+    ] {
+        let result = mcp_query(&mut input, &mut output, id, json!({"name":name}));
+        assert_eq!(
+            result["rows"][0][0],
+            json!({"kind":"integer","value":expected})
+        );
+    }
+    let result = mcp_query(&mut input, &mut output, 5, json!({"name":"alias"}));
+    assert_eq!(result["columns"][0], "name\u{a0}");
     drop(input);
     assert!(child.0.wait().unwrap().success());
 }

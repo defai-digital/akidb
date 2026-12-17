@@ -114,9 +114,17 @@ grpcurl -plaintext -proto proto/snapshot.proto \
 ```
 
 The process validates and pins a private copy at startup. Restart with
-a fresh policy and snapshot to advance the data. One query runs at a
-time. A caller can retry a busy response within its deadline. If a row,
-byte or time limit is exceeded, the request fails as a whole.
+a fresh policy and snapshot to advance the data. MCP and gRPC can reuse a
+read-only connection and prepared statements for this copy. Each request
+binds its own values and gets a new deadline. Builds that expose the
+`sqlite_stmt` virtual table open a fresh connection for each request.
+
+One query runs at a time. The query deadline includes waiting for a
+worker. After a timeout or cancellation, SQLite may still be stopping
+the previous read. A caller can retry a busy response within its own
+deadline. If a row, byte or time limit is exceeded, the request fails
+as a whole. The byte limit applies to the compact JSON result, including
+column names, escaped text and base64-encoded BLOBs.
 
 ## Verification
 

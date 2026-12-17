@@ -1,6 +1,11 @@
 //! In-process Turso MVCC backend. Each connection owns its transaction state.
 
-use crate::{exchange::initialize, foreign_keys::SchemaCache, migration::Gate, Error, Session};
+use crate::{
+    exchange::initialize,
+    foreign_keys::SchemaCache,
+    migration::{BatchMode, BatchWriter, Gate},
+    Error, Session,
+};
 use std::{
     collections::{HashMap, HashSet},
     fs,
@@ -42,20 +47,30 @@ impl Settings {
     async fn batch_writer(
         &self,
         max_retries: u8,
+        retries: u8,
         retrying_conflict: bool,
         timeout: Duration,
-    ) -> turso::Result<Option<async_lock::MutexGuard<'_, ()>>> {
+    ) -> turso::Result<Option<BatchWriter<'_>>> {
         let immediate = self.policy == WritePolicy::Immediate;
-        let queue = immediate
+        // An Immediate writer, an FK writer or the last retry must wait
+        // for any extra attempts that started before pressure changed.
+        let mode = if immediate
             || self.gate.expects_foreign_keys()
-            || retrying_conflict
-            || (max_retries != 0 && self.gate.queue_new_batches());
-        if !queue {
+            || (retrying_conflict && retries == max_retries)
+        {
+            BatchMode::Reserved
+        } else if retrying_conflict {
+            BatchMode::Queued
+        } else if max_retries == 0 || !self.gate.queue_new_batches() {
             return Ok(None);
-        }
+        } else if retries == 0 && max_retries > 2 {
+            BatchMode::Flexible
+        } else {
+            BatchMode::Queued
+        };
         // Automatic scheduling is advisory. On timeout, try the driver
         // instead of consuming a retry based on a possibly stale hint.
-        match self.gate.wait_for_batch(timeout).await {
+        match self.gate.wait_for_batch(timeout, mode).await {
             None if immediate => Err(turso::Error::Busy("waiting for an immediate batch".into())),
             guard => Ok(guard),
         }
@@ -244,22 +259,12 @@ impl Database {
         statements: impl IntoIterator<Item = (S, P)>,
         max_retries: u8,
     ) -> turso::Result<Vec<turso::BatchResult>> {
-        let statements = statements
-            .into_iter()
-            .enumerate()
-            .map(|(index, (sql, params))| {
-                checked_statement(sql.into(), params).map_err(|error| {
-                    turso::Error::BatchStatementFailed {
-                        index,
-                        error: Box::new(error),
-                        results: Vec::new(),
-                    }
-                })
-            })
-            .collect::<turso::Result<Vec<_>>>()?;
+        let mut statements = checked_batch(statements)?;
         if statements.is_empty() {
             return Ok(Vec::new());
         }
+        let _pending = (max_retries != 0 && self.settings.policy == WritePolicy::Automatic)
+            .then(|| self.settings.gate.track_batch());
         let mut retries = 0;
         let mut conflict = None;
         loop {
@@ -268,11 +273,16 @@ impl Database {
                 // the writer after the session closes and before backoff.
                 let _writer = self
                     .settings
-                    .batch_writer(max_retries, conflict.is_some(), crate::BUSY_TIMEOUT)
+                    .batch_writer(
+                        max_retries,
+                        retries,
+                        conflict.is_some(),
+                        crate::BUSY_TIMEOUT,
+                    )
                     .await?;
                 let mut session = self.connect().await?;
                 let mut tx = session.transaction().await?;
-                let result = tx.batch(&statements).await;
+                let result = tx.batch(&mut statements, retries < max_retries).await;
                 tx.complete(result).await
             }
             .await;
@@ -306,9 +316,31 @@ pub(crate) async fn configure_sync(connection: &turso::Connection) -> turso::Res
     Ok(())
 }
 
+fn checked_batch<S: Into<String>, P: IntoParams>(
+    statements: impl IntoIterator<Item = (S, P)>,
+) -> turso::Result<Vec<(String, Params)>> {
+    let mut checked: Vec<(String, Params)> = Vec::new();
+    let mut bindings = Bindings::default();
+    for (index, (sql, params)) in statements.into_iter().enumerate() {
+        let failed = |error| turso::Error::BatchStatementFailed {
+            index,
+            error: Box::new(error),
+            results: Vec::new(),
+        };
+        let sql = sql.into();
+        // Only adjacent, byte-identical SQL shares syntax and slot checks.
+        // Each execution still validates its own parameters before we begin.
+        if checked.last().is_none_or(|(previous, _)| previous != &sql) {
+            bindings = dml_bindings(&sql).map_err(failed)?;
+        }
+        checked.push((sql, bindings.check(params).map_err(failed)?));
+    }
+    Ok(checked)
+}
+
 // The native batch driver prepares only the first statement in each string.
 // Parse with the matching dialect so trailing SQL cannot silently disappear.
-fn checked_statement(sql: String, params: impl IntoParams) -> turso::Result<(String, Params)> {
+fn dml_bindings(sql: &str) -> turso::Result<Bindings> {
     let mut parser = Parser::new(sql.as_bytes());
     let statement = parser
         .next_cmd()
@@ -324,64 +356,93 @@ fn checked_statement(sql: String, params: impl IntoParams) -> turso::Result<(Str
             "expected a single INSERT, UPDATE or DELETE".into(),
         ));
     }
-    let params = params.into_params()?;
-    validate_bindings(&sql, &params)?;
-    Ok((sql, params))
+    Bindings::parse(sql)
 }
 
 // The native driver silently substitutes NULL for unbound slots and NaN.
-// Its Rust Statement API does not expose parameter metadata. Use the same
-// lexer and slot numbering as the pinned parser, including repeated names.
-pub(crate) fn validate_bindings(sql: &str, params: &Params) -> turso::Result<()> {
-    let numbered = |key: &[u8]| {
-        let digits = key.strip_prefix(b"?")?;
-        std::str::from_utf8(digits)
-            .ok()?
-            .parse::<usize>()
-            .ok()
-            .filter(|index| (1..=250_000).contains(index))
-    };
-    let mut highest = 0;
-    let mut names = HashMap::new();
-    let mut required = HashSet::new();
-    let named = matches!(params, Params::Named(_));
-    for token in Lexer::new(sql.as_bytes()) {
-        let token = token.map_err(|err| turso::Error::Misuse(err.to_string()))?;
-        if token.token_type != TokenType::TK_VARIABLE {
-            continue;
+// The driver does not expose parameter metadata. Keep only the slot layout
+// from the pinned parser's lexer. Values never survive an execution here.
+#[derive(Default)]
+pub(crate) struct Bindings {
+    highest: usize,
+    names: HashMap<Box<[u8]>, usize>,
+    // Most statements use every slot from 1 through highest. Allocate a
+    // separate set only if an explicit ?N jumps over an unused index.
+    sparse: Option<HashSet<usize>>,
+}
+
+fn numbered(key: &[u8]) -> Option<usize> {
+    let digits = key.strip_prefix(b"?")?;
+    std::str::from_utf8(digits)
+        .ok()?
+        .parse::<usize>()
+        .ok()
+        .filter(|index| (1..=250_000).contains(index))
+}
+
+impl Bindings {
+    pub(crate) fn parse(sql: &str) -> turso::Result<Self> {
+        let mut layout = Self::default();
+        for token in Lexer::new(sql.as_bytes()) {
+            let token = token.map_err(|err| turso::Error::Misuse(err.to_string()))?;
+            if token.token_type != TokenType::TK_VARIABLE {
+                continue;
+            }
+            let key = token.value;
+            let index = match key {
+                b"?" => layout.highest + 1,
+                [b'?', ..] => numbered(key)
+                    .ok_or_else(|| turso::Error::Misuse("invalid parameter index".into()))?,
+                _ => match layout.names.get(key) {
+                    Some(&index) => index,
+                    None => {
+                        let index = layout.highest + 1;
+                        layout.names.insert(key.into(), index);
+                        index
+                    }
+                },
+            };
+            if index > layout.highest + 1 && layout.sparse.is_none() {
+                layout.sparse = Some((1..=layout.highest).collect());
+            }
+            if let Some(slots) = &mut layout.sparse {
+                slots.insert(index);
+            }
+            layout.highest = layout.highest.max(index);
         }
-        let key = token.value;
-        let index = match key {
-            b"?" => highest + 1,
-            [b'?', ..] => numbered(key)
-                .ok_or_else(|| turso::Error::Misuse("invalid parameter index".into()))?,
-            _ => *names.entry(key).or_insert(highest + 1),
+        Ok(layout)
+    }
+
+    pub(crate) fn check(&self, params: impl IntoParams) -> turso::Result<Params> {
+        let params = params.into_params()?;
+        let finite = |v: &Value| !matches!(v, Value::Real(x) if !x.is_finite());
+        let valid = match &params {
+            Params::None => self.highest == 0,
+            Params::Positional(values) => values.len() == self.highest && values.iter().all(finite),
+            Params::Named(values) => {
+                let count = self.sparse.as_ref().map_or(self.highest, HashSet::len);
+                let mut seen = HashSet::new();
+                values.len() == count
+                    && values.iter().all(|(name, v)| {
+                        // The driver also accepts "?N" for the Nth anonymous slot.
+                        let key = name.as_bytes();
+                        let slot = numbered(key).or_else(|| self.names.get(key).copied());
+                        finite(v)
+                            && slot.is_some_and(|i| {
+                                i <= self.highest
+                                    && self.sparse.as_ref().is_none_or(|slots| slots.contains(&i))
+                                    && seen.insert(i)
+                            })
+                    })
+            }
         };
-        highest = highest.max(index);
-        if named {
-            required.insert(index);
+        if !valid {
+            return Err(turso::Error::Misuse(
+                "expected one finite value or explicit NULL per SQL parameter".into(),
+            ));
         }
+        Ok(params)
     }
-    let finite = |v: &Value| !matches!(v, Value::Real(x) if !x.is_finite());
-    let valid = match params {
-        Params::None => highest == 0,
-        Params::Positional(values) => values.len() == highest && values.iter().all(finite),
-        Params::Named(values) => {
-            values.len() == required.len()
-                && values.iter().all(|(name, v)| {
-                    // The driver also accepts "?N" for the Nth anonymous slot.
-                    let key = name.as_bytes();
-                    let slot = numbered(key).or_else(|| names.get(key).copied());
-                    finite(v) && slot.is_some_and(|i| required.remove(&i))
-                })
-        }
-    };
-    if !valid {
-        return Err(turso::Error::Misuse(
-            "expected one finite value or explicit NULL per SQL parameter".into(),
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn database_path(path: &Path) -> Result<&str, Error> {
@@ -477,6 +538,61 @@ mod tests {
     }
 
     #[test]
+    fn reserved_batches_wait_for_an_already_admitted_extra_writer() -> turso::Result<()> {
+        block_on(async {
+            let automatic = Settings {
+                schema: SchemaCache::default(),
+                gate: Arc::default(),
+                policy: WritePolicy::Automatic,
+            };
+            let immediate = Settings {
+                policy: WritePolicy::Immediate,
+                ..automatic.clone()
+            };
+            let gate = &automatic.gate;
+            let _pending: Vec<_> = (0..32).map(|_| gate.track_batch()).collect();
+            let conflicts: Vec<_> = (0..8).map(|_| gate.register_conflict()).collect();
+            let turn = automatic
+                .batch_writer(1, 0, false, Duration::ZERO)
+                .await?
+                .unwrap();
+            let extra = automatic
+                .batch_writer(3, 0, false, crate::BUSY_TIMEOUT)
+                .await?
+                .unwrap();
+            drop(turn);
+            assert!(
+                matches!(
+                    immediate.batch_writer(0, 0, false, Duration::ZERO).await,
+                    Err(turso::Error::Busy(_))
+                ),
+                "immediate writer passed a live extra writer"
+            );
+            assert!(immediate
+                .batch_writer(1, 0, false, crate::BUSY_TIMEOUT)
+                .now_or_never()
+                .is_none());
+            gate.note_foreign_keys(true);
+            assert!(automatic
+                .batch_writer(0, 0, false, crate::BUSY_TIMEOUT)
+                .now_or_never()
+                .is_none());
+            gate.note_foreign_keys(false);
+            conflicts[0].protect_last_retry();
+            let mut last = pin!(automatic.batch_writer(3, 3, true, crate::BUSY_TIMEOUT));
+            assert!(last.as_mut().now_or_never().is_none());
+            drop(extra);
+            let reservation = last.await?.unwrap();
+            drop(reservation);
+            assert!(immediate
+                .batch_writer(0, 0, false, Duration::ZERO)
+                .await?
+                .is_some());
+            Ok(())
+        })
+    }
+
+    #[test]
     fn an_isolated_conflict_queues_only_the_retry() -> turso::Result<()> {
         block_on(async {
             let settings = Settings {
@@ -486,11 +602,11 @@ mod tests {
             };
             let _conflict = settings.gate.register_conflict();
             assert!(settings
-                .batch_writer(2, false, Duration::ZERO)
+                .batch_writer(2, 0, false, Duration::ZERO)
                 .await?
                 .is_none());
             assert!(settings
-                .batch_writer(2, true, Duration::ZERO)
+                .batch_writer(2, 1, true, Duration::ZERO)
                 .await?
                 .is_some());
             Ok(())
@@ -516,7 +632,10 @@ mod tests {
             let owner = session.transaction().await?;
             owner.execute(update, [1]).await?;
             let gate = &db.settings.gate;
-            let guard = gate.wait_for_batch(Duration::ZERO).await.unwrap();
+            let guard = gate
+                .wait_for_batch(Duration::ZERO, BatchMode::Queued)
+                .await
+                .unwrap();
             let error = other.write_batch(batch, 0).await.unwrap_err();
             assert!(is_contention(&error));
             assert!(!gate.queue_new_batches());
@@ -536,14 +655,14 @@ mod tests {
                 .await;
                 assert!(db
                     .settings
-                    .batch_writer(1, false, crate::BUSY_TIMEOUT)
+                    .batch_writer(1, 0, false, crate::BUSY_TIMEOUT)
                     .now_or_never()
                     .is_none());
                 // Advisory timeout permits a real attempt. Zero-retry
                 // callers can still write other rows without waiting.
                 assert!(db
                     .settings
-                    .batch_writer(1, false, Duration::ZERO)
+                    .batch_writer(1, 0, false, Duration::ZERO)
                     .await?
                     .is_none());
                 db.write_batch([(update, [3])], 0).await?;
@@ -567,7 +686,7 @@ mod tests {
             assert_eq!((row.get::<i64>(0)?, row.get::<i64>(1)?), (3, 3));
             assert!(other
                 .settings
-                .batch_writer(1, false, Duration::ZERO)
+                .batch_writer(1, 0, false, Duration::ZERO)
                 .await?
                 .is_none());
             Ok(())
@@ -591,7 +710,10 @@ mod tests {
                 .await?;
             let gate = &other.settings.gate;
             assert!(gate.expects_foreign_keys());
-            let guard = gate.wait_for_batch(Duration::ZERO).await.unwrap();
+            let guard = gate
+                .wait_for_batch(Duration::ZERO, BatchMode::Queued)
+                .await
+                .unwrap();
             let mut pending = pin!(other.write_batch([("DELETE FROM parent", ())], 0));
             assert!(pending.as_mut().now_or_never().is_none());
             // A queued batch has no migration permit. The new relationship
@@ -611,7 +733,7 @@ mod tests {
             assert!(gate.expects_foreign_keys());
             assert!(other
                 .settings
-                .batch_writer(0, false, Duration::ZERO)
+                .batch_writer(0, 0, false, Duration::ZERO)
                 .await?
                 .is_some());
             session.execute("DROP TABLE replacement", ()).await?;
@@ -637,14 +759,17 @@ mod tests {
 
             let guard = writer
                 .settings
-                .batch_writer(0, false, Duration::ZERO)
+                .batch_writer(0, 0, false, Duration::ZERO)
                 .await?
                 .unwrap();
             {
                 let mut pending = pin!(writer.write_batch(insert, 0));
                 assert!(pending.as_mut().now_or_never().is_none());
                 assert!(matches!(
-                    writer.settings.batch_writer(0, false, Duration::ZERO).await,
+                    writer
+                        .settings
+                        .batch_writer(0, 0, false, Duration::ZERO)
+                        .await,
                     Err(turso::Error::Busy(_))
                 ));
 

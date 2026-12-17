@@ -273,8 +273,11 @@ as success, for example with `ON CONFLICT DO NOTHING`. Inside a guard,
 the enclosing transaction controls commit and rollback. Propagate errors
 or roll back explicitly to undo trigger effects.
 
-`prepare_cached` can reuse a compiled program. Each execution gets a fresh
-driver statement so that a busy statement cannot hold open a later write.
+For repeated SQL, keep the managed statement returned by `prepare` or
+`prepare_cached` to reuse its parameter layout. `prepare_cached` can also
+reuse a compiled program. Each execution checks the supplied values and
+gets a fresh driver statement so that a busy statement cannot hold open
+a later write.
 
 The managed API allows selected read-only pragmas such as
 `PRAGMA foreign_keys` and `PRAGMA integrity_check`. It rejects transaction
@@ -327,14 +330,18 @@ Under `Automatic`, batches normally start concurrently. They can join the
 queue when a recent schema check found foreign keys. A batch that hits
 a write-write conflict queues its retries. When several such retries
 overlap or one reaches its last attempt, new retry-enabled batches can
-also queue until the conflicting calls finish. This can delay writes to
-unrelated rows in the same file. The queue guarantees neither ordering
-nor success within the retry budget.
+also queue until the conflicting calls finish. During mixed workloads,
+a limited number of first attempts with at least three retries available
+can proceed after a short wait. More conflicts or a final retry suspend
+this option. Writes to unrelated rows can still wait. The queue guarantees
+neither ordering nor success within the retry budget.
 
-An automatic attempt that waits five seconds proceeds to the driver.
-While waiting for its turn, a caller holds no connection or migration
-permit. Every attempt checks the schema again before choosing its
-transaction mode.
+An automatic attempt that waits five seconds proceeds to the driver,
+even on its last retry. It can still encounter a write conflict. While
+waiting for its turn, a caller holds no connection or migration permit.
+Every attempt checks the schema again before choosing its transaction
+mode. See the [mixed-write measurements](QUALIFICATION.md#repeated-statements-and-mixed-writes)
+for separate latency results on shared and unrelated rows.
 
 Use trusted local storage, a private directory and one UTF-8 filename
 ending in `.db` for each MVCC database. Supply a new path for creation.
@@ -368,10 +375,15 @@ errors during the initial WAL transition for up to five seconds.
   `akidb_s::turso::IntoParams::into_params` for mixed parameter shapes.
   Supply every parameter. Positional lists extend through the largest
   slot number. Named lists bind each used slot once, with its prefix.
-  Repeated placeholders reuse a slot. Bind `Value::Null` explicitly for
-  missing data. Batches and managed sessions reject missing or extra values,
-  duplicate bindings and non-finite floats before execution. Raw connections retain their
-  native binding semantics.
+  If the only placeholder is `?3`, supply three positional values such
+  as `[0, 0, 13]` or a single named binding `[("?3", 13)]`. Both bind
+  the value 13 to slot 3. Repeated placeholders reuse a slot.
+  Bind `Value::Null` explicitly for missing data. Batches and managed
+  sessions reject missing or extra values, duplicate bindings and
+  non-finite floats before execution. Adjacent statements with identical
+  SQL share the initial parse and parameter layout. The last attempt can
+  pass owned parameters to the driver without keeping another copy for
+  replay. Raw connections retain their native binding semantics.
   A successful result contains one driver result per statement. With
   `RETURNING` inspect `rows()`, as the pinned driver can report zero
   `rows_affected()` when it returns rows. An UPDATE

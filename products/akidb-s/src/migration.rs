@@ -1,14 +1,17 @@
 //! Coordinate managed opens, batches and migrations per file.
 //! Turso shares databases by file identity, including independent open calls.
 
-use futures_util::future::{select, Either};
+use futures_util::{
+    future::{select, Either},
+    FutureExt,
+};
 use std::{
     collections::HashMap,
     io,
     path::Path,
     pin::pin,
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering},
         Arc, Mutex, MutexGuard, OnceLock, Weak,
     },
     time::Duration,
@@ -49,6 +52,34 @@ struct State {
 // unrelated writes. Eight overlapping retries worked well in both the
 // mixed and hot-row benchmarks. Correctness is independent of this limit.
 const QUEUE_THRESHOLD: usize = 8;
+// A new batch may be unrelated to the conflicting writes. Give the queue
+// a turn first, then allow bounded concurrency under mixed load. A longer
+// wait reduced tail latency but raised the median in the mixed benchmark.
+const QUEUE_GRACE: Duration = Duration::from_millis(2);
+const OPEN: u8 = 0;
+const MIXED: u8 = 1;
+const PROTECTED: u8 = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BatchMode {
+    /// Wait for the queue and for any extra attempts to finish.
+    Reserved,
+    /// Keep the primary queue position even under mixed load.
+    Queued,
+    /// Allow an extra slot after the queue grace period.
+    Flexible,
+}
+
+pub(crate) enum BatchWriter<'a> {
+    Queued {
+        _reservation: Option<async_lock::RwLockWriteGuard<'a, ()>>,
+        _turn: async_lock::MutexGuard<'a, ()>,
+    },
+    Extra {
+        _slot: async_lock::SemaphoreGuard<'a>,
+        _shared: async_lock::RwLockReadGuard<'a, ()>,
+    },
+}
 
 #[derive(Default, Debug)]
 pub(crate) struct Gate {
@@ -56,13 +87,26 @@ pub(crate) struct Gate {
     #[cfg(any(unix, windows))]
     pub(crate) bootstrap: async_lock::Mutex<()>,
     batch: async_lock::Mutex<()>,
+    extra: OnceLock<async_lock::Semaphore>,
+    reservation: async_lock::RwLock<()>,
     foreign_keys: AtomicBool,
-    queue_new_batches: AtomicBool,
+    pending: AtomicUsize,
+    pressure: AtomicU8,
 }
 
 /// A permit holds no OS lock or mutex guard over an await. Its lifetime
 /// covers the driver's cursor or transaction, including abort and Drop.
 pub(crate) struct Permit<'a>(&'a Gate);
+
+// Count retry-enabled automatic calls, including queueing and backoff.
+// Waiting here must not hold a migration permit or count unrelated reads.
+pub(crate) struct PendingBatch<'a>(&'a Gate);
+
+impl Drop for PendingBatch<'_> {
+    fn drop(&mut self) {
+        self.0.pending.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 // Register once per conflicting call, including backoff. Once the queue
 // expands, keep it active until the last retry finishes or is cancelled.
@@ -70,7 +114,7 @@ pub(crate) struct Conflict<'a>(&'a Gate);
 
 impl Conflict<'_> {
     pub(crate) fn protect_last_retry(&self) {
-        self.0.queue_new_batches.store(true, Ordering::Relaxed);
+        self.0.pressure.store(PROTECTED, Ordering::Relaxed);
     }
 }
 
@@ -79,7 +123,7 @@ impl Drop for Conflict<'_> {
         let mut state = self.0.lock_state();
         state.retrying -= 1;
         if state.retrying == 0 {
-            self.0.queue_new_batches.store(false, Ordering::Relaxed);
+            self.0.pressure.store(OPEN, Ordering::Relaxed);
         }
     }
 }
@@ -89,17 +133,31 @@ impl Gate {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub(crate) fn track_batch(&self) -> PendingBatch<'_> {
+        self.pending.fetch_add(1, Ordering::Relaxed);
+        PendingBatch(self)
+    }
+
     pub(crate) fn register_conflict(&self) -> Conflict<'_> {
         let mut state = self.lock_state();
         state.retrying += 1;
-        if state.retrying == QUEUE_THRESHOLD {
-            self.queue_new_batches.store(true, Ordering::Relaxed);
+        if state.retrying >= QUEUE_THRESHOLD {
+            // Only allow extra writers while conflicts are a minority.
+            // Protect a large backlog even if many new calls are arriving.
+            let pending = self.pending.load(Ordering::Relaxed);
+            let pressure = if state.retrying < 2 * QUEUE_THRESHOLD && 2 * state.retrying < pending {
+                MIXED
+            } else {
+                PROTECTED
+            };
+            // A final retry may already have requested protection.
+            self.pressure.fetch_max(pressure, Ordering::Relaxed);
         }
         Conflict(self)
     }
 
     pub(crate) fn queue_new_batches(&self) -> bool {
-        self.queue_new_batches.load(Ordering::Relaxed)
+        self.pressure.load(Ordering::Relaxed) != OPEN
     }
 
     // This hint only affects scheduling. A transaction still reads its
@@ -112,15 +170,63 @@ impl Gate {
         self.foreign_keys.store(present, Ordering::Relaxed);
     }
 
+    fn try_extra(&self) -> Option<BatchWriter<'_>> {
+        let shared = self.reservation.try_read()?;
+        if self.pressure.load(Ordering::Relaxed) != MIXED || self.expects_foreign_keys() {
+            return None;
+        }
+        // Newcomers may have finished or cancelled during the grace period.
+        if 2 * self.lock_state().retrying >= self.pending.load(Ordering::Relaxed) {
+            return None;
+        }
+        let slot = self
+            .extra
+            .get_or_init(|| async_lock::Semaphore::new(QUEUE_THRESHOLD))
+            .try_acquire()?;
+        Some(BatchWriter::Extra {
+            _slot: slot,
+            _shared: shared,
+        })
+    }
+
     pub(crate) async fn wait_for_batch(
         &self,
         timeout: Duration,
-    ) -> Option<async_lock::MutexGuard<'_, ()>> {
-        if let Some(guard) = self.batch.try_lock() {
+        mode: BatchMode,
+    ) -> Option<BatchWriter<'_>> {
+        let mut writer = pin!(async {
+            let turn = self.batch.lock().await;
+            // Wait for earlier extra writers before opening a reserved
+            // transaction. No new extra writer can enter until it finishes.
+            let reservation = if mode == BatchMode::Reserved {
+                Some(self.reservation.write().await)
+            } else {
+                None
+            };
+            BatchWriter::Queued {
+                _turn: turn,
+                _reservation: reservation,
+            }
+        });
+        // Avoid allocating a timer when admission is immediate.
+        if let Some(guard) = writer.as_mut().now_or_never() {
             return Some(guard);
         }
-        let writer = pin!(self.batch.lock());
         let deadline = pin!(futures_timer::Delay::new(timeout));
+        if mode == BatchMode::Flexible
+            && timeout > QUEUE_GRACE
+            && self.pressure.load(Ordering::Relaxed) == MIXED
+        {
+            let grace = pin!(futures_timer::Delay::new(QUEUE_GRACE));
+            if let Either::Left((guard, _)) = select(writer.as_mut(), grace).await {
+                return Some(guard);
+            }
+            // Keep the original queue position and deadline if all slots
+            // are taken or a retry needs protection while we wait.
+            if let Some(guard) = self.try_extra() {
+                return Some(guard);
+            }
+        }
         match select(writer, deadline).await {
             Either::Left((guard, _)) => Some(guard),
             Either::Right(_) => None,
@@ -187,6 +293,7 @@ mod tests {
         assert!(!gate.queue_new_batches());
         let last = gate.register_conflict();
         assert!(gate.queue_new_batches());
+        assert!(gate.try_extra().is_none());
         drop((others, last));
         assert!(gate.queue_new_batches());
         drop(first);
@@ -196,8 +303,88 @@ mod tests {
         assert!(!gate.queue_new_batches());
         single.protect_last_retry();
         assert!(gate.queue_new_batches());
+        let pending: Vec<_> = (0..4 * QUEUE_THRESHOLD)
+            .map(|_| gate.track_batch())
+            .collect();
+        let others: Vec<_> = (1..QUEUE_THRESHOLD)
+            .map(|_| gate.register_conflict())
+            .collect();
+        assert!(
+            gate.try_extra().is_none(),
+            "a final retry must stay protected"
+        );
+        drop((pending, others));
         drop(single);
         assert!(!gate.queue_new_batches());
+    }
+
+    #[test]
+    fn scheduling_counts_only_pending_batches_and_resets_after_cancellation() {
+        let gate = Gate::default();
+        let mut pending: Vec<_> = (0..=2 * QUEUE_THRESHOLD)
+            .map(|_| gate.track_batch())
+            .collect();
+        // A queued batch has no connection yet and cannot pin a migration.
+        drop(gate.enter(true).unwrap());
+        let readers: Vec<_> = (0..QUEUE_THRESHOLD)
+            .map(|_| gate.enter(false).unwrap())
+            .collect();
+        for mixed in [true, false] {
+            let conflicts: Vec<_> = (0..QUEUE_THRESHOLD)
+                .map(|_| gate.register_conflict())
+                .collect();
+            assert_eq!(gate.try_extra().is_some(), mixed);
+            drop(pending.pop());
+            assert!(gate.try_extra().is_none());
+            drop(conflicts);
+        }
+        drop((readers, pending));
+        assert_eq!(gate.pending.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn mixed_load_allows_bounded_extra_writers_until_pressure_rises() {
+        use futures_executor::block_on;
+        use futures_util::FutureExt;
+
+        let gate = Gate::default();
+        let _pending: Vec<_> = (0..5 * QUEUE_THRESHOLD)
+            .map(|_| gate.track_batch())
+            .collect();
+        let conflicts: Vec<_> = (0..QUEUE_THRESHOLD)
+            .map(|_| gate.register_conflict())
+            .collect();
+        let reservation =
+            block_on(gate.wait_for_batch(Duration::ZERO, BatchMode::Reserved)).unwrap();
+        assert!(gate.try_extra().is_none());
+        drop(reservation);
+        let writer = block_on(gate.wait_for_batch(Duration::ZERO, BatchMode::Queued)).unwrap();
+        let extra =
+            block_on(gate.wait_for_batch(crate::BUSY_TIMEOUT, BatchMode::Flexible)).unwrap();
+        let rest: Vec<_> = (1..QUEUE_THRESHOLD)
+            .map(|_| gate.try_extra().unwrap())
+            .collect();
+        assert!(gate.try_extra().is_none());
+        drop(extra);
+        assert!(gate.try_extra().is_some());
+        gate.note_foreign_keys(true);
+        assert!(gate.try_extra().is_none());
+        gate.note_foreign_keys(false);
+
+        // Pressure can rise after a fresh caller has already started waiting.
+        let last = gate.try_extra().unwrap();
+        let mut waiting = pin!(gate.wait_for_batch(crate::BUSY_TIMEOUT, BatchMode::Flexible));
+        assert!(waiting.as_mut().now_or_never().is_none());
+        let more: Vec<_> = (0..QUEUE_THRESHOLD)
+            .map(|_| gate.register_conflict())
+            .collect();
+        drop((last, rest, more));
+        assert!(gate.try_extra().is_none());
+        drop(writer);
+        drop(block_on(waiting).unwrap());
+        drop(conflicts);
+        assert!(!gate.queue_new_batches());
+        assert!(gate.try_extra().is_none());
     }
 
     #[test]

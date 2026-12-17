@@ -181,9 +181,45 @@ fn managed_bindings_preserve_named_and_numbered_slots() -> Result<()> {
         }
         assert!(mixed.query_row([7, 9]).await.is_err());
         assert!(mixed.query_row([(":b", 9), ("?2", 7)]).await.is_err());
+        let mut gap = session.prepare_cached("SELECT ?1 + ?3 + ?3 + :x").await?;
+        assert!(gap
+            .query_row([("?1", 1), ("?2", 2), (":x", 4)])
+            .await
+            .is_err());
+        let row = gap.query_row([(":x", 4), ("?3", 3), ("?1", 1)]).await?;
+        assert_eq!(row.get::<i64>(0)?, 11);
+        assert_eq!(gap.query_row([1, 0, 3, 4]).await?.get::<i64>(0)?, 11);
         for sql in ["SELECT ?0", "SELECT ?250001"] {
             assert!(session.query(sql, [0]).await.is_err());
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn cached_statements_validate_new_values_after_success_and_failure() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("cached.db")).await?;
+        let session = db.connect().await?;
+        session.execute("CREATE TABLE data(x INTEGER)", ()).await?;
+        let mut insert = session
+            .prepare_cached("INSERT INTO data VALUES(:a + ?2)")
+            .await?;
+        insert.execute([1, 2]).await?;
+        assert!(insert.execute([1]).await.is_err());
+        assert!(insert.execute([1.0, f64::NAN]).await.is_err());
+        assert!(insert.execute([(":a", 7), ("?1", 8)]).await.is_err());
+        insert.execute([("?2", 8), (":a", 5)]).await?;
+        let mut lookup = session
+            .prepare_cached("SELECT sum(x) FROM data WHERE x > ?2")
+            .await?;
+        assert_eq!(lookup.query_row([0, 0]).await?.get::<i64>(0)?, 16);
+        assert!(lookup.query([0]).await.is_err());
+        assert!(lookup.query_row([("?1", 3)]).await.is_err());
+        assert!(lookup.query_row([("?2", f64::NEG_INFINITY)]).await.is_err());
+        let mut rows = lookup.query([("?2", 3)]).await?;
+        assert_eq!(rows.next().await?.unwrap().get::<i64>(0)?, 13);
         Ok(())
     })
 }

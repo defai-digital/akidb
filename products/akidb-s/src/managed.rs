@@ -2,7 +2,7 @@
 use crate::{
     foreign_keys::ForeignKeys,
     migration::Permit,
-    mvcc::{validate_bindings, Settings, WritePolicy},
+    mvcc::{Bindings, Settings, WritePolicy},
 };
 use futures_util::lock::{Mutex, MutexGuard};
 use std::{ops::Deref, time::Duration};
@@ -219,6 +219,7 @@ impl Session {
         Ok(Statement {
             session: self,
             sql: sql.to_owned(),
+            bindings: Bindings::parse(sql)?,
             kind,
             cached,
             names,
@@ -229,7 +230,7 @@ impl Session {
         let sql = sql.as_ref();
         let kind = validate_sql(sql, self.in_transaction(), false)?;
         kind.check_execute()?;
-        let params = checked_params(sql, params)?;
+        let params = Bindings::parse(sql)?.check(params)?;
         self.run(kind, sql, async |c| c.execute(sql, params).await)
             .await
     }
@@ -237,7 +238,7 @@ impl Session {
     pub async fn query(&self, sql: impl AsRef<str>, params: impl IntoParams) -> Result<Rows<'_>> {
         let sql = sql.as_ref();
         let kind = validate_sql(sql, self.in_transaction(), false)?;
-        self.rows(sql, kind, false, checked_params(sql, params)?)
+        self.rows(sql, kind, false, Bindings::parse(sql)?.check(params)?)
             .await
     }
 
@@ -277,7 +278,7 @@ impl Session {
     pub async fn execute_batch(&self, sql: impl AsRef<str>) -> Result<()> {
         let sql = sql.as_ref();
         let kind = validate_sql(sql, self.in_transaction(), true)?;
-        validate_bindings(sql, &Params::None)?;
+        Bindings::parse(sql)?.check(Params::None)?;
         self.operation(kind, async |c, keys| {
             if kind == Kind::Read {
                 c.execute_batch(sql).await
@@ -346,19 +347,31 @@ impl<'a> Transaction<'a> {
 
     pub(crate) async fn batch(
         &mut self,
-        statements: &[(String, Params)],
+        statements: &mut Vec<(String, Params)>,
+        can_retry: bool,
     ) -> Result<Vec<turso::BatchResult>> {
         let (connection, Some(keys)) = self.parts()? else {
             return Err(Error::Misuse("expected a DML transaction".into()));
         };
+        // The driver consumes its inputs. Keep a copy only while a later
+        // attempt can still replay the entire transaction.
         if !keys.has_step_checks() {
-            return connection.batch(statements.iter().cloned()).await;
+            return if can_retry {
+                connection.batch(statements.iter().cloned()).await
+            } else {
+                connection.batch(std::mem::take(statements)).await
+            };
         }
         let mut results = Vec::with_capacity(statements.len());
-        for (index, (sql, params)) in statements.iter().enumerate() {
+        for (index, (sql, params)) in statements.iter_mut().enumerate() {
             let outcome = keys
                 .write(connection, sql, async |c| {
-                    c.batch([(sql.as_str(), params.clone())]).await
+                    let params = if can_retry {
+                        params.clone()
+                    } else {
+                        std::mem::replace(params, Params::None)
+                    };
+                    c.batch([(sql.as_str(), params)]).await
                 })
                 .await;
             match outcome {
@@ -468,6 +481,7 @@ async fn prepare(c: &Connection, sql: &str, cached: bool) -> Result<turso::State
 pub struct Statement<'a> {
     session: &'a Session,
     sql: String,
+    bindings: Bindings,
     kind: Kind,
     cached: bool,
     names: Vec<String>,
@@ -480,7 +494,7 @@ pub struct Statement<'a> {
 impl Statement<'_> {
     pub async fn execute(&mut self, params: impl IntoParams) -> Result<u64> {
         self.kind.check_execute()?;
-        let params = checked_params(&self.sql, params)?;
+        let params = self.bindings.check(params)?;
         self.session
             .run(self.kind, &self.sql, async |c| {
                 prepare(c, &self.sql, self.cached)
@@ -493,7 +507,7 @@ impl Statement<'_> {
 
     pub async fn query_row(&mut self, params: impl IntoParams) -> Result<turso::Row> {
         self.kind.check_query()?;
-        let params = checked_params(&self.sql, params)?;
+        let params = self.bindings.check(params)?;
         self.session
             .run(self.kind, &self.sql, async |c| {
                 prepare(c, &self.sql, self.cached)
@@ -505,7 +519,7 @@ impl Statement<'_> {
     }
 
     pub async fn query(&mut self, params: impl IntoParams) -> Result<Rows<'_>> {
-        let params = checked_params(&self.sql, params)?;
+        let params = self.bindings.check(params)?;
         self.session
             .rows(&self.sql, self.kind, self.cached, params)
             .await
@@ -580,12 +594,6 @@ impl Kind {
         }
         Ok(())
     }
-}
-
-fn checked_params(sql: &str, params: impl IntoParams) -> Result<Params> {
-    let params = params.into_params()?;
-    validate_bindings(sql, &params)?;
-    Ok(params)
 }
 
 // Parse the same dialect as the pinned driver. This covers comments, aliases
