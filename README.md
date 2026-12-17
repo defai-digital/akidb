@@ -33,31 +33,21 @@ starter do not include the behavior below. Build from this tree to use it.
 
 | Component | Since v2.5.0 |
 | --- | --- |
-| AkiDB-A | Bounded diagnosis sessions, ratio-of-sums contributions when the host allows them, and seasonal anomaly discovery on an authorized UTC day or month series. See the [analysis session](#akidb-a-analysis-session). |
-| AkiDB-R | Graph walks obey the RPC deadline, rank neighbors by weight, and can resume an interrupted generation shadow from its journal. A non-deadline seed error returns the rest of the result with `degraded_mode`. See the [query](#text-search) and [generation](#published-generations) diagrams. |
+| AkiDB-A | Bounded diagnosis sessions, ratio-of-sums contributions when the host allows them, and seasonal anomaly discovery on an authorized UTC day or month series. The session diagram is in the [AkiDB-A guide](products/akidb-a/README.md#diagnose-an-additive-change-from-source). |
+| AkiDB-R | Graph walks obey the RPC deadline, rank neighbors by weight, and can resume an interrupted generation shadow from its journal. A non-deadline seed error returns the rest of the result with `degraded_mode`. Query, write, and generation diagrams are in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). |
 | AkiDB-S | Inside one transaction, a later write can reuse a foreign-key check for tables that triggers and foreign-key actions cannot change. The Node.js preview closes sessions and waits for admitted work before it releases the native handle. |
 
 ## Diagrams
 
-### AkiDB-R server
+### Three databases
 
-![AkiDB block diagram. gRPC SDKs, MCP, and operator tools enter one server. The server plans retrieval across an embedding client, CPU HNSW, BM25, and optional SQL, fuses with RRF, expands a bounded graph inside the RPC deadline, and returns ContextPackV1. RocksDB and an HNSW snapshot hold local state.](docs/images/system-block.svg)
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S is an embedded Rust library over SQLite WAL or Turso MVCC and owns task state. AkiDB-R is one server over RocksDB, CPU HNSW, and BM25 and returns cited passages. AkiDB-A is a Node.js SDK over DuckDB and reads one authorized snapshot. The three engines do not call each other.](docs/images/three-systems.svg)
 
-### Text search
+### AkiDB-R architecture
 
-![TextSearch workflow. The server authenticates the caller, plans a mode, recalls with CPU HNSW and BM25, keeps eligible lexical hits before fusion, optionally expands the graph inside the RPC deadline, then returns top-k or ContextPackV1. Deadline expiry fails the call. Another graph seed error sets degraded_mode.](docs/images/query-workflow.svg)
+![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. The default store is RocksDB plus an HNSW snapshot. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](docs/images/system-block.svg)
 
-### Writes
-
-![Write workflow. Direct vector writes and the optional document pipeline both map an external string ID to an internal integer, persist the vector and searchable metadata in one synced RocksDB batch, update in-memory indexes, and reload from a matching HNSW snapshot on startup. An uncertain index repair stops serving until restart.](docs/images/write-workflow.svg)
-
-### Published generations
-
-![Published generation workflow. AX Fabric publishes a checksum-addressed bundle to SeaweedFS and a control row to PostgreSQL. Each AkiDB replica verifies the bundle, builds or resumes a journaled shadow projection, and serves it after the active pointer moves. An interrupted build leaves the active generation in place. Rollback moves that pointer.](docs/images/generation-workflow.svg)
-
-### AkiDB-A analysis session
-
-![Analysis session. The host authorizes one snapshot. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The result cites the authorized queries.](docs/images/analysis-workflow.svg)
+Request paths for search, writes, and published generations stay in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). The analysis session stays in the [AkiDB-A guide](products/akidb-a/README.md#diagnose-an-additive-change-from-source).
 
 ### Where the components fit together
 
@@ -170,8 +160,9 @@ npm --prefix products/akidb-a run example:diagnosis
 npm --prefix products/akidb-a run example:anomaly
 ```
 
-The [analysis session](#akidb-a-analysis-session) shows which work
-the host must authorize.
+The [analysis session](products/akidb-a/README.md#diagnose-an-additive-change-from-source)
+shows which work the host must authorize. The [three-database diagram](#three-databases)
+shows that this call does not open the other two engines.
 
 Use the [local CLI tutorial](docs/development/akidb-a-catalog.md) to
 analyze an orders snapshot with a workspace and row policy. Or

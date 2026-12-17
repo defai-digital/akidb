@@ -112,7 +112,7 @@ That run used MinIO. Current deployments use SeaweedFS.
 Callers reach a single `akidb server` process. That process authenticates the
 request, plans retrieval, and returns either top-k hits or a cited pack.
 
-![AkiDB block diagram. gRPC SDKs, MCP, and operator tools enter one server. The server plans retrieval across an embedding client, CPU HNSW, BM25, and optional SQL, fuses with RRF, expands a bounded graph inside the RPC deadline, and returns ContextPackV1. RocksDB and an HNSW snapshot hold local state.](../../docs/images/system-block.svg)
+![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. The default store is RocksDB plus an HNSW snapshot. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](../../docs/images/system-block.svg)
 
 Both lifecycles use this core. In the writable profile, vectors and metadata
 stay in RocksDB. Startup loads a persisted HNSW snapshot when it matches the

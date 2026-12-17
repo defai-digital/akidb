@@ -1,7 +1,11 @@
 # AkiDB Documentation
 
 Choose the component that owns the data you need. Applications connect the
-components today. Our [product requirements](product/agentic-data-platform.md)
+components today. The engines do not call each other.
+
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A separately. AkiDB-S is embedded SQL, AkiDB-R is one retrieval server, and AkiDB-A is DuckDB analytics. No line joins the three engines.](images/three-systems.svg)
+
+Our [product requirements](product/agentic-data-platform.md)
 and [architecture decision](adr/0001-agentic-data-platform.md) describe the
 planned unified experience, including task recovery and audit.
 
@@ -60,7 +64,7 @@ includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 | Immutable single-node generation serving | Opt-in preview | [Immutable Generation Serving](development/generation-serving-preview.md) |
 | PostgreSQL-led full replicas | Three replicas on Ubuntu AMD64, measured at 100,000 vectors of 768 dimensions | [Knowledge serving](architecture/knowledge-serving.md), [qualification](quality/linux-amd64-knowledge-cell-qualification.md) |
 | Multi-shard coordinator | Fans queries out to independent shards. Each shard owns its data. | [Ansible deployment](../deploy/ansible/README.md) |
-| Native GraphRAG | Bounded expansion. The RPC deadline fails the call. Another seed error sets `degraded_mode`. | [Query workflow](images/query-workflow.svg), [plan](development/native-graphrag-plan.md) |
+| Native GraphRAG | Bounded expansion inside one server. The RPC deadline fails the call. Another seed error sets `degraded_mode`. | [Server architecture](images/system-block.svg), [query workflow](images/query-workflow.svg), [plan](development/native-graphrag-plan.md) |
 
 ## AkiDB-A analytics
 
