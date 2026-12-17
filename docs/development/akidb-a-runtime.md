@@ -54,6 +54,13 @@ owner releases its slot. An owner that ignores cancellation and never
 settles can block further admissions and shutdown indefinitely. Have the
 owner interrupt native work and settle its promise promptly.
 
+The local CLI owner checks for cancellation after preparing each SQL
+statement, before starting it. This covers interrupts that arrive while
+the driver is still preparing a read. Once execution starts, the owner
+interrupts the connection and waits for the native query to settle. It
+discards rows if cancellation arrives during conversion and releases
+the connection for another read only after closing the native handles.
+
 ## Authorize reuse
 
 Result reuse requires both a positive `cache_bytes` limit and a trusted `reuse`

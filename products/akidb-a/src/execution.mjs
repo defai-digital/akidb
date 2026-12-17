@@ -53,7 +53,7 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
         active();
         if (error?.code === 'DEADLINE') throw new AnalysisError('TIMEOUT');
         if (error?.code === 'CANCELLED') throw new AnalysisError('CANCELLED');
-        if (error?.code === 'BUSY') throw new AnalysisError('OWNER_BUSY');
+        if (error?.code === 'BUSY' || error?.code === 'OWNER_BUSY') throw new AnalysisError('OWNER_BUSY');
         if (error?.code === 'CAPACITY') throw new AnalysisError('LIMIT_EXCEEDED');
         throw new AnalysisError('EXECUTION_FAILED');
       }

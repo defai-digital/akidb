@@ -10,18 +10,43 @@ export const limits = Object.freeze({
   autoinstall_known_extensions: 'false', lock_configuration: 'true',
 });
 
+// An interrupt issued while preparing a statement can arrive before there is
+// an active query. Check the signal again before starting the SDK's single
+// statement, then keep the pending query alive until the native worker exits.
+async function runCancellable(connection, sql, bindings, signal) {
+  const statement = await connection.prepare(sql);
+  try {
+    signal.throwIfAborted();
+    if (bindings) statement.bind(bindings);
+    const pending = statement.start();
+    try {
+      return await pending.getResult();
+    } finally {
+      pending.closeSync();
+    }
+  } finally {
+    statement.destroySync();
+  }
+}
+
 async function query(connection, sql, bindings, signal) {
   signal?.throwIfAborted();
   const interrupt = () => connection.interrupt();
   signal?.addEventListener('abort', interrupt, { once: true });
   try {
-    const result = await connection.run(sql, bindings);
+    const result = signal ? await runCancellable(connection, sql, bindings, signal) :
+      await connection.run(sql, bindings);
     try {
       signal?.throwIfAborted();
-      return await result.getRowObjects();
+      const rows = await result.getRowObjects();
+      signal?.throwIfAborted();
+      return rows;
     } finally {
       result.closeSync();
     }
+  } catch (error) {
+    signal?.throwIfAborted();
+    throw error;
   } finally {
     signal?.removeEventListener('abort', interrupt);
   }

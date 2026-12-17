@@ -103,36 +103,59 @@ test('the local owner refuses writes, external reads and configuration changes a
       const abort = new AbortController();
       const pending = read('SELECT sum(sqrt(i)) FROM range(10000000) t(i)', [], abort.signal);
       abort.abort();
-      await assert.rejects(pending);
+      await assert.rejects(pending, error => error === abort.signal.reason);
+      const next = new AbortController();
+      await assert.rejects(read('SELECT CAST(? AS INTEGER)', ['bad'], next.signal), /conversion/i);
+      assert.deepEqual(await read('SELECT CAST(? AS INTEGER) AS n', [17], next.signal), [{ n: 17 }]);
     });
     assert.equal(await hash(file), before);
   }));
 
-test('an abort during row conversion discards the SDK response and drains before closing', async () => {
-  for (const phase of ['before', 'running', 'converting']) {
+test('a cancelled local read stops at the next native boundary and drains before closing', async () => {
+  for (const [phase, beforeAbort, afterAbort] of [
+    ['before', [], []],
+    ['preparing', ['prepare'], ['statement']],
+    ['running', ['prepare', 'bind', 'start'], ['pending', 'statement', 'result']],
+    ['converting', ['prepare', 'bind', 'start', 'pending', 'statement', 'convert'], ['result']],
+  ]) {
     const controller = new AbortController();
     const release = Promise.withResolvers();
     const started = Promise.withResolvers();
     const events = [];
+    const pause = async step => {
+      if (phase === step) {
+        started.resolve();
+        await release.promise;
+      }
+    };
     const nativeResult = {
       async getRowObjects() {
-        if (phase === 'converting') {
-          started.resolve();
-          await release.promise;
-        }
+        events.push('convert');
+        await pause('converting');
         return [{ valid_source: true, valid_grain: true, valid_relationships: true,
           output_rows: 1n, level_id: 0n, m0_0: '1' }];
       },
       closeSync: () => events.push('result'),
     };
+    const statement = {
+      bind: () => events.push('bind'),
+      start() {
+        events.push('start');
+        return {
+          async getResult() {
+            await pause('running');
+            return nativeResult;
+          },
+          closeSync: () => events.push('pending'),
+        };
+      },
+      destroySync: () => events.push('statement'),
+    };
     const connection = {
-      async run() {
-        events.push('run');
-        if (phase === 'running') {
-          started.resolve();
-          await release.promise;
-        }
-        return nativeResult;
+      async prepare() {
+        events.push('prepare');
+        await pause('preparing');
+        return statement;
       },
       interrupt: () => events.push('interrupt'),
       closeSync: () => events.push('connection'),
@@ -140,18 +163,29 @@ test('an abort during row conversion discards the SDK response and drains before
     const db = { connect: async () => connection, closeSync: () => events.push('database') };
     const api = { DuckDBInstance: { create: async () => db } };
     if (phase === 'before') controller.abort();
-    const work = withDirect({ api }, 'approved', read =>
-      analyze(model, { ...chart, metrics: ['orders'] }, { ...permit(read), signal: controller.signal }));
+    let localRead;
+    let pending;
+    const work = withDirect({ api }, 'approved', read => {
+      localRead = read;
+      const owner = permit((...args) => {
+        pending = read(...args);
+        return pending;
+      });
+      return analyze(model, { ...chart, metrics: ['orders'] }, { ...owner, signal: controller.signal });
+    });
     if (phase !== 'before') {
       await started.promise;
       controller.abort();
       await new Promise(resolve => setImmediate(resolve));
-      assert.deepEqual(events, ['run', 'interrupt']);
+      assert.deepEqual(events, [...beforeAbort, 'interrupt']);
+      assert.throws(() => localRead('SELECT 1', []), { code: 'OWNER_BUSY' });
+      await assert.rejects(analyze(model, chart, permit(localRead)), { code: 'OWNER_BUSY' });
       release.resolve();
+      await assert.rejects(pending, { code: 'CANCELLED' });
     }
     await assert.rejects(work, { code: 'CANCELLED' });
     assert.deepEqual(events, phase === 'before' ? ['connection', 'database'] :
-      ['run', 'interrupt', 'result', 'connection', 'database']);
+      [...beforeAbort, 'interrupt', ...afterAbort, 'connection', 'database']);
   }
 });
 

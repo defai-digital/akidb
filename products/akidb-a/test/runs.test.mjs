@@ -232,7 +232,8 @@ test('a cancelled authorization that rejects still reports cancellation', async 
 
 test('distinguish busy readers from exhausted budgets without retrying or exposing owner errors', async () => {
   for (const [cause, code] of [
-    ['BUSY', 'OWNER_BUSY'], ['CAPACITY', 'LIMIT_EXCEEDED'], ['DEADLINE', 'TIMEOUT'],
+    ['BUSY', 'OWNER_BUSY'], ['OWNER_BUSY', 'OWNER_BUSY'],
+    ['CAPACITY', 'LIMIT_EXCEEDED'], ['DEADLINE', 'TIMEOUT'],
     ['CANCELLED', 'CANCELLED'], ['UNAVAILABLE', 'EXECUTION_FAILED'],
   ]) {
     let reads = 0;
