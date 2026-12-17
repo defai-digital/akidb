@@ -1,11 +1,22 @@
-# AkiDB-A 1.1.0-rc.1 qualification
+# AkiDB-A 1.1 qualification
+
+## 1.1.0-rc.2
+
+[AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0)
+includes bounded analysis sessions, seasonal trend discovery, population
+gates, claim verification and replay, and loopback gRPC. See the
+[verified preview results and limits](akidb-a-verified-preview.md) and the
+[upgrade and rollback test](../../products/akidb-a/test/upgrade-compatibility.test.mjs).
+Release CI verifies the installed CLI, SDK, MCP, gRPC and chart starter.
+
+## 1.1.0-rc.1
 
 The [AkiDB v2.5.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
 distributes the AkiDB-A SDK, CLI and chart starter. The release assets include
 checksums, a package receipt with the source commit and SDK digest, and a
 development dependency inventory. Node.js 24 or later is required.
 
-## Changes and evidence
+### Changes and evidence
 
 | Change | Evidence |
 | --- | --- |
@@ -20,7 +31,7 @@ Ubuntu AMD64 and Windows x64.
 
 ## Stable promotion
 
-This version is a release candidate. Stable promotion requires matching
+Both builds are release candidates. Stable promotion requires matching
 [native 24-hour reports](../development/akidb-a-soak.md) for Apple Silicon,
 Ubuntu AMD64 and Windows x64, tied to the candidate's SDK and driver digests.
 The current [stable packaging procedure](../development/akidb-a-soak.md#bind-a-stable-release-to-its-reports)

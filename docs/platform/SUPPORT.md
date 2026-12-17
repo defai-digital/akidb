@@ -5,25 +5,25 @@ contain several packages with different version numbers and test coverage.
 
 ## Choose a package
 
-| Product | What ships in v2.5.0 | Platform scope |
+| Product | What ships in v2.6.0 | Platform scope |
 | --- | --- | --- |
 | [AkiDB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AkiDB-A 1.1.0-rc.1](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
-| [AkiDB-S 1.0.1](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
+| [AkiDB-A 1.1.0-rc.2](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
+| [AkiDB-S 1.1.0](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
-Interfaces added in this source tree, including loopback `akidb-a serve` and
-`akidb-s serve`, are not in the v2.5.0 archives. See
-[command and service interfaces](../development/product-interfaces.md).
+The AkiDB-A package includes loopback `akidb-a serve`. Build the optional
+AkiDB-S `interfaces` feature from the source archive for `akidb-s serve`.
+See [command and service interfaces](../development/product-interfaces.md).
 
-The [AkiDB-A release candidate](../quality/akidb-a-rc.md) has separate
+The [AkiDB-A release candidate](../quality/akidb-a-1.1-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
 11 x64. Stable coverage requires
 [24-hour evidence](../development/akidb-a-soak.md) on each claimed platform.
 
-For AkiDB-S 1.0.1, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
+For AkiDB-S 1.1.0, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.

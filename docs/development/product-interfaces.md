@@ -6,8 +6,8 @@
 | AkiDB-A | `akidb-a` | `akidb-a mcp` for governed analytics | `akidb-a serve`, with [AnalyticsService](../../products/akidb-a/src/proto/analytics.proto) |
 | AkiDB-S | `akidb-s` | `akidb-s mcp` for registered state reads | `akidb-s serve`, with [SnapshotService](../../products/akidb-s/proto/snapshot.proto) |
 
-The AkiDB-A gRPC and AkiDB-S command, MCP, and gRPC adapters described
-here are available from source. Use the [support matrix](../platform/SUPPORT.md)
+The AkiDB-A package includes gRPC. Build the AkiDB-S command, MCP and
+gRPC adapters from the source archive with the `interfaces` feature. Use the [support matrix](../platform/SUPPORT.md)
 for release packages and platform coverage.
 
 ## AkiDB-A

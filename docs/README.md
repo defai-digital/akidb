@@ -41,13 +41,13 @@ choosing SQLite WAL or Turso MVCC. Live writes stay in the embedding process.
 This checkout can also serve registered reads of a pinned SQLite snapshot
 over the CLI, MCP, and loopback gRPC. That listener does not open the live
 file and does not call the other products.
-[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
-includes AkiDB-S 1.0.1 source and three native diagnostics packages.
+[AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0)
+includes AkiDB-S 1.1.0 source and three native diagnostics packages.
 
 | Task | Guide |
 | --- | --- |
 | Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/akidb-s/GA.md) |
-| Download a 1.0.1 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
+| Download a 1.1.0 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
 | Call the managed MVCC API from Node.js 22+ | [Preview binding](../products/akidb-s/README.md#nodejs-binding-preview). Closing the database waits for admitted work. |
 | Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
@@ -75,13 +75,13 @@ includes AkiDB-S 1.0.1 source and three native diagnostics packages.
 
 ## AkiDB-A analytics
 
-AkiDB v2.5.0 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
+AkiDB v2.6.0 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
 and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
-**AkiDB-A 1.1.0-rc.1** retains the count compiler shipped in v2.3.0.
+**AkiDB-A 1.1.0-rc.2** retains the count compiler shipped in v2.3.0.
 The [architecture diagram](images/akidb-a-architecture.svg) shows the SDK
 sending read-only SQL to DuckDB. DuckDB does not open the other two engines.
-Diagnosis sessions, seasonal discovery, population gates, claim graphs, and
-replay are in this checkout and are not in that package. `akidb-a serve`
+The candidate adds diagnosis sessions, seasonal discovery, population
+gates, claim graphs and replay. `akidb-a serve`
 exposes the same named metrics on loopback gRPC. See the
 [analysis session](images/analysis-workflow.svg) and the
 [analytics interface](development/product-interfaces.md#akidb-a).

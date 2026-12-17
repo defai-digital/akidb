@@ -6,24 +6,25 @@ Ask for a named metric over an authorized snapshot, inspect the definition
 and reproduce the result. Agents submit structured requests. The application
 chooses the source, permission policy and resource limits.
 
-![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, and claim checks are in this checkout, not in the 1.1.0-rc.1 package.](../../docs/images/akidb-a-architecture.svg)
+![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R.](../../docs/images/akidb-a-architecture.svg)
 
 | Version | API |
 | --- | --- |
 | AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
 | [AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1) · **1.0.0-rc.4** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.4.1/docs/quality/akidb-a-rc.md). |
 | [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) · **1.1.0-rc.1** | Composable metrics, reusable snapshot checks, optional rollups, MCP and model import. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/quality/akidb-a-1.1-rc.md). |
+| [AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0) · **1.1.0-rc.2** | Bounded analysis sessions, seasonal discovery, claim verification and replay, plus loopback gRPC. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only.
 
-[gRPC from source](../../docs/development/product-interfaces.md#akidb-a) exposes registered metrics over an authenticated loopback service.
+[Loopback gRPC](../../docs/development/product-interfaces.md#akidb-a) exposes registered metrics over an authenticated loopback service.
 
 ## Try the release candidate
 
-Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1-starter.zip)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1-starter.zip.sha256).
-[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/development/akidb-a-charts.md#download-a-tested-starter)
+Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip.sha256).
+[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.6.0/docs/development/akidb-a-charts.md#download-a-tested-starter)
 the archive to a fresh directory. Use Node.js 24 or later and npm there.
 
 ```sh
@@ -93,8 +94,8 @@ Check method, warnings and sample counts before interpreting an estimate.
 
 ## Run an analysis session from source
 
-This checkout includes diagnosis, seasonal discovery, group comparison and data quality
-sessions. The published 1.1.0-rc.1 tarball and starter ZIP predate these APIs.
+The SDK supports diagnosis, seasonal discovery, group comparison and data
+quality sessions. The source examples below use a disposable database.
 
 ![Analysis session. The host authorizes one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The claim graph cites the authorized queries. Replay reads the retained snapshot again.](../../docs/images/analysis-workflow.svg)
 
@@ -242,19 +243,19 @@ for the remaining work.
 
 ## Installation
 
-Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.tgz)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.tgz.sha256).
-Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.receipt.json)
-identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1.development.cdx.json)
+Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.tgz)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.tgz.sha256).
+Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.receipt.json)
+identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2.development.cdx.json)
 describes the development dependencies. The same tarball is in the starter.
 
 ```sh
-npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.1.tgz
+npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.2.tgz
 ```
 
 The SDK has no required npm runtime dependencies. For the local runner,
 also install `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
-Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.1`.
+Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.2`.
 Use the CLI only with trusted operator files. The distribution channel is
 GitHub Releases. The package stays private to npm.
 

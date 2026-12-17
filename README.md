@@ -17,23 +17,19 @@ them and controls what data each one can see.
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
 | [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. This checkout can also diagnose a change, score a seasonal series, and serve named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK and local CLI. |
 
-**[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)**
-ships the AkiDB-R tools, AkiDB-S 1.0.1 Rust source and the standalone
-**AkiDB-A 1.1.0-rc.1** SDK, CLI and [chart starter](#try-akidb-a).
+**[AkiDB v2.6.0](https://github.com/defai-digital/akidb/releases/tag/v2.6.0)**
+ships the AkiDB-R tools, AkiDB-S 1.1.0 Rust source and the standalone
+**AkiDB-A 1.1.0-rc.2** SDK, CLI and [chart starter](#try-akidb-a).
 The analytics SDK remains a release candidate pending 24-hour tests on
 each supported platform.
 See the [platform matrix](docs/platform/SUPPORT.md),
 [analytics qualification](docs/quality/akidb-a-1.1-rc.md) and [SQL release checks](products/akidb-s/GA.md).
 
-### In this checkout
-
-[v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) is the
-latest tagged release. The downloadable archives and the AkiDB-A 1.1.0-rc.1
-starter do not include the behavior below. Build from this tree to use it.
+### Changes since v2.5.0
 
 | Component | Since v2.5.0 |
 | --- | --- |
-| AkiDB-A | Bounded diagnosis sessions, ratio-of-sums contributions when the host allows them, and seasonal anomaly discovery on an authorized UTC day or month series. A population gate holds a missing or undersized calendar bucket out of the business findings. A published summary carries a claim graph for the permitted plan and its ordered evidence. Replay reads that snapshot again when the host retains it. `akidb-a serve` exposes the same named metrics on loopback gRPC. None of this is in the 1.1.0-rc.1 package. See the [analysis session](products/akidb-a/README.md#run-an-analysis-session-from-source) and the [analytics interface](docs/development/product-interfaces.md#akidb-a). |
+| AkiDB-A | Bounded diagnosis sessions, ratio-of-sums contributions when the host allows them, and seasonal anomaly discovery on an authorized UTC day or month series. A population gate holds a missing or undersized calendar bucket out of the business findings. A published summary carries a claim graph for the permitted plan and its ordered evidence. Replay reads that snapshot again when the host retains it. `akidb-a serve` exposes the same named metrics on loopback gRPC. See the [analysis session](products/akidb-a/README.md#run-an-analysis-session-from-source) and the [analytics interface](docs/development/product-interfaces.md#akidb-a). |
 | AkiDB-R | Graph walks obey the RPC deadline, rank neighbors by weight, and can resume an interrupted generation shadow from its journal. A non-deadline seed error returns the rest of the result with `degraded_mode`. Unresolved graph hits do not fill a result slot. MMR and grouping walk the live candidate pool only when the request asks. Startup can repair scoped graph links and leave valid references in place. The v1 HNSW fingerprint is unchanged. Diagrams are in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). |
 | AkiDB-S | Inside one transaction, a later write can reuse a foreign-key check for tables that triggers and foreign-key actions cannot change. Conflicting batch retries queue on that file. A held writer can still outlast the retry budget. The Node.js preview closes sessions and waits for admitted work before it releases the native handle. `akidb-s` can verify a backup or serve registered reads of a pinned snapshot over the CLI, MCP, and loopback gRPC. Those reads do not open the live file. See the [snapshot interface](docs/development/product-interfaces.md#akidb-s). |
 
@@ -53,7 +49,7 @@ starter do not include the behavior below. Build from this tree to use it.
 
 ### AkiDB-A architecture
 
-![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, and claim checks are in this checkout, not in the 1.1.0-rc.1 package.](docs/images/akidb-a-architecture.svg)
+![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R.](docs/images/akidb-a-architecture.svg)
 
 Request paths for search, writes, and published generations stay in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). The analysis session stays in the [AkiDB-A guide](products/akidb-a/README.md#run-an-analysis-session-from-source). Loopback listeners for this checkout are in the [command and service interfaces](docs/development/product-interfaces.md).
 
@@ -107,8 +103,8 @@ operations. For decisions that depend on several rows, configure the shared
 handle with `WritePolicy::Immediate`. Foreign keys serialize managed writers.
 Applications using 0.2.1 should also review the [managed session changes](products/akidb-s/README.md#upgrading-from-021).
 
-**Download the SQL package.** AkiDB v2.5.0 provides the
-[1.0.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-s-1.0.1-source.tar.gz)
+**Download the SQL package.** AkiDB v2.6.0 provides the
+[1.1.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-s-1.1.0-source.tar.gz)
 and [diagnostics ZIPs](products/akidb-s/README.md#platform-coverage) for
 Windows x64, macOS arm64 and Ubuntu AMD64. Verify the matching checksum.
 In a diagnostics ZIP, follow `RUN.md` to test a disposable database.
@@ -134,13 +130,12 @@ before storing application data.
 **Read a pinned snapshot from this checkout.** The embedded library still
 owns the live file. Build `akidb-s` with the `interfaces` feature to verify
 a backup, or to run a named read over the CLI, MCP, or loopback gRPC. The
-listener pins a SQLite copy and does not write the live database. The 1.0.1
-source archive does not include this command. See the
+listener uses a pinned SQLite copy. See the
 [snapshot interface](docs/development/product-interfaces.md#akidb-s).
 
 ## Try AkiDB-A
 
-**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.5.0/akidb-a-1.1.0-rc.1-starter.zip)
+**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.0/akidb-a-1.1.0-rc.2-starter.zip)
 and [verify its SHA-256](docs/development/akidb-a-charts.md#download-a-tested-starter).
 Extract it in a new directory on macOS Apple Silicon, Windows x64 or Linux
 AMD64. With Node.js 24 or later, run these commands inside that directory.
@@ -167,8 +162,7 @@ npm --prefix products/akidb-a run example
 node products/akidb-a/examples/chart-demo.mjs
 ```
 
-This checkout can also diagnose a sales change and score a seasonal series.
-Those two examples are not in the 1.1.0-rc.1 starter.
+The source examples diagnose a sales change and score a seasonal series.
 
 ```sh
 npm --prefix products/akidb-a run example:diagnosis
@@ -179,9 +173,8 @@ The [analysis session](products/akidb-a/README.md#run-an-analysis-session-from-s
 shows which work the host must authorize. The [three-database diagram](#three-databases)
 shows that this call does not open the other two engines.
 
-**Serve named metrics from this checkout.** `akidb-a serve` listens on
-loopback with a bearer token and the same policy as MCP. Agents still name
-a metric. The 1.1.0-rc.1 starter does not include this command. See the
+**Serve named metrics.** `akidb-a serve` listens on loopback with a
+bearer token and the same policy as MCP. See the
 [analytics interface](docs/development/product-interfaces.md#akidb-a).
 
 Use the [local CLI tutorial](docs/development/akidb-a-catalog.md) to
