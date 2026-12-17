@@ -90,10 +90,10 @@ Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
 Check method, warnings and sample counts before interpreting an estimate.
 
-## Diagnose an additive change from source
+## Run an analysis session from source
 
-Diagnosis sessions and seasonal discovery are in this checkout. They are
-not in the published 1.1.0-rc.1 tarball or starter ZIP.
+This checkout includes diagnosis, seasonal discovery and data quality
+sessions. The published 1.1.0-rc.1 tarball and starter ZIP predate these APIs.
 
 ![Analysis session. The host authorizes one snapshot. diagnose_change reconciles an additive change, or a ratio of sums when the host allows it. discover_anomaly scores a UTC day or month series with seasonal MAD. The result cites the authorized queries.](../../docs/images/analysis-workflow.svg)
 
@@ -106,25 +106,41 @@ database and prints independently reconciled contributions by region.
 and the dimensions the analysis may use. The host certifies coverage of both
 periods on one snapshot and authorizes every query. Counts and sums keep
 their exact decimal-string deltas. Each dimension is a separate breakdown of
-the same total. Add contributions within one dimension only, and inspect the
-warnings when the ranked output shows a subset of the groups.
+the same total. For a truncated ranking, add the entries in one dimension
+and its matching `result.remainders` amount to recover the exact total.
+The remainder carries the number of omitted groups and their combined delta.
+Its evidence references the same four reads as the displayed groups.
 
 Set `allow_ratio_contributions: true` on the trusted host to diagnose a
 registered `ratio_of_sums`. The planner reads exact numerators and denominators
 through the authorized metric query and checks their grouped sums against the
 period totals. It averages the two numerator/denominator update orders and
 ranks by the exact contribution. Displayed contributions reconcile to the
-eight-place total before the top-k cut. A nonpositive total denominator returns
+eight-place total including the remainder. A nonpositive total denominator returns
 insufficient data. A group with missing components, a negative denominator, or
 a nonzero numerator at zero denominator makes that dimension unavailable.
 
 The `discover_anomaly` goal on the same session API profiles and assesses a
 registered metric by UTC day or month. Pass `time_dimension` and adjacent
 baseline and assessment periods. The report counts missing buckets and
-references the authorized queries behind each series assessment. Run
+references the authorized queries behind each series assessment. When every
+phase has at least five observations in each period, `series.trend` reports
+a descriptive median slope per calendar bucket. Run
 `npm run example:anomaly` for a local example of a sustained daily shift with
 a missing bucket.
 [Method and limits](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#profile-and-assess-an-authorized-series)
+
+Use `npm run example:quality` to compare coverage, missing values, distinct
+counts and exact distribution changes. The `profile_quality` goal requires
+an unfiltered `count`, a UTC day or month `time_dimension`, adjacent periods
+and up to five approved profile dimensions. It returns counts and exact
+fractions without disclosing category labels. A verified quality report can
+still warn of gaps or missing values. Inspect those warnings before treating
+any change as a business finding.
+
+The [local MCP session API](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-mcp.md#run-analyses-in-a-session)
+accepts all three goals via `start_analysis`. Clients can poll status, cancel
+work, read published results and look up the associated evidence metadata.
 
 ## New in 1.1.0-rc.1
 

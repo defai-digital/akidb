@@ -3,7 +3,7 @@
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
   startAnalysis, type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
-  type RunHost, type RunRequest, type RunResult,
+  type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
 
 const plan = {
@@ -64,6 +64,8 @@ const handle = await startAnalysis(sales, diagnosis, salesHost);
 const terminal = await handle.result;
 if (terminal.status === 'completed' || terminal.status === 'partial') {
   const delta: string | undefined = terminal.result.claims[0]?.delta;
+  const other: string | undefined = terminal.result.remainders?.[0]?.delta;
+  void other;
   void delta;
 }
 // @ts-expect-error A diagnosis requires a baseline period.
@@ -76,7 +78,21 @@ const discovery = {
 const discovered = await (await startAnalysis(sales, discovery, salesHost)).result;
 if (discovered.status === 'completed' || discovered.status === 'partial') {
   const observed: string | undefined = discovered.result.series?.anomalies[0]?.observed;
+  const slope: number | undefined = discovered.result.series?.trend?.slope_per_bucket;
+  void slope;
   void observed;
 }
 // @ts-expect-error Observations come from the authorized catalog, not the goal.
 await startAnalysis(sales, { ...discovery, observations: [10, 99] }, salesHost);
+
+const profile = {
+  goal: 'profile_quality', dataset: 'orders', metric: 'orders', time_dimension: 'day',
+  period: diagnosis.period, baseline_period: diagnosis.baseline_period, allowed_dimensions: ['region'],
+} satisfies QualityProfileRequest;
+const health = await (await startAnalysis(sales, profile, salesHost)).result;
+if (health.status === 'completed' || health.status === 'partial') {
+  const numerator: string | undefined = health.result.quality?.dimensions[0]?.distribution_shift.numerator;
+  void numerator;
+}
+// @ts-expect-error Quality profiles require an authorized time dimension.
+await startAnalysis(sales, { ...profile, time_dimension: undefined }, salesHost);

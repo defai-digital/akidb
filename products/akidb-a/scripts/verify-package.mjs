@@ -105,10 +105,11 @@ try {
     'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'import.d.mts', 'refresh.d.mts',
     'runtime.d.mts', 'statistics.d.mts', 'analysis-session.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
     'src/analysis-contracts.d.mts',
-    ...['analysis', 'analysis-contracts', 'analysis-session', 'catalog', 'catalog-query', 'contract', 'diagnosis',
+    ...['analysis', 'analysis-contracts', 'analysis-session', 'catalog', 'catalog-query', 'contract',
+      'contribution-ranking', 'data-quality', 'diagnosis',
       'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'import', 'local',
-      'mcp', 'metrics', 'ratio-change', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs', 'runtime',
-      'series', 'statistics']
+      'mcp', 'mcp-sessions', 'metrics', 'ratio-change', 'refresh', 'refresh-store', 'rollup', 'run-query', 'runs',
+      'runtime', 'series', 'statistics', 'trend']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
   const [second] = JSON.parse(npm(root, 'pack', '--json', '--pack-destination', scratch));

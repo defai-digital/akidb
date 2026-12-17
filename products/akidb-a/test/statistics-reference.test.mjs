@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { compareGroups, comparePeriods, correlate, detectAnomalies, explainChange } from 'akidb-a';
+import { runDataQuality } from '../src/data-quality.mjs';
+import { estimateSeasonalTrend } from '../src/trend.mjs';
 
 const script = fileURLToPath(new URL('./support/statistics-reference.py', import.meta.url));
 const python = process.platform === 'win32' ? 'python' : 'python3';
@@ -14,6 +16,38 @@ function near(actual, expected, tolerance) {
   assert.ok(Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance,
     `${actual} differs from ${expected} by more than ${tolerance}`);
 }
+
+test('seasonal pair medians agree with exact Python fractions across gaps and isolated spikes', async () => {
+  assert.equal(reference.trends.length, 24);
+  for (const { values, baseline, samples, pairs, slope } of reference.trends) {
+    const trend = await estimateSeasonalTrend(values, baseline, samples.map(() => 5));
+    assert.equal(trend.pairs, pairs);
+    assert.deepEqual(trend.phase_observations, samples);
+    near(trend.slope_per_bucket, slope, 1e-14);
+  }
+});
+
+test('exact distribution distances agree with independent probability overlap above 2^53', async () => {
+  assert.equal(reference.distances.length, 24);
+  const baseline_period = { start: '2026-01-01', end_exclusive: '2026-01-02' };
+  const period = { start: '2026-01-02', end_exclusive: '2026-01-03' };
+  const model = { metrics: { count: { aggregation: 'count' } } };
+  const request = { metric: 'count', bucket: 'day', time_dimension: 'day', allowed_dimensions: ['region'],
+    baseline_period, period, budget: { max_queries: 4 } };
+  for (const { before, after, numerator, denominator } of reference.distances) {
+    const report = await runDataQuality(model, request, async (window, [field]) => {
+      const counts = new Map(window === period ? after : before);
+      const row_count = String([...counts.values()].reduce((sum, count) => sum + BigInt(count), 0n));
+      const payload = field === 'day' ? { rows: [{ day: window.start, count: row_count }], groups_evaluated: 1 } : {
+        rows: [...counts].map(([value, frequency]) => ({ value, frequency })),
+        profile: { field, row_count, sampled: false, missing: counts.get(null) ?? '0',
+          distinct: String(counts.size - Number(counts.has(null))) },
+      };
+      return { result: { exact: true, warnings: [], ...payload }, evidence: { evidence_id: field + window.start } };
+    });
+    assert.deepEqual(report.quality.dimensions[0].distribution_shift, { method: 'total_variation', numerator, denominator });
+  }
+});
 
 test('UTC instants match independently generated Kathmandu civil intervals and pooled ratios', () => {
   const { request, rows } = reference.periods;

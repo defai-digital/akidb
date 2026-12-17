@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerDataset, startAnalysis } from 'akidb-a';
+import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
@@ -127,6 +128,36 @@ for (const [route, engine, connect] of routes) {
       assert.doesNotMatch(JSON.stringify(session), /\bSELECT\b|workspace_id|constraints|\bpaid\b/);
     }, engine, connect);
   });
+
+  test(route + ' estimates a monthly seasonal slope across a gap and an isolated spike', async () => {
+    const request = { ...monthly, baseline_period: span('2024-07-01', '2025-06-01'),
+      period: span('2025-06-01', '2026-06-01') };
+    const assessment = Array.from({ length: 12 }, (_, index) => {
+      if (index === 3 || index === 8) return null;
+      const level = (monthlyBaseline.length + index) % 2 ? 100 : 1;
+      return (level + index * 2.25 + (index === 6 ? 500 : 0)).toFixed(2);
+    });
+    await withData(request, monthlyBaseline, assessment, async read => {
+      const session = await run(request, owner(read, request));
+      assert.equal(session.status, 'partial');
+      assert.deepEqual(session.result.claims, []);
+      assert.deepEqual(session.result.series.trend, {
+        method: 'seasonal_theil_sen', slope_per_bucket: 2.25, direction: 'up', observations: 10,
+        pairs: 20, phases: 2, phase_observations: [5, 5], first_period: '2025-06-01', last_period: '2026-05-01',
+      });
+      assert.ok(Object.isFrozen(session.result.series.trend));
+      assert.ok(Object.isFrozen(session.result.series.trend.phase_observations));
+      const { request: resolved, schema_version, ...record } = session;
+      for (const invalid of [
+        { pairs: 19 }, { observations: 9 }, { phases: 1 }, { phase_observations: [4, 6] },
+        { direction: 'down' }, { first_period: '2025-11-01' }, { last_period: '2026-06-01' },
+      ]) {
+        const changed = structuredClone(record);
+        Object.assign(changed.result.series.trend, invalid);
+        assert.throws(() => validateAnalysisSession(changed, resolved), { code: 'INVALID_RESULT' });
+      }
+    }, engine, connect);
+  });
 }
 
 test('calendar months preserve seasonal phase across an odd baseline and a missing month', async () => {
@@ -141,6 +172,7 @@ test('calendar months preserve seasonal phase across an odd baseline and a missi
     assert.deepEqual([series.baseline_buckets, series.assessment_buckets, series.assessment_missing,
       series.assessed], [11, 7, 1, 6]);
     assert.deepEqual(series.changes, []);
+    assert.equal(Object.hasOwn(series, 'trend'), false);
   });
 });
 
@@ -261,7 +293,22 @@ test('normal observations do not become findings solely because the series was a
     assert.equal(result.series.assessed, clean.length);
     assert.deepEqual(result.series.anomalies, []);
     assert.deepEqual(result.series.changes, []);
+    assert.equal(result.series.trend.direction, 'flat');
+    assert.equal(result.series.trend.slope_per_bucket, 0);
     assert.ok(result.warnings.includes('NO_FINDINGS'));
+  });
+});
+
+test('describe a small consistent slope without a point or shift alert', async () => {
+  const clean = dailyAssessment.map((_, index) => (9.96 + index / 100).toFixed(2));
+  await withData(daily, dailyBaseline, clean, async read => {
+    const { result } = await run(daily, owner(read, daily));
+    assert.equal(result.outcome, 'verified');
+    assert.deepEqual(result.series.anomalies, []);
+    assert.deepEqual(result.series.changes, []);
+    assert.equal(result.series.trend.direction, 'up');
+    assert.ok(Math.abs(result.series.trend.slope_per_bucket - 0.01) < 1e-14);
+    assert.equal(result.warnings.includes('NO_FINDINGS'), false);
   });
 });
 

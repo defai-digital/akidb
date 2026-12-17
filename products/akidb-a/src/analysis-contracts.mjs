@@ -52,7 +52,7 @@ export function anomalyBucketStarts(window, bucket) {
   });
 }
 
-function anomalyScope(model, input, assessment, baseline) {
+function calendarScope(model, input, assessment, baseline) {
   const time_dimension = input.time_dimension;
   const dimension = model.dimensions[time_dimension];
   const bucket = dimension.bucket;
@@ -61,6 +61,7 @@ function anomalyScope(model, input, assessment, baseline) {
   check(baseline.end_exclusive === assessment.start);
   check([baseline.start, assessment.start, assessment.end_exclusive].every(day => bucketStart(day, bucket)));
   check(bucketDistance(baseline.start, assessment.end_exclusive, bucket) <= maxAnomalyBuckets, 'LIMIT_EXCEEDED');
+  if (input.goal === 'profile_quality') return { time_dimension, bucket };
   const season_length = has(input, 'season_length') ? input.season_length : 1;
   check(positive(season_length) && season_length <= 366);
   return { time_dimension, bucket, season_length };
@@ -80,13 +81,42 @@ function sessionBudget(input, limits) {
   }));
 }
 
+function goalFields(input) {
+  const goal = Object.getOwnPropertyDescriptor(input ?? {}, 'goal')?.value;
+  const common = ['goal', 'dataset', 'metric', 'period'];
+  if (goal === 'discover_anomaly') {
+    fields(input, [...common, 'baseline_period', 'time_dimension'], ['budget', 'season_length']);
+  } else if (goal === 'profile_quality') {
+    fields(input, [...common, 'baseline_period', 'time_dimension', 'allowed_dimensions'], ['budget']);
+  } else {
+    check(goal === 'diagnose_change');
+    fields(input, [...common, 'allowed_dimensions'], ['baseline_period', 'budget', 'include_document_evidence']);
+  }
+  check(identifier(input.dataset) && identifier(input.metric));
+  if (has(input, 'time_dimension')) check(identifier(input.time_dimension));
+}
+
+/** Copy the complete caller goal before authorization can yield to application code. */
+export function copyAnalysisGoal(input) {
+  goalFields(input);
+  const copy = recordCopy(input);
+  copy.period = period(input.period);
+  copy.baseline_period = period(input.baseline_period);
+  if (has(input, 'allowed_dimensions')) {
+    copy.allowed_dimensions = items(input.allowed_dimensions, budgets.max_candidate_dimensions, 'LIMIT_EXCEEDED');
+  }
+  if (has(input, 'budget')) {
+    fields(input.budget, [], budgetKeys);
+    copy.budget = recordCopy(input.budget);
+  }
+  return copy;
+}
+
 /** Resolve a data-only goal against the registration and permissions supplied by the host. */
 export function validateAnalysisRequest(input, grant) {
-  const anomaly = Object.getOwnPropertyDescriptor(input ?? {}, 'goal')?.value === 'discover_anomaly';
-  const common = ['goal', 'dataset', 'metric', 'period'];
-  if (anomaly) fields(input, [...common, 'baseline_period', 'time_dimension'], ['budget', 'season_length']);
-  else fields(input, [...common, 'allowed_dimensions'], ['baseline_period', 'budget', 'include_document_evidence']);
-  check((anomaly || input.goal === 'diagnose_change') && identifier(input.dataset) && identifier(input.metric));
+  goalFields(input);
+  const anomaly = input.goal === 'discover_anomaly';
+  const quality = input.goal === 'profile_quality';
   check(grant && Array.isArray(grant.metrics) && Array.isArray(grant.dimensions), 'ACCESS_DENIED');
   const model = grant.dataset;
   requireModel(model);
@@ -95,6 +125,17 @@ export function validateAnalysisRequest(input, grant) {
   const selected = anomaly ? [input.time_dimension] : input.allowed_dimensions;
   const allowed = names(selected, Object.keys(model.dimensions), 'UNKNOWN_DIMENSION');
   check(allowed.every(name => grant.dimensions.includes(name)), 'ACCESS_DENIED');
+  if (!anomaly) {
+    check(allowed.every(name => {
+      const dimension = model.dimensions[name];
+      return dimension.relationship || dimension.column !== model.time_field;
+    }));
+  }
+  if (quality) {
+    check(has(model.dimensions, input.time_dimension), 'UNKNOWN_DIMENSION');
+    check(grant.dimensions.includes(input.time_dimension) && allowed.every(name =>
+      Array.isArray(grant.profiles) && grant.profiles.includes(name)), 'ACCESS_DENIED');
+  }
   const budget = sessionBudget(has(input, 'budget') ? input.budget : {}, grant.budget ?? {});
   check(allowed.length <= budget.max_candidate_dimensions, 'LIMIT_EXCEEDED');
   const wantsDocuments = has(input, 'include_document_evidence') ? input.include_document_evidence : false;
@@ -113,9 +154,10 @@ export function validateAnalysisRequest(input, grant) {
     metric_version: version, aggregation, unit, period: assessment,
     snapshot: { id, observed_at, complete: true },
     ...(baseline && { baseline_period: baseline }),
-    ...(anomaly && anomalyScope(model, input, assessment, baseline)),
+    ...((anomaly || quality) && calendarScope(model, input, assessment, baseline)),
     allowed_dimensions: allowed, budget, include_document_evidence: wantsDocuments,
-    allow_ratio_contributions: !anomaly && aggregation === 'ratio_of_sums' && grant.allow_ratio_contributions === true,
+    allow_ratio_contributions: input.goal === 'diagnose_change' && aggregation === 'ratio_of_sums' &&
+      grant.allow_ratio_contributions === true,
   });
   resolvedRequests.add(request);
   return request;
@@ -168,6 +210,8 @@ function documentReference(input) {
 function evidenceOf(input, request, manifest, operators) {
   const common = ['evidence_id', 'kind', 'manifest_ref'];
   const query = ['query_id', 'query_fingerprint', 'operator', 'operator_version'];
+  const scoped = manifest.planner_version >= 4;
+  if (scoped) query.push('window', 'dimension');
   fields(input, common, ['reference', ...query]);
   const documents = input.kind === 'document';
   fields(input, [...common, ...(documents ? ['reference'] : query)]);
@@ -177,13 +221,27 @@ function evidenceOf(input, request, manifest, operators) {
     return { ...recordCopy(input), reference: documentReference(input.reference) };
   }
   check(input.kind === 'metric' && identifier(input.query_id) && sha256(input.query_fingerprint));
+  if (scoped) {
+    check(input.window === 'baseline' || input.window === 'assessment');
+    check(input.dimension === null || request.allowed_dimensions.includes(input.dimension) ||
+      (has(request, 'time_dimension') && request.time_dimension === input.dimension));
+  }
   check(identifier(input.operator) && positive(input.operator_version) &&
     operators.get(input.operator)?.version === input.operator_version);
   return recordCopy(input);
 }
 
-function claimOf(input, request, evidence) {
-  fields(input, ['claim_id', 'type', 'group', 'delta', 'total_delta', 'contribution_share', 'unit',
+function checkPair(ids, evidence, dimension, operator = 'catalog_aggregate') {
+  check(ids.length === 2);
+  const [before, after] = ids.map(id => evidence.get(id));
+  check(before.window === 'baseline' && after.window === 'assessment' && before.query_id !== after.query_id);
+  check([before, after].every(item => item.kind === 'metric' && item.operator === operator &&
+    item.dimension === dimension));
+}
+
+function claimOf(input, request, evidence, remainder = false) {
+  const scope = remainder ? ['dimension', 'omitted_groups'] : ['group'];
+  fields(input, ['claim_id', 'type', ...scope, 'delta', 'total_delta', 'contribution_share', 'unit',
     'evidence_ids', 'verification', 'causal_claim']);
   const additive = request.aggregation === 'count' || request.aggregation === 'sum';
   check(identifier(input.claim_id) && input.verification === 'reconciled' && input.causal_claim === false);
@@ -191,15 +249,62 @@ function claimOf(input, request, evidence) {
     (request.allow_ratio_contributions && input.type === 'ratio_contribution'));
   check(input.unit === request.unit && decimal(input.delta) && decimal(input.total_delta));
   check(input.contribution_share === null || Number.isFinite(input.contribution_share));
+  const evidence_ids = names(input.evidence_ids, [...evidence.keys()]);
+  check(evidence_ids.some(id => evidence.get(id).kind === 'metric'));
+  if (remainder) {
+    check(request.allowed_dimensions.includes(input.dimension) && positive(input.omitted_groups) &&
+      input.omitted_groups + request.budget.top_k <= 10_000);
+    return { ...recordCopy(input), evidence_ids };
+  }
   fields(input.group, [], request.allowed_dimensions);
   const group = Object.fromEntries(Object.getOwnPropertyNames(input.group).map(key => {
     const value = input.group[key];
     check(value === null || value === '' || identifier(value));
     return [key, value];
   }));
-  const evidence_ids = names(input.evidence_ids, [...evidence.keys()]);
-  check(evidence_ids.some(id => evidence.get(id).kind === 'metric'));
   return { ...recordCopy(input), group, evidence_ids };
+}
+
+// Public breakdowns must add back to the independent total at display
+// precision. A real NULL or a category named "Other" remains a normal key.
+function checkBreakdowns(claims, remainders, request, evidence) {
+  const [total, ...groups] = claims;
+  check(total && !Object.keys(total.group).length && total.delta === total.total_delta);
+  checkPair(total.evidence_ids, evidence, null);
+  const scale = total.delta.split('.')[1]?.length ?? 0;
+  const units = amount => {
+    check((amount.split('.')[1]?.length ?? 0) === scale);
+    return BigInt(amount.replace('.', ''));
+  };
+  const target = units(total.delta);
+  const byDimension = new Map();
+  for (const claim of groups) {
+    const [dimension] = Object.keys(claim.group);
+    check(dimension && Object.keys(claim.group).length === 1);
+    if (!byDimension.has(dimension)) byDimension.set(dimension, []);
+    byDimension.get(dimension).push(claim);
+  }
+  const rest = indexBy(remainders, 'dimension');
+  for (const dimension of rest.keys()) check(byDimension.has(dimension));
+  for (const [dimension, cells] of byDimension) {
+    check(cells.length <= request.budget.top_k && new Set(cells.map(cell => cell.group[dimension])).size === cells.length);
+    if (rest.has(dimension)) {
+      check(cells.length === request.budget.top_k);
+      cells.push(rest.get(dimension));
+    }
+    const ids = cells[0].evidence_ids;
+    check(ids.length === 4 && total.evidence_ids.every((id, index) => id === ids[index]) &&
+      ids.every(id => evidence.get(id).kind === 'metric'));
+    checkPair(ids.slice(2), evidence, dimension);
+    let sum = 0n;
+    for (const cell of cells) {
+      check(cell.total_delta === total.delta && cell.evidence_ids.length === ids.length &&
+        ids.every((id, index) => id === cell.evidence_ids[index]));
+      sum += units(cell.delta);
+      check((cell.contribution_share === null) === (total.contribution_share === null));
+    }
+    check(sum === target);
+  }
 }
 
 function phaseBuckets(length, seasonLength, offset) {
@@ -219,7 +324,7 @@ function maxAssessedSlots(baseline, assessment, season, available) {
 
 function anomalySeriesOf(input, request, evidence) {
   fields(input, ['time_dimension', 'bucket', 'season_length', 'baseline_buckets', 'baseline_missing',
-    'assessment_buckets', 'assessment_missing', 'assessed', 'anomalies', 'changes', 'evidence_ids']);
+    'assessment_buckets', 'assessment_missing', 'assessed', 'anomalies', 'changes', 'evidence_ids'], ['trend']);
   const { time_dimension, bucket, season_length, baseline_buckets, baseline_missing,
     assessment_buckets, assessment_missing, assessed } = input;
   check(time_dimension === request.time_dimension && bucket === request.bucket && season_length === request.season_length);
@@ -270,17 +375,118 @@ function anomalySeriesOf(input, request, evidence) {
   indexBy(changes, 'start');
   check(anomalies.length <= assessed && changes.length <= assessed);
 
+  let trend;
+  if (has(input, 'trend')) {
+    fields(input.trend, ['method', 'slope_per_bucket', 'direction', 'observations', 'pairs', 'phases',
+      'phase_observations', 'first_period', 'last_period']);
+    const { method, slope_per_bucket, direction, observations, pairs, phases, first_period, last_period } = input.trend;
+    check(method === 'seasonal_theil_sen' && phases === season_length && available >= 5 * phases);
+    check(Number.isFinite(slope_per_bucket) &&
+      direction === (slope_per_bucket > 0 ? 'up' : slope_per_bucket < 0 ? 'down' : 'flat'));
+    check(inAssessment(first_period) && inAssessment(last_period) && first_period < last_period);
+    check(observations === assessed && observations === assessment_buckets - assessment_missing);
+    const first = bucketDistance(start, first_period, bucket);
+    const span = bucketDistance(first_period, last_period, bucket) + 1;
+    const phase_observations = items(input.trend.phase_observations, phases);
+    check(phase_observations.length === phases);
+    let samples = 0;
+    let pairCount = 0;
+    for (const [phase, n] of phase_observations.entries()) {
+      const offset = (phase + phases - (baseline_buckets + first) % phases) % phases;
+      check(positive(n) && n >= 5 && n <= phaseBuckets(span, phases, offset));
+      samples += n;
+      pairCount += n * (n - 1) / 2;
+    }
+    check(samples === observations && pairCount === pairs);
+    check(anomalies.every(item => item.period >= first_period && item.period <= last_period) &&
+      changes.every(item => item.start >= first_period && item.confirmed_at <= last_period));
+    trend = { ...recordCopy(input.trend), phase_observations };
+  }
   const evidence_ids = names(input.evidence_ids, [...evidence.keys()]);
   check(evidence_ids.length === 2 && evidence_ids.every(id => evidence.get(id).kind === 'metric'));
   check(evidence.get(evidence_ids[0]).query_id !== evidence.get(evidence_ids[1]).query_id);
   return { time_dimension, bucket, season_length, baseline_buckets, baseline_missing,
-    assessment_buckets, assessment_missing, assessed, anomalies, changes, evidence_ids };
+    assessment_buckets, assessment_missing, assessed, anomalies, changes, evidence_ids, ...(trend && { trend }) };
 }
 
 function usageOf(input) {
   fields(input, ['queries', 'elapsed_ms', 'depth']);
   check(unsigned(input.queries) && unsigned(input.depth) && Number.isFinite(input.elapsed_ms) && input.elapsed_ms >= 0);
   return recordCopy(input);
+}
+
+export function gcd(a, b) {
+  while (b) [a, b] = [b, a % b];
+  return a;
+}
+
+function qualityOf(input, request, evidence, outcome) {
+  fields(input, ['time_dimension', 'bucket', 'baseline', 'assessment', 'evidence_ids', 'dimensions']);
+  const { time_dimension, bucket } = input;
+  check(time_dimension === request.time_dimension && bucket === request.bucket && request.aggregation === 'count');
+  const used = new Set();
+  function pair(input, dimension, operator) {
+    const ids = names(input, [...evidence.keys()]);
+    checkPair(ids, evidence, dimension, operator);
+    for (const id of ids) {
+      const entry = evidence.get(id);
+      check(!used.has(entry.query_id));
+      used.add(entry.query_id);
+    }
+    return ids;
+  }
+  function count(text) {
+    check(typeof text === 'string' && /^(0|[1-9]\d{0,38})$/.test(text));
+    return BigInt(text);
+  }
+  function window(input, period) {
+    fields(input, ['buckets', 'missing_buckets', 'row_count']);
+    const { buckets, missing_buckets, row_count } = input;
+    check(buckets === bucketDistance(period.start, period.end_exclusive, bucket));
+    check(unsigned(missing_buckets) && missing_buckets <= buckets);
+    const rows = count(row_count);
+    const present = BigInt(buckets - missing_buckets);
+    check(rows >= present && rows <= present * 9223372036854775807n);
+    return recordCopy(input);
+  }
+  function profile(input, population) {
+    fields(input, ['row_count', 'missing', 'distinct']);
+    check(input.row_count === population.row_count);
+    const present = count(input.row_count) - count(input.missing);
+    const distinct = count(input.distinct);
+    check(distinct <= present && (distinct === 0n) === (present === 0n));
+    return recordCopy(input);
+  }
+  const baseline = window(input.baseline, request.baseline_period);
+  const assessment = window(input.assessment, request.period);
+  const evidence_ids = pair(input.evidence_ids, time_dimension, 'catalog_aggregate');
+  const empty = baseline.row_count === '0' || assessment.row_count === '0';
+  const dimensions = items(input.dimensions, empty ? 0 : request.allowed_dimensions.length).map(item => {
+    fields(item, ['dimension', 'baseline', 'assessment', 'distribution_shift', 'evidence_ids']);
+    check(request.allowed_dimensions.includes(item.dimension));
+    fields(item.distribution_shift, ['method', 'numerator', 'denominator']);
+    const { method, numerator, denominator } = item.distribution_shift;
+    const n = count(numerator);
+    const d = count(denominator);
+    check(method === 'total_variation' && d > 0n && n <= d && gcd(n, d) === 1n);
+    const left = profile(item.baseline, baseline);
+    const right = profile(item.assessment, assessment);
+    const a = count(left.row_count);
+    const b = count(right.row_count);
+    // Every probability lies on the grid 1 / lcm(a,b). The NULL category
+    // alone bounds how close the two complete distributions can be.
+    check((a * b / gcd(a, b)) % d === 0n);
+    const missingDelta = count(left.missing) * b - count(right.missing) * a;
+    check((missingDelta < 0n ? -missingDelta : missingDelta) * d <= n * a * b);
+    return { dimension: item.dimension, baseline: left, assessment: right,
+      distribution_shift: { method, numerator, denominator },
+      evidence_ids: pair(item.evidence_ids, item.dimension, 'catalog_profile') };
+  });
+  indexBy(dimensions, 'dimension');
+  check(used.size === evidence.size);
+  check(outcome === (empty ? 'insufficient_data' :
+    dimensions.length === request.allowed_dimensions.length ? 'verified' : 'partial'));
+  return { time_dimension, bucket, baseline, assessment, evidence_ids, dimensions };
 }
 
 function sessionOf(input, request) {
@@ -302,7 +508,10 @@ function sessionOf(input, request) {
   check((status === 'completed' || status === 'partial') && has(input, 'result') && !has(input, 'error'));
   const { result } = input;
   const anomaly = request.goal === 'discover_anomaly';
-  fields(result, ['outcome', 'manifest', 'claims', 'evidence', 'warnings'], anomaly ? ['series'] : []);
+  const profiling = request.goal === 'profile_quality';
+  const diagnosis = request.goal === 'diagnose_change';
+  fields(result, ['outcome', 'manifest', 'claims', 'evidence', 'warnings'],
+    [anomaly ? 'series' : profiling ? 'quality' : 'remainders']);
   check(result.outcome === 'insufficient_data' || result.outcome === (status === 'completed' ? 'verified' : 'partial'));
   const { queries, elapsed_ms, depth } = budget_usage;
   check(queries <= request.budget.max_queries && elapsed_ms <= request.budget.timeout_ms && depth <= request.budget.max_depth);
@@ -310,16 +519,32 @@ function sessionOf(input, request) {
   const operatorIndex = indexBy(manifest.operators, 'operator');
   const evidence = checkedList(result.evidence, entry => evidenceOf(entry, request, manifest, operatorIndex));
   const evidenceIndex = indexBy(evidence, 'evidence_id');
-  const claims = items(result.claims, anomaly ? 0 : Number.MAX_SAFE_INTEGER)
+  if (manifest.planner_version >= 4) {
+    const metrics = evidence.filter(entry => entry.kind === 'metric');
+    check(metrics.length <= queries);
+    indexBy(metrics, 'query_id');
+  }
+  const claims = items(result.claims, diagnosis ? 1 + request.allowed_dimensions.length * request.budget.top_k : 0)
     .map(entry => claimOf(entry, request, evidenceIndex));
-  indexBy(claims, 'claim_id');
+  const remainders = has(result, 'remainders') ? items(result.remainders, request.allowed_dimensions.length)
+    .map(entry => claimOf(entry, request, evidenceIndex, true)) : [];
+  indexBy([...claims, ...remainders], 'claim_id');
   const insufficient = result.outcome === 'insufficient_data';
-  check(!insufficient || claims.length === 0);
-  if (anomaly && insufficient) check(status === 'completed');
+  check(!insufficient || (claims.length === 0 && !has(result, 'remainders')));
+  if (!diagnosis && insufficient) check(status === 'completed');
+  let quality;
+  if (has(result, 'quality')) {
+    check(queries >= evidence.length && operatorIndex.get('total_variation')?.version === 1);
+    quality = qualityOf(result.quality, request, evidenceIndex, result.outcome);
+  } else if (profiling) {
+    check(insufficient && queries === 0 && evidence.length === 0);
+  }
   let series;
   if (has(result, 'series')) {
     check(queries >= 2);
     series = anomalySeriesOf(result.series, request, evidenceIndex);
+    if (manifest.planner_version >= 4) checkPair(series.evidence_ids, evidenceIndex, request.time_dimension);
+    if (series.trend) check(operatorIndex.get('seasonal_theil_sen')?.version === 1);
     const outcome = series.assessed === 0 ? 'insufficient_data'
       : series.assessed === series.assessment_buckets ? 'verified' : 'partial';
     check(result.outcome === outcome);
@@ -330,8 +555,12 @@ function sessionOf(input, request) {
     check(identifier(warning));
     return warning;
   });
+  if (diagnosis && !insufficient && (manifest.planner_version >= 4 || has(result, 'remainders'))) {
+    check((remainders.length > 0) === warnings.includes('TOP_K_TRUNCATED'));
+    checkBreakdowns(claims, remainders, request, evidenceIndex);
+  }
   return { ...state, result: { outcome: result.outcome, manifest, claims, evidence, warnings,
-    ...(series && { series }) } };
+    ...(series && { series }), ...(quality && { quality }), ...(remainders.length && { remainders }) } };
 }
 
 /** Check the shape of a session record built from a resolved request and already verified evidence. */

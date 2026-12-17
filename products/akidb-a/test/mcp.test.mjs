@@ -2,9 +2,11 @@
 
 import assert from 'node:assert/strict';
 import { Readable, Writable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { registerDataset } from 'akidb-a';
 import { createMcpSession, serveStdio } from '../src/mcp.mjs';
+import { createMcpAnalysisSessions } from '../src/mcp-sessions.mjs';
 import { definition, model, policy as basePolicy } from './support/catalog.mjs';
 
 const version = '9.9.9';
@@ -618,20 +620,24 @@ test('closed tool surface rejects sql, path, workspace and prototype fields', as
     assert.deepEqual(tools.map(item => item.name), [
       'list_metrics', 'explain_metric', 'query_metrics',
       'profile_dimension', 'compare_periods', 'explain_change', 'diagnose_change', 'discover_anomaly',
+      'start_analysis', 'get_analysis_status', 'get_analysis_result', 'cancel_analysis', 'get_analysis_evidence',
     ]);
     const forbidden = ['sql', 'path', 'workspace_id', 'workspace', 'dataset', 'version', 'mode'];
-    const checkSchema = schema => {
+    const checkSchema = (schema, start = false) => {
+      if (schema.oneOf) {
+        for (const branch of schema.oneOf) checkSchema(branch, start);
+        return;
+      }
       if (schema.type === 'object') assert.equal(schema.additionalProperties, false);
       for (const [key, child] of Object.entries(schema.properties ?? {})) {
-        assert.equal(forbidden.includes(key), false, key);
+        if (!start || key !== 'dataset') assert.equal(forbidden.includes(key), false, key);
         checkSchema(child);
       }
       if (schema.items) checkSchema(schema.items);
     };
     for (const item of tools) {
-      assert.equal(item.annotations.readOnlyHint, true);
-      assert.equal(item.inputSchema.additionalProperties, false);
-      checkSchema(item.inputSchema);
+      assert.equal(item.annotations.readOnlyHint, !['start_analysis', 'cancel_analysis'].includes(item.name));
+      checkSchema(item.inputSchema, item.name === 'start_analysis');
     }
   } finally {
     await session.close();
@@ -802,5 +808,192 @@ test('stdio bounds oversized lines and reports malformed or split UTF-8 input', 
     assert.equal(parsed.length, 5);
   } finally {
     await session.close();
+  }
+});
+
+const sessionStart = {
+  goal: 'diagnose_change', dataset: 'orders', metric: 'sales', allowed_dimensions: [],
+  period: { start: '2026-11-01', end_exclusive: '2026-12-01' },
+  baseline_period: { start: '2026-10-01', end_exclusive: '2026-11-01' },
+};
+const sessionCoverage = { snapshot: { ...basePolicy.snapshot,
+  coverage: { start: sessionStart.baseline_period.start, end_exclusive: sessionStart.period.end_exclusive } } };
+
+const payload = async (server, name, args) => (await callTool(server, name, args)).result.structuredContent;
+async function waitAnalysis(server, session_id) {
+  for (let count = 0; count < 200; count++) {
+    const value = await payload(server, 'get_analysis_result', { session_id });
+    if (['completed', 'partial', 'failed', 'cancelled'].includes(value.status)) return value;
+    await sleep(5);
+  }
+  assert.fail('analysis did not settle');
+}
+
+test('MCP keeps draft results private and serves only the local session evidence metadata', async () => {
+  const gate = Promise.withResolvers();
+  const entered = Promise.withResolvers();
+  let reads = 0;
+  const server = sessionOf(async (_sql, bindings) => {
+    reads++;
+    entered.resolve();
+    if (reads === 1) await gate.promise;
+    return rawRows([{ m0_0: bindings.includes(sessionStart.period.end_exclusive) ? '5.00' : '1.00' }]);
+  }, sessionCoverage);
+  const other = sessionOf(() => assert.fail('another server must not read'));
+  try {
+    const start = await payload(server, 'start_analysis', sessionStart);
+    const { session_id } = start;
+    assert.equal(typeof session_id, 'string');
+    await entered.promise;
+    const pending = await payload(server, 'get_analysis_status', { session_id });
+    assert.equal(pending.status, 'running');
+    const draft = await payload(server, 'get_analysis_result', { session_id });
+    assert.equal(draft.session_id, session_id);
+    assert.equal(draft.status, pending.status);
+    assert.equal(draft.budget_usage.queries, pending.budget_usage.queries);
+    assert.equal(Object.hasOwn(draft, 'result'), false);
+    assert.deepEqual(await payload(server, 'get_analysis_evidence', { session_id, evidence_id: 'attempt' }),
+      { error: 'UNKNOWN_EVIDENCE' });
+    assert.deepEqual(await payload(other, 'get_analysis_result', { session_id }), { error: 'UNKNOWN_SESSION' });
+    assert.deepEqual(await payload(server, 'start_analysis', sessionStart), { error: 'OWNER_BUSY' });
+    gate.resolve();
+    const finished = await waitAnalysis(server, session_id);
+    assert.equal(finished.status, 'completed');
+    assert.equal(finished.result.outcome, 'verified');
+    assert.equal(finished.result.claims[0].delta, '4.00');
+    const evidence = finished.result.evidence[0];
+    assert.deepEqual(await payload(server, 'get_analysis_evidence', { session_id, evidence_id: evidence.evidence_id }),
+      { session_id, evidence });
+    assert.doesNotMatch(JSON.stringify(evidence), /SELECT|bindings|ratio_components/);
+    assert.equal(Object.hasOwn(await payload(server, 'get_analysis_status', { session_id }), 'result'), false);
+    assert.equal((await payload(server, 'cancel_analysis', { session_id })).status, 'completed');
+    assert.equal(reads, 2);
+  } finally {
+    gate.resolve();
+    await Promise.all([server.close(), other.close()]);
+  }
+});
+
+test('cancel an unpublished start and then cancel a detached analysis', async () => {
+  const entered = Promise.withResolvers();
+  let reads = 0;
+  const server = sessionOf(async (_sql, _bindings, signal) => {
+    reads++;
+    entered.resolve(signal);
+    return new Promise((_, reject) => {
+      if (signal.aborted) reject(signal.reason);
+      else signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  }, sessionCoverage);
+  try {
+    const pending = server.handle(legacyCall(1, 'start_analysis', sessionStart));
+    await server.handle({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 1 } });
+    assert.equal(await pending, undefined);
+    assert.equal(reads, 0);
+    const start = await payload(server, 'start_analysis', sessionStart);
+    const signal = await entered.promise;
+    const id = { session_id: start.session_id };
+    await payload(server, 'cancel_analysis', id);
+    const terminal = await waitAnalysis(server, id.session_id);
+    assert.equal(terminal.error, 'CANCELLED');
+    assert.equal(terminal.status, 'cancelled');
+    assert.equal(Object.hasOwn(terminal, 'result'), false);
+    assert.equal(signal.aborted, true);
+    assert.equal(reads, 1);
+  } finally {
+    await server.close();
+  }
+});
+
+test('closing the session aborts detached work and clears the handle registry', async () => {
+  const entered = Promise.withResolvers();
+  const server = sessionOf((_sql, _bindings, signal) => new Promise((_, reject) => {
+    entered.resolve(signal);
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }), sessionCoverage);
+  const start = await payload(server, 'start_analysis', sessionStart);
+  const signal = await entered.promise;
+  await server.close();
+  assert.equal(signal.aborted, true);
+  assert.deepEqual(await payload(server, 'get_analysis_status', { session_id: start.session_id }),
+    { error: 'UNKNOWN_SESSION' });
+});
+
+test('local session retention is bounded by entry count, elapsed time and serialized bytes', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const scratch = createMcpAnalysisSessions(async ({ session_id, size = 0 }) => {
+    const result = { session_id, status: 'completed', budget_usage: { queries: 0 }, result: { text: 'x'.repeat(size) } };
+    return { id: session_id, result: Promise.resolve(result), getStatus: () => result, cancel() {} };
+  }, 8 * 1024 * 1024);
+  const retain = async (session_id, size) => {
+    const { signal } = new AbortController();
+    await scratch.start({ session_id, size }, signal);
+    scratch.finishStart(signal, true);
+  };
+  try {
+    for (let slot = 0; slot < 17; slot++) await retain(String(slot));
+    assert.throws(() => scratch.result({ session_id: '0' }), { code: 'UNKNOWN_SESSION' });
+    assert.equal(scratch.result({ session_id: '16' }).status, 'completed');
+    await retain('large-1', 3 * 1024 * 1024);
+    await retain('large-2', 3 * 1024 * 1024);
+    assert.throws(() => scratch.result({ session_id: 'large-1' }), { code: 'UNKNOWN_SESSION' });
+    assert.equal(scratch.result({ session_id: 'large-2' }).status, 'completed');
+    t.mock.timers.tick(300_001);
+    assert.throws(() => scratch.result({ session_id: 'large-2' }), { code: 'UNKNOWN_SESSION' });
+  } finally {
+    scratch.close();
+  }
+});
+
+test('a hidden quality profile looks unknown under a policy without profiles', async () => {
+  const server = sessionOf(() => assert.fail('a hidden profile must not read'), { profiles: [] });
+  const args = { ...sessionStart, goal: 'profile_quality', metric: 'orders', time_dimension: 'day' };
+  try {
+    for (const dimension of ['account', 'time', 'does_not_exist']) {
+      assert.deepEqual(await payload(server, 'start_analysis', { ...args, allowed_dimensions: [dimension] }),
+        { error: 'UNKNOWN_DIMENSION' });
+    }
+  } finally {
+    await server.close();
+  }
+});
+
+test('terminal SDK status is visible before the promise settles and cannot be published twice', async () => {
+  const gate = Promise.withResolvers();
+  const id = { session_id: 'instant' };
+  const done = { ...id, status: 'cancelled', budget_usage: { queries: 1 }, error: 'CANCELLED' };
+  const registry = createMcpAnalysisSessions(async () => ({
+    id: id.session_id, getStatus: () => done, result: gate.promise, cancel() {},
+  }), 1024);
+  const { signal } = new AbortController();
+  try {
+    assert.deepEqual(await registry.start({}, signal), done);
+    registry.finishStart(signal, true);
+    assert.deepEqual(registry.result(id), done);
+    gate.reject(new Error('late transport failure'));
+    await Promise.resolve();
+    assert.deepEqual(registry.status(id), done);
+    assert.throws(() => registry.evidence({ ...id, evidence_id: 'draft' }), { code: 'UNKNOWN_EVIDENCE' });
+  } finally {
+    registry.close();
+  }
+});
+
+test('a malformed terminal value cannot strand an opening or occupy a retained session slot', async () => {
+  let malformed = true;
+  const registry = createMcpAnalysisSessions(async () => {
+    const state = { session_id: 'ready', status: 'completed', budget_usage: { queries: 1 },
+      result: { evidence: [], value: malformed ? 1n : '1' } };
+    return { id: 'ready', getStatus: () => state, result: Promise.resolve(state), cancel() {} };
+  }, 1024);
+  try {
+    await assert.rejects(registry.start({}, new AbortController().signal), { code: 'INVALID_RESULT' });
+    malformed = false;
+    const { signal } = new AbortController();
+    await registry.start({}, signal);
+    registry.finishStart(signal, true);
+    assert.equal(registry.result({ session_id: 'ready' }).result.value, '1');
+  } finally {
+    registry.close();
   }
 });

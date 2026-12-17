@@ -11,6 +11,17 @@ const total = { valid_source: true, valid_grain: true, valid_relationships: true
   output_rows: 1n, level_id: 0n, m0_0: '5' };
 const denied = { code: 'ACCESS_DENIED' };
 
+test('profile frequencies and population must fit a nonnegative DuckDB BIGINT', async () => {
+  const reply = size => [{ ...total, value: 'East', population_size: size, frequency: size,
+    distinct_values: 1n, missing: 0n, minimum: 'East', maximum: 'East' }];
+  const request = { ...common, field: 'region' };
+  const largest = (1n << 63n) - 1n;
+  const accepted = await profileDataset(model, request, permit(async () => reply(largest)));
+  assert.equal(accepted.profile.row_count, String(largest));
+  await assert.rejects(profileDataset(model, request, permit(async () => reply(largest + 1n))),
+    { code: 'INVALID_RESULT' });
+});
+
 test('registration snapshots the catalog and pins relationship, metric and dimension versions', () => {
   const source = structuredClone(definition);
   const catalog = registerDataset(source);

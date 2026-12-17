@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { check, fields, identifier } from './contract.mjs';
+import { rankContributions } from './contribution-ranking.mjs';
 import { finite, list, meanParts, numeric, quotientDifference, sum } from './series.mjs';
 
 export { comparePeriods, detectAnomalies } from './series.mjs';
@@ -24,12 +25,19 @@ function formatAmount(units, scale) {
 
 /** Reconcile the change in a count or sum over complete, disjoint dimension cells. */
 export function explainChange(input) {
+  return additiveChange(input);
+}
+
+// The diagnosis planner needs only the largest reconciled cells. Keep
+// integer units through ranking so omitted amounts never need formatting.
+export function additiveChange(input, limit) {
   fields(input, ['aggregation', 'dimensions', 'rows', 'before_total', 'after_total'], ['scale']);
   const { aggregation, scale = 0 } = { ...input };
   check(aggregation === 'count' || aggregation === 'sum');
   check(Number.isSafeInteger(scale) && scale >= 0 && scale <= 38 && (!scale || aggregation === 'sum'));
   const dimensions = list(input.dimensions, 8);
   check(dimensions.length && dimensions.every(identifier) && new Set(dimensions).size === dimensions.length);
+  if (limit !== undefined) check(dimensions.length === 1);
   const parse = text => parseAmount(text, scale, aggregation === 'count');
   const render = value => formatAmount(value, scale);
   const before = parse(input.before_total);
@@ -51,12 +59,15 @@ export function explainChange(input) {
     const b = parse(row.after);
     left += a;
     right += b;
+    if (limit !== undefined) return { key, contribution: b - a, rounded: b - a };
     return { key, before: render(a), after: render(b), difference: render(b - a) };
   });
   check(left === before && right === after, 'INCOMPLETE_SOURCE');
+  const ranked = limit === undefined ? { contributions }
+    : rankContributions(contributions, after - before, after - before, render, limit);
   return { version: 1, method: 'additive_difference', interpretation: 'association', aggregation, scale,
     dimensions, before_total: render(before), after_total: render(after), difference: render(after - before),
-    n: contributions.length, contributions, warnings: contributions.length ? [] : ['NO_CELLS'] };
+    n: contributions.length, ...ranked, warnings: contributions.length ? [] : ['NO_CELLS'] };
 }
 
 function ranks(values) {

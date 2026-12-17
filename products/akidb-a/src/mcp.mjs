@@ -5,6 +5,7 @@ import { analyze, profileDataset } from './analysis.mjs';
 import { startAnalysis } from './analysis-session.mjs';
 import { AnalysisError, check, fields, freeze, identifier, items, names } from './contract.mjs';
 import { compiledMetric } from './metrics.mjs';
+import { createMcpAnalysisSessions } from './mcp-sessions.mjs';
 import { createAnalyticsRuntime } from './runtime.mjs';
 import { explainChange } from './statistics.mjs';
 
@@ -34,6 +35,21 @@ const tool = (name, description, properties, required) => ({
   name, description, inputSchema: object(properties, required),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 });
+const analysisBudget = object({ max_queries: count(40), timeout_ms: count(120_000), max_depth: count(3),
+  top_k: count(10), max_candidate_dimensions: count(5) });
+const analysisPeriod = object({ ...period.properties, timezone: { const: 'UTC' } }, period.required);
+const goalInputs = Object.fromEntries([
+  ['diagnose_change', { allowed_dimensions: named(0, 5) }, { include_document_evidence: { const: false } }],
+  ['discover_anomaly', { time_dimension: text }, { season_length: count(366) }],
+  ['profile_quality', { time_dimension: text, allowed_dimensions: named(0, 5) }, {}],
+].map(([goal, required, optional]) => {
+  const base = { goal: { const: goal }, dataset: text, metric: text,
+    period: analysisPeriod, baseline_period: analysisPeriod, ...required };
+  return [goal, object({ ...base, budget: analysisBudget, ...optional }, Object.keys(base))];
+}));
+const sessionId = { session_id: text };
+const localMutation = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+
 const tools = freeze([
   tool('list_metrics', 'List the metrics, dimensions and limits available to you.', {}),
   tool('explain_metric', 'Show how one metric is defined, its row grain and its time field.',
@@ -56,15 +72,28 @@ const tools = freeze([
     'for each approved dimension. An opted-in ratio of sums uses symmetric attribution. ' +
     'Requires known snapshot coverage for both periods.', {
     metric: text, allowed_dimensions: named(0, 5), current: period, previous: period,
-    budget: object({ max_queries: count(40), timeout_ms: count(120_000), max_depth: count(3), top_k: count(10),
-      max_candidate_dimensions: count(5) }),
+    budget: analysisBudget,
   }, ['metric', 'allowed_dimensions', 'current', 'previous']),
   tool('discover_anomaly', 'Find anomalous points and sustained shifts against a fixed UTC baseline. ' +
     'Use an authorized day or month time dimension and two adjacent periods.', {
     metric: text, time_dimension: text, current: period, baseline: period, season_length: count(366),
-    budget: object({ max_queries: count(40), timeout_ms: count(120_000), max_depth: count(3), top_k: count(10),
-      max_candidate_dimensions: count(5) }),
+    budget: analysisBudget,
   }, ['metric', 'time_dimension', 'current', 'baseline']),
+  {
+    name: 'start_analysis',
+    description: 'Start a bounded analysis on the authorized snapshot and retain its status and result locally.',
+    inputSchema: { type: 'object', oneOf: Object.values(goalInputs) },
+    annotations: { ...localMutation, idempotentHint: false },
+  },
+  tool('get_analysis_status', 'Get a local analysis status and its used budget.', sessionId, ['session_id']),
+  tool('get_analysis_result', 'Get a completed or partial analysis result, or the current status.',
+    sessionId, ['session_id']),
+  {
+    ...tool('cancel_analysis', 'Request cancellation for a local analysis.', sessionId, ['session_id']),
+    annotations: { ...localMutation, idempotentHint: true },
+  },
+  tool('get_analysis_evidence', 'Get one published evidence metadata record by session and evidence ID.',
+    { ...sessionId, evidence_id: text }, ['session_id', 'evidence_id']),
 ]);
 
 const pick = (source, keys) => Object.fromEntries(
@@ -140,8 +169,12 @@ function operations({ policy, read }, runtime) {
     return shared;
   }
   const utc = input => ({ timezone: 'UTC', ...input });
-  const run = (action, request, signal) => action(model, request,
-    runtime.host({ signal, authorize: () => ({ ...policy, read, reuse }) }));
+  const owner = (signal, options = {}) => runtime.host({ signal, ...options,
+    authorize: () => ({ ...policy, read, reuse }) });
+  const run = (action, request, signal) => action(model, request, owner(signal));
+  const begin = (request, signal) => startAnalysis(model, request,
+    owner(signal, { allow_ratio_contributions: policy.allow_ratio_contributions }));
+  const sessions = createMcpAnalysisSessions(begin, policy.budget.max_bytes);
 
   // Several reads answer one call, so they share its time budget. The first
   // read gets the budget as given, because the SDK validates it.
@@ -157,8 +190,9 @@ function operations({ policy, read }, runtime) {
   }
 
   // Two periods never share a time bucket, so a time key would pair nothing.
-  function acrossPeriods(input) {
+  function acrossPeriods(input, profile = false) {
     const keys = allowed.dimensions(input);
+    if (profile) check(keys.every(key => policy.profiles.includes(key)), 'UNKNOWN_DIMENSION');
     check(keys.every(key => model.dimensions[key].relationship || model.dimensions[key].column !== model.time_field));
     return keys;
   }
@@ -249,23 +283,44 @@ function operations({ policy, read }, runtime) {
       fields(args, ['metric', 'allowed_dimensions', 'current', 'previous'], ['budget']);
       const [metric] = allowed.metrics([args.metric]);
       const dimensions = acrossPeriods(args.allowed_dimensions);
-      const handle = await startAnalysis(model, {
+      const handle = await begin({
         goal: 'diagnose_change', dataset: model.dataset, metric, allowed_dimensions: dimensions,
         period: args.current, baseline_period: args.previous, ...pick(args, ['budget']),
-      }, runtime.host({ signal, allow_ratio_contributions: policy.allow_ratio_contributions,
-        authorize: () => ({ ...policy, read, reuse }) }));
+      }, signal);
       return handle.result;
     },
     async discover_anomaly(args, signal) {
       fields(args, ['metric', 'time_dimension', 'current', 'baseline'], ['season_length', 'budget']);
       const [metric] = allowed.metrics([args.metric]);
       const [time_dimension] = allowed.dimensions([args.time_dimension]);
-      const handle = await startAnalysis(model, {
+      const handle = await begin({
         goal: 'discover_anomaly', dataset: model.dataset, metric, time_dimension,
         period: args.current, baseline_period: args.baseline, ...pick(args, ['season_length', 'budget']),
-      }, runtime.host({ signal, authorize: () => ({ ...policy, read, reuse }) }));
+      }, signal);
       return handle.result;
     },
+    start_analysis(args, signal) {
+      const goal = Object.getOwnPropertyDescriptor(args ?? {}, 'goal')?.value;
+      check(typeof goal === 'string' && Object.hasOwn(goalInputs, goal));
+      const { required, properties } = goalInputs[goal];
+      fields(args, required, Object.keys(properties).filter(key => !required.includes(key)));
+      check(args.dataset === model.dataset, 'ACCESS_DENIED');
+      const [metric] = allowed.metrics([args.metric]);
+      if (goal !== 'diagnose_change') allowed.dimensions([args.time_dimension]);
+      if (goal !== 'discover_anomaly') acrossPeriods(args.allowed_dimensions, goal === 'profile_quality');
+      if (goal === 'profile_quality') {
+        const measure = model.metrics[metric];
+        check(measure.aggregation === 'count' && !measure.filter, 'UNSUPPORTED_METRIC');
+      }
+      if (Object.hasOwn(args, 'include_document_evidence')) check(args.include_document_evidence === false);
+      return sessions.start(args, signal);
+    },
+    get_analysis_status: sessions.status,
+    get_analysis_result: sessions.result,
+    cancel_analysis: sessions.cancel,
+    get_analysis_evidence: sessions.evidence,
+    finishStart: sessions.finishStart,
+    close: sessions.close,
   };
 }
 
@@ -342,15 +397,18 @@ export function createMcpSession({ policy, read, version }) {
       const controller = new AbortController();
       const { signal } = controller;
       active.set(id, controller);
+      let response;
       try {
-        const response = await dispatch(message, signal);
+        response = await dispatch(message, signal);
         return signal.aborted ? undefined : response;
       } finally {
+        operation.finishStart(signal, !signal.aborted && response?.result?.isError === false);
         active.delete(id);
       }
     },
     close() {
       for (const controller of active.values()) controller.abort();
+      operation.close();
       return runtime.close();
     },
   };

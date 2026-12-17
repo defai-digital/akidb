@@ -8,7 +8,7 @@ import { compiledMetric, evaluate, isCounter, leafType } from './metrics.mjs';
 import { chooseRollup } from './rollup.mjs';
 
 const valid = condition => check(condition, 'INVALID_RESULT');
-const isCount = value => typeof value === 'bigint' && value >= 0n;
+const isCount = value => typeof value === 'bigint' && value >= 0n && value <= 9223372036854775807n;
 
 // DuckDB renders DECIMAL(p,p) as .5000 or -.5000. Restore the leading
 // zero only for that exact result type. Do not rewrite text or caller input.

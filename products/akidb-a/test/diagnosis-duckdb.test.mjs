@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { analyze, createAnalyticsRuntime, registerDataset, startAnalysis } from 'akidb-a';
+import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
@@ -117,6 +118,42 @@ test('report top contributions without losing the reconciled total', async () =>
     const total = session.result.claims.find(claim => !Object.keys(claim.group).length);
     assert.deepEqual([total?.delta, total?.total_delta], ['1.15', '1.15']);
     assert.ok(session.result.warnings.includes('TOP_K_TRUNCATED'));
+    const [other] = session.result.remainders;
+    assert.deepEqual([other.dimension, other.omitted_groups, other.delta, other.total_delta],
+      ['region', 2, '2.05', '1.15']);
+    assert.equal(other.contribution_share, 205 / 115);
+    assert.deepEqual(other.evidence_ids, byRegion(session.result.claims)[0].evidence_ids);
+    assert.ok(Object.isFrozen(other));
+    assert.equal(session.budget_usage.queries, 4);
+    assert.doesNotMatch(JSON.stringify(other), /East|North/);
+    const { request, result, budget_usage, session_id, status } = session;
+    for (const change of [
+      record => { record.remainders[0].delta = '2.04'; },
+      record => { record.remainders[0].omitted_groups = 0; },
+      record => { record.remainders[0].evidence_ids.reverse(); },
+      record => { record.claims[1].delta = '-5.100'; },
+      record => { record.claims[2].group = record.claims[1].group; },
+      record => { delete record.remainders; },
+    ]) {
+      const copy = structuredClone(result);
+      change(copy);
+      assert.throws(() => validateAnalysisSession({ session_id, status, budget_usage, result: copy }, request),
+        { code: 'INVALID_RESULT' });
+    }
+  });
+});
+
+test('each cut has its own evidence and even a zero remainder is explicit', async () => {
+  await withSales(async read => {
+    const input = { ...goal, allowed_dimensions: ['region', 'channel'], budget: { top_k: 1 } };
+    const { result } = await open(input, host(read));
+    assert.deepEqual(result.remainders.map(item => [item.dimension, item.omitted_groups, item.delta]),
+      [['region', 3, '6.25'], ['channel', 1, '-5.05']]);
+    assert.notDeepEqual(result.remainders[0].evidence_ids, result.remainders[1].evidence_ids);
+    const counts = await open({ ...goal, metric: 'orders', budget: { top_k: 2 } }, host(read));
+    const [rest] = counts.result.remainders;
+    assert.deepEqual([rest.delta, rest.omitted_groups, rest.contribution_share], ['0', 2, 0]);
+    assert.equal((await open(goal, host(read))).result.remainders, undefined);
   });
 });
 
@@ -148,6 +185,33 @@ test('missing baseline and a denied initial permit fail before any SQL', async (
   await assert.rejects(startAnalysis(model, goal, { authorize: () => null }), { code: 'ACCESS_DENIED' });
   await assert.rejects(startAnalysis(model, goal, host(read, { dimensions: ['channel'] })), { code: 'ACCESS_DENIED' });
   assert.equal(reads, 0);
+});
+
+test('capture goal and host limits before the first asynchronous authorization', async () => {
+  await withSales(async read => {
+    const input = structuredClone({ ...goal, budget: { top_k: 1 } });
+    const limits = { max_queries: 4 };
+    const pending = startAnalysis(model, input, host(read, {}, limits));
+    input.metric = 'orders';
+    input.allowed_dimensions[0] = 'channel';
+    input.period.end_exclusive = '2026-11-02';
+    input.budget.top_k = 3;
+    limits.max_queries = 1;
+    const session = await (await pending).result;
+    assert.equal(session.status, 'completed');
+    assert.equal(session.request.metric, 'revenue');
+    assert.equal(session.request.budget.max_queries, 4);
+    assert.deepEqual(values(session.result.claims), [['West', '-5.10', '1.15']]);
+    assert.equal(session.result.remainders[0].delta, '6.25');
+  });
+});
+
+test('a snapshot observed before the assessment closed cannot support a full change diagnosis', async () => {
+  const stale = { ...snapshot, observed_at: '2026-11-30T23:59:59.999Z' };
+  const session = await open(goal, host(() => assert.fail('read a stale snapshot'), { snapshot: stale }));
+  assert.equal(session.result.outcome, 'insufficient_data');
+  assert.deepEqual(session.result.warnings, ['SNAPSHOT_BEFORE_ASSESSMENT_END']);
+  assert.equal(session.budget_usage.queries, 0);
 });
 
 test('abort or time out a pending initial authorization without starting a read', { timeout: 4000 }, async () => {
@@ -197,6 +261,8 @@ test('a zero total change keeps absolute contributions and suppresses relative s
       ['West', '-5.10', '0.00'], ['South', '4.20', '0.00'], ['East', '0.85', '0.00'], ['North', '0.05', '0.00'],
     ]);
     assert.ok(session.result.claims.every(claim => claim.contribution_share === null));
+    const top = await open({ ...goal, budget: { top_k: 1 } }, host(read));
+    assert.deepEqual(top.result.remainders.map(item => [item.delta, item.contribution_share]), [['5.10', null]]);
   }));
 });
 
@@ -361,6 +427,22 @@ const ratioUnits = decimal => BigInt(decimal.replace('.', ''));
 const opposing = decimal => decimal.startsWith('-') ? decimal.slice(1) : '-' + decimal;
 const noComponents = result => assert.doesNotMatch(JSON.stringify(result),
   /ratio_components|numerator|denominator|9007199254740993\.10|9007199254740993\.15/);
+
+test('a truncated ratio uses exact shares before conversion and reconciles at the displayed scale', async () => {
+  await withSales(async read => {
+    const session = await open({ ...ratioGoal, budget: { top_k: 2 } }, ratioHost(read));
+    const { claims, remainders } = session.result;
+    assert.deepEqual(values(claims), ratioRows.slice(0, 2));
+    const [other] = remainders;
+    assert.equal(other.delta, '0.59791667');
+    assert.equal(other.omitted_groups, 2);
+    assert.equal(other.type, 'ratio_contribution');
+    assert.ok(Math.abs(other.contribution_share - (ratioShares[2] + ratioShares[3])) < 1e-29);
+    assert.equal(byRegion(claims).reduce((sum, part) => sum + ratioUnits(part.delta), ratioUnits(other.delta)),
+      ratioUnits(ratioDelta));
+    noComponents(session);
+  });
+});
 
 for (const [name, engine, connect] of routes) {
   test(name + ' reconciles an authorized ratio with exact rounded contributions and private components', async () => {

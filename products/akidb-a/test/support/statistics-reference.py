@@ -189,5 +189,58 @@ def comparisons():
         yield dict(request=dict(design="independent", confidence=confidence, groups=groups), contrasts=contrasts)
 
 
+def trends():
+    rng = random.Random(20240617)
+    pattern = (0, 1, -1, 2, -2, 1)
+    for k in range(24):
+        season = k % 6 + 1
+        baseline = 5 * season + 1 + (k * 5) % 9
+        length = rng.randint(7 * season + 4, 100)
+        flat = k in (0, 11, 19)
+        if flat:
+            values = [rng.randint(-5, 5)] * length
+        else:
+            linear = rng.choice((-3, -2, -1, 1, 2, 3))
+            bend = rng.choice((-2, -1, 1, 2))
+            values = [(linear * i + bend * max(0, i - length // 2)) // 10
+                      + 5 * pattern[(baseline + i) % season] + rng.randint(-2, 2) for i in range(length)]
+        for phase in range(season):
+            positions = [i for i in range(length) if (baseline + i) % season == phase]
+            for i in rng.sample(positions, rng.randint(1, 2)):
+                values[i] = None
+        if not flat:
+            available = [i for i, value in enumerate(values) if value is not None]
+            for i in rng.sample(available, rng.randint(1, 2)):
+                values[i] += rng.choice((-30, -25, 25, 30))
+        groups = [[] for _ in range(season)]
+        for i, value in enumerate(values):
+            if value is not None:
+                groups[(baseline + i) % season].append((i, value))
+        slopes = [Fraction(b - a, j - i) for group in groups for (i, a), (j, b) in combinations(group, 2)]
+        yield dict(values=values, baseline=baseline, samples=list(map(len, groups)),
+                   pairs=len(slopes), slope=float(stats.median(slopes)))
+
+
+def distances():
+    rng = random.Random(20240618)
+    keys = (None, "", "null", "alpha", "beta", "gamma", "delta")
+    for k in range(24):
+        base = (1 << 54) if k % 3 == 0 else 0
+        left = {key: base + rng.randint(1, 900) for key in rng.sample(keys, 2 + k % 5)}
+        right = {key: base + rng.randint(1, 900) for key in rng.sample(keys, 1 + k % 6)}
+        if k % 7 == 0:
+            right = {key: count * 3 for key, count in left.items()}
+        # The complement of the overlapping probability mass equals half
+        # the L1 distance. Compute it independently with exact fractions.
+        a, b = sum(left.values()), sum(right.values())
+        overlap = sum((min(Fraction(left[key], a), Fraction(right[key], b))
+                       for key in left.keys() & right.keys()), Fraction(0))
+        distance = 1 - overlap
+        yield dict(before=[[key, str(count)] for key, count in left.items()],
+                   after=[[key, str(count)] for key, count in right.items()],
+                   numerator=str(distance.numerator), denominator=str(distance.denominator))
+
+
 print(json.dumps(dict(periods=periods(), seasonal=seasonal(), attribution=attribution(),
+                      trends=list(trends()), distances=list(distances()),
                       correlations=list(correlations()), comparisons=list(comparisons())), allow_nan=False))

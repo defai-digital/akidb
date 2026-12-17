@@ -115,6 +115,52 @@ strings and refuses values that lose precision when converted for the detector.
 The series report supplies coverage counts and evidence IDs. `top_k` bounds
 each finding list while the assessment counts cover the entire series.
 
+With at least five valid readings per phase in both periods, the report
+also includes `series.trend`. The `seasonal_theil_sen` operator (version 1)
+takes the median of the slopes of all same-phase pairs in the assessment.
+It divides each difference by the calendar distance in days or months.
+Missing buckets keep their positions. The first bucket of the baseline has
+phase zero. The report gives the observed endpoints, sample count per phase
+and total pair count. It omits the estimate if any phase is too short.
+
+The slope uses binary64 arithmetic and has no random seed. A positive or
+negative slope describes direction. It does not test statistical significance
+or adjust for serial correlation. For `p` pairs the operator uses `O(p)`
+storage and sorts bounded runs before merging to the median. At the calendar
+limit the pair buffer holds fewer than 500,000 doubles. The calculation
+yields for cancellation between batches.
+
+## Check data quality before interpreting a change
+
+The `profile_quality` goal compares adjacent, covered UTC dates or whole
+calendar months. Use the same 1,000-bucket limit and an unfiltered count
+metric over the registered fact grain. Try `npm run example:quality` in
+`products/akidb-a`. The host must allow each profiled dimension for both
+grouping and profiling. Host row restrictions apply to every read.
+
+Two count queries measure the two populations, including how many calendar
+buckets have no records. A gap can also represent inactivity. An empty period
+prevents a distribution comparison. Incomplete coverage or an observation
+time before the assessment closed prevents even the first query. Duplicate
+fact keys fail the catalog grain check. A profile must reconcile to its
+period's independently measured population before publication.
+
+For each approved dimension, the planner compares complete frequency tables
+and reports the missing count, distinct non-null count and total variation
+distance. Version 1 uses half the sum of absolute differences between the
+two proportions for every key in the union, including NULL. It returns a
+reduced integer fraction. Zero means identical frequencies after normalization,
+one means disjoint support. The calculation uses integer arithmetic in linear
+time and space in the number of groups, with no rounding or sampling.
+Profile keys and ranges stay internal.
+
+The planner issues at most two additional reads per requested dimension.
+A profile that exceeds the row limit is skipped with a warning. If an entire
+pair cannot fit the remaining query budget, the planner stops with a partial
+report. Only complete pairs contribute evidence. Usage counts every attempted
+query, including any failed half of a pair. Each evidence item identifies
+its window and dimension.
+
 ## Reconcile additive change
 
 ```js
@@ -161,7 +207,11 @@ The operator uses exact integer arithmetic. It rounds the total to eight
 decimal places using half-even rounding, then assigns one quantum of display
 correction each to the groups with the largest residuals in the required
 direction, with stable key ordering for ties. The full displayed breakdown sums to the
-displayed total before top-k selection. The share is approximate. Sorting
+displayed total. If `top_k` cuts a ranking, the corresponding
+`result.remainders` entry carries its omitted group count and the exact
+sum of the omitted displayed deltas, including zero. The planner computes
+the omitted share from the combined unrounded contribution and converts it
+to binary64 once. A zero **exact** total leaves shares null. Sorting
 and balancing take `O(n log n)` time and `O(n)` space in the number of groups,
 up to 10,000 cells and 4 MiB of group keys per dimension.
 

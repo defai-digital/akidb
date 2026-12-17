@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { check, fields, identifier } from './contract.mjs';
+import { compareKeys, rankContributions } from './contribution-ranking.mjs';
 import { list } from './series.mjs';
 
 const outputScale = 8;
@@ -19,13 +20,6 @@ function decimal(text) {
 function pair(input) {
   fields(input, ['numerator', 'denominator']);
   return { numerator: decimal(input.numerator), denominator: decimal(input.denominator) };
-}
-
-function compareKeys(left, right) {
-  if (left === right) return 0;
-  if (left === null) return 1;
-  if (right === null) return -1;
-  return compare(left, right);
 }
 
 function roundEven(numerator, denominator) {
@@ -63,7 +57,7 @@ function reconcileRounded(cells, target) {
  * Decompose a ratio-of-sums change as the average of the two possible
  * numerator/denominator update orders. Only the displayed output is rounded.
  */
-export function decomposeRatioChange(input) {
+export function decomposeRatioChange(input, limit) {
   fields(input, ['before', 'after'], ['rows']);
   const before = pair(input.before);
   const after = pair(input.after);
@@ -121,16 +115,10 @@ export function decomposeRatioChange(input) {
     const contribution = (rightN - leftN) * (d0 + d1) - (rightD - leftD) * (n0 + n1);
     const scaled = contribution * factor;
     const rounded = roundEven(scaled, divisor);
-    return { key: cell.key, contribution, magnitude: magnitude(contribution),
-      rounded, residual: scaled - rounded * divisor };
+    return { key: cell.key, contribution, rounded, residual: scaled - rounded * divisor };
   });
   check(beforeN === n0 && afterN === n1 && beforeD === d0 && afterD === d1, 'INCOMPLETE_SOURCE');
 
   reconcileRounded(parts, target);
-  parts.sort((left, right) => compare(right.magnitude, left.magnitude) || compareKeys(left.key[0], right.key[0]));
-  output.contributions = parts.map(({ key, contribution, rounded }) => {
-    const share = total ? Number(contribution) / Number(total) : null;
-    return { key, difference: format(rounded), share: share === 0 ? 0 : share };
-  });
-  return output;
+  return { ...output, ...rankContributions(parts, total, target, format, limit) };
 }

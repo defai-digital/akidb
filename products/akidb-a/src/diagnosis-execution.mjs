@@ -1,6 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
-import { analyze, analyzeRatioComponents } from './analysis.mjs';
+import { analyze, analyzeRatioComponents, profileDataset } from './analysis.mjs';
 import { authorizeDataset } from './catalog.mjs';
 import { AnalysisError, check, names } from './contract.mjs';
 import { digest, inheritRuntimeHost } from './runtime.mjs';
@@ -35,7 +35,7 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
   }
   active();
   const queryPlan = { dataset: model.dataset, version: model.version, mode: 'exact', metrics: [request.metric] };
-  const initialPlan = { ...queryPlan, group_by: request.goal === 'discover_anomaly' ? [request.time_dimension] : [],
+  const initialPlan = { ...queryPlan, group_by: request.time_dimension ? [request.time_dimension] : [],
     filters: [], budget: { max_rows: 1, timeout_ms: 1 } };
   const { identity } = pinnedAccess(model, request, initialPlan, initialGrant);
   const ownerRows = Math.min(10_000, initialGrant.budget.max_rows);
@@ -48,7 +48,11 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
     check(!running, 'OWNER_BUSY');
     const ratioComponents = options.ratioComponents === true;
     check(!ratioComponents || request.allow_ratio_contributions, 'ACCESS_DENIED');
-    const group_by = names(groupBy, request.allowed_dimensions);
+    const profile = options.profile === true;
+    const quality = request.goal === 'profile_quality';
+    check(!profile || quality, 'ACCESS_DENIED');
+    const group_by = names(groupBy, quality && !profile ? [request.time_dimension] : request.allowed_dimensions);
+    if (quality) check(group_by.length === 1, 'ACCESS_DENIED');
     check(group_by.length <= 1 && group_by.length <= request.budget.max_depth);
     check(queries < max_queries, 'LIMIT_EXCEEDED');
     queries++;
@@ -93,20 +97,24 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
         timeout_ms: ownerTimeout,
       };
       const run = ratioComponents ? analyzeRatioComponents : analyze;
-      const result = await run(model, { ...queryPlan, period, group_by, budget }, guarded);
+      const result = profile ? await profileDataset(model, {
+        dataset: model.dataset, version: model.version, mode: 'exact', period, field: group_by[0], budget,
+      }, guarded) : await run(model, { ...queryPlan, period, group_by, budget }, guarded);
       active();
       const { source, plan } = result;
       check(source.dataset === request.dataset && source.version === request.dataset_version &&
         source.snapshot_id === request.snapshot.id && source.observed_at === request.snapshot.observed_at &&
         source.complete === true, 'INVALID_SOURCE');
-      check(result.exact === true && plan.metrics.length === 1 && plan.metrics[0] === request.metric, 'INVALID_RESULT');
+      check(result.exact === true && (profile ? plan.field === group_by[0]
+        : plan.metrics.length === 1 && plan.metrics[0] === request.metric), 'INVALID_RESULT');
       const query_fingerprint = digest([
         plan, source, result.schema, result.method, result.exact,
       ]);
       active();
       return { result, evidence: {
         evidence_id: result.query_id, kind: 'metric', manifest_ref: manifestId, query_id: result.query_id,
-        query_fingerprint, operator: 'catalog_aggregate', operator_version: 1,
+        window: period.start === request.period.start ? 'assessment' : 'baseline', dimension: group_by[0] ?? null,
+        query_fingerprint, operator: profile ? 'catalog_profile' : 'catalog_aggregate', operator_version: 1,
       } };
     } catch (error) {
       active();

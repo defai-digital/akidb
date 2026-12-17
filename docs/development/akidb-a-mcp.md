@@ -8,8 +8,8 @@ and what may be seen.
 The published [1.1.0-rc.1](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
 package includes `list_metrics`, `explain_metric`, `query_metrics`,
 `profile_dimension`, `compare_periods`, and `explain_change`.
-`diagnose_change` and `discover_anomaly` are in this checkout and are not
-in that package. See the [analysis session](../images/analysis-workflow.svg).
+This checkout also includes `diagnose_change`, `discover_anomaly`, and
+the asynchronous analysis tools below. See the [analysis session workflow](../images/analysis-workflow.svg).
 
 ## Start a server
 
@@ -46,6 +46,11 @@ user authentication. Do not expose it on a network.
 | `explain_change` | The change of one `count` or `sum` metric split by dimension, adding up to the total |
 | `diagnose_change` | A bounded analysis of one `count`, `sum` or opted-in `ratio_of_sums`, with ranked contributions and evidence references for each approved dimension |
 | `discover_anomaly` | Profile missing buckets and flag anomalies or sustained shifts for an authorized metric on a UTC day or month series |
+| `start_analysis` | Start a diagnosis, anomaly discovery or data quality profile and get a local session identifier |
+| `get_analysis_status` | Session state, used budget and a failure code when applicable |
+| `get_analysis_result` | Completed or partial analysis, or the current session status |
+| `cancel_analysis` | Request cancellation and return the current status |
+| `get_analysis_evidence` | Published metadata for one evidence identifier within a local session |
 
 To enable `ratio_of_sums` diagnosis, the operator sets
 `"allow_ratio_contributions": true` in the trusted policy JSON. The caller
@@ -68,6 +73,45 @@ A contribution describes where a change appeared. It does not prove a cause.
 
 Failures return `isError` with one code, such as `{"error":"UNKNOWN_METRIC"}`.
 
+## Run analyses in a session
+
+Call `start_analysis` with the dataset returned by `list_metrics` and
+the same goal fields used by the SDK. The following request diagnoses
+a change in sales by region.
+
+```json
+{
+  "goal": "diagnose_change",
+  "dataset": "orders",
+  "metric": "sales",
+  "period": { "start": "2026-11-01", "end_exclusive": "2026-12-01" },
+  "baseline_period": { "start": "2026-10-01", "end_exclusive": "2026-11-01" },
+  "allowed_dimensions": ["region"]
+}
+```
+
+Use the returned `session_id` with `get_analysis_status`,
+`get_analysis_result`, and `cancel_analysis`. An active result request
+returns the state and budget. A completed or partial result contains the
+published analysis. Use its `evidence_id` with `session_id` in
+`get_analysis_evidence` to fetch authorized query metadata.
+
+For `discover_anomaly`, supply `time_dimension` and optionally
+`season_length` in place of `allowed_dimensions`. For `profile_quality`,
+supply `time_dimension` for UTC days or months and an unfiltered `count`
+metric. Each field in `allowed_dimensions` needs profile permission.
+The quality run reports bucket coverage and populations for the two
+adjacent periods, and exact distribution distances for permitted profiles.
+All three goals accept an optional `budget`.
+
+One analysis session may run at a time. The server retains at most 16
+sessions with a combined 4 MiB budget for serialized results. A terminal
+session expires five minutes after completion and can be evicted earlier
+to make space. Keep any required result in the authorized client.
+Expired identifiers and identifiers from another server return
+`UNKNOWN_SESSION`. Restarting the local server starts with an empty session
+registry.
+
 ## What an agent can and cannot see
 
 - A name outside the policy looks exactly like a name that does not exist.
@@ -83,9 +127,11 @@ Failures return `isError` with one code, such as `{"error":"UNKNOWN_METRIC"}`.
 
 The server supports 2026-07-28 and, by handshake, 2025-11-25, 2025-06-18,
 2025-03-26 and 2024-11-05. Messages are lines of UTF-8 JSON up to 64 KiB.
-One query runs at a time and 16 can wait. A cancelled request interrupts
-DuckDB and gets no response. Closing standard input lets accepted requests
-finish and then ends the process.
+One query runs at a time and 16 can wait. A cancelled request gets
+no response. Cancelling a pending start discards its session. Use
+`cancel_analysis` after receiving a session identifier. Closing standard
+input lets accepted tool requests settle, cancels background sessions
+and ends the process.
 
 On 16 December 2026 the official TypeScript clients 1.32.2 and 2.5.0 and
 the Python client 2.3.0 listed, explained and queried metrics and got the

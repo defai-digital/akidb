@@ -14,6 +14,8 @@ export interface SessionBudget {
 type Period = Readonly<{ start: string; end_exclusive: string; timezone: 'UTC' }>;
 type InputPeriod = Omit<Period, 'timezone'> & Partial<Pick<Period, 'timezone'>>;
 
+export function gcd(a: bigint, b: bigint): bigint;
+
 export interface AnalysisGoalRequest {
   readonly goal: 'diagnose_change';
   readonly dataset: string;
@@ -32,10 +34,21 @@ export interface AnomalyGoalRequest extends Pick<AnalysisGoalRequest, 'dataset' 
   readonly season_length?: number;
 }
 
+export interface QualityGoalRequest extends Pick<AnalysisGoalRequest,
+    'dataset' | 'metric' | 'period' | 'allowed_dimensions' | 'budget'> {
+  readonly goal: 'profile_quality';
+  readonly baseline_period: InputPeriod;
+  readonly time_dimension: string;
+}
+
+export function copyAnalysisGoal(input: AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest):
+  (AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest) & { period: Period; baseline_period: Period };
+
 export type AnomalyBucket = 'day' | 'month';
 export const maxAnomalyBuckets: 1000;
 
 export interface AnalysisSessionGrant extends Pick<DatasetGrant, 'dataset' | 'metrics' | 'dimensions' | 'snapshot'> {
+  readonly profiles?: readonly string[];
   /** A catalog grant can also carry per-query row and byte limits for the executor. */
   readonly budget?: Readonly<Partial<SessionBudget & Pick<DatasetGrant['budget'], 'max_rows' | 'max_bytes'>>>;
   readonly allow_document_evidence?: boolean;
@@ -68,7 +81,14 @@ export type ResolvedAnomalyRequest = AnomalyGoalRequest & ResolvedScope & Readon
   readonly allow_ratio_contributions: false;
 }>;
 
-export type ResolvedAnalysisRequest = ResolvedChangeRequest | ResolvedAnomalyRequest;
+export type ResolvedQualityRequest = QualityGoalRequest & ResolvedScope & Readonly<{
+  readonly baseline_period: Period;
+  readonly bucket: AnomalyBucket;
+  readonly include_document_evidence: false;
+  readonly allow_ratio_contributions: false;
+}>;
+
+export type ResolvedAnalysisRequest = ResolvedChangeRequest | ResolvedAnomalyRequest | ResolvedQualityRequest;
 
 export interface SessionManifest {
   readonly manifest_id: string;
@@ -83,6 +103,7 @@ export interface SessionManifest {
 
 export type Evidence = Readonly<{ evidence_id: string; manifest_ref: string }> & (
   | Readonly<{ kind: 'metric'; query_id: string; query_fingerprint: string;
+      window?: 'baseline' | 'assessment'; dimension?: string | null;
       operator: string; operator_version: number }>
   | Readonly<{ kind: 'document'; reference: EvidenceReference }>
 );
@@ -102,10 +123,29 @@ export interface Claim {
   readonly causal_claim: false;
 }
 
+/** One aggregate of the omitted cells for each independently ranked dimension. */
+export interface ContributionRemainder extends Omit<Claim, 'group'> {
+  readonly dimension: string;
+  readonly omitted_groups: number;
+}
+
 type SessionFailureCode = 'ACCESS_DENIED' | 'INCOMPLETE_SOURCE' | 'INVALID_SOURCE' | 'INVALID_RESULT'
   | 'INVALID_GRAIN' | 'INVALID_RELATIONSHIP' | 'LIMIT_EXCEEDED' | 'OWNER_BUSY' | 'TIMEOUT' | 'EXECUTION_FAILED';
 
 export function isAnalysisSessionFailure(code: unknown): code is SessionFailureCode;
+
+export interface SeasonalTrend {
+  readonly method: 'seasonal_theil_sen';
+  /** Descriptive binary64 estimate in metric units per UTC calendar bucket. */
+  readonly slope_per_bucket: number;
+  readonly direction: 'up' | 'down' | 'flat';
+  readonly observations: number;
+  readonly phases: number;
+  readonly phase_observations: readonly number[];
+  readonly pairs: number;
+  readonly first_period: string;
+  readonly last_period: string;
+}
 
 export interface AnomalySeries {
   readonly time_dimension: string;
@@ -116,6 +156,8 @@ export interface AnomalySeries {
   readonly assessment_buckets: number;
   readonly assessment_missing: number;
   readonly assessed: number;
+  /** Requires at least five baseline and five assessment observations per phase. */
+  readonly trend?: SeasonalTrend;
   readonly anomalies: readonly Readonly<{
     period: string;
     /** Exact aggregate text. The detector's statistics use binary64. */
@@ -133,14 +175,36 @@ export interface AnomalySeries {
   readonly evidence_ids: readonly string[];
 }
 
+type QualityWindow = Readonly<{ buckets: number; missing_buckets: number; row_count: string }>;
+type FrequencySummary = Readonly<{ row_count: string; missing: string; distinct: string }>;
+
+export interface DataQuality {
+  readonly time_dimension: string;
+  readonly bucket: AnomalyBucket;
+  readonly baseline: QualityWindow;
+  readonly assessment: QualityWindow;
+  readonly evidence_ids: readonly string[];
+  readonly dimensions: readonly Readonly<{
+    dimension: string;
+    baseline: FrequencySummary;
+    assessment: FrequencySummary;
+    /** Exact total variation distance including the NULL category. */
+    distribution_shift: Readonly<{ method: 'total_variation'; numerator: string; denominator: string }>;
+    evidence_ids: readonly string[];
+  }>[];
+}
+
 interface SessionResult<Outcome> {
   readonly outcome: Outcome;
   readonly manifest: SessionManifest;
   readonly claims: readonly Claim[];
+  readonly remainders?: readonly ContributionRemainder[];
   readonly evidence: readonly Evidence[];
   readonly warnings: readonly string[];
   /** Present only on anomaly discovery when both bucket series were read. */
   readonly series?: AnomalySeries;
+  /** Present only when quality profiling measured both calendar windows. */
+  readonly quality?: DataQuality;
 }
 
 type SessionRecord = Readonly<{
@@ -159,7 +223,8 @@ export type AnalysisSession = SessionRecord & Readonly<{ schema_version: 1; requ
 /** Normalize a caller goal only after supplying the trusted host's allowlists and limits. */
 export function validateAnalysisRequest(input: AnalysisGoalRequest, grant: AnalysisSessionGrant): ResolvedChangeRequest;
 export function validateAnalysisRequest(input: AnomalyGoalRequest, grant: AnalysisSessionGrant): ResolvedAnomalyRequest;
-export function validateAnalysisRequest(input: AnalysisGoalRequest | AnomalyGoalRequest,
+export function validateAnalysisRequest(input: QualityGoalRequest, grant: AnalysisSessionGrant): ResolvedQualityRequest;
+export function validateAnalysisRequest(input: AnalysisGoalRequest | AnomalyGoalRequest | QualityGoalRequest,
   grant: AnalysisSessionGrant): ResolvedAnalysisRequest;
 
 /** Enumerate the canonical UTC bucket starts of a bounded anomaly window. */

@@ -184,3 +184,42 @@ test('closed input, a signal and a lost reader end the process without a stack t
     quiet(end);
   });
 });
+
+test('spawned MCP gates and publishes a quality session with profile evidence', () =>
+  served(seed, { profiles: ['region'], snapshot: { ...policy.snapshot,
+    coverage: { start: october.start, end_exclusive: november.end_exclusive } },
+  }, async ({ call }) => {
+    const args = {
+      goal: 'profile_quality', dataset: 'orders', metric: 'orders', time_dimension: 'day',
+      allowed_dimensions: ['region'], period: november, baseline_period: october,
+    };
+    for (const forbidden of ['account', 'unknown']) {
+      assert.deepEqual((await call('start_analysis', { ...args, allowed_dimensions: [forbidden] }))
+        .structuredContent, { error: 'UNKNOWN_DIMENSION' });
+    }
+    assert.deepEqual((await call('start_analysis', { ...args, metric: 'sales' })).structuredContent,
+      { error: 'UNSUPPORTED_METRIC' });
+    assert.deepEqual((await call('start_analysis', { ...args, dataset: 'other' })).structuredContent,
+      { error: 'ACCESS_DENIED' });
+    const started = (await call('start_analysis', args)).structuredContent;
+    const { session_id } = started;
+    assert.equal(typeof session_id, 'string');
+    assert.equal(Object.hasOwn(started, 'result'), false);
+    let finished;
+    for (let count = 0; count < 400; count++) {
+      finished = (await call('get_analysis_result', { session_id })).structuredContent;
+      if (['completed', 'partial', 'failed', 'cancelled'].includes(finished.status) || finished.error) break;
+      await sleep(5);
+    }
+    assert.equal(finished.status, 'completed', JSON.stringify(finished));
+    assert.equal(finished.result.outcome, 'verified');
+    const { quality, evidence } = finished.result;
+    assert.equal(quality.baseline.row_count, '1');
+    assert.equal(quality.assessment.row_count, '5');
+    assert.equal(quality.dimensions[0].dimension, 'region');
+    const found = evidence.find(item => item.evidence_id === quality.dimensions[0].evidence_ids[0]);
+    assert.equal(found.operator, 'catalog_profile');
+    const record = (await call('get_analysis_evidence', { session_id, evidence_id: found.evidence_id })).structuredContent;
+    assert.deepEqual(record, { session_id, evidence: found });
+    assert.doesNotMatch(JSON.stringify(record), /SELECT|bindings|rows/);
+  }));

@@ -2,11 +2,9 @@
 
 import { AnalysisError, check } from './contract.mjs';
 import { decomposeRatioChange } from './ratio-change.mjs';
-import { explainChange } from './statistics.mjs';
+import { additiveChange } from './statistics.mjs';
 
 const invalidResult = condition => check(condition, 'INVALID_RESULT');
-const units = text => BigInt(text.replace('.', ''));
-const magnitude = number => number < 0n ? -number : number;
 
 function scope(result, metric, ratio) {
   invalidResult(result?.exact === true && Array.isArray(result.rows) && result.groups_evaluated === result.rows.length);
@@ -35,30 +33,19 @@ function unionCells(before, after, dimension, zero) {
   return [...cells.values()];
 }
 
-function rank(contributions) {
-  return contributions.map(cell => ({ ...cell, magnitude: magnitude(units(cell.difference)) }))
-    .sort((a, b) => {
-      if (a.magnitude !== b.magnitude) return a.magnitude > b.magnitude ? -1 : 1;
-      const [left] = a.key;
-      const [right] = b.key;
-      if (left === right) return 0;
-      if (left === null) return 1;
-      if (right === null) return -1;
-      return left < right ? -1 : 1;
-    });
-}
-
 /** Reconcile a change against independent totals before exposing any attribution. */
-export async function runDiagnosis(model, request, execute, { coverageWarning } = {}) {
+export async function runDiagnosis(model, request, execute, { coverageWarning, remainingQueries } = {}) {
   check(request.baseline_period);
   const metric = request.metric;
   const definition = model.metrics[metric];
   const { aggregation } = definition;
   const ratio = aggregation === 'ratio_of_sums';
   const claims = [];
+  const remainders = [];
   const evidence = [];
   const warnings = new Set();
-  const finish = outcome => ({ outcome, claims, evidence, warnings: [...warnings] });
+  const finish = outcome => ({ outcome, claims, evidence, warnings: [...warnings],
+    ...(remainders.length && outcome !== 'insufficient_data' && { remainders }) });
   if (aggregation !== 'count' && aggregation !== 'sum' && !ratio) {
     warnings.add('NON_ADDITIVE_METRIC');
     return finish('insufficient_data');
@@ -108,7 +95,7 @@ export async function runDiagnosis(model, request, execute, { coverageWarning } 
   const ratioTotals = { before: before_total, after: after_total };
   let change;
   try {
-    change = ratio ? decomposeRatioChange(ratioTotals) : explainChange({ ...context, dimensions: ['total'],
+    change = ratio ? decomposeRatioChange(ratioTotals) : additiveChange({ ...context, dimensions: ['total'],
       rows: [{ key: [null], before: before_total, after: after_total }] });
   } catch (error) {
     if (!(error instanceof AnalysisError) || error.code !== 'UNDEFINED_RATIO') throw error;
@@ -116,22 +103,25 @@ export async function runDiagnosis(model, request, execute, { coverageWarning } 
     return finish('insufficient_data');
   }
   const { difference: totalDelta } = change;
-  const denominator = Number(units(totalDelta));
-  const unchanged = ratio ? change.unchanged : denominator === 0;
+  const unchanged = ratio ? change.unchanged : change.before_total === change.after_total;
 
-  function claim(group, delta, evidence_ids, share) {
-    return { claim_id: 'c' + (claims.length + 1), type: ratio ? 'ratio_contribution' : 'additive_contribution', group, delta,
-      total_delta: totalDelta, contribution_share: share === 0 ? 0 : share,
+  function claim(scope, delta, evidence_ids, share) {
+    return { claim_id: 'c' + (claims.length + remainders.length + 1),
+      type: ratio ? 'ratio_contribution' : 'additive_contribution', ...scope, delta,
+      total_delta: totalDelta, contribution_share: share,
       unit: request.unit, evidence_ids, verification: 'reconciled', causal_claim: false };
   }
-  claims.push(claim({}, totalDelta, total.ids, unchanged ? null : 1));
+  claims.push(claim({ group: {} }, totalDelta, total.ids, unchanged ? null : 1));
   if (unchanged) warnings.add('ZERO_TOTAL_CHANGE');
 
-  const dims = request.allowed_dimensions.slice(0, Math.floor((max_queries - 2) / 2));
-  let partial = dims.length !== request.allowed_dimensions.length;
-  if (partial) warnings.add('QUERY_BUDGET_LIMIT');
+  let partial = false;
   let rankedDimensions = 0;
-  for (const dimension of dims) {
+  for (const dimension of request.allowed_dimensions) {
+    if ((remainingQueries?.() ?? max_queries - evidence.length) < 2) {
+      partial = true;
+      warnings.add('QUERY_BUDGET_LIMIT');
+      break;
+    }
     const grouped = await pair([dimension]);
     if (warnings.has('OUTSIDE_COVERAGE') || warnings.has('COVERAGE_UNKNOWN')) {
       // A later response that cannot establish coverage invalidates the
@@ -150,8 +140,8 @@ export async function runDiagnosis(model, request, execute, { coverageWarning } 
     }
     let result;
     try {
-      result = ratio ? decomposeRatioChange({ ...ratioTotals, rows }) :
-        explainChange({ ...context, dimensions: [dimension], rows });
+      result = ratio ? decomposeRatioChange({ ...ratioTotals, rows }, top_k) :
+        additiveChange({ ...context, dimensions: [dimension], rows }, top_k);
     } catch (error) {
       if (!(error instanceof AnalysisError) || !['LIMIT_EXCEEDED', 'UNDEFINED_RATIO'].includes(error.code)) throw error;
       // A full input can exceed the statistical operator's own cell or
@@ -161,12 +151,15 @@ export async function runDiagnosis(model, request, execute, { coverageWarning } 
       continue;
     }
     for (const warning of result.warnings ?? []) warnings.add(warning);
-    const ranked = ratio ? result.contributions : rank(result.contributions);
-    if (ranked.length) rankedDimensions++;
-    if (ranked.length > top_k) warnings.add('TOP_K_TRUNCATED');
-    for (const { key: [key], difference, share } of ranked.slice(0, top_k)) {
-      const contribution = ratio ? share : unchanged ? null : Number(units(difference)) / denominator;
-      claims.push(claim({ [dimension]: key }, difference, [...total.ids, ...grouped.ids], contribution));
+    if (result.contributions.length) rankedDimensions++;
+    const ids = [...total.ids, ...grouped.ids];
+    for (const { key: [key], difference, share } of result.contributions) {
+      claims.push(claim({ group: { [dimension]: key } }, difference, ids, share));
+    }
+    if (result.remainder) {
+      warnings.add('TOP_K_TRUNCATED');
+      const { omitted_groups, difference, share } = result.remainder;
+      remainders.push(claim({ dimension, omitted_groups }, difference, ids, share));
     }
   }
   if (rankedDimensions > 1) warnings.add('INDEPENDENT_DIMENSION_BREAKDOWNS');

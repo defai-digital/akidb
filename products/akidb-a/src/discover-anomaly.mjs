@@ -3,6 +3,7 @@
 import { anomalyBucketStarts, maxAnomalyBuckets } from './analysis-contracts.mjs';
 import { check } from './contract.mjs';
 import { detectAnomalies } from './series.mjs';
+import { estimateSeasonalTrend } from './trend.mjs';
 
 const valid = condition => check(condition, 'INVALID_RESULT');
 const safeUnits = BigInt(Number.MAX_SAFE_INTEGER);
@@ -54,7 +55,7 @@ function rankAnomalies(left, right) {
 }
 
 /** Compare immutable calendar buckets against a fixed historical reference. */
-export async function runAnomalyDiscovery(model, request, execute, { coverageWarning } = {}) {
+export async function runAnomalyDiscovery(model, request, execute, { coverageWarning, signal } = {}) {
   const { time_dimension, bucket, season_length, baseline_period, period, metric } = request;
   const evidence = [];
   const warnings = new Set();
@@ -108,8 +109,14 @@ export async function runAnomalyDiscovery(model, request, execute, { coverageWar
   series.assessed = analysis.assessed;
   if (!series.assessed) return finish('insufficient_data', series);
 
+  const trend = await estimateSeasonalTrend(assessment.values, baselineStarts.length,
+    analysis.phases.map(phase => phase.n), signal);
+  if (trend) {
+    const { first_index, last_index, ...summary } = trend;
+    series.trend = { ...summary, first_period: assessmentStarts[first_index], last_period: assessmentStarts[last_index] };
+  }
   if (analysis.anomalies.length > top_k || analysis.changes.length > top_k) warnings.add('TOP_K_TRUNCATED');
-  if (!analysis.anomalies.length && !analysis.changes.length) warnings.add('NO_FINDINGS');
+  if (!analysis.anomalies.length && !analysis.changes.length && !trend?.slope_per_bucket) warnings.add('NO_FINDINGS');
   series.anomalies = analysis.anomalies.toSorted(rankAnomalies).slice(0, top_k).map(item => {
     const phase = analysis.phases[item.phase];
     return { period: assessmentStarts[item.index], observed: assessment.observed[item.index],
