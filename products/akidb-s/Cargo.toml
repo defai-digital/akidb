@@ -40,6 +40,10 @@ name = "managed_hotpath"
 required-features = ["mvcc"]
 
 [[example]]
+name = "managed_inputs"
+required-features = ["mvcc"]
+
+[[example]]
 name = "upgrade_fixture"
 required-features = ["mvcc"]
 

@@ -154,7 +154,8 @@ fn pending_retry_can_be_cancelled_or_resumed_without_partial_writes() -> Result<
         let mut cancelled = Box::pin(db.write_batch(transfer, 10));
         assert!(cancelled.as_mut().poll(&mut cx).is_pending());
         drop(cancelled);
-        let mut pending = Box::pin(db.write_batch(transfer, 10));
+        // The retry is the final attempt and still needs both original inputs.
+        let mut pending = Box::pin(db.write_batch(transfer, 1));
         assert!(pending.as_mut().poll(&mut cx).is_pending());
         tx.commit().await?;
         assert_eq!(
@@ -353,6 +354,110 @@ fn incomplete_or_ambiguous_bindings_never_commit_a_partial_batch() -> Result<()>
             assert!(!is_contention(&error));
             assert_eq!(number(&conn, "SELECT v FROM t").await?, 42);
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn repeated_dml_rechecks_every_binding_and_rejects_changed_sql_before_writing() -> Result<()> {
+    use turso::IntoParams;
+
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let db = Database::open(dir.path().join("repeat.db")).await?;
+        let session = db.connect().await?;
+        session.execute("CREATE TABLE t(v)", ()).await?;
+        let insert = "INSERT INTO t VALUES(:a+:a+?2)";
+        for (sql, invalid) in [
+            (insert, [1].into_params()?),
+            (insert, [1.0, f64::NAN].into_params()?),
+            (insert, [(":a", 2), ("?1", 3)].into_params()?),
+            (insert, [(":a", 2.0), ("?2", f64::INFINITY)].into_params()?),
+            ("INSERT INTO t VALUES(:a+:a+?3)", [1, 2].into_params()?),
+            (
+                "INSERT INTO t VALUES(:a+:a+?2); DELETE FROM t",
+                [1, 2].into_params()?,
+            ),
+        ] {
+            let error = db
+                .write_batch(
+                    [
+                        (insert, [1, 2].into_params()?),
+                        (insert, [("?2", 5), (":a", 4)].into_params()?),
+                        (sql, invalid),
+                    ],
+                    0,
+                )
+                .await
+                .unwrap_err();
+            assert!(matches!(error,
+                turso::Error::BatchStatementFailed {index: 2, results, ..} if results.is_empty()
+            ));
+        }
+        assert_eq!(number(&session, "SELECT count(*) FROM t").await?, 0);
+        db.write_batch(
+            [
+                (insert, [1, 2].into_params()?),
+                (insert, [("?2", 5), (":a", 4)].into_params()?),
+                (insert, [(":a", 6), ("?2", 7)].into_params()?),
+            ],
+            0,
+        )
+        .await?;
+        assert_eq!(number(&session, "SELECT sum(v) FROM t").await?, 36);
+        Ok(())
+    })
+}
+
+#[test]
+fn final_batch_attempt_preserves_blob_bytes_and_foreign_key_failure_results() -> Result<()> {
+    block_on(async {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("payload.db");
+        let db = Database::open(&path).await?;
+        db.connect()
+            .await?
+            .execute_batch(
+                "CREATE TABLE parent(id INTEGER PRIMARY KEY);
+             INSERT INTO parent VALUES(1);
+             CREATE TABLE child(owner INTEGER REFERENCES parent(id), payload BLOB);",
+            )
+            .await?;
+        let insert = "INSERT INTO child VALUES(?1, ?2) RETURNING owner";
+        let payload = vec![0xa5_u8; 128 * 1024];
+        let error = db
+            .write_batch(
+                [
+                    (insert, (1, payload.clone())),
+                    (insert, (2, vec![2u8])),
+                    (insert, (1, vec![3u8])),
+                ],
+                0,
+            )
+            .await
+            .unwrap_err();
+        let turso::Error::BatchStatementFailed { index, results, .. } = error else {
+            panic!("unexpected batch error: {error:?}");
+        };
+        assert_eq!(index, 1);
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0].as_ref().unwrap().rows()[0].get::<i64>(0)?, 1);
+        assert!(results[1..].iter().all(Option::is_none));
+        assert_eq!(
+            number(&db.connect().await?, "SELECT count(*) FROM child").await?,
+            0
+        );
+        db.write_batch([(insert, (1, payload.clone()))], 0).await?;
+        drop(db);
+        let db = Database::open_existing(&path).await?;
+        let row = db
+            .connect()
+            .await?
+            .prepare("SELECT payload FROM child")
+            .await?
+            .query_row(())
+            .await?;
+        assert_eq!(row.get::<Vec<u8>>(0)?, payload);
         Ok(())
     })
 }

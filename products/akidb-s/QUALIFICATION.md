@@ -345,6 +345,130 @@ cargo run --locked --release --example managed_hotpath -- automatic hot 1 200 20
 cargo run --locked --release --example managed_hotpath -- immediate hot 64 50 20
 ```
 
+### Repeated statements and mixed writes
+
+On 2026-12-17, a second comparison used `54e1f9e` as the baseline.
+Both revisions ran on an Apple M5 Max with macOS 27.3, local APFS,
+Rust 1.100.1, Turso 0.8.4 and `synchronous=FULL`. The measurements below
+use paired release builds. Each build ran first equally often. The
+before and after columns are medians per build.
+
+The [managed input example](examples/managed_inputs.rs) times one
+zero-retry batch or 4,000 warmed `query_row` calls on a prepared
+statement. It excludes input construction and separate reopen checks.
+The long SQL adds comments to keep the slot layout and query plan the
+same. The example checks every stored value, including every BLOB
+byte, after reopening. Each build had one warm-up and 24 measured runs.
+
+| Operation | Count | SQL bytes | Before | After |
+| --- | ---: | ---: | ---: | ---: |
+| Integer inserts | 800 | 33 | 3.47 ms | 3.19 ms |
+| Point lookups | 4,000 | 36 | 5.49 ms | 5.21 ms |
+| Integer inserts | 800 | 4,161 | 6.10 ms | 4.05 ms |
+| Point lookups | 4,000 | 4,164 | 12.11 ms | 8.32 ms |
+| 256 KiB BLOB inserts | 128 | 33 | 49.47 ms | 47.76 ms |
+
+In a separate allocation check, moving the inputs of a zero-retry
+batch into the driver saved about one payload copy. For 128 BLOBs of
+256 KiB each, peak additional live Rust allocations fell from 94.0 MiB
+to 62.0 MiB. The check counted requested bytes through the Rust global
+allocator from the start of `write_batch`, after constructing the input,
+over six paired runs. It excludes C allocations, process overhead and
+the file cache. With another attempt available, an uncontended batch
+kept the original values for possible replay and saw no peak reduction
+in the 64 × 128 KiB control.
+
+Copy `examples/managed_inputs.rs` into the same directory in the
+baseline checkout. Use a separate Cargo target directory per revision.
+From each package directory, run the example with the default features.
+
+```sh
+cargo run --locked --release --example managed_inputs
+```
+
+The [contention example](examples/managed_hotpath.rs) uses the same
+update and audit transaction as the previous comparison. Each writer
+submitted 50 batches with up to 20 retries. Half the mixed writers
+shared a counter and the others each had their own. Latencies cover
+successful calls, including queueing and retries. Each run checked
+the counters, audit counts and database integrity after reopening.
+Each mixed workload and the foreign-key and immediate controls used
+24 pairs. The other two workloads used eight pairs each. All rows
+use `Automatic` except the `Immediate` control.
+
+The updated queue gives waiting writers 2 ms before allowing up to
+eight more first attempts when conflicting batches are a minority.
+These attempts need at least three retries available. More conflicts
+or a final retry suspend access to the extra slots.
+
+| Workload | Writers | Before commits/s | After commits/s | Before p99 | After p99 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mixed | 32 | 2,566 | 2,763 | 60.74 ms | 50.87 ms |
+| Mixed | 64 | 2,394 | 2,450 | 153.60 ms | 107.14 ms |
+| Same row | 64 | 1,636 | 1,613 | 90.78 ms | 93.47 ms |
+| Separate rows | 64 | 1,753 | 1,717 | 73.98 ms | 72.36 ms |
+| Same row with FK | 64 | 1,606 | 1,641 | 78.89 ms | 48.36 ms |
+| Immediate control | 64 | 1,751 | 1,747 | 50.67 ms | 45.15 ms |
+
+With 32 writers, p99 for separate rows went from 36.28 to 20.17 ms.
+For the shared row it went from 64.41 to 67.68 ms. With 64 writers,
+the corresponding changes were 94.64 to 81.15 ms and 174.65 to 114.42 ms.
+Overall p50 changed from 3.62 to 3.49 ms with 32 writers and from
+10.14 to 8.98 ms with 64. The updated build had higher throughput in
+16 of 24 pairs with 32 writers and 16 of 24 with 64.
+
+Two latency improvements held across both run orders. The separate
+rows at 32 writers and the overall workload at 64 writers each had
+lower p99 in 20 of 24 pairs. The median changes within pairs were
+−44.6% and −24.1%, respectively. The overall p99 at 32 writers was
+more sensitive to order. Its median change was −19.8% when the
+baseline ran first and +4.6% when the updated build ran first.
+The foreign-key p99 also varied widely. The median change within
+pairs was only −3.3% despite the larger gap between column medians.
+
+Each build committed all 320,000 requests in the table. The highest
+single-run p99 across these workloads was 2.04 s before and 1.57 s
+after. A long-held writer or a low retry limit can still exhaust the
+budget.
+
+Host load varied. The table retains all runs. A separate check ran
+alongside a four-profile soak. It placed one build between two runs
+of the other, alternating the order across eight groups per mixed
+workload. The two runs of the same executable differed in throughput
+by a median of 77.5% at 32 writers and 7.8% at 64, relative to their
+mean. This check cannot separate the effects of background activity
+from variation in the workload itself.
+
+Use the commands in the preceding section for the controls. To
+measure both mixed sizes, run the following in each package directory.
+
+```sh
+cargo run --locked --release --example managed_hotpath -- automatic mixed 32 50 20
+cargo run --locked --release --example managed_hotpath -- automatic mixed 64 50 20
+```
+
+### Registered snapshot reads
+
+In the same environment, a Python client made sequential MCP calls
+over stdio to SQLite-only release builds with `bundled,interfaces`.
+The times include the transport and client JSON checks. They exclude
+startup, snapshot creation and warm-up. Each result is the median of
+six per-run p50 values per build. The byte limit was 256 KiB.
+
+| Workload | Calls per run | Before | After |
+| --- | ---: | ---: | ---: |
+| Primary key lookup | 400 | 88.3 µs | 46.1 µs |
+| 64 rows with a 1 KiB BLOB each | 24 | 492.8 µs | 437.2 µs |
+| Reject three 90,000-byte BLOBs | 40 | 224.3 µs | 133.2 µs |
+
+The lookup returned an integer key and a title from a 128-row table.
+Page reads returned those columns and a BLOB, ordered by key. The
+over-limit query selected three `zeroblob(90000)` values. The client
+checked every response. Builds exposing `sqlite_stmt` or lacking a
+usable module inventory open a fresh connection per read and may
+have different results. These timings do not measure gRPC or CLI
+process startup.
+
 ## Reproduce
 
 Run from the AkiDB-S package directory, either `products/akidb-s/` in the
