@@ -300,7 +300,7 @@ JS source and metadata. Repeat on each Node.js version.
 out=$(mktemp -d)
 git archive --prefix=parent/ 152c715:products/akidb-a | tar -xf - -C "$out"
 git archive --prefix=candidate/ 04f2311:products/akidb-a | tar -xf - -C "$out"
-npm --prefix "$out/candidate" ci --ignore-scripts --include=dev --include=optional
+(cd "$out/candidate" && npm ci --ignore-scripts --include=dev --include=optional)
 for n in 1 2 3 4; do
   order=
   case "$n" in 2|3) order=--reverse ;; esac
