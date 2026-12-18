@@ -1206,6 +1206,111 @@ impl Akidb for CoordinatorService {
     }
 }
 
+/// Maximum time to drain in-flight RPCs after a stop signal before exiting.
+const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Time allowed after the drain bound for background and blocking work to stop
+/// before the process is forced to exit.
+const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(10);
+
+/// Resolves when the first stop signal (Ctrl+C or SIGTERM) arrives.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            warn!("Failed to install Ctrl+C handler: {error}");
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(error) => {
+                warn!("Failed to install SIGTERM handler: {error}");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => info!("Received Ctrl+C, starting shutdown"),
+        _ = terminate => info!("Received SIGTERM, starting shutdown"),
+    }
+}
+
+/// Starts a detached watchdog thread that forces the process to exit after
+/// `deadline`. Forced exit is equivalent to the SIGKILL a supervisor would
+/// send, so durable state must already tolerate it.
+fn arm_forced_exit(deadline: Duration) {
+    let spawned = std::thread::Builder::new()
+        .name("shutdown-watchdog".to_string())
+        .spawn(move || {
+            std::thread::sleep(deadline);
+            tracing::error!(
+                ?deadline,
+                "shutdown did not finish within the deadline; forcing process exit"
+            );
+            std::process::exit(1);
+        });
+    if let Err(error) = spawned {
+        warn!(%error, "failed to start shutdown watchdog; forced exit is disabled");
+    }
+}
+
+/// Completes on the first stop signal after arming the forced-exit watchdog
+/// for the drain bound plus the exit grace. A second stop signal during the
+/// drain logs a warning and exits the process without waiting.
+async fn stop_signal() {
+    shutdown_signal().await;
+    arm_forced_exit(SHUTDOWN_DRAIN_TIMEOUT + SHUTDOWN_EXIT_GRACE);
+    tokio::spawn(async {
+        shutdown_signal().await;
+        warn!("second stop signal received; exiting without waiting for the drain");
+        std::process::exit(1);
+    });
+}
+
+/// Serve `router` on `addr`, draining in-flight RPCs for at most `drain` after
+/// `signal` resolves.
+async fn serve_until<F>(
+    router: tonic::transport::server::Router,
+    addr: SocketAddr,
+    signal: F,
+    drain: Duration,
+) -> Result<(), tonic::transport::Error>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let notify = Arc::new(tokio::sync::Notify::new());
+    let shutdown_notify = notify.clone();
+    let shutdown = async move {
+        signal.await;
+        shutdown_notify.notify_one();
+    };
+    let serve = router.serve_with_shutdown(addr, shutdown);
+    tokio::pin!(serve);
+
+    tokio::select! {
+        result = &mut serve => result,
+        _ = async {
+            notify.notified().await;
+            info!("Stop signal received; draining in-flight RPCs for {:?}", drain);
+            tokio::time::sleep(drain).await;
+        } => {
+            warn!(
+                "Shutdown drain timeout ({:?}) elapsed with RPCs still in flight; exiting",
+                drain
+            );
+            Ok(())
+        }
+    }
+}
+
 pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // Initialize logging
     let log_level = match args.log_level.as_str() {
@@ -1349,10 +1454,8 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Start gRPC server
-    Server::builder()
-        .add_service(AkidbServer::new(service))
-        .serve(addr)
-        .await?;
+    let router = Server::builder().add_service(AkidbServer::new(service));
+    serve_until(router, addr, stop_signal(), SHUTDOWN_DRAIN_TIMEOUT).await?;
 
     Ok(())
 }
@@ -1963,5 +2066,31 @@ mod tests {
 
         assert_eq!(total_inserted, 0);
         assert_eq!(failed_ids, vector_ids);
+    }
+
+    #[tokio::test]
+    async fn serve_until_returns_after_the_stop_signal() {
+        let router = Server::builder().add_service(AkidbServer::new(test_service()));
+        let addr: SocketAddr = "127.0.0.1:0".parse().expect("valid test address");
+        let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+        let signal = async move {
+            let _ = rx.await;
+        };
+
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let _ = tx.send(());
+        });
+
+        // The drain bound is longer than the test timeout, so this passes only
+        // when the listener itself stops, not when the drain bound expires.
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            serve_until(router, addr, signal, Duration::from_secs(60)),
+        )
+        .await
+        .expect("serve_until should return after the stop signal");
+
+        assert!(result.is_ok());
     }
 }

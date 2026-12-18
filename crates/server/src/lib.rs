@@ -68,7 +68,111 @@ use tonic::transport::{Identity, Server, ServerTlsConfig};
 use tracing::{info, warn, Level};
 use tracing_subscriber::FmtSubscriber;
 
+/// Longest wait for in-flight RPCs to finish after a stop signal.
+const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Time allowed after the drain bound for background and blocking work to stop
+/// before the process is forced to exit.
+const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(10);
+
 static RUSTLS_CRYPTO_PROVIDER: OnceLock<Result<(), &'static str>> = OnceLock::new();
+
+/// Completes on the first SIGINT or, on Unix, SIGTERM.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            warn!(%error, "failed to install SIGINT handler; SIGINT will not stop the server");
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                let _ = signal.recv().await;
+            }
+            Err(error) => {
+                warn!(%error, "failed to install SIGTERM handler; SIGTERM will not stop the server");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => info!("received SIGINT; shutting down"),
+        _ = terminate => info!("received SIGTERM; shutting down"),
+    }
+}
+
+/// Starts a detached watchdog thread that forces the process to exit after
+/// `deadline`. Forced exit is equivalent to the SIGKILL a supervisor would
+/// send, so durable state must already tolerate it.
+fn arm_forced_exit(deadline: Duration) {
+    let spawned = std::thread::Builder::new()
+        .name("shutdown-watchdog".to_string())
+        .spawn(move || {
+            std::thread::sleep(deadline);
+            tracing::error!(
+                ?deadline,
+                "shutdown did not finish within the deadline; forcing process exit"
+            );
+            std::process::exit(1);
+        });
+    if let Err(error) = spawned {
+        warn!(%error, "failed to start shutdown watchdog; forced exit is disabled");
+    }
+}
+
+/// Completes on the first stop signal after arming the forced-exit watchdog
+/// for the drain bound plus the exit grace. A second stop signal during the
+/// drain logs a warning and exits the process without waiting.
+async fn stop_signal() {
+    shutdown_signal().await;
+    arm_forced_exit(SHUTDOWN_DRAIN_TIMEOUT + SHUTDOWN_EXIT_GRACE);
+    tokio::spawn(async {
+        shutdown_signal().await;
+        warn!("second stop signal received; exiting without waiting for the drain");
+        std::process::exit(1);
+    });
+}
+
+/// Serves `router` until `signal` completes, then waits at most `drain` for
+/// in-flight RPCs before returning.
+async fn serve_until<F>(
+    router: Router,
+    addr: SocketAddr,
+    signal: F,
+    drain: Duration,
+) -> Result<(), tonic::transport::Error>
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    let notified = Arc::new(tokio::sync::Notify::new());
+    let shutdown_notified = Arc::clone(&notified);
+    let shutdown = async move {
+        signal.await;
+        shutdown_notified.notify_one();
+    };
+    let serve = router.serve_with_shutdown(addr, shutdown);
+    tokio::pin!(serve);
+    tokio::select! {
+        result = &mut serve => result,
+        _ = async {
+            notified.notified().await;
+            info!(?drain, "draining gRPC server for in-flight RPCs");
+            tokio::time::sleep(drain).await;
+        } => {
+            warn!(
+                ?drain,
+                "gRPC shutdown drain timed out with RPCs still in flight"
+            );
+            Ok(())
+        }
+    }
+}
 
 fn install_rustls_crypto_provider() -> Result<(), Box<dyn std::error::Error>> {
     match RUSTLS_CRYPTO_PROVIDER.get_or_init(|| {
@@ -380,10 +484,8 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             management_interceptor,
         ))
         .add_optional_service(memory_service);
-    add_operational_services(router, &config, Some(readiness))
-        .await?
-        .serve(addr)
-        .await?;
+    let router = add_operational_services(router, &config, Some(readiness)).await?;
+    serve_until(router, addr, stop_signal(), SHUTDOWN_DRAIN_TIMEOUT).await?;
 
     Ok(())
 }
@@ -542,10 +644,19 @@ async fn run_generation_server(
                     management,
                     AuthInterceptor::new(auth_runtime),
                 ));
-            let result = add_operational_services(router, config, None)
-                .await?
-                .serve(addr)
-                .await;
+            // Stop the replica worker when the signal arrives so it does not keep
+            // advertising a replica whose listener is already closed.
+            let worker_abort = worker_task.abort_handle();
+            let result = serve_until(
+                add_operational_services(router, config, None).await?,
+                addr,
+                async move {
+                    stop_signal().await;
+                    worker_abort.abort();
+                },
+                SHUTDOWN_DRAIN_TIMEOUT,
+            )
+            .await;
             worker_task.abort();
             result?;
         }
@@ -589,10 +700,13 @@ async fn run_generation_server(
                 management,
                 AuthInterceptor::new(auth_runtime),
             ));
-        add_operational_services(router, config, None)
-            .await?
-            .serve(addr)
-            .await?;
+        serve_until(
+            add_operational_services(router, config, None).await?,
+            addr,
+            stop_signal(),
+            SHUTDOWN_DRAIN_TIMEOUT,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -2024,5 +2138,89 @@ mod tests {
         assert!(service.is_ok(), "{}", service.map(|_| ()).unwrap_err());
 
         let _ = std::fs::remove_dir_all(rocksdb_path);
+    }
+
+    #[tokio::test]
+    async fn serve_until_returns_after_the_stop_signal() {
+        let (_reporter, health_service) = tonic_health::server::health_reporter();
+        let router = Server::builder().add_service(health_service);
+        let (signal_tx, signal_rx) = tokio::sync::oneshot::channel::<()>();
+        let signal = async move {
+            let _ = signal_rx.await;
+        };
+        // The drain bound is longer than the test timeout, so this passes only
+        // when the listener itself stops, not when the drain bound expires.
+        let served = tokio::time::timeout(
+            Duration::from_secs(10),
+            serve_until(
+                router,
+                SocketAddr::from(([127, 0, 0, 1], 0)),
+                signal,
+                Duration::from_secs(60),
+            ),
+        );
+        let _ = signal_tx.send(());
+        let result = served
+            .await
+            .expect("serve_until should return after the signal");
+        assert!(result.is_ok(), "serve_until returned an error: {result:?}");
+    }
+
+    #[tokio::test]
+    async fn serve_until_bounds_the_drain_when_an_rpc_stays_open() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
+        let addr = listener.local_addr().expect("read the bound address");
+        drop(listener);
+
+        let (_reporter, health_service) = tonic_health::server::health_reporter();
+        let router = Server::builder().add_service(health_service);
+        let (signal_tx, signal_rx) = tokio::sync::oneshot::channel::<()>();
+        let signal = async move {
+            let _ = signal_rx.await;
+        };
+        let handle = tokio::spawn(serve_until(
+            router,
+            addr,
+            signal,
+            Duration::from_millis(300),
+        ));
+
+        let endpoint = tonic::transport::Endpoint::from_shared(format!("http://{addr}"))
+            .expect("valid endpoint URI");
+        let mut channel = None;
+        for _ in 0..50 {
+            if let Ok(connected) = endpoint.connect().await {
+                channel = Some(connected);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let channel = channel.expect("server should accept connections");
+        let mut client = tonic_health::pb::health_client::HealthClient::new(channel);
+        let mut stream = client
+            .watch(tonic_health::pb::HealthCheckRequest {
+                service: String::new(),
+            })
+            .await
+            .expect("watch RPC should start")
+            .into_inner();
+        let _first = tokio::time::timeout(Duration::from_secs(5), stream.message())
+            .await
+            .expect("watch RPC should send a first status")
+            .expect("watch RPC should stay open");
+
+        let started = std::time::Instant::now();
+        let _ = signal_tx.send(());
+        let outcome = tokio::time::timeout(Duration::from_secs(10), handle).await;
+        assert!(
+            matches!(outcome, Ok(Ok(Ok(())))),
+            "serve_until did not return Ok after the drain: {outcome:?}"
+        );
+        assert!(
+            started.elapsed() >= Duration::from_millis(250),
+            "serve_until returned before the drain bound: {:?}",
+            started.elapsed()
+        );
+        let _keep_stream_open = stream;
     }
 }
