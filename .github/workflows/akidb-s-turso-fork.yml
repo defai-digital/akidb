@@ -1,0 +1,206 @@
+name: AkiDB-S Turso fork
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly on Monday at 03:00 UTC.
+    - cron: '0 3 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - 'products/akidb-s/engine-forks/**'
+      - '.github/workflows/akidb-s-turso-fork.yml'
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: akidb-s-turso-fork-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qualify:
+    name: Turso fork (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, windows-2025]
+    defaults:
+      run:
+        working-directory: products/akidb-s
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        if: runner.os != 'Windows'
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
+
+      - name: Install Rust (Windows)
+        if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev sqlite3 jq
+
+      - name: Set up Python (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Set up stock SQLite and libclang (Windows)
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/akidb-s-windows
+        with:
+          profile: default
+
+      - name: Verify jq is available
+        run: |
+          command -v jq
+          jq --version
+
+      - name: Prove Cargo resolves Turso from the fork
+        run: |
+          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
+          parser_rev="$(sed -nE 's/^turso_parser = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
+          test -n "$rev"
+          test "$rev" = "$parser_rev"
+          echo "Pinned fork rev: $rev"
+          cargo metadata --format-version 1 --config engine-forks/turso.toml | jq -e --arg rev "$rev" '
+            ["turso", "turso_core", "turso_parser"] as $required
+            | [.packages[] | select(.name as $name | $required | index($name))] as $matched
+            | (([$matched[].name] | unique | sort) == ($required | sort))
+              and all($matched[];
+                ((.source // "") | contains("github.com/defai-digital/turso"))
+                and ((.source // "") | contains($rev))
+                and (((.source // "") | contains("crates.io")) | not))
+          '
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --all-features --config engine-forks/turso.toml -- -D warnings
+
+      - name: Run tests
+        run: cargo test --all-features --config engine-forks/turso.toml
+
+      - name: Build the qualification example
+        run: cargo build --example qualification --config engine-forks/turso.toml
+
+      - name: Run the Turso probe, recovery and benchmark checks
+        run: |
+          out="target/fork-qualification"
+          rm -rf "$out"
+          mkdir -p "$out"
+          runner="${CARGO_TARGET_DIR:-target}/debug/examples/qualification"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            runner="$runner.exe"
+            # The Windows composite action provides the pinned stock SQLite CLI.
+            test -f "$AKIDB_S_SQLITE3"
+          fi
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            # The macOS qualifier uses the system SQLite CLI.
+            test -x /usr/bin/sqlite3
+            export AKIDB_S_SQLITE3=/usr/bin/sqlite3
+          fi
+          "$runner" turso probe | tee "$out/probe.json"
+          jq -e '.adjacent_keys == "committed" and .same_key == "write"
+            and .disjoint_writes_after_reading_both_rows == "committed"
+            and .backup_restore.status == "pass" and .backup_restore.sqlite_export.status == "pass"
+            and .backup_restore.sqlite_export.read_only == true
+            and (.backup_restore.stock_sqlite_tool.stderr | contains("not a database"))
+            and (.stock_sqlite_tool.stderr | contains("not a database"))' "$out/probe.json"
+          for phase in pending commit committed checkpoint; do
+            result="$out/recovery-$phase.json"
+            "$runner" turso recover "$phase" | tee "$result"
+            jq -e --arg phase "$phase" '
+              (if $phase == "checkpoint" or .operation_completion_witness then 1 else 0 end) as $extra
+              | .phase == $phase and .integrity == "ok"
+                and .acknowledged_commits_recovered == (64 + $extra)
+                and .acknowledged_rows_recovered == (128 * (1 + $extra))
+                and .uncommitted_changes_visible == false and .post_recovery_write == "pass"
+                and ($phase != "committed" or
+                  (.operation_completion_witness and (.verified_journal_prefix_bytes | length) == 3))
+            ' "$result"
+          done
+          "$runner" turso benchmark 4 20 | tee "$out/benchmark.json"
+          jq -e 'length == 3 and all(.[]; .writes.committed == 80)
+            and .[2].workload == "Mixed" and .[2].reads.committed == 20' "$out/benchmark.json"
+
+      - name: Write the qualification receipt
+        env:
+          AKIDB_COMMIT: ${{ github.sha }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+          RUNNER_ARCH_NAME: ${{ runner.arch }}
+        run: |
+          out="target/fork-qualification"
+          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
+          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' engine-forks/turso.toml)"
+          test -n "$rev"
+          test -n "$url"
+          receipt="target/akidb-s-turso-fork-receipt.json"
+          jq -n \
+            --arg fork_repository "$url" \
+            --arg fork_rev "$rev" \
+            --arg akidb_commit "$AKIDB_COMMIT" \
+            --arg runner_os "$RUNNER_OS_NAME" \
+            --arg runner_arch "$RUNNER_ARCH_NAME" \
+            --arg rustc "$(rustc --version)" \
+            --slurpfile probe "$out/probe.json" \
+            --slurpfile recover_pending "$out/recovery-pending.json" \
+            --slurpfile recover_commit "$out/recovery-commit.json" \
+            --slurpfile recover_committed "$out/recovery-committed.json" \
+            --slurpfile recover_checkpoint "$out/recovery-checkpoint.json" \
+            --slurpfile benchmark "$out/benchmark.json" \
+            '{
+              result: "pass",
+              fork_repository: $fork_repository,
+              fork_rev: $fork_rev,
+              akidb_commit: $akidb_commit,
+              runner_os: $runner_os,
+              runner_arch: $runner_arch,
+              rustc: $rustc,
+              probe: $probe[0],
+              recovery: {
+                pending: $recover_pending[0],
+                commit: $recover_commit[0],
+                committed: $recover_committed[0],
+                checkpoint: $recover_checkpoint[0]
+              },
+              benchmark: $benchmark[0]
+            }' > "$receipt"
+          jq -e . "$receipt" > /dev/null
+          summary="$GITHUB_STEP_SUMMARY"
+          if command -v cygpath > /dev/null 2>&1; then
+            summary="$(cygpath -u "$summary")"
+          fi
+          {
+            echo "### AkiDB-S Turso fork qualification"
+            echo ""
+            echo "- Fork repository: $url"
+            echo "- Fork rev: \`$rev\`"
+            echo "- AkiDB commit: \`$AKIDB_COMMIT\`"
+            echo "- Runner: $RUNNER_OS_NAME $RUNNER_ARCH_NAME"
+            echo "- Result: pass"
+          } >> "$summary"
+
+      - name: Upload the qualification receipt
+        uses: actions/upload-artifact@v7
+        with:
+          name: akidb-s-turso-fork-${{ matrix.os }}-${{ github.sha }}
+          path: products/akidb-s/target/akidb-s-turso-fork-receipt.json
+          if-no-files-found: error
