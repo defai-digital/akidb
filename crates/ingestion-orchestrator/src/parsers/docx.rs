@@ -346,16 +346,12 @@ fn parse_document_xml(document_xml: &str) -> Result<Vec<String>> {
             },
             Ok(Event::Text(e)) => {
                 if let Some(paragraph) = current_paragraph.as_mut() {
-                    let text = e
-                        .decode()
-                        .map(|text| text.into_owned())
-                        .unwrap_or_else(|_| String::from_utf8_lossy(e.as_ref()).into_owned());
-                    paragraph.push_str(&text);
+                    paragraph.push_str(e.as_ref());
                 }
             }
             Ok(Event::CData(e)) => {
                 if let Some(paragraph) = current_paragraph.as_mut() {
-                    paragraph.push_str(&String::from_utf8_lossy(e.as_ref()));
+                    paragraph.push_str(e.as_ref());
                 }
             }
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
@@ -413,7 +409,8 @@ fn append_to_current_paragraph(current_paragraph: &mut Option<String>, value: ch
     }
 }
 
-fn local_name(name: &[u8]) -> &[u8] {
+fn local_name(name: &str) -> &[u8] {
+    let name = name.as_bytes();
     name.rsplit(|byte| *byte == b':').next().unwrap_or(name)
 }
 
@@ -479,6 +476,17 @@ mod tests {
             result.text
         );
         assert!(!result.text.contains("FirstSecond"), "{}", result.text);
+    }
+
+    #[test]
+    fn test_parse_docx_preserves_unicode_text_and_cdata() {
+        let data = minimal_docx_with_document_xml(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                <w:body><w:p><w:r><w:t>日本語</w:t><w:t><![CDATA[ 中文 🍉]]></w:t></w:r></w:p></w:body>
+            </w:document>"#,
+        );
+        let text = DocxParser::new().parse(&data).unwrap().text;
+        assert!(text.contains("日本語 中文 🍉"), "{text}");
     }
 
     #[test]

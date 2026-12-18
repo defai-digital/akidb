@@ -35,30 +35,26 @@ impl DocumentParser for XmlParser {
         loop {
             match reader.read_event_into(&mut buf) {
                 Ok(Event::Text(e)) => {
-                    if let Ok(text) = e.decode() {
-                        let trimmed = text.trim();
-                        if !trimmed.is_empty() {
-                            texts.push(text_with_current_element(&element_stack, trimmed));
-                        }
+                    let trimmed = e.trim();
+                    if !trimmed.is_empty() {
+                        texts.push(text_with_current_element(&element_stack, trimmed));
                     }
                 }
                 Ok(Event::CData(e)) => {
-                    if let Ok(text) = std::str::from_utf8(&e) {
-                        let trimmed = text.trim();
-                        if !trimmed.is_empty() {
-                            texts.push(text_with_current_element(&element_stack, trimmed));
-                        }
+                    let trimmed = e.trim();
+                    if !trimmed.is_empty() {
+                        texts.push(text_with_current_element(&element_stack, trimmed));
                     }
                 }
                 Ok(Event::Start(e)) => {
                     element_count += 1;
-                    let name = element_name(e.name().as_ref());
+                    let name = e.name().as_ref().to_owned();
                     texts.extend(attribute_texts(&element_stack, &name, &e));
                     element_stack.push(name);
                 }
                 Ok(Event::Empty(e)) => {
                     element_count += 1;
-                    let name = element_name(e.name().as_ref());
+                    let name = e.name().as_ref().to_owned();
                     texts.extend(attribute_texts(&element_stack, &name, &e));
                 }
                 Ok(Event::End(_)) => {
@@ -97,10 +93,6 @@ impl DocumentParser for XmlParser {
     }
 }
 
-fn element_name(raw: &[u8]) -> String {
-    String::from_utf8_lossy(raw).into_owned()
-}
-
 fn text_with_current_element(element_stack: &[String], text: &str) -> String {
     match element_stack.last() {
         Some(element) if !element.is_empty() => {
@@ -130,11 +122,11 @@ fn attribute_texts(
         .attributes()
         .filter_map(|attr| attr.ok())
         .filter_map(|attr| {
-            let key = element_name(attr.key.as_ref());
+            let key = attr.key.as_ref();
             let value = attr
                 .normalized_value(XmlVersion::Implicit1_0)
                 .map(|value| value.into_owned())
-                .unwrap_or_else(|_| String::from_utf8_lossy(attr.value.as_ref()).into_owned())
+                .unwrap_or_else(|_| attr.value.as_ref().to_owned())
                 .trim()
                 .to_string();
             if key.is_empty() || value.is_empty() {
@@ -180,6 +172,16 @@ mod tests {
         "#;
         let result = parser.parse(data).unwrap();
         assert!(result.text.contains("Some CDATA content"));
+    }
+
+    #[test]
+    fn test_parse_xml_preserves_unicode_names_attributes_and_text() {
+        let result = XmlParser::new()
+            .parse("<契約 顧客=\"中文\"><内容>日本語<![CDATA[🍉]]></内容></契約>".as_bytes())
+            .unwrap();
+        assert!(result.text.contains("契約 顧客 中文"), "{}", result.text);
+        assert!(result.text.contains("内容 日本語"), "{}", result.text);
+        assert!(result.text.contains("内容 🍉"), "{}", result.text);
     }
 
     #[test]
