@@ -44,8 +44,8 @@ aws-sdk-s3 = { version = "1.137", default-features = false, features = ["default
 aws-config = { version = "1.8", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
 
 # gRPC client for AkiDB
-tonic = { version = "0.12", features = ["transport"] }
-prost = "0.13"
+tonic.workspace = true
+prost.workspace = true
 
 # AkiDB gRPC types (generated client)
 akidb-proto = { path = "../proto" }
@@ -66,7 +66,7 @@ anyhow = "1.0"
 thiserror = "2.0"
 
 # Hashing for idempotency
-sha2 = "0.11"
+sha2.workspace = true
 hex = "0.4"
 base64 = "0.22"
 percent-encoding = "2"
@@ -88,7 +88,7 @@ akidb-storage = { path = "../storage" }
 [dev-dependencies]
 tokio-test = "0.4"
 tempfile = "3.14"
-mockall = "0.15"
+mockall.workspace = true
 testcontainers = "0.27"
 testcontainers-modules = { version = "0.15", features = ["nats"] }
 wiremock = "0.6"

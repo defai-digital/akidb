@@ -34,11 +34,12 @@ repository = "https://github.com/defai-digital/akidb"
 tokio = { version = "1.35", features = ["full"] }
 
 # gRPC
-tonic = { version = "0.12", features = ["tls"] }
-tonic-build = "0.14"
-tonic-health = "0.12"
-tonic-reflection = "0.12"
-prost = "0.13"
+tonic = { version = "0.14", features = ["tls-ring"] }
+tonic-health = "0.14"
+tonic-reflection = "0.14"
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
+prost = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 # Storage
@@ -76,7 +77,7 @@ dashmap = "5.5"
 # Object storage (S3-compatible, served by the SeaweedFS S3 gateway)
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "blocking"], default-features = false }
 base64 = "0.22"
-hmac = "0.12"
+hmac = "0.13"
 sha2 = "0.11"
 chrono = { version = "0.4", features = ["serde"] }
 url = "2.5"
