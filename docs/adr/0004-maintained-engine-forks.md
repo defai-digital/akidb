@@ -3,9 +3,10 @@
 **Accepted direction** · AkiDB will maintain its own forks of the four
 storage and query engines it embeds: SQLite, Turso, RocksDB and DuckDB. A
 defect or a measured weakness in an engine will be fixed in the fork and
-shipped on AkiDB's schedule, without waiting for an upstream release. No
-fork is in use yet. The [adoption gates](#adoption-gates) below decide when
-a product switches from the pinned upstream release to the fork.
+shipped on AkiDB's schedule, without waiting for an upstream release. Fork
+branches exist for three of the engines and no product builds from one yet.
+The [adoption gates](#adoption-gates) below decide when a product switches
+from the pinned upstream release to the fork.
 
 This replaces the "retain upstream DuckDB" and "exclude a database fork"
 statements in [ADR-0002](0002-agentic-analytics.md) and the
@@ -24,9 +25,18 @@ Each product depends on an engine it does not control.
 | AkiDB-R | RocksDB | crates.io `rocksdb` 0.22, which builds RocksDB 8.10.0 |
 | AkiDB-A | DuckDB | npm `@duckdb/node-api` 2.0.0-r.1 and its platform packages |
 
-Every one of these is the upstream registry release. The only fork that has
-been measured so far is an experimental DuckDB build in the
-[M4 recovery checks](../quality/akidb-a-agentic-m4.md). It was not shipped.
+Every shipped product builds from these upstream registry releases. Fork
+work has started outside the product builds.
+
+| Engine | Fork | Base | Contents so far |
+| --- | --- | --- | --- |
+| Turso | [`defai-digital/turso`](https://github.com/defai-digital/turso), branch `akidb-s/perf` | `v0.8.4`, the commit the crates.io release was built from | Upstream fixes and hot-path changes adapted to 0.8.4, each with a test or a measurement |
+| SQLite | [`defai-digital/sqlite`](https://github.com/defai-digital/sqlite), branch `akidb-s/perf` | 3.55.0 | Correctness fixes and hot-path changes |
+| DuckDB | Local experimental build, measured in the [M4 recovery checks](../quality/akidb-a-agentic-m4.md) | v2.0.0 | Window operator changes for partitioned run histories |
+| RocksDB | None | | |
+
+None of these is a product dependency. AkiDB-S, AkiDB-R and AkiDB-A still
+resolve the registry releases in the first table.
 
 Staying on upstream releases keeps maintenance cheap, and it has two costs.
 When a qualification run finds an engine defect, the only options are a
@@ -83,12 +93,13 @@ release shown in the table above.
 
 ## Order of work
 
-Start where a fix is most likely to pay for the fork. Turso comes first:
-it is the youngest engine and AkiDB-S already pins it to an exact version.
-DuckDB follows, using the profiling rule in ADR-0002 to pick the operator
-worth changing. RocksDB needs a version upgrade before patches are worth
-carrying. SQLite comes last and only for a reproduced defect, since its
-upstream test coverage is the hardest to match.
+Adopt the forks where a fix is most likely to pay for the fork. Turso comes
+first: it is the youngest engine, AkiDB-S already pins it to an exact
+version, and its fork branch carries upstream fixes that the 0.8.4 release
+lacks. DuckDB follows, using the profiling rule in ADR-0002 to pick the
+operator worth changing. RocksDB needs a version upgrade before patches are
+worth carrying. SQLite is adopted last, since its upstream test coverage is
+the hardest to match.
 
 ## Consequences
 
