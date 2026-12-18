@@ -45,6 +45,23 @@ test('runner returns version and named error codes without local paths', () => {
   reject(['analyze', '--policy', 'nonexistent-policy', '--database', 'not-a-source'], {}, 'INVALID_POLICY');
 });
 
+test('an unexpected CLI failure keeps the JSON error line and prints a stack', { timeout: 20_000 }, () =>
+  withFixture(engine, seed, async file => {
+    const directory = dirname(file);
+    const policyFile = join(directory, 'policy.json');
+    await writeFile(policyFile, JSON.stringify({ ...policy, model: definition }));
+    const preload = fileURLToPath(new URL('./support/throw-local.mjs', import.meta.url));
+    const result = spawnSync(process.execPath, ['--import', preload, executable, 'mcp',
+      '--database', file, '--policy', policyFile], { encoding: 'utf8', timeout: 20_000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    const [first, ...rest] = result.stderr.split('\n');
+    assert.equal(first, '{"error":"EXECUTION_FAILED"}');
+    assert.match(rest.join('\n'), /\n\s+at /);
+    assert.match(result.stderr, /TypeError: injected local owner failure/);
+  }));
+
 test('operator-selected snapshot and policy are read-only, bounded and isolated from agent JSON', () =>
   withFixture(engine, seed, async file => {
     const directory = dirname(file);

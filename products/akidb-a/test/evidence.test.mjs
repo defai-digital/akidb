@@ -540,6 +540,29 @@ test('reports signed observation gaps without losing submillisecond precision', 
   await rejectsWith(inputWith(), large.host, 'LIMIT_EXCEEDED');
 });
 
+test('a stalled evidence resolution times out at the optional request deadline', { timeout: 5000 }, async () => {
+  const caller = new AbortController();
+  const input = inputWith(undefined, { timeout_ms: 50 });
+  const stalled = makeHost({ signal: caller.signal, resolve: () => new Promise(() => {}) });
+  const started = performance.now();
+  await rejectsWith(input, stalled.host, 'TIMEOUT');
+  assert.ok(performance.now() - started < 1000);
+  assert.deepEqual(getEventListeners(caller.signal, 'abort'), []);
+
+  const fast = makeHost();
+  const result = await verifyRunEvidence(inputWith(undefined, { timeout_ms: 1000 }), fast.host);
+  assert.deepEqual(result.references, [reference()]);
+});
+
+test('bounds the optional evidence request deadline before calling the host', async () => {
+  const { host, state } = makeHost({ resolve: () => new Promise(() => {}) });
+  for (const timeout_ms of [0, -1, 1.5, '100', null, NaN]) {
+    await rejectsWith(inputWith(undefined, { timeout_ms }), host, 'INVALID_REQUEST');
+  }
+  await rejectsWith(inputWith(undefined, { timeout_ms: 60_001 }), host, 'LIMIT_EXCEEDED');
+  assert.equal(state.authorizations, 0);
+});
+
 test('the full document budget is cumulative even for several chunks of one document', async () => {
   const document = Buffer.alloc(32 * 1024 * 1024, 0x61);
   const tiny = document.subarray(0, 1);

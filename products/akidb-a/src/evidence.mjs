@@ -2,10 +2,12 @@
 
 import { createHash } from 'node:crypto';
 import { addAbortListener } from 'node:events';
-import { AnalysisError, check, fields, identifier, items, observationNs } from './contract.mjs';
+import { AnalysisError, check, fields, identifier, items, observationNs, positive } from './contract.mjs';
 
 const MAX_REFERENCES = 32;
 const MAX_SLICE_BYTES = 262_144;
+const MAX_TIMEOUT_MS = 60_000;
+const DEFAULT_TIMEOUT_MS = 60_000;
 const SHA256 = /^[0-9a-f]{64}$/;
 const REFERENCE_KEYS = [
   'run_id', 'document_id', 'document_version', 'chunk_id',
@@ -28,9 +30,13 @@ function version(value) {
 }
 
 export function validateEvidenceRequest(input) {
-  fields(input, ['fact_snapshot_id', 'references'], ['common_cutoff']);
+  fields(input, ['fact_snapshot_id', 'references'], ['common_cutoff', 'timeout_ms']);
   check(identifier(input.fact_snapshot_id));
   if (Object.hasOwn(input, 'common_cutoff')) check(input.common_cutoff === false);
+  if (Object.hasOwn(input, 'timeout_ms')) {
+    check(positive(input.timeout_ms));
+    check(input.timeout_ms <= MAX_TIMEOUT_MS, 'LIMIT_EXCEEDED');
+  }
   const raw = items(input.references, MAX_REFERENCES, 'LIMIT_EXCEEDED');
   check(raw.length > 0);
 
@@ -54,6 +60,7 @@ export function validateEvidenceRequest(input) {
   });
   return Object.freeze({
     fact_snapshot_id: input.fact_snapshot_id, references: Object.freeze(references),
+    ...(Object.hasOwn(input, 'timeout_ms') && { timeout_ms: input.timeout_ms }),
   });
 }
 
@@ -182,6 +189,7 @@ export async function resolveEvidence(request, access, signal) {
 
 /** Validate host-authorized run evidence from independent facts and retrieval sources. */
 export async function verifyRunEvidence(input, host) {
+  const started = performance.now();
   const request = validateEvidenceRequest(input);
   check(typeof host?.authorize === 'function', 'ACCESS_DENIED');
   const caller = host.signal;
@@ -190,13 +198,18 @@ export async function verifyRunEvidence(input, host) {
   const controller = new AbortController();
   const { signal } = controller;
   const cancel = () => controller.abort(new AnalysisError('CANCELLED'));
+  const timeout = () => controller.abort(new AnalysisError('TIMEOUT'));
   const listener = caller && addAbortListener(caller, cancel);
+  const timeoutMs = request.timeout_ms ?? DEFAULT_TIMEOUT_MS;
+  const remaining = () => timeoutMs - (performance.now() - started);
+  const timer = setTimeout(timeout, Math.max(1, Math.ceil(remaining())));
   const stopped = new Promise((_, reject) =>
     signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
   try {
     const access = await Promise.race([authorizeEvidence(request, host.authorize.bind(host), signal), stopped]);
     return await Promise.race([resolveEvidence(request, access, signal), stopped]);
   } finally {
+    clearTimeout(timer);
     listener?.[Symbol.dispose]();
   }
 }

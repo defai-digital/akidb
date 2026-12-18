@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { analyze, buildRollup, createAnalyticsRuntime, profileDataset, registerDataset } from 'akidb-a';
 import { common, definition, policy, seed, tables } from './support/catalog.mjs';
@@ -259,6 +260,74 @@ test('a failed, oversized or interrupted build publishes nothing and keeps the p
     await assert.rejects(buildRollup(model, { rollup: 'daily', budget: { max_rows: 99, timeout_ms: 5000 } }, cancelled),
       { code: 'CANCELLED' });
     assert.deepEqual(await stored(), before);
+  }));
+});
+
+test('a committed rollup build returns its receipt after cancellation or timeout during commit', async () => {
+  await withFixture(engine, seed, file => withWriter(engine, file, async writer => {
+    const stored = async id => (await writer.execute(
+      'SELECT table_name FROM information_schema.tables WHERE table_name = ?',
+      [`akidb_a_${id.slice(0, 40)}`])).map(row => row.table_name);
+
+    async function buildDuringCommit({ rollup, mode }) {
+      const controller = new AbortController();
+      const runtime = createAnalyticsRuntime();
+      const commitStarted = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      let transactionSignal;
+      const transaction = async (work, signal) => {
+        transactionSignal = signal;
+        await writer.execute('BEGIN');
+        try {
+          const value = await work(writer.execute);
+          commitStarted.resolve();
+          await release.promise;
+          await writer.execute('COMMIT');
+          return value;
+        } catch (error) {
+          await writer.execute('ROLLBACK');
+          throw error;
+        }
+      };
+      const owner = {
+        authorize: () => ({ ...policy, ...everything, read: () => assert.fail('a build reads inside its transaction'),
+          reuse, transaction }),
+      };
+      if (mode === 'abort') owner.signal = controller.signal;
+      const host = mode === 'abort' ? runtime.host(owner) : owner;
+      const request = { rollup, budget: { max_rows: 1000, timeout_ms: mode === 'timeout' ? 150 : 5000 } };
+      const pending = buildRollup(model, request, host).then(value => ({ value }), error => ({ error }));
+      try {
+        await commitStarted.promise;
+        if (mode === 'abort') controller.abort();
+        else {
+          if (!transactionSignal.aborted) {
+            await new Promise(resolve => transactionSignal.addEventListener('abort', resolve, { once: true }));
+          }
+        }
+        assert.equal(transactionSignal.aborted, true);
+        release.resolve();
+        const outcome = await pending;
+        assert.equal(outcome.error, undefined, outcome.error?.message);
+        const receipt = outcome.value;
+        assert.equal(receipt.rollup, rollup);
+        assert.deepEqual(await stored(receipt.id), [`akidb_a_${receipt.id.slice(0, 40)}`]);
+        if (mode === 'abort') {
+          assert.deepEqual(getEventListeners(controller.signal, 'abort'), []);
+          assert.deepEqual(
+            (() => { const { active, queued, completed, failed, cancelled, timed_out } = runtime.health();
+              return { active, queued, completed, failed, cancelled, timed_out }; })(),
+            { active: 0, queued: 0, completed: 1, failed: 0, cancelled: 0, timed_out: 0 });
+        }
+        return receipt;
+      } finally {
+        release.resolve();
+        await runtime.close();
+      }
+    }
+
+    await buildDuringCommit({ rollup: 'daily', mode: 'abort' });
+    await buildDuringCommit({ rollup: 'clients', mode: 'timeout' });
   }));
 });
 

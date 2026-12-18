@@ -251,6 +251,11 @@ It verifies each cited run in the chart and checks document versions and
 byte ranges. Two references to one run leave the denominator unchanged.
 The host supplies both grants and the maximum observation gap. The SDK
 returns the chart and citations together or rejects both.
+Standalone `verifyRunEvidence(request, host)` accepts an optional
+`timeout_ms` request field from 1 to 60,000 whole milliseconds (default
+60,000). The deadline covers authorization and every reference resolution
+and rejects with `TIMEOUT` when it expires. The combined chart call uses
+its request budget for one shared deadline.
 The [three-component example](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 shows host-managed snapshots and citation checks. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
 and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
