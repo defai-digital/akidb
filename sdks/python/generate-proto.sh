@@ -10,13 +10,17 @@ if [[ "$MODE" != "generate" && "$MODE" != "--check" ]]; then
   exit 2
 fi
 
-"$PYTHON" - <<'PY'
+"$PYTHON" - "$SDK_DIR/codegen-requirements.txt" <<'PY'
 from importlib.metadata import version
+from pathlib import Path
+import sys
 
-expected = {
-    "grpcio-tools": "1.86.1",
-    "protobuf": "7.37.0",
-}
+expected = {}
+for line in Path(sys.argv[1]).read_text(encoding="utf-8").splitlines():
+    requirement = line.split("#", 1)[0].strip()
+    if requirement:
+        package, pin = requirement.split("==", 1)
+        expected[package] = pin
 actual = {package: version(package) for package in expected}
 if actual != expected:
     raise SystemExit(
