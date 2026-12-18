@@ -35,7 +35,7 @@ tokio = { version = "1.35", features = ["full"] }
 
 # gRPC
 tonic = { version = "0.12", features = ["tls"] }
-tonic-build = "0.12"
+tonic-build = "0.14"
 tonic-health = "0.12"
 tonic-reflection = "0.12"
 prost = "0.13"
