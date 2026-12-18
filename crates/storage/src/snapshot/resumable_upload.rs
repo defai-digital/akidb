@@ -155,7 +155,9 @@ impl ResumableUploader {
                 "Authorization",
                 format!("AWS {}:{}", self.access_key, signature),
             )
-            .timeout(std::time::Duration::from_secs(self.config.chunk_timeout_secs))
+            .timeout(std::time::Duration::from_secs(
+                self.config.chunk_timeout_secs,
+            ))
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("Failed to initiate upload: {}", e)))?;
@@ -303,7 +305,9 @@ impl ResumableUploader {
             )
             .header("Content-Type", "application/xml")
             .body(xml)
-            .timeout(std::time::Duration::from_secs(self.config.chunk_timeout_secs))
+            .timeout(std::time::Duration::from_secs(
+                self.config.chunk_timeout_secs,
+            ))
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("Failed to complete upload: {}", e)))?;
@@ -354,7 +358,9 @@ impl ResumableUploader {
                 "Authorization",
                 format!("AWS {}:{}", self.access_key, signature),
             )
-            .timeout(std::time::Duration::from_secs(self.config.chunk_timeout_secs))
+            .timeout(std::time::Duration::from_secs(
+                self.config.chunk_timeout_secs,
+            ))
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("Failed to abort upload: {}", e)))?;
