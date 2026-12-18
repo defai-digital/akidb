@@ -29,7 +29,7 @@ jobs:
       CARGO_PROFILE_RELEASE_STRIP: symbols
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: actions/setup-python@v5
         with:
@@ -50,7 +50,7 @@ jobs:
       - name: Check the legacy feature and module with a compatible Rust caller
         run: cargo test --locked --release --no-default-features --features bundled,turso-preview --manifest-path products/akidb-s/Cargo.toml --test managed beta_module_uses_the_same_public_database_and_driver_types
       - name: Get the 0.3.0 Public Beta as the upgrade baseline
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: 001021e6b4b7065780a3e35b4ec3ed95fc1afa32 # v2.3.0
           path: upgrade-baseline
