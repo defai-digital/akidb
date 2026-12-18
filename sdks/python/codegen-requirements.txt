@@ -2,4 +2,4 @@
 # toolchain emits bindings compatible with the secure runtime floors in
 # pyproject.toml.
 grpcio-tools==1.68.1
-protobuf==5.29.6
+protobuf==7.37.0
