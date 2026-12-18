@@ -224,7 +224,7 @@ jobs:
           python3 scripts/qualify-macos.py --cycles 3 --output "$RUNNER_TEMP/akidb-s-macos.json"
       - name: Keep the macOS qualification receipt
         if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: akidb-s-macos-${{ github.sha }}
           path: ${{ runner.temp }}/akidb-s-macos.json
