@@ -2,8 +2,8 @@
 
 use crate::{AkiDbError, Result};
 use rocksdb::{
-    checkpoint::Checkpoint, ColumnFamilyDescriptor, Direction, IteratorMode, Options, PrefixRange,
-    ReadOptions, WriteBatch, WriteOptions, DB, DEFAULT_COLUMN_FAMILY_NAME,
+    checkpoint::Checkpoint, BlockBasedOptions, ColumnFamilyDescriptor, Direction, IteratorMode,
+    Options, PrefixRange, ReadOptions, WriteBatch, WriteOptions, DB, DEFAULT_COLUMN_FAMILY_NAME,
 };
 use std::cmp::Ordering;
 use std::path::Path;
@@ -182,6 +182,13 @@ pub enum BatchOperation {
     Delete { key: Vec<u8> },
 }
 
+/// Table format version for new SST files. RocksDB 8.10, used by AkiDB
+/// releases before the rocksdb 0.25 upgrade, writes version 5 and cannot read
+/// version 7, the RocksDB 11 default. Keeping version 5 lets an operator roll
+/// back to an earlier release after the upgrade has written data. Raise it
+/// only together with a recorded decision that ends that rollback path.
+pub const SST_FORMAT_VERSION: i32 = 5;
+
 /// RocksDB storage backend
 pub struct RocksDbBackend {
     db: Arc<DB>,
@@ -203,6 +210,10 @@ impl RocksDbBackend {
         opts.set_write_buffer_size(64 * 1024 * 1024); // 64MB
         opts.set_max_write_buffer_number(3);
         opts.set_target_file_size_base(64 * 1024 * 1024);
+
+        let mut table = BlockBasedOptions::default();
+        table.set_format_version(SST_FORMAT_VERSION);
+        opts.set_block_based_table_factory(&table);
 
         // Explicitly open the existing default column family to obtain the
         // handle required by RocksDB's batched MultiGet API.

@@ -43,7 +43,7 @@ prost = "0.14"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 # Storage
-rocksdb = "0.22"
+rocksdb = "0.25"
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }

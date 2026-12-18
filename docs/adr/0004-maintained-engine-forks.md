@@ -22,7 +22,7 @@ Each product depends on an engine it does not control.
 | --- | --- | --- |
 | AkiDB-S | SQLite | crates.io `rusqlite` 0.44 with the bundled amalgamation |
 | AkiDB-S | Turso MVCC | crates.io `turso` and `turso_parser`, pinned to `=0.8.4` |
-| AkiDB-R | RocksDB | crates.io `rocksdb` 0.22, which builds RocksDB 8.10.0 |
+| AkiDB-R | RocksDB | crates.io `rocksdb` 0.25, which builds RocksDB 11.8.1; new tables keep format version 5 so RocksDB 8.10 builds can still read them |
 | AkiDB-A | DuckDB | npm `@duckdb/node-api` 2.0.0-r.1 and its platform packages |
 
 Every shipped product builds from these upstream registry releases. Fork
@@ -97,9 +97,9 @@ Adopt the forks where a fix is most likely to pay for the fork. Turso comes
 first: it is the youngest engine, AkiDB-S already pins it to an exact
 version, and its fork branch carries upstream fixes that the 0.8.4 release
 lacks. DuckDB follows, using the profiling rule in ADR-0002 to pick the
-operator worth changing. RocksDB needs a version upgrade before patches are
-worth carrying. SQLite is adopted last, since its upstream test coverage is
-the hardest to match.
+operator worth changing. RocksDB was first upgraded from 8.10.0 to 11.8.1,
+so its patches apply to a current release. SQLite is adopted last, since its
+upstream test coverage is the hardest to match.
 
 ## Consequences
 
