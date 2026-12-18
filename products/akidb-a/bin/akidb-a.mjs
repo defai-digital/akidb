@@ -27,6 +27,10 @@ The import command turns an Ossie document or a dbt semantic manifest into draft
 Install @duckdb/node-api@${metadata.peerDependencies['@duckdb/node-api']} to use this runner.
 `;
 
+// Wait for a stalled stdout reader to drain after a signal before forcing exit.
+const exitDelay = 2_000;
+let signalReceived = false;
+
 async function json(stream, limit, code) {
   try {
     const chunks = [];
@@ -122,7 +126,7 @@ async function serve(options, signal) {
   signal.addEventListener('abort', stop, { once: true });
   try {
     signal.throwIfAborted();
-    await serveStdio(session, process.stdin, process.stdout);
+    await serveStdio(session, process.stdin, process.stdout, signal);
   } catch (error) {
     if (!signal.aborted) throw error;
   } finally {
@@ -160,7 +164,10 @@ async function main(args) {
   const request = command === 'mcp' || serving ? null : await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');
   const database = await file(values.database, 'INVALID_SOURCE');
   const controller = new AbortController();
-  const cancel = () => controller.abort();
+  const cancel = () => {
+    signalReceived = true;
+    controller.abort();
+  };
   process.once('SIGINT', cancel);
   process.once('SIGTERM', cancel);
   try {
@@ -193,4 +200,8 @@ try {
   const code = error instanceof AnalysisError ? error.code : 'EXECUTION_FAILED';
   process.stderr.write(JSON.stringify({ error: code }) + '\n');
   process.exitCode = 1;
+} finally {
+  if (signalReceived && process.stdout.writableLength > 0) {
+    setTimeout(() => process.exit(process.exitCode ?? 0), exitDelay).unref();
+  }
 }

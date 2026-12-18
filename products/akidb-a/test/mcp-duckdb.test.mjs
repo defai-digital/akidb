@@ -1,13 +1,14 @@
 // Licensed under the Apache License, Version 2.0.
 
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { test } from 'node:test';
 import { policy, seed, tables } from './support/catalog.mjs';
 import { loadEngine, withFixture } from './support/duckdb.mjs';
-import { withServer } from './support/mcp.mjs';
+import { executable, withServer } from './support/mcp.mjs';
 import { metricDefinition as definition } from './support/metrics.mjs';
 
 const engine = loadEngine();
@@ -484,6 +485,46 @@ test('closed input, a signal and a lost reader end the process without a stack t
     const end = await closed;
     assert.equal(end.signal, null);
     quiet(end);
+  });
+});
+
+test('one signal ends MCP while a stalled stdout pipe holds the server on drain', { timeout: 20_000 }, async () => {
+  if (process.platform === 'win32') return;
+  await withFixture(engine, seed, async database => {
+    const path = join(dirname(database), 'stalled policy.json');
+    await writeFile(path, JSON.stringify({ ...policy, model: definition,
+      metrics: Object.keys(definition.metrics), dimensions: Object.keys(definition.dimensions) }));
+    // Leave stdout paused and open: the server fills the pipe and blocks on drain.
+    const child = spawn(process.execPath, [executable, 'mcp', '--database', database, '--policy', path]);
+    const stderr = [];
+    child.stderr.on('data', chunk => stderr.push(chunk));
+    const closed = new Promise(resolve => child.once('close', (status, signal) => resolve({ status, signal })));
+    let timer;
+    try {
+      // Each tools/list response is several kilobytes, so 100 responses far
+      // exceed the stdout pipe buffer and leave the server waiting for drain.
+      for (let id = 1; id <= 100; id++) {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list' }) + '\n');
+      }
+      // A fixed delay lets the server fill the pipe and reach the drain wait.
+      // Reading stdout here would drain it and hide the stalled pipe.
+      await sleep(1000);
+      child.kill('SIGTERM');
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('server did not exit within 10 seconds of one SIGTERM')), 10_000);
+      });
+      const end = await Promise.race([closed, timeout]);
+      assert.equal(end.signal, null);
+      assert.equal(end.status, 0);
+      assert.doesNotMatch(Buffer.concat(stderr).toString('utf8'), /\n\s+at /);
+    } finally {
+      clearTimeout(timer);
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed;
+    }
   });
 });
 

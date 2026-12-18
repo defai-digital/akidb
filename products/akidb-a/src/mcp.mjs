@@ -408,8 +408,11 @@ async function* lines(input) {
   if (size && size <= lineLimit) yield Buffer.concat(parts);
 }
 
-/** Exchange newline-delimited messages until the input ends and every accepted request settles. */
-export async function serveStdio(session, input, output) {
+/**
+ * Exchange newline-delimited messages until the input ends and every accepted request settles,
+ * or until the optional signal aborts.
+ */
+export async function serveStdio(session, input, output, signal) {
   const pending = new Set();
   let written = Promise.resolve();
   let broken;
@@ -420,7 +423,9 @@ export async function serveStdio(session, input, output) {
   };
   const send = message => {
     written = written.then(async () => {
-      if (message && !broken && !output.write(JSON.stringify(message) + '\n')) await once(output, 'drain');
+      if (message && !broken && !output.write(JSON.stringify(message) + '\n')) {
+        await once(output, 'drain', { signal });
+      }
     }).catch(lost);
   };
   output.on('error', lost);
