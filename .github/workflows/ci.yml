@@ -493,6 +493,21 @@ jobs:
         if: ${{ !cancelled() && steps.install-audit.outcome == 'success' }}
         run: cargo audit --file products/akidb-s/Cargo.lock
 
+      # AkiDB-S builds Turso from a fork through a Git source, and cargo audit
+      # skips Git sources. Audit the crates.io release the fork is based on, so
+      # an advisory against those Turso crates still fails this job.
+      - name: Audit the upstream Turso release the fork is based on
+        if: ${{ !cancelled() && steps.install-audit.outcome == 'success' }}
+        run: |
+          version="$(sed -nE 's/^turso = .*version = "=([0-9.]+)".*/\1/p' products/akidb-s/Cargo.toml)"
+          test -n "$version"
+          dir="$RUNNER_TEMP/turso-upstream-audit"
+          mkdir -p "$dir/src"
+          printf '[package]\nname = "turso-upstream-audit"\nversion = "0.0.0"\nedition = "2021"\npublish = false\n\n[dependencies]\nturso = "=%s"\nturso_parser = "=%s"\n\n[workspace]\n' "$version" "$version" > "$dir/Cargo.toml"
+          touch "$dir/src/lib.rs"
+          cargo generate-lockfile --manifest-path "$dir/Cargo.toml"
+          cargo audit --file "$dir/Cargo.lock"
+
   # Documentation
   docs:
     name: Documentation

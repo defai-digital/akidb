@@ -1,8 +1,13 @@
 """Exercise the receipt checks without waiting for a long workload."""
 
 import importlib.util
+import sys
+import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import qualification  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("soak", Path(__file__).with_name("qualify-soak.py"))
 soak = importlib.util.module_from_spec(spec)
@@ -56,6 +61,61 @@ class SoakReceipt(unittest.TestCase):
                 result = self.workload()
                 result["profiles"][0][field] = value
                 self.validate(result)
+
+
+class TursoSources(unittest.TestCase):
+    LOCK = """version = 4
+
+[[package]]
+name = "serde"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+dependencies = [
+ "turso_core",
+ "serde_derive",
+]
+
+[[package]]
+name = "turso"
+version = "0.8.4"
+source = "git+https://github.com/defai-digital/turso?rev=abc#abc"
+
+[[package]]
+name = "turso_core"
+version = "0.8.4"
+source = "git+https://github.com/defai-digital/turso?rev=abc#abc"
+
+[[package]]
+name = "tursoish"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "turso_parser"
+version = "0.8.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+"""
+
+    def parse(self, text):
+        with tempfile.TemporaryDirectory() as directory:
+            lock = Path(directory, "Cargo.lock")
+            lock.write_text(text, encoding="utf-8")
+            return qualification.turso_sources(lock)
+
+    def test_lists_each_turso_source_once(self):
+        self.assertEqual(self.parse(self.LOCK), [
+            "git+https://github.com/defai-digital/turso?rev=abc#abc",
+            "registry+https://github.com/rust-lang/crates.io-index",
+        ])
+
+    def test_ignores_dependency_lists_and_similar_names(self):
+        text = self.LOCK.replace('name = "turso_parser"', 'name = "other"')
+        self.assertEqual(self.parse(text), ["git+https://github.com/defai-digital/turso?rev=abc#abc"])
+
+    def test_rejects_a_turso_package_without_a_source(self):
+        text = self.LOCK + '\n[[package]]\nname = "turso_local"\nversion = "0.8.4"\n'
+        with self.assertRaises(RuntimeError):
+            self.parse(text)
 
 
 if __name__ == "__main__":

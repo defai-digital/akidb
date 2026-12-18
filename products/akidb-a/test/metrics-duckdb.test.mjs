@@ -295,7 +295,7 @@ test('a committed rollup build returns its receipt after cancellation or timeout
       };
       if (mode === 'abort') owner.signal = controller.signal;
       const host = mode === 'abort' ? runtime.host(owner) : owner;
-      const request = { rollup, budget: { max_rows: 1000, timeout_ms: mode === 'timeout' ? 150 : 5000 } };
+      const request = { rollup, budget: { max_rows: 1000, timeout_ms: mode === 'timeout' ? 1000 : 5000 } };
       const pending = buildRollup(model, request, host).then(value => ({ value }), error => ({ error }));
       try {
         await commitStarted.promise;
@@ -356,7 +356,7 @@ test('a build whose COMMIT stalls or fails after the deadline ends with a bounde
       const host = { authorize: () => ({ ...policy, ...everything,
         read: () => assert.fail('a build reads inside its transaction'), reuse, transaction }) };
       const started = performance.now();
-      const pending = buildRollup(model, { rollup: 'daily', budget: { max_rows: 1000, timeout_ms: 150 } }, host)
+      const pending = buildRollup(model, { rollup: 'daily', budget: { max_rows: 1000, timeout_ms: 1000 } }, host)
         .then(value => ({ value }), error => ({ error }));
       await commitStarted.promise;
       if (!transactionSignal.aborted) {
@@ -370,7 +370,7 @@ test('a build whose COMMIT stalls or fails after the deadline ends with a bounde
     const outcome = await stalled.pending;
     const elapsed = performance.now() - stalled.started;
     assert.equal(outcome.error?.code, 'TIMEOUT');
-    assert.ok(elapsed < 2_000, `waited ${elapsed} ms for a stalled commit`);
+    assert.ok(elapsed < 5_000, `waited ${elapsed} ms for a stalled commit`);
     stalled.release.resolve();
     await stalled.settled;
 

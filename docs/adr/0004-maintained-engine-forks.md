@@ -4,7 +4,8 @@
 storage and query engines it embeds: SQLite, Turso, RocksDB and DuckDB. A
 defect or a measured weakness in an engine will be fixed in the fork and
 shipped on AkiDB's schedule, without waiting for an upstream release. Fork
-branches exist for all four engines and no product builds from one yet.
+branches exist for all four engines. AkiDB-S builds Turso from its fork;
+the other products still build the pinned upstream releases.
 The [adoption gates](#adoption-gates) below decide when a product switches
 from the pinned upstream release to the fork.
 
@@ -21,12 +22,19 @@ Each product depends on an engine it does not control.
 | Product | Engine | How it is built today |
 | --- | --- | --- |
 | AkiDB-S | SQLite | crates.io `rusqlite` 0.44 with the bundled amalgamation |
-| AkiDB-S | Turso MVCC | crates.io `turso` and `turso_parser`, pinned to `=0.8.4` |
+| AkiDB-S | Turso MVCC | The Turso fork, `turso` and `turso_parser` 0.8.4 pinned to fork commit `ef77698ad70ff0938a156f874d95458049529bb0` |
 | AkiDB-R | RocksDB | crates.io `rocksdb` 0.25, which builds RocksDB 11.8.1; new tables keep format version 5 so RocksDB 8.10 builds can still read them |
 | AkiDB-A | DuckDB | npm `@duckdb/node-api` 2.0.0-r.1 and its platform packages |
 
-Every shipped product builds from these upstream registry releases. Fork
-work has started outside the product builds.
+AkiDB-S switched its Turso dependency to the fork on 2026-12-19. Before the
+switch, the [fork qualification run](https://github.com/defai-digital/akidb/actions/runs/50339446681)
+built and tested the fork on Ubuntu 24.04, macOS 26 and Windows Server 2025,
+ran the macOS and Windows release qualification scripts, and checked that
+each receipt names the fork commit. On the switch commit itself, the
+[package run](https://github.com/defai-digital/akidb/actions/runs/50344653984)
+passed the 0.3.0 upgrade and rollback rehearsal, the legacy-feature check
+and packaging on all three platforms. The other rows are upstream registry
+releases.
 
 | Engine | Fork | Base | Contents so far |
 | --- | --- | --- | --- |
@@ -35,8 +43,8 @@ work has started outside the product builds.
 | DuckDB | `defai-digital/duckdb` (private), branch `perf/catalog-duplicate-check` | v2.0.0 | Window operator and string scan changes for partitioned run histories, measured in the [M4 recovery checks](../quality/akidb-a-agentic-m4.md) |
 | RocksDB | `defai-digital/rocksdb` (private), branch `akidb-r/main` | `v11.8.1`, the release the `rocksdb` 0.25 crate bundles | Fork notes only; no patches yet |
 
-None of these is a product dependency. AkiDB-S, AkiDB-R and AkiDB-A still
-resolve the registry releases in the first table.
+Only the Turso fork is a product dependency. AkiDB-S's SQLite, AkiDB-R and
+AkiDB-A still resolve the registry releases in the first table.
 
 Staying on upstream releases keeps maintenance cheap, and it has two costs.
 When a qualification run finds an engine defect, the only options are a

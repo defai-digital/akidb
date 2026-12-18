@@ -69,6 +69,15 @@ test('bind verified one-to-many references to the whole authorized chart without
   });
 });
 
+test('the combined call rejects a separate evidence deadline', async () => {
+  await withRuns(async read => {
+    const { host } = makeHost(read);
+    const request = input();
+    await assert.rejects(analyzeRunsWithEvidence(
+      { ...request, evidence: { ...request.evidence, timeout_ms: 1000 } }, host), { code: 'INVALID_REQUEST' });
+  });
+});
+
 test('require case-sensitive membership of the latest visible, terminal in-period run', async () => {
   await withRuns(async read => {
     for (const run of nonmembers) {

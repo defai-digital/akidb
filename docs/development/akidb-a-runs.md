@@ -222,6 +222,10 @@ and a `resolve(reference, signal)` method. Resolve only an authorized run
 in that fact snapshot and the exact reference recorded for it. Return
 `{ reference, document }` with current document bytes, or `null` to deny.
 Give the verifier an abort signal when an upstream source has a deadline.
+Standalone verification also has its own deadline: the optional request
+field `timeout_ms`, from 1 to 60,000 ms, defaults to 60,000 ms and rejects
+with `TIMEOUT`. `analyzeRunsWithEvidence` rejects that field because the
+chart budget bounds the combined call.
 
 The SDK accepts 1–32 distinct run, document and chunk triples. Offsets are
 zero-based byte positions with an exclusive end. The full SHA-256 digest

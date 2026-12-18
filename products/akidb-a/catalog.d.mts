@@ -237,7 +237,12 @@ export interface RollupBuildRequest {
 }
 export interface RollupGrant extends DatasetGrant {
   readonly reuse: import('./runtime.mjs').ReuseScope;
-  /** Commit when the callback resolves and roll back when it rejects or the signal aborts. */
+  /**
+   * Commit when the callback resolves and roll back when it rejects or the signal aborts.
+   * Once the callback has resolved, finish COMMIT without checking the signal: the build
+   * then returns its receipt even if the deadline passes during COMMIT. If COMMIT has not
+   * settled one budget after the deadline, the build rejects with the abort reason.
+   */
   transaction<T>(work: (execute: DatasetGrant['read']) => Promise<T>, signal: AbortSignal): Promise<T>;
 }
 export interface RollupHost {

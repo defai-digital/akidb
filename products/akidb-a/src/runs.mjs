@@ -204,6 +204,9 @@ export function analyzeRuns(request, host) {
 /** Verify cited runs and document versions within the same bounded chart operation. */
 export async function analyzeRunsWithEvidence(input, host) {
   fields(input, ['request', 'evidence']);
+  // The chart budget bounds the combined call. A separate evidence deadline
+  // would be ignored here, so reject it instead.
+  check(!(input.evidence && Object.hasOwn(input.evidence, 'timeout_ms')));
   const request = validateEvidenceRequest(input.evidence);
   const max_gap_ms = host?.max_gap_ms;
   const authorize = host?.authorizeEvidence;

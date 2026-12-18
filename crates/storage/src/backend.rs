@@ -187,6 +187,12 @@ pub enum BatchOperation {
 /// version 7, the RocksDB 11 default. Keeping version 5 lets an operator roll
 /// back to an earlier release after the upgrade has written data. Raise it
 /// only together with a recorded decision that ends that rollback path.
+///
+/// The other files are not pinned. On 2026-12-19 a database created by
+/// RocksDB 11.8.1 with this setting, flushed and with one write left only in
+/// the WAL, opened under RocksDB 8.10, returned every key, accepted a write and
+/// reopened under 11.8.1. That check used the rocksdb crates directly and is
+/// not part of the test suite, because it needs both RocksDB builds.
 pub const SST_FORMAT_VERSION: i32 = 5;
 
 /// RocksDB storage backend
