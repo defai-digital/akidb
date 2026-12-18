@@ -183,7 +183,7 @@ impl CircuitBreaker {
     pub fn record_failure(&self) {
         let previous_failures = self
             .failure_count
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
                 Some(current.saturating_add(1))
             })
             .unwrap_or_else(|current| current);

@@ -38,7 +38,6 @@ tonic-build = "0.12"
 tonic-health = "0.12"
 tonic-reflection = "0.12"
 prost = "0.13"
-prost-types = "0.13"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 # Storage
@@ -56,9 +55,6 @@ anyhow = "1.0"
 # Logging & Tracing
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
-opentelemetry = "0.22"
-opentelemetry-otlp = "0.15"
-tracing-opentelemetry = "0.23"
 
 # Metrics
 prometheus = "0.14"
@@ -75,7 +71,6 @@ roaring = "0.10"
 bytes = "1.5"
 parking_lot = "0.12"
 dashmap = "5.5"
-crossbeam = "0.8"
 
 # Object storage (S3-compatible, served by the SeaweedFS S3 gateway)
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "blocking"], default-features = false }

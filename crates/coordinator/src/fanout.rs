@@ -286,7 +286,7 @@ pub struct FanoutExecutor {
 }
 
 /// Optional controls forwarded with every shard search.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FanoutSearchOptions {
     /// None lets each shard use its configured HNSW breadth.
     pub nprobe: Option<u32>,
@@ -295,19 +295,6 @@ pub struct FanoutSearchOptions {
     pub score_threshold: Option<f32>,
     pub group_by: String,
     pub group_size: Option<u32>,
-}
-
-impl Default for FanoutSearchOptions {
-    fn default() -> Self {
-        Self {
-            nprobe: None,
-            filter: Vec::new(),
-            tag_filter: None,
-            score_threshold: None,
-            group_by: String::new(),
-            group_size: None,
-        }
-    }
 }
 
 impl FanoutExecutor {

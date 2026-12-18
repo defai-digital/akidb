@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [features]
 default = []
@@ -12,7 +13,6 @@ default = []
 akidb-common = { path = "../common" }
 akidb-invariants = { path = "../invariants" }
 thiserror.workspace = true
-anyhow.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
 serde = { workspace = true, features = ["derive"] }

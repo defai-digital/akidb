@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2021"
 description = "AkiDB Ingestion Orchestrator - Hybrid document processing pipeline"
 license = "Apache-2.0"
+repository.workspace = true
 
 [[bin]]
 name = "akidb-ingestion"
@@ -57,7 +58,6 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Configuration
-config = "0.14"
 dotenvy = "0.15"
 
 # Error handling
