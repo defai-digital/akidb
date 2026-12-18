@@ -59,10 +59,14 @@ impl Session {
         matches!(self.scope, Scope::Transaction(_))
     }
 
-    fn access(&self) -> Result<Access<'_>> {
-        let guard = self.slot.try_lock().ok_or_else(|| {
+    fn lock_slot(&self) -> Result<MutexGuard<'_, Option<Connection>>> {
+        self.slot.try_lock().ok_or_else(|| {
             Error::Misuse("finish the active operation or cursor on this session first".into())
-        })?;
+        })
+    }
+
+    fn access(&self) -> Result<Access<'_>> {
+        let guard = self.lock_slot()?;
         if guard.is_none() {
             return Err(discarded());
         }
@@ -97,6 +101,14 @@ impl Session {
 
     pub fn is_autocommit(&self) -> Result<bool> {
         self.access()?.autocommit()
+    }
+
+    /// Report whether this session has discarded its driver connection.
+    /// Finish active operations, cursors and transaction guards first.
+    /// A discarded session needs to be replaced through `Database::connect`.
+    /// Verify the durable outcome of an interrupted commit separately.
+    pub fn is_discarded(&self) -> Result<bool> {
+        Ok(self.lock_slot()?.is_none())
     }
 
     /// Check the current schema at each begin, including on reused sessions.

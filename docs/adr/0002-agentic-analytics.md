@@ -1,7 +1,8 @@
 # ADR-0002 public summary — Agentic analytics over DuckDB
 
-**Decision** · Retain upstream DuckDB and the host's execution
-boundary. Develop metric semantics, source adapters, statistical methods
+**Decision** · Keep DuckDB as the engine and keep the host's execution
+boundary. [ADR-0004](0004-maintained-engine-forks.md) moves the engine
+from the upstream release to a maintained fork once it is qualified. Develop metric semantics, source adapters, statistical methods
 and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
 defines the milestones. AkiDB v2.3.0 shipped `compileCountRollup`
 as the only packaged analytics entry point.
@@ -141,10 +142,12 @@ Keep a route switch for rollback. A fallback must enforce the same policy
 and must never retry a denied request through a less restricted path.
 
 Direct SQL remains useful for trusted host integrations. It is too broad
-for an agent tool contract. A second query engine or a DuckDB fork would
-add an independent compatibility and maintenance burden. Evaluate an
-extension only after [profiling](https://duckdb.org/docs/2.0/dev/profiling)
-shows that a specific operator dominates a representative workload.
+for an agent tool contract. A second query engine would add an independent
+compatibility and maintenance burden. [ADR-0004](0004-maintained-engine-forks.md)
+accepts that burden for a maintained DuckDB fork, so an engine defect can be
+fixed without waiting for an upstream release. Change an operator in the
+fork, or add an extension, only after [profiling](https://duckdb.org/docs/2.0/dev/profiling)
+shows that it dominates a representative workload.
 
 See [ADR-0001](0001-agentic-data-platform.md) for the application transaction
 and recovery boundaries.

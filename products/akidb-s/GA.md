@@ -38,6 +38,12 @@ identify the specific builds and platforms tested.
 
 ## What 1.x applications can depend on
 
+The [engine selection decision](../../docs/adr/0005-akidb-s-engine-selection.md)
+recommends SQLite WAL for general application state and explicit MVCC
+selection for measured independent-row concurrency. Both engines, the
+existing default feature set and their public Rust APIs remain supported
+throughout 1.x.
+
 The supported application surface includes the documented root-level Rust
 entry points, managed sessions, transaction guards, statements, cursors
 and the backup and interchange operations. Keep the legacy feature and

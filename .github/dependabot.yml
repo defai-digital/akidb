@@ -1,0 +1,83 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      all-minor-patch:
+        update-types: ["minor", "patch"]
+        patterns: ["*"]
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      all-minor-patch:
+        update-types: ["minor", "patch"]
+        patterns: ["*"]
+    # Engine versions are qualified and changed deliberately (ADR-0004).
+    ignore:
+      - dependency-name: "rocksdb"
+      - dependency-name: "librocksdb-sys"
+      - dependency-name: "rusqlite"
+      - dependency-name: "libsqlite3-sys"
+
+  - package-ecosystem: cargo
+    directory: /products/akidb-s
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      all-minor-patch:
+        update-types: ["minor", "patch"]
+        patterns: ["*"]
+    # Engine versions are qualified and changed deliberately (ADR-0004).
+    ignore:
+      - dependency-name: "rusqlite"
+      - dependency-name: "libsqlite3-sys"
+      - dependency-name: "turso"
+      - dependency-name: "turso_core"
+      - dependency-name: "turso_parser"
+
+  - package-ecosystem: npm
+    directory: /products/akidb-a
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      all-minor-patch:
+        update-types: ["minor", "patch"]
+        patterns: ["*"]
+    # Engine versions are qualified and changed deliberately (ADR-0004).
+    ignore:
+      - dependency-name: "@duckdb/*"
+
+  - package-ecosystem: npm
+    directory: /sdks/typescript
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      all-minor-patch:
+        update-types: ["minor", "patch"]
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /sdks/python
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      all-minor-patch:
+        update-types: ["minor", "patch"]
+        patterns: ["*"]

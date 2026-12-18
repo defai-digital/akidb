@@ -20,7 +20,8 @@ For AkiDB-R, run `akidb doctor --json` for a content-free prerequisite report on
 that includes the command. It does not upload anything. Inspect any attachment
 before sharing it. Do not post tokens, private documents, raw production logs,
 private paths, or a database dump. A reproduction using synthetic data is enough.
-Report suspected security issues privately through the repository's GitHub
+Report suspected security issues privately as described in the
+[security policy](SECURITY.md), through the repository's GitHub
 security reporting channel when available; do not publish exploit details or
 private data in a public issue. If no private channel is available, request one
 without including sensitive details.
@@ -33,6 +34,9 @@ See the [AkiDB-S release checklist](products/akidb-s/GA.md),
 [feature combinations and engine probes](products/akidb-s/README.md#qualification),
 [Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce)
 and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
+
+The repository pins Rust 1.100.1 in `rust-toolchain.toml`; CI and the container
+images use the same version.
 
 For AkiDB-A, run the [Node.js, TypeScript and DuckDB checks](products/akidb-a/README.md#testing).
 Check results and permissions before comparing execution time.

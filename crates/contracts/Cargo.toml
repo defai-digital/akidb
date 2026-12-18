@@ -2,8 +2,10 @@
 name = "akidb-contracts"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "Boundary contracts and validation for AkiDB"
 
 [dependencies]

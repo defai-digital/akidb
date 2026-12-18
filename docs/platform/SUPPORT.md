@@ -83,7 +83,8 @@ for tests beyond this deployment.
 
 ## macOS 26 on Apple Silicon
 
-Install Rust with `rustup`, then install the native prerequisites:
+The repository pins Rust 1.100.1 in `rust-toolchain.toml`; `rustup` installs that
+toolchain on the first `cargo` command. Then install the native prerequisites:
 
 ```bash
 brew install cmake protobuf

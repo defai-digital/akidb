@@ -110,6 +110,8 @@ pub struct OperationsClient {
     address: String,
 }
 
+// tonic::Status is the gRPC error type; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 impl OperationsClient {
     pub async fn connect(address: &str) -> Result<Self, tonic::transport::Error> {
         let endpoint = if address.starts_with("http://") || address.starts_with("https://") {
@@ -361,6 +363,8 @@ fn read_secure_token_file(path: &std::path::Path) -> Option<String> {
     }
 }
 
+// tonic::Status is the gRPC error type; boxing it would change every caller.
+#[allow(clippy::result_large_err)]
 impl CoordinatorClient {
     /// Connect to a coordinator at the given address
     pub async fn connect(address: &str) -> Result<Self, tonic::transport::Error> {

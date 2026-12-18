@@ -160,7 +160,6 @@ async fn every_dense_rpc_preserves_omission_and_explicit_breadth() {
                 }],
                 top_k: 1,
                 nprobe,
-                ..Default::default()
             }))
             .await;
         let text = service

@@ -55,6 +55,9 @@ can admit write skew across different rows. For rules spanning multiple
 rows, reserve the writer before reading on every participating path. The
 1.0.0 source exposes `WritePolicy::Immediate` on a shared handle. A foreign
 key anywhere in the main schema already serializes managed writers.
+Follow [ADR-0005](0005-akidb-s-engine-selection.md) to select SQLite WAL for
+general local task state and reserve MVCC for measured independent-row
+concurrency.
 See [transactions and isolation](../../products/akidb-s/README.md#transactions-and-isolation).
 
 ### Deliver and observe

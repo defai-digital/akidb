@@ -43,7 +43,7 @@ jobs:
             protobuf-compiler
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.100.1
 
       - name: Restore Cargo cache
         uses: Swatinem/rust-cache@v2

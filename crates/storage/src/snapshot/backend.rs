@@ -9,9 +9,85 @@ use akidb_common::{AkiDbError, Result};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::time::Duration;
 use tracing::{debug, info, warn};
 
 const SNAPSHOT_METADATA_FILE: &str = "metadata.json";
+
+/// How long to wait for a TCP/TLS connection to SeaweedFS to be established.
+const S3_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Idle-read timeout: bounds both the wait for response headers and the gap
+/// between received body bytes, so it is not a cap on total transfer time,
+/// since snapshot objects can be large.
+const S3_READ_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// Slowest sustained upload rate treated as healthy; an upload slower than
+/// this is reported as stalled.
+const S3_MIN_UPLOAD_BYTES_PER_SEC: u64 = 64 * 1024;
+
+/// TCP keepalive interval for S3/SeaweedFS connections.
+const S3_TCP_KEEPALIVE: Duration = Duration::from_secs(30);
+
+/// Build a reqwest client with bounded connect and optional idle-read timeouts.
+pub(crate) fn build_s3_http_client(
+    connect: Duration,
+    read: Option<Duration>,
+) -> reqwest::Result<reqwest::Client> {
+    let builder = reqwest::Client::builder()
+        .connect_timeout(connect)
+        .tcp_keepalive(S3_TCP_KEEPALIVE);
+    let builder = match read {
+        Some(read) => builder.read_timeout(read),
+        None => builder,
+    };
+    builder.build()
+}
+
+/// Build the shared S3/SeaweedFS HTTP client, falling back to an unbounded
+/// client only if the reqwest builder itself fails.
+///
+/// Use this for requests WITHOUT a large request body (GET, DELETE, list),
+/// because reqwest's read timeout also bounds the wait for response headers.
+pub(crate) fn s3_http_client() -> reqwest::Client {
+    match build_s3_http_client(S3_CONNECT_TIMEOUT, Some(S3_READ_TIMEOUT)) {
+        Ok(client) => client,
+        Err(e) => {
+            warn!(
+                error = %e,
+                "Failed to build bounded S3 HTTP client, falling back to default client"
+            );
+            reqwest::Client::new()
+        }
+    }
+}
+
+/// Build the S3/SeaweedFS HTTP client for requests with a large request body,
+/// falling back to an unbounded client only if the reqwest builder itself fails.
+///
+/// Uploads are bounded by the connect timeout and by `s3_upload_timeout`,
+/// which `put_object` applies as an explicit per-request timeout, because
+/// the read timeout would cap the time to send the request body.
+pub(crate) fn s3_upload_http_client() -> reqwest::Client {
+    match build_s3_http_client(S3_CONNECT_TIMEOUT, None) {
+        Ok(client) => client,
+        Err(e) => {
+            warn!(
+                error = %e,
+                "Failed to build S3 upload HTTP client, falling back to default client"
+            );
+            reqwest::Client::new()
+        }
+    }
+}
+
+/// Total deadline for one upload request, scaled to the body so a large
+/// object on a slow but progressing link is not cut off, while a stalled
+/// endpoint still fails.
+fn s3_upload_timeout(body_len: usize) -> Duration {
+    let body_secs = u64::try_from(body_len).unwrap_or(u64::MAX) / S3_MIN_UPLOAD_BYTES_PER_SEC;
+    S3_READ_TIMEOUT.saturating_add(Duration::from_secs(body_secs))
+}
 
 fn validate_snapshot_id(snapshot_id: &str) -> Result<()> {
     if snapshot_id.is_empty() {
@@ -519,6 +595,8 @@ pub struct S3SnapshotBackend {
     region: String,
     /// HTTP client
     client: reqwest::Client,
+    /// HTTP client for uploads with large request bodies
+    upload_client: reqwest::Client,
 }
 
 impl S3SnapshotBackend {
@@ -555,7 +633,8 @@ impl S3SnapshotBackend {
             access_key,
             secret_key,
             region: "us-east-1".to_string(),
-            client: reqwest::Client::new(),
+            client: s3_http_client(),
+            upload_client: s3_upload_http_client(),
         })
     }
 
@@ -607,7 +686,7 @@ impl S3SnapshotBackend {
         let url = self.object_url(key);
 
         let response = self
-            .client
+            .upload_client
             .put(&url)
             .header("Date", &date)
             .header(
@@ -615,6 +694,7 @@ impl S3SnapshotBackend {
                 format!("AWS {}:{}", self.access_key, signature),
             )
             .body(data.to_vec())
+            .timeout(s3_upload_timeout(data.len()))
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("S3 PUT failed: {}", e)))?;
@@ -1305,5 +1385,44 @@ mod tests {
         // Should only have 2 snapshots (max)
         let list = manager.list_snapshots("test-collection").await.unwrap();
         assert_eq!(list.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn s3_http_client_times_out_on_a_stalled_endpoint() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test listener");
+        let addr = listener.local_addr().expect("listener local addr");
+        let stalled = tokio::spawn(async move {
+            if let Ok((stream, _)) = listener.accept().await {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                drop(stream);
+            }
+        });
+
+        let client = build_s3_http_client(Duration::from_secs(2), Some(Duration::from_millis(200)))
+            .expect("build bounded client");
+
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            client.get(format!("http://{}/", addr)).send(),
+        )
+        .await
+        .expect("request should settle within the outer timeout");
+
+        let err = result.expect_err("stalled endpoint should time out");
+        assert!(err.is_timeout(), "expected a timeout error, got: {err:?}");
+
+        stalled.abort();
+    }
+
+    #[test]
+    fn s3_upload_timeout_scales_with_the_body() {
+        assert_eq!(s3_upload_timeout(0), S3_READ_TIMEOUT);
+        assert_eq!(
+            s3_upload_timeout(64 * 1024 * 1024),
+            S3_READ_TIMEOUT + Duration::from_secs(1024)
+        );
+        assert!(s3_upload_timeout(usize::MAX) >= s3_upload_timeout(64 * 1024 * 1024));
     }
 }

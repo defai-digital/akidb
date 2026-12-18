@@ -2,8 +2,10 @@
 name = "akidb-grpc"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [features]
 default = []
@@ -27,9 +29,7 @@ akidb-sql = { path = "../sql" }
 tonic.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
-anyhow.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 
 # Metrics
 prometheus.workspace = true

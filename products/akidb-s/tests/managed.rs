@@ -464,14 +464,25 @@ fn dropped_guards_release_the_writer_and_discard_the_session() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let db = Database::open(dir.path().join("abandon.db")).await?;
         let mut session = db.connect().await?;
+        assert!(!session.is_discarded()?);
         session.execute_batch(PARENT).await?;
         session.execute_batch(CHILD).await?;
+        let rows = session.query("SELECT * FROM parent", ()).await?;
+        assert!(matches!(
+            session.is_discarded(),
+            Err(turso::Error::Misuse(_))
+        ));
+        drop(rows);
+        assert!(!session.is_discarded()?);
+        session.transaction().await?.rollback().await?;
+        assert!(!session.is_discarded()?);
         let tx = session.transaction().await?;
         tx.prepare_cached("DELETE FROM parent")
             .await?
             .execute(())
             .await?;
         drop(tx);
+        assert!(session.is_discarded()?);
         assert!(session.transaction().await.is_err());
         assert!(session
             .execute("INSERT INTO parent VALUES(2)", ())
@@ -479,6 +490,7 @@ fn dropped_guards_release_the_writer_and_discard_the_session() -> Result<()> {
             .is_err());
         db.write_batch([("INSERT INTO child VALUES(1)", ())], 0)
             .await?;
+        assert!(!db.connect().await?.is_discarded()?);
         Ok(())
     })
 }

@@ -367,8 +367,10 @@ impl FvecReader {
         self.reader.read_exact(&mut bytes)?;
         Ok(Some(
             bytes
-                .chunks_exact(4)
-                .map(|chunk| f32::from_le_bytes(chunk.try_into().unwrap()))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|chunk| f32::from_le_bytes(*chunk))
                 .collect(),
         ))
     }
@@ -398,9 +400,11 @@ impl IvecReader {
         let mut bytes = vec![0_u8; width * size_of::<i32>()];
         self.reader.read_exact(&mut bytes)?;
         let values = bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|chunk| {
-                let value = i32::from_le_bytes(chunk.try_into().unwrap());
+                let value = i32::from_le_bytes(*chunk);
                 u32::try_from(value).map_err(|_| {
                     io::Error::new(
                         io::ErrorKind::InvalidData,

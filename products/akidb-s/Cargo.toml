@@ -3,7 +3,7 @@ name = "akidb-s"
 version = "1.1.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Embedded SQL for Rust with SQLite WAL and Turso MVCC"
+description = "Embedded SQLite WAL for Rust with optional Turso MVCC"
 repository = "https://github.com/defai-digital/akidb"
 publish = false
 
@@ -52,6 +52,8 @@ name = "soak"
 required-features = ["mvcc"]
 
 [features]
+# Preserve the 1.x default for existing applications. New consumers should
+# explicitly select bundled SQLite, adding mvcc only when they need it.
 default = ["bundled", "mvcc"]
 bundled = ["rusqlite/bundled"]
 macos-fullfsync = []

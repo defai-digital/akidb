@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 
 use akidb_ingestion::metrics::start_metrics_server;
 use akidb_ingestion::{IngestionConfig, IngestionError, IngestionPipeline, Result};
-use tracing::{error, info};
+use tracing::{error, info, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
@@ -48,9 +48,6 @@ async fn main() -> Result<()> {
     let _metrics_server = start_metrics_server(pipeline.metrics_registry(), metrics_addr).await?;
     info!(%metrics_addr, "Ingestion metrics endpoint listening");
 
-    // Handle shutdown gracefully
-    let shutdown = tokio::signal::ctrl_c();
-
     tokio::select! {
         result = pipeline.run() => {
             if let Err(e) = result {
@@ -58,11 +55,45 @@ async fn main() -> Result<()> {
                 return Err(e);
             }
         }
-        _ = shutdown => {
+        _ = shutdown_signal() => {
             info!("Shutdown signal received");
         }
     }
 
     info!("Ingestion orchestrator stopped");
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        match tokio::signal::ctrl_c().await {
+            Ok(()) => info!("SIGINT received"),
+            Err(error) => {
+                warn!(?error, "Failed to install SIGINT handler");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                let _ = signal.recv().await;
+                info!("SIGTERM received");
+            }
+            Err(error) => {
+                warn!(?error, "Failed to install SIGTERM handler");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
 }

@@ -22,7 +22,7 @@ without starting the other components.
 
 | Need | Available building block | Application responsibility |
 | --- | --- | --- |
-| Task and session state | [AkiDB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
+| Task and session state | [AkiDB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. SQLite WAL is the recommended engine; [select MVCC](../adr/0005-akidb-s-engine-selection.md) for measured concurrent independent-row writes. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
 | Knowledge and citations | [AkiDB-R](../../products/akidb-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
 | Long-term memory | The [Memory developer preview](../development/authoritative-memory-preview.md) has a versioned ledger and bounded BM25 recall in one workspace per process. | Opt in explicitly. Memory has separate credentials and retention rules. Its recall path is independent of vector search. |
 | Metrics and reports | [AkiDB-A](../../products/akidb-a/README.md) generates DuckDB count rollups. The [candidate](../quality/akidb-a-1.1-rc.md) also supports registered metrics, run histories, profiles, statistics and evidence checks. | Authorize a complete snapshot, model and budget. Supply the DuckDB executor or use the [local runner](../development/akidb-a-catalog.md). |

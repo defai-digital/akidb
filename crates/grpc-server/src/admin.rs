@@ -166,14 +166,35 @@ impl AdminState {
                 .send()
                 .await;
 
-            let success = result.is_ok();
+            let success = match &result {
+                Ok(response) => response.status().is_success(),
+                Err(_) => false,
+            };
             if let Some(config) = self.webhook_config.write().as_mut() {
                 config.last_delivery = Some(Instant::now());
                 config.last_delivery_success = Some(success);
             }
 
             if !success {
-                warn!(url = %config.url, event = ?event, "Failed to send webhook notification");
+                match &result {
+                    Ok(response) => {
+                        let status = response.status();
+                        warn!(
+                            url = %config.url,
+                            event = ?event,
+                            status = %status,
+                            "Failed to send webhook notification"
+                        );
+                    }
+                    Err(error) => {
+                        warn!(
+                            url = %config.url,
+                            event = ?event,
+                            error = %error,
+                            "Failed to send webhook notification"
+                        );
+                    }
+                }
             } else {
                 debug!(url = %config.url, event = ?event, "Sent webhook notification");
             }
@@ -764,6 +785,66 @@ mod tests {
         Arc::new(create_raw_test_state())
     }
 
+    async fn spawn_single_response_server(
+        response: &'static str,
+    ) -> (String, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test listener");
+        let addr = listener.local_addr().expect("read test listener address");
+        let handle = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.expect("accept test connection");
+            let mut request = Vec::new();
+            let mut buf = [0u8; 4096];
+            let mut headers_end = None;
+            let mut content_length = 0usize;
+            loop {
+                if let Some(end) = headers_end {
+                    if request.len() >= end + content_length {
+                        break;
+                    }
+                }
+                let n = stream.read(&mut buf).await.expect("read test request");
+                if n == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buf[..n]);
+                if headers_end.is_none() {
+                    if let Some(pos) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        headers_end = Some(pos + 4);
+                        let headers = String::from_utf8_lossy(&request[..pos]).to_ascii_lowercase();
+                        content_length = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .and_then(|value| value.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                    }
+                }
+            }
+            stream
+                .write_all(response.as_bytes())
+                .await
+                .expect("write test response");
+            let _ = stream.shutdown().await;
+        });
+        (format!("http://{}/hook", addr), handle)
+    }
+
+    fn webhook_state(url: String) -> Arc<AdminState> {
+        let state = create_test_state();
+        *state.webhook_config.write() = Some(WebhookConfig {
+            url,
+            events: vec![WebhookEvent::WebhookTaskFailed],
+            secret: Some("secret".to_string()),
+            enabled: true,
+            last_delivery: None,
+            last_delivery_success: None,
+        });
+        state
+    }
+
     #[test]
     fn test_register_task() {
         let state = create_test_state();
@@ -845,6 +926,95 @@ mod tests {
         let stored = state.webhook_config.read();
         assert!(stored.is_some());
         assert_eq!(stored.as_ref().unwrap().url, "https://example.com/webhook");
+    }
+
+    #[tokio::test]
+    async fn send_webhook_records_http_error_status_as_failed() {
+        let response = concat!(
+            "HTTP/1.1 500 Internal Server Error\r\n",
+            "content-length: 0\r\n",
+            "connection: close\r\n",
+            "\r\n"
+        );
+        let (url, server) = spawn_single_response_server(response).await;
+        let state = webhook_state(url);
+
+        state
+            .send_webhook(WebhookEvent::WebhookTaskFailed, serde_json::json!({}))
+            .await;
+        server.await.expect("test server task should complete");
+
+        let success = state
+            .webhook_config
+            .read()
+            .as_ref()
+            .and_then(|config| config.last_delivery_success);
+        assert_eq!(success, Some(false));
+    }
+
+    #[tokio::test]
+    async fn send_webhook_records_2xx_as_delivered() {
+        let response = "HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n";
+        let (url, server) = spawn_single_response_server(response).await;
+        let state = webhook_state(url);
+
+        state
+            .send_webhook(WebhookEvent::WebhookTaskFailed, serde_json::json!({}))
+            .await;
+        server.await.expect("test server task should complete");
+
+        let success = state
+            .webhook_config
+            .read()
+            .as_ref()
+            .and_then(|config| config.last_delivery_success);
+        assert_eq!(success, Some(true));
+    }
+
+    #[tokio::test]
+    async fn send_webhook_records_transport_error_as_failed() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind test listener");
+        let addr = listener.local_addr().expect("read test listener address");
+        drop(listener);
+
+        let state = webhook_state(format!("http://{addr}/hook"));
+
+        state
+            .send_webhook(WebhookEvent::WebhookTaskFailed, serde_json::json!({}))
+            .await;
+
+        let success = state
+            .webhook_config
+            .read()
+            .as_ref()
+            .and_then(|config| config.last_delivery_success);
+        assert_eq!(success, Some(false));
+    }
+
+    #[tokio::test]
+    async fn send_webhook_records_non_2xx_status_as_failed() {
+        let responses = [
+            "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+            "HTTP/1.1 302 Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+        ];
+        for response in responses {
+            let (url, server) = spawn_single_response_server(response).await;
+            let state = webhook_state(url);
+
+            state
+                .send_webhook(WebhookEvent::WebhookTaskFailed, serde_json::json!({}))
+                .await;
+            server.await.expect("test server task should complete");
+
+            let success = state
+                .webhook_config
+                .read()
+                .as_ref()
+                .and_then(|config| config.last_delivery_success);
+            assert_eq!(success, Some(false));
+        }
     }
 
     #[tokio::test]

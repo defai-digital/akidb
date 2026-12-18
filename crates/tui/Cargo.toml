@@ -2,8 +2,10 @@
 name = "akidb-tui"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
+repository.workspace = true
 description = "TUI dashboard for AkiDB"
 
 [[bin]]
@@ -11,7 +13,6 @@ name = "akidb-tui"
 path = "src/main.rs"
 
 [dependencies]
-akidb-common = { path = "../common" }
 akidb-proto = { path = "../proto" }
 
 # TUI framework
@@ -36,7 +37,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 # Error handling
-thiserror.workspace = true
 anyhow.workspace = true
 
 # CLI

@@ -3,6 +3,7 @@
 //! Implements multipart uploads with checkpoint persistence for crash recovery.
 
 use super::state_machine::{SnapshotStateMachine, SnapshotStateRecord, UploadCheckpoint};
+use crate::snapshot::backend::s3_upload_http_client;
 use crate::{AkiDbError, Result, StorageBackend};
 use base64::Engine;
 use reqwest::Client;
@@ -88,7 +89,7 @@ impl ResumableUploader {
         secret_key: impl Into<String>,
     ) -> Self {
         Self {
-            client: Client::new(),
+            client: s3_upload_http_client(),
             endpoint: endpoint.into(),
             bucket: bucket.into(),
             access_key: access_key.into(),
@@ -154,6 +155,9 @@ impl ResumableUploader {
                 "Authorization",
                 format!("AWS {}:{}", self.access_key, signature),
             )
+            .timeout(std::time::Duration::from_secs(
+                self.config.chunk_timeout_secs,
+            ))
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("Failed to initiate upload: {}", e)))?;
@@ -301,6 +305,9 @@ impl ResumableUploader {
             )
             .header("Content-Type", "application/xml")
             .body(xml)
+            .timeout(std::time::Duration::from_secs(
+                self.config.chunk_timeout_secs,
+            ))
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("Failed to complete upload: {}", e)))?;
@@ -351,6 +358,9 @@ impl ResumableUploader {
                 "Authorization",
                 format!("AWS {}:{}", self.access_key, signature),
             )
+            .timeout(std::time::Duration::from_secs(
+                self.config.chunk_timeout_secs,
+            ))
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("Failed to abort upload: {}", e)))?;

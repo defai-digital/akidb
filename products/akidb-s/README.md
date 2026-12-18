@@ -4,8 +4,9 @@
 
 Embed transactional SQL in a Rust application. Run multiple connections
 in one process against private local storage. The live file does not need
-a server or a cloud account. Use managed Turso MVCC sessions for concurrent
-writes to independent rows. Choose SQLite WAL for native file compatibility.
+a server or a cloud account. Start with SQLite WAL for general-purpose task
+and application state. Select managed Turso MVCC explicitly for workloads
+that benefit from concurrent transactions on independent rows.
 
 ![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the AkiDB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. Live writes stay in that process. The library does not call AkiDB-R or AkiDB-A. Registered snapshot reads reuse one pinned copy.](../../docs/images/akidb-s-architecture.svg)
 
@@ -29,10 +30,13 @@ Build the optional [operator CLI and snapshot services](../../docs/development/p
 ## Using SQL for agent state
 
 An application can store a task, its resumable state and an audit record in
-the same transaction. Give each worker its own session. For a claim, update
+the same transaction. Give each worker its own connection or session. For a claim, update
 the task only if its state and revision still match. Check that exactly one
-row changed before recording the claim. If the decision depends on other
-rows, follow the [isolation guidance](#transactions-and-isolation).
+row changed before recording the claim. For SQLite, reserve the writer with
+`transaction_with_behavior(TransactionBehavior::Immediate)` before reading
+any cross-row rule. Keep write transactions short and consider a shared
+application-side writer lock under contention. See the [claim regression](tests/embedded.rs)
+and [isolation guidance](#transactions-and-isolation).
 
 The host schedules workers and defines the application checkpoint. A database
 checkpoint persists engine state. It cannot tell you whether a tool call
@@ -45,18 +49,29 @@ scheduler or automatic synchronization with retrieval and analytics.
 
 | Choose | Use it when | Writer behavior | Stock `sqlite3` |
 | --- | --- | --- | --- |
-| `Database::open` | Multiple sessions update independent rows | Turso 0.8.4 MVCC. Foreign keys in the main database serialize managed writers. | Use `export_sqlite` to produce a separate SQLite file. |
-| `akidb_s::open` | Existing SQLite applications and tools must open the working file | Stock SQLite WAL with one active writer | Opens the working database and backups directly. |
+| `akidb_s::open` | Start here for task state, relational schemas, cross-row rules, existing SQLite files and standard SQLite tools | Stock SQLite WAL with one active writer | Opens the working database and backups directly. |
+| `Database::open` | Use when measurements justify concurrent managed writes to independent rows, without main-schema foreign keys or cross-row invariants | Turso 0.8.4 MVCC with snapshot isolation. Foreign keys and immediate policy serialize managed writers. | Use `export_sqlite` to produce a separate SQLite file. |
 
 Both paths enable foreign keys, `synchronous=FULL`, and a five-second busy
-timeout. Use [import and export](#migration-and-recovery) to move between
-the two formats. The [engine evaluation](QUALIFICATION.md) compares
-isolation, recovery, and throughput.
+timeout. For new SQLite consumers, select the bundled SQLite feature without
+Cargo default features. Enable `mvcc` explicitly for managed Turso consumers.
+The 1.x default features continue to include both for existing callers.
+
+Make the engine choice when provisioning the database. Reopen with the same
+API. Use [import and export](#migration-and-recovery) to migrate a committed
+snapshot to a fresh file and retain a verified backup for rollback. The
+file formats require different recovery procedures. See the
+[engine selection decision](../../docs/adr/0005-akidb-s-engine-selection.md)
+and [application-level comparison](QUALIFICATION.md#application-path-engine-comparison)
+before selecting MVCC.
 
 ## Install and run
 
-Build the 1.1.0 source in `products/akidb-s/` with stable Rust, a C
-compiler and libclang. From that directory run `cargo test --locked`.
+Build the 1.1.0 source in `products/akidb-s/` with Rust 1.100.1, the version
+pinned in the repository's `rust-toolchain.toml`, and a C compiler. MVCC
+also requires libclang. From that directory run
+`cargo test --locked --no-default-features --features bundled` for SQLite.
+Run `cargo test --locked` for the full 1.x library.
 The SQL package has its own Cargo workspace. Use a path dependency from
 the application and commit the application's lockfile. The examples
 assume that the app and the `akidb` checkout are sibling directories.
@@ -93,19 +108,50 @@ The 1.1.0 source targets Ubuntu 24.04 AMD64. Install `build-essential`,
 `clang`, `libclang-dev` and `sqlite3` for the default build and probes.
 
 On Windows, install Rust for MSVC, Visual Studio C++ build tools and a
-Windows SDK. Install libclang for the default build. For SQLite alone,
+Windows SDK. Install libclang for the default or MVCC build. For SQLite alone,
 use `cargo test --locked --release --no-default-features --features bundled`.
 Store data and backups in private local directories with appropriate ACLs.
 
-### Concurrent writes with Turso
+### Direct SQLite access
 
-The default build enables `bundled` and `mvcc`. The example uses
-`futures-executor` to drive the async API. It transfers 15 between two
-accounts, takes a native backup, and reads the exported balance with SQLite.
+For the recommended SQLite-only configuration, use this dependency.
+`akidb_s::open` returns a `rusqlite::Connection` and enables WAL on the file.
 
 ```toml
 [dependencies]
-akidb-s = { path = "../akidb/products/akidb-s" }
+akidb-s = { path = "../akidb/products/akidb-s", default-features = false, features = ["bundled"] }
+```
+
+Run in a fresh directory. The example writes a row and reads it back
+from a verified restore of a standalone backup.
+
+```rust
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let db = akidb_s::open("notes.sqlite")?;
+    db.execute("CREATE TABLE notes (body TEXT NOT NULL)", [])?;
+    db.execute("INSERT INTO notes VALUES (?1)", ["hello"])?;
+    akidb_s::backup(&db, "notes-backup.sqlite")?;
+
+    akidb_s::restore("notes-backup.sqlite", "notes-restored.sqlite")?;
+    let backup = akidb_s::open_existing("notes-restored.sqlite")?;
+    let body: String = backup.query_row("SELECT body FROM notes", [], |row| row.get(0))?;
+    assert_eq!(body, "hello");
+    Ok(())
+}
+```
+
+### Concurrent writes with Turso
+
+For a workload that requires MVCC, explicitly enable the `bundled` and
+`mvcc` features. The example uses `futures-executor` to drive the async API.
+It transfers 15 between two accounts, takes a native backup, and reads the
+exported balance with SQLite. For sustained writes, compare one reusable
+managed session per worker with the automatic retry and admission behavior
+of `write_batch` using the [application benchmark](QUALIFICATION.md#application-path-engine-comparison).
+
+```toml
+[dependencies]
+akidb-s = { path = "../akidb/products/akidb-s", default-features = false, features = ["bundled", "mvcc"] }
 futures-executor = "0.3"
 ```
 
@@ -142,38 +188,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-### Direct SQLite access
-
-For SQLite only, use this dependency. `akidb_s::open` returns a
-`rusqlite::Connection` and enables WAL on the file.
-
-```toml
-[dependencies]
-akidb-s = { path = "../akidb/products/akidb-s", default-features = false, features = ["bundled"] }
-```
-
-Run in a fresh directory. The example writes a row and reads it back
-from a verified restore of a standalone backup.
-
-```rust
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let db = akidb_s::open("notes.sqlite")?;
-    db.execute("CREATE TABLE notes (body TEXT NOT NULL)", [])?;
-    db.execute("INSERT INTO notes VALUES (?1)", ["hello"])?;
-    akidb_s::backup(&db, "notes-backup.sqlite")?;
-
-    akidb_s::restore("notes-backup.sqlite", "notes-restored.sqlite")?;
-    let backup = akidb_s::open_existing("notes-restored.sqlite")?;
-    let body: String = backup.query_row("SELECT body FROM notes", [], |row| row.get(0))?;
-    assert_eq!(body, "hello");
-    Ok(())
-}
-```
-
 ### Build options
 
-Disable both defaults to use the platform SQLite library. Add
-`mvcc` to use MVCC alongside that library. Applications that selected
+The existing 1.x default includes `bundled` and `mvcc` for compatibility.
+Use `default-features = false` with `features = ["bundled"]` for SQLite-only
+applications. Omit `bundled` to link the platform SQLite library. Add
+`mvcc` when the application requires managed Turso. Applications that selected
 `turso-preview` can keep using it as an alias for `mvcc`. On macOS, adding
 `macos-fullfsync` requests `PRAGMA fullfsync=ON` on both backends. It can
 substantially increase commit latency. The default keeps the engines'
@@ -181,9 +201,9 @@ normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
 ### Node.js binding (preview)
 
-A preview N-API binding exposes the managed MVCC `Database` API to Node.js
-22+ (including Electron) from CommonJS or ESM. It is outside the qualified
-AkiDB-S 1.0 profile. `close()` closes sessions first, waits for admitted
+A preview N-API binding explicitly selects the managed MVCC `Database` API
+for Node.js 22+ (including Electron) from CommonJS or ESM. It is outside
+the qualified AkiDB-S 1.0 profile. `close()` closes sessions first, waits for admitted
 native work and for a connection that is still opening, then releases the
 handle. See [node/README.md](node/README.md) for build steps, the API, value
 mapping and limits.
@@ -367,7 +387,9 @@ errors during the initial WAL transition for up to five seconds.
   including on connections opened before a migration. Use a mutable
   `Session` and finish the guard with `commit().await` or `rollback().await`.
   Dropping an unfinished guard or losing track of the transaction state
-  discards the session. Open another one. After an ambiguous commit
+  discards the session. The development source adds `session.is_discarded()?`
+  to determine whether to reconnect after finishing active operations.
+  Prepare statements on the replacement session. After an ambiguous commit
   failure, verify the durable outcome before replaying the operation.
   If a statement aborts the transaction, the guard rejects further SQL.
 - `write_batch(pairs, max_retries)` takes one INSERT, UPDATE or DELETE per

@@ -208,7 +208,9 @@ impl WriteAheadLog {
     /// Allocate next LSN
     fn next_lsn(&self) -> Result<u64> {
         self.current_lsn
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |current| current.checked_add(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |current| {
+                current.checked_add(1)
+            })
             .map_err(|_| AkiDbError::StorageError("WAL LSN space exhausted".to_string()))
     }
 

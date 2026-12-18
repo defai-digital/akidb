@@ -78,13 +78,15 @@ reuse, optional pre-aggregation, a named-metric MCP server and model import.
 
 ## 4. Principles and limits
 
-Keep upstream DuckDB for SQL execution, joins, scans, windows, aggregates
-and physical query optimization. Define business meaning and analysis plans
-in AkiDB-A. Let the host own identity, permissions, connection lifecycle,
+Keep DuckDB for SQL execution, joins, scans, windows, aggregates
+and physical query optimization. The engine build follows
+[ADR-0004](../adr/0004-maintained-engine-forks.md): the pinned upstream
+release today, and a maintained fork once it is qualified. Define business
+meaning and analysis plans in AkiDB-A. Let the host own identity, permissions, connection lifecycle,
 resource policy and presentation. A model can explain a result. The typed
 numeric result remains authoritative for that calculation.
 
-Keep S, R, MCP and model access optional. Exclude a database fork, a BI user
+Keep S, R, MCP and model access optional. Exclude a BI user
 interface, a general code runner, workflow scheduling, distributed SQL and
 general ETL from the first release.
 
@@ -475,7 +477,8 @@ incidents have been reported.
 
 ## 14. Decision and first delivery
 
-Keep DuckDB upstream. Build reusable metric semantics, source contracts,
+Keep DuckDB as the engine, on the build that [ADR-0004](../adr/0004-maintained-engine-forks.md)
+selects. Build reusable metric semantics, source contracts,
 statistical tools and workload optimization around it. Begin with a direct
 reference query, the success-rate fixtures and a shadow chart. Require
 measured parity and an exercised rollback before routing user traffic.
