@@ -56,6 +56,13 @@ jobs:
           components: clippy
           targets: x86_64-pc-windows-msvc
 
+      # The fork's repository holds test snapshots whose paths exceed the
+      # 260-character Windows limit once Cargo checks them out.
+      - name: Allow long paths in Cargo's git checkouts (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.longpaths true
+
       - name: Install native dependencies
         if: runner.os == 'Linux'
         run: |
