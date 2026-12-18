@@ -45,6 +45,70 @@ transaction. Reconcile unknown outcomes with the destination before retrying,
 including after restoring an older backup. The library provides no agent
 scheduler or automatic synchronization with retrieval and analytics.
 
+## Task protocol preview
+
+`akidb_s::tasks` is a preview module for the SQLite WAL slice of
+[ADR-0001](../../docs/adr/0001-agentic-data-platform.md). It installs task,
+append-only event, operation and pending delivery tables, then provides
+leased claims, fenced transitions with operation deduplication, pending
+delivery lookup and idempotent delivery acknowledgements. All writes use an
+immediate transaction and are scoped by `workspace_id`.
+
+`transition` returns one of four outcomes:
+
+- `Committed`: the transition was written.
+- `Stale`: the conditional update matched no row, because the revision,
+  lease owner, lease version or lease expiry no longer matches.
+- `AlreadyCommitted`: a retry after a lost acknowledgement. The same
+  operation ID, event and deliveries were already recorded for this task.
+- `ConflictingOperation`: the operation ID is already recorded for another
+  task, or with a different event or deliveries.
+
+The last three outcomes write nothing. `record_attempt` changes only
+pending deliveries. Lease durations must be positive, and a
+nonpositive delivery limit returns no rows.
+
+This preview is outside the 1.0 support contract until it is qualified, and
+its API may change in 1.x minor releases. It covers the SQLite WAL slice
+only. MVCC policies, the cross-component SDK and coordinated recovery are not
+included yet.
+
+```rust
+use akidb_s::tasks::{self, Delivery, Transition};
+
+fn step(db: &str) -> tasks::Result<()> {
+    let mut conn = akidb_s::open(db)?;
+    tasks::install(&conn)?;
+    tasks::create_task(&mut conn, "workspace-1", "task-1", "run-1", "queued")?;
+
+    if let Some(lease) =
+        tasks::claim(&mut conn, "workspace-1", "task-1", "worker-1", 1_000, 30_000)?
+    {
+        tasks::transition(
+            &mut conn,
+            &lease,
+            &Transition {
+                attempt_id: "attempt-1".into(),
+                operation_id: "op-1".into(),
+                expected_revision: lease.revision,
+                new_state: "running".into(),
+                checkpoint: Some("step-1".into()),
+                event_id: "evt-1".into(),
+                sequence: 1,
+                kind: "started".into(),
+                payload: "{}".into(),
+                deliveries: vec![Delivery {
+                    destination: "retrieval".into(),
+                    payload: "{}".into(),
+                }],
+            },
+            1_001,
+        )?;
+    }
+    Ok(())
+}
+```
+
 ## Choose a backend
 
 | Choose | Use it when | Writer behavior | Stock `sqlite3` |

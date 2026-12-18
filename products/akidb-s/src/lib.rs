@@ -14,6 +14,7 @@ const MIN_PAGE_SIZE: u64 = 512;
 
 mod snapshot;
 pub use snapshot::{backup, restore, verify_backup, Error, Error as BackupError};
+pub mod tasks;
 
 #[cfg(windows)]
 mod windows;

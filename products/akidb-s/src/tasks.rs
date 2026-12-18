@@ -1,0 +1,690 @@
+//! Task protocol preview (ADR-0001 SQLite WAL slice).
+//!
+//! **Preview:** this module is outside the 1.0 support contract until it is
+//! qualified. Its API may change in 1.x minor releases.
+//!
+//! The module provides durable task claims with leased ownership, fenced
+//! transitions, an append-only audit trail, operation deduplication and
+//! pending delivery records on a SQLite WAL connection opened by
+//! [`crate::open`] or [`crate::open_existing`].
+//!
+//! Scope: this covers the SQLite WAL slice of ADR-0001 only. MVCC policies,
+//! the cross-component SDK and coordinated recovery are not included yet.
+//!
+//! Every write uses a `BEGIN IMMEDIATE` transaction and every statement is
+//! scoped by `workspace_id`. Values are always bound parameters.
+//!
+//! # Errors
+//!
+//! Functions return [`rusqlite::Error`] (also exported as [`Error`]). Common
+//! cases are:
+//!
+//! - `ConstraintViolation` when an insert violates a primary key, unique key
+//!   or check constraint. A transition that fails this way is rolled back in
+//!   full.
+//! - `SqliteFailure` with `DatabaseBusy` when a writer cannot obtain the
+//!   SQLite lock within the connection busy timeout.
+//! - `QueryReturnedNoRows` for internal diagnostics when an expected row is
+//!   missing; `claim`, `renew`, `lookup_operation` and delivery acknowledgements
+//!   report absence through their return values instead.
+//!
+//! # Example
+//!
+//! ```no_run
+//! use akidb_s::tasks::{self, Delivery, Transition};
+//!
+//! # fn demo() -> tasks::Result<()> {
+//! let mut conn = akidb_s::open("tasks.db")?;
+//! tasks::install(&conn)?;
+//! tasks::create_task(&mut conn, "workspace-1", "task-1", "run-1", "queued")?;
+//!
+//! if let Some(lease) = tasks::claim(&mut conn, "workspace-1", "task-1", "worker-1", 1_000, 30_000)? {
+//!     tasks::transition(
+//!         &mut conn,
+//!         &lease,
+//!         &Transition {
+//!             attempt_id: "attempt-1".into(),
+//!             operation_id: "op-1".into(),
+//!             expected_revision: lease.revision,
+//!             new_state: "running".into(),
+//!             checkpoint: Some("step-1".into()),
+//!             event_id: "evt-1".into(),
+//!             sequence: 1,
+//!             kind: "started".into(),
+//!             payload: "{}".into(),
+//!             deliveries: vec![Delivery {
+//!                 destination: "retrieval".into(),
+//!                 payload: "{}".into(),
+//!             }],
+//!         },
+//!         1_001,
+//!     )?;
+//! }
+//! # Ok(())
+//! # }
+//! ```
+
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+
+/// SQLite error type returned by this module.
+pub use rusqlite::Error;
+
+/// Result alias for task protocol operations.
+pub type Result<T> = rusqlite::Result<T>;
+
+// Report a caller error through the rusqlite error type this module returns.
+fn invalid_input(message: &'static str) -> Error {
+    Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
+        std::io::ErrorKind::InvalidInput,
+        message,
+    )))
+}
+
+const SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS akidb_tasks (
+    workspace_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    lease_owner TEXT,
+    lease_version INTEGER NOT NULL DEFAULT 0,
+    lease_expires_ms INTEGER,
+    checkpoint TEXT,
+    checkpoint_version INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(workspace_id, task_id)
+);
+
+CREATE TABLE IF NOT EXISTS akidb_task_events (
+    workspace_id TEXT NOT NULL,
+    event_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    run_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    operation_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    recorded_ms INTEGER NOT NULL,
+    PRIMARY KEY(workspace_id, event_id),
+    UNIQUE(workspace_id, task_id, run_id, sequence)
+);
+
+CREATE TRIGGER IF NOT EXISTS akidb_task_events_no_update
+BEFORE UPDATE ON akidb_task_events
+BEGIN
+    SELECT RAISE(ABORT, 'akidb_task_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS akidb_task_events_no_delete
+BEFORE DELETE ON akidb_task_events
+BEGIN
+    SELECT RAISE(ABORT, 'akidb_task_events is append-only');
+END;
+
+CREATE TABLE IF NOT EXISTS akidb_task_operations (
+    workspace_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    event_id TEXT NOT NULL,
+    PRIMARY KEY(workspace_id, operation_id)
+);
+
+CREATE TABLE IF NOT EXISTS akidb_task_deliveries (
+    workspace_id TEXT NOT NULL,
+    operation_id TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    task_id TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('pending', 'delivered', 'blocked')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    updated_ms INTEGER NOT NULL,
+    PRIMARY KEY(workspace_id, operation_id, destination)
+);
+"#;
+
+/// A held task lease.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lease {
+    pub workspace_id: String,
+    pub task_id: String,
+    pub run_id: String,
+    pub owner: String,
+    pub lease_version: i64,
+    pub expires_ms: i64,
+    pub revision: i64,
+}
+
+/// One intended external delivery attached to a transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Delivery {
+    pub destination: String,
+    pub payload: String,
+}
+
+/// A task state transition committed with its audit event and deliveries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transition {
+    pub attempt_id: String,
+    pub operation_id: String,
+    pub expected_revision: i64,
+    pub new_state: String,
+    pub checkpoint: Option<String>,
+    pub event_id: String,
+    pub sequence: i64,
+    pub kind: String,
+    pub payload: String,
+    pub deliveries: Vec<Delivery>,
+}
+
+/// Result of attempting a transition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TransitionOutcome {
+    /// The transaction committed at this new task revision.
+    Committed { revision: i64 },
+    /// The operation was already committed for this task at this revision.
+    AlreadyCommitted { revision: i64 },
+    /// The operation ID is already recorded for a different task in this
+    /// workspace. Nothing was written; reconcile with the owner.
+    ConflictingOperation { task_id: String },
+    /// The conditional update matched no row.
+    Stale {
+        current_revision: i64,
+        current_lease_version: i64,
+    },
+}
+
+/// A durable operation record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommittedOperation {
+    pub workspace_id: String,
+    pub operation_id: String,
+    pub task_id: String,
+    pub revision: i64,
+    pub event_id: String,
+}
+
+/// A delivery awaiting dispatch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingDelivery {
+    pub workspace_id: String,
+    pub operation_id: String,
+    pub destination: String,
+    pub task_id: String,
+    pub payload: String,
+    pub status: String,
+    pub attempts: i64,
+    pub updated_ms: i64,
+}
+
+/// Result of acknowledging a delivery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeliveryAck {
+    /// This call moved a pending delivery to delivered.
+    Delivered,
+    /// The delivery was already delivered; nothing changed.
+    AlreadyDelivered,
+    /// The delivery is blocked for review; nothing changed.
+    Blocked,
+    /// No matching delivery exists in this workspace.
+    Unknown,
+}
+
+/// Install the task protocol tables and triggers. Safe to call repeatedly.
+pub fn install(conn: &Connection) -> Result<()> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    tx.execute_batch(SCHEMA)?;
+    tx.commit()
+}
+
+/// Create a task at revision 1. Returns `false` if it already exists.
+pub fn create_task(
+    conn: &mut Connection,
+    workspace_id: &str,
+    task_id: &str,
+    run_id: &str,
+    initial_state: &str,
+) -> Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "INSERT OR IGNORE INTO akidb_tasks
+            (workspace_id, task_id, run_id, state, revision)
+         VALUES (?1, ?2, ?3, ?4, 1)",
+        params![workspace_id, task_id, run_id, initial_state],
+    )?;
+    tx.commit()?;
+    Ok(changed == 1)
+}
+
+/// Claim a task when it has no owner or its lease has expired.
+///
+/// Returns `None` when another live lease holds the task.
+pub fn claim(
+    conn: &mut Connection,
+    workspace_id: &str,
+    task_id: &str,
+    worker: &str,
+    now_ms: i64,
+    lease_ms: i64,
+) -> Result<Option<Lease>> {
+    if lease_ms <= 0 {
+        return Err(invalid_input("lease_ms must be positive"));
+    }
+    let expires_ms = now_ms.saturating_add(lease_ms);
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE akidb_tasks
+            SET lease_owner = ?3,
+                lease_version = lease_version + 1,
+                lease_expires_ms = ?4
+          WHERE workspace_id = ?1
+            AND task_id = ?2
+            AND (lease_owner IS NULL OR lease_expires_ms <= ?5)",
+        params![workspace_id, task_id, worker, expires_ms, now_ms],
+    )?;
+    if changed == 0 {
+        tx.rollback()?;
+        return Ok(None);
+    }
+    let lease = tx.query_row(
+        "SELECT run_id, lease_version, lease_expires_ms, revision
+           FROM akidb_tasks
+          WHERE workspace_id = ?1 AND task_id = ?2",
+        params![workspace_id, task_id],
+        |row| {
+            Ok(Lease {
+                workspace_id: workspace_id.to_owned(),
+                task_id: task_id.to_owned(),
+                run_id: row.get(0)?,
+                owner: worker.to_owned(),
+                lease_version: row.get(1)?,
+                expires_ms: row.get(2)?,
+                revision: row.get(3)?,
+            })
+        },
+    )?;
+    tx.commit()?;
+    Ok(Some(lease))
+}
+
+/// Renew a lease. Only the current owner with the same lease version and an
+/// unexpired lease can renew; otherwise returns `None`.
+pub fn renew(
+    conn: &mut Connection,
+    lease: &Lease,
+    now_ms: i64,
+    lease_ms: i64,
+) -> Result<Option<Lease>> {
+    if lease_ms <= 0 {
+        return Err(invalid_input("lease_ms must be positive"));
+    }
+    let expires_ms = now_ms.saturating_add(lease_ms);
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE akidb_tasks
+            SET lease_expires_ms = ?5
+          WHERE workspace_id = ?1
+            AND task_id = ?2
+            AND lease_owner = ?3
+            AND lease_version = ?4
+            AND lease_expires_ms > ?6",
+        params![
+            lease.workspace_id,
+            lease.task_id,
+            lease.owner,
+            lease.lease_version,
+            expires_ms,
+            now_ms,
+        ],
+    )?;
+    if changed == 0 {
+        tx.rollback()?;
+        return Ok(None);
+    }
+    let revision: i64 = tx.query_row(
+        "SELECT revision FROM akidb_tasks WHERE workspace_id = ?1 AND task_id = ?2",
+        params![lease.workspace_id, lease.task_id],
+        |row| row.get(0),
+    )?;
+    tx.commit()?;
+    let mut renewed = lease.clone();
+    renewed.expires_ms = expires_ms;
+    renewed.revision = revision;
+    Ok(Some(renewed))
+}
+
+/// Commit a fenced task transition in one immediate transaction.
+///
+/// If the operation is already recorded for this task, returns
+/// [`TransitionOutcome::AlreadyCommitted`] without writing anything. If it is
+/// recorded for another task in the workspace, returns
+/// [`TransitionOutcome::ConflictingOperation`], also without writing.
+/// Otherwise the task update, audit event, operation record and pending
+/// deliveries commit together or not at all.
+pub fn transition(
+    conn: &mut Connection,
+    lease: &Lease,
+    transition: &Transition,
+    now_ms: i64,
+) -> Result<TransitionOutcome> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let existing: Option<(i64, String)> = tx
+        .query_row(
+            "SELECT revision, task_id
+               FROM akidb_task_operations
+              WHERE workspace_id = ?1 AND operation_id = ?2",
+            params![lease.workspace_id, transition.operation_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((revision, task_id)) = existing {
+        // A lost acknowledgement retries the same transition. A key reused
+        // for another task, or with a different event or deliveries, is a
+        // conflicting duplicate, not a retry.
+        let same = task_id == lease.task_id && same_effect(&tx, lease, transition)?;
+        tx.rollback()?;
+        return Ok(if same {
+            TransitionOutcome::AlreadyCommitted { revision }
+        } else {
+            TransitionOutcome::ConflictingOperation { task_id }
+        });
+    }
+
+    let changed = tx.execute(
+        "UPDATE akidb_tasks
+            SET state = ?1,
+                revision = revision + 1,
+                checkpoint = CASE WHEN ?2 IS NOT NULL THEN ?2 ELSE checkpoint END,
+                checkpoint_version = CASE
+                    WHEN ?2 IS NOT NULL THEN checkpoint_version + 1
+                    ELSE checkpoint_version
+                END
+          WHERE workspace_id = ?3
+            AND task_id = ?4
+            AND revision = ?5
+            AND lease_owner = ?6
+            AND lease_version = ?7
+            AND lease_expires_ms > ?8",
+        params![
+            transition.new_state,
+            transition.checkpoint,
+            lease.workspace_id,
+            lease.task_id,
+            transition.expected_revision,
+            lease.owner,
+            lease.lease_version,
+            now_ms,
+        ],
+    )?;
+    if changed == 0 {
+        let current = tx
+            .query_row(
+                "SELECT revision, lease_version
+                   FROM akidb_tasks
+                  WHERE workspace_id = ?1 AND task_id = ?2",
+                params![lease.workspace_id, lease.task_id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+            )
+            .optional()?;
+        tx.rollback()?;
+        let (current_revision, current_lease_version) = current.unwrap_or((0, 0));
+        return Ok(TransitionOutcome::Stale {
+            current_revision,
+            current_lease_version,
+        });
+    }
+
+    let new_revision = transition.expected_revision + 1;
+    tx.execute(
+        "INSERT INTO akidb_task_events
+            (workspace_id, event_id, task_id, run_id, attempt_id, sequence,
+             operation_id, kind, payload, recorded_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            lease.workspace_id,
+            transition.event_id,
+            lease.task_id,
+            lease.run_id,
+            transition.attempt_id,
+            transition.sequence,
+            transition.operation_id,
+            transition.kind,
+            transition.payload,
+            now_ms,
+        ],
+    )?;
+    tx.execute(
+        "INSERT INTO akidb_task_operations
+            (workspace_id, operation_id, task_id, revision, event_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![
+            lease.workspace_id,
+            transition.operation_id,
+            lease.task_id,
+            new_revision,
+            transition.event_id,
+        ],
+    )?;
+    for delivery in &transition.deliveries {
+        tx.execute(
+            "INSERT INTO akidb_task_deliveries
+                (workspace_id, operation_id, destination, task_id, payload,
+                 status, attempts, updated_ms)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'pending', 0, ?6)",
+            params![
+                lease.workspace_id,
+                transition.operation_id,
+                delivery.destination,
+                lease.task_id,
+                delivery.payload,
+                now_ms,
+            ],
+        )?;
+    }
+    tx.commit()?;
+    Ok(TransitionOutcome::Committed {
+        revision: new_revision,
+    })
+}
+
+// Compare a retried transition with the event and deliveries recorded under
+// its operation ID. State and checkpoint can change after the commit, so the
+// recorded event and deliveries identify the original effect.
+fn same_effect(tx: &Transaction<'_>, lease: &Lease, transition: &Transition) -> Result<bool> {
+    let event: Option<(String, i64, String, String)> = tx
+        .query_row(
+            "SELECT e.event_id, e.sequence, e.kind, e.payload
+               FROM akidb_task_operations o
+               JOIN akidb_task_events e
+                 ON e.workspace_id = o.workspace_id AND e.event_id = o.event_id
+              WHERE o.workspace_id = ?1 AND o.operation_id = ?2",
+            params![lease.workspace_id, transition.operation_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let expected = (
+        transition.event_id.clone(),
+        transition.sequence,
+        transition.kind.clone(),
+        transition.payload.clone(),
+    );
+    if event.as_ref() != Some(&expected) {
+        return Ok(false);
+    }
+    let mut stmt = tx.prepare(
+        "SELECT destination, payload
+           FROM akidb_task_deliveries
+          WHERE workspace_id = ?1 AND operation_id = ?2
+          ORDER BY destination",
+    )?;
+    let stored = stmt
+        .query_map(
+            params![lease.workspace_id, transition.operation_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?
+        .collect::<Result<Vec<_>>>()?;
+    let mut requested: Vec<(String, String)> = transition
+        .deliveries
+        .iter()
+        .map(|d| (d.destination.clone(), d.payload.clone()))
+        .collect();
+    requested.sort();
+    Ok(stored == requested)
+}
+
+/// Look up a committed operation in one workspace.
+pub fn lookup_operation(
+    conn: &Connection,
+    workspace_id: &str,
+    operation_id: &str,
+) -> Result<Option<CommittedOperation>> {
+    conn.query_row(
+        "SELECT workspace_id, operation_id, task_id, revision, event_id
+           FROM akidb_task_operations
+          WHERE workspace_id = ?1 AND operation_id = ?2",
+        params![workspace_id, operation_id],
+        |row| {
+            Ok(CommittedOperation {
+                workspace_id: row.get(0)?,
+                operation_id: row.get(1)?,
+                task_id: row.get(2)?,
+                revision: row.get(3)?,
+                event_id: row.get(4)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Read pending deliveries ordered by `(updated_ms, operation_id, destination)`.
+pub fn pending_deliveries(
+    conn: &Connection,
+    workspace_id: &str,
+    limit: i64,
+) -> Result<Vec<PendingDelivery>> {
+    // SQLite treats a negative LIMIT as unbounded.
+    if limit <= 0 {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT workspace_id, operation_id, destination, task_id, payload,
+                status, attempts, updated_ms
+           FROM akidb_task_deliveries
+          WHERE workspace_id = ?1 AND status = 'pending'
+          ORDER BY updated_ms ASC, operation_id ASC, destination ASC
+          LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![workspace_id, limit], |row| {
+        Ok(PendingDelivery {
+            workspace_id: row.get(0)?,
+            operation_id: row.get(1)?,
+            destination: row.get(2)?,
+            task_id: row.get(3)?,
+            payload: row.get(4)?,
+            status: row.get(5)?,
+            attempts: row.get(6)?,
+            updated_ms: row.get(7)?,
+        })
+    })?;
+    rows.collect()
+}
+
+/// Increment the attempt count of a pending delivery and record the attempt
+/// time. Returns `false`, changing nothing, when the delivery is unknown,
+/// delivered or blocked.
+pub fn record_attempt(
+    conn: &mut Connection,
+    workspace_id: &str,
+    operation_id: &str,
+    destination: &str,
+    now_ms: i64,
+) -> Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE akidb_task_deliveries
+            SET attempts = attempts + 1,
+                updated_ms = ?4
+          WHERE workspace_id = ?1
+            AND operation_id = ?2
+            AND destination = ?3
+            AND status = 'pending'",
+        params![workspace_id, operation_id, destination, now_ms],
+    )?;
+    tx.commit()?;
+    Ok(changed == 1)
+}
+
+/// Acknowledge a delivery idempotently.
+///
+/// Returns [`DeliveryAck::Delivered`] the first time and
+/// [`DeliveryAck::AlreadyDelivered`] on repeats. Blocked deliveries return
+/// [`DeliveryAck::Blocked`] and unknown deliveries return
+/// [`DeliveryAck::Unknown`]; neither changes any row.
+pub fn mark_delivered(
+    conn: &mut Connection,
+    workspace_id: &str,
+    operation_id: &str,
+    destination: &str,
+    now_ms: i64,
+) -> Result<DeliveryAck> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let status: Option<String> = tx
+        .query_row(
+            "SELECT status
+               FROM akidb_task_deliveries
+              WHERE workspace_id = ?1
+                AND operation_id = ?2
+                AND destination = ?3",
+            params![workspace_id, operation_id, destination],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let ack = match status.as_deref() {
+        None => DeliveryAck::Unknown,
+        Some("pending") => {
+            tx.execute(
+                "UPDATE akidb_task_deliveries
+                    SET status = 'delivered',
+                        updated_ms = ?4
+                  WHERE workspace_id = ?1
+                    AND operation_id = ?2
+                    AND destination = ?3
+                    AND status = 'pending'",
+                params![workspace_id, operation_id, destination, now_ms],
+            )?;
+            DeliveryAck::Delivered
+        }
+        Some("delivered") => DeliveryAck::AlreadyDelivered,
+        Some("blocked") => DeliveryAck::Blocked,
+        Some(_) => DeliveryAck::Unknown,
+    };
+    tx.commit()?;
+    Ok(ack)
+}
+
+/// Move a pending delivery to blocked for review.
+///
+/// Returns `true` when a pending row changed to blocked and `false`
+/// otherwise.
+pub fn block_delivery(
+    conn: &mut Connection,
+    workspace_id: &str,
+    operation_id: &str,
+    destination: &str,
+    now_ms: i64,
+) -> Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE akidb_task_deliveries
+            SET status = 'blocked',
+                updated_ms = ?4
+          WHERE workspace_id = ?1
+            AND operation_id = ?2
+            AND destination = ?3
+            AND status = 'pending'",
+        params![workspace_id, operation_id, destination, now_ms],
+    )?;
+    tx.commit()?;
+    Ok(changed == 1)
+}
