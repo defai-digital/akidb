@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from qualification import require, sha256, source_hash, verify_engine
+from qualification import ROOT, require, sha256, source_hash, turso_sources, verify_engine
 
 
 def qualify(binary, sqlite3, engine, expected, cycles):
@@ -63,6 +63,7 @@ def main():
         "minimum_cycles": args.cycles,
         "features": ["bundled", "mvcc"] if dual else ["bundled"],
         "source_sha256": source_hash(__file__),
+        "turso_sources": turso_sources(ROOT / "Cargo.lock"),
         "binary_sha256": sha256(binary),
         "sqlite_cli_sha256": sha256(sqlite3),
         "sqlite_cli": subprocess.check_output([sqlite3, "-version"], timeout=30).decode().strip(),

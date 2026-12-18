@@ -114,6 +114,23 @@ jobs:
               end
           ' | tee "$out/turso-packages.json"
 
+      # Copy the fork patch into the job's own checkout so plain `cargo`
+      # commands, including the release checks that pass --locked, resolve
+      # Turso from the fork. This changes only the job's checkout; nothing is
+      # pushed back. The first metadata call lets the job's Cargo.lock record
+      # the fork sources, and the second verifies that --locked commands now
+      # accept it.
+      - name: Apply the fork to plain Cargo commands
+        run: |
+          if [[ -e .cargo/config.toml ]]; then
+            echo ".cargo/config.toml already exists; refusing to overwrite it" >&2
+            exit 1
+          fi
+          mkdir -p .cargo
+          cp engine-forks/turso.toml .cargo/config.toml
+          cargo metadata --format-version 1 > /dev/null
+          cargo metadata --locked --format-version 1 > /dev/null
+
       - name: Run clippy
         run: cargo clippy --all-targets --all-features --config engine-forks/turso.toml -- -D warnings
 
@@ -176,6 +193,32 @@ jobs:
           jq -e 'length == 3 and all(.[]; .writes.committed == 80)
             and .[2].workload == "Mixed" and .[2].reads.committed == 20' "$out/benchmark.json"
 
+      - name: Qualify Apple Silicon release builds and recovery
+        if: runner.os == 'macOS'
+        run: |
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          python3 scripts/qualify-macos.py --cycles 3 \
+            --output target/fork-qualification/macos.json
+
+      - name: Run the Windows release checks (default profile)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $options = @('--locked', '--target', 'x86_64-pc-windows-msvc', '--features', 'interfaces')
+          cargo clippy @options --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test @options --release --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build @options --release --example qualification
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+          $binary = Join-Path $target 'x86_64-pc-windows-msvc/release/examples/qualification.exe'
+          $out = Join-Path 'target' 'fork-qualification'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $receipt = Join-Path $out 'windows.json'
+          python scripts/qualify-windows.py --profile default --binary "$binary" --sqlite3 "$env:AKIDB_S_SQLITE3" --output "$receipt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Write the qualification receipt
         env:
           AKIDB_COMMIT: ${{ github.sha }}
@@ -235,9 +278,32 @@ jobs:
             echo "- Result: pass"
           } >> "$summary"
 
+      - name: Check the release receipts name the pinned fork source
+        run: |
+          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
+          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' engine-forks/turso.toml)"
+          test -n "$rev"
+          test -n "$url"
+          expected="git+${url}?rev=${rev}#${rev}"
+          receipt=""
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            receipt="target/fork-qualification/macos.json"
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            receipt="target/fork-qualification/windows.json"
+          fi
+          if [[ -n "$receipt" ]]; then
+            test -f "$receipt"
+            jq -e --arg expected "$expected" '
+              (.turso_sources | type == "array" and length > 0)
+              and all(.turso_sources[]; . == $expected)
+            ' "$receipt" > /dev/null
+          fi
+
       - name: Upload the qualification receipt
         uses: actions/upload-artifact@v7
         with:
           name: akidb-s-turso-fork-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
-          path: products/akidb-s/target/akidb-s-turso-fork-receipt.json
+          path: |
+            products/akidb-s/target/akidb-s-turso-fork-receipt.json
+            products/akidb-s/target/fork-qualification/*.json
           if-no-files-found: error
