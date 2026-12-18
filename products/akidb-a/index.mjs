@@ -13,6 +13,7 @@ export { comparePeriods, detectAnomalies, explainChange, correlate, compareGroup
 export { openRunMaterialization } from './src/refresh.mjs';
 export { agentRuns, AnalysisError } from './src/contract.mjs';
 export { analyzeRuns, analyzeRunsWithEvidence, profileRuns } from './src/runs.mjs';
+export { stageAkidbSSnapshot } from './src/source-akidb-s.mjs';
 
 function quoteIdentifier(name) {
   if (typeof name !== 'string' || !name.length || name.includes('\0')) {

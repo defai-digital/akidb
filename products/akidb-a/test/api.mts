@@ -6,6 +6,7 @@ import {
   startAnalysis, type AnalysisReceiptRecord, type EvidenceRequest, type RunEvidenceHost,
   type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
+  stageAkidbSSnapshot, type AkidbSSnapshotOptions, type DuckDBConnectionLike, type StagedAkidbSSnapshot,
 } from 'akidb-a';
 
 const plan = {
@@ -61,6 +62,47 @@ await profileRuns({ dataset, period, budget, mode, field: 'run_id' }, host);
 const rate: string | null | undefined = result.rows[0].success_rate;
 // @ts-expect-error workspace is selected by the host
 await analyzeRuns({ ...request, workspace_id: 'foreign' }, host);
+
+const snapshotConnection: DuckDBConnectionLike = {
+  async run(sql, bindings) {
+    return { async getRowObjects() { return []; }, closeSync() {} };
+  },
+  async prepare(sql) {
+    return { bind(values) {}, async run() { return { closeSync() {} }; }, destroySync() {} };
+  },
+};
+const snapshotOptions = {
+  file: '/path/to/akidb-s.sqlite',
+  connection: snapshotConnection,
+  workspace_id: 'cedar',
+  marker: { sql: 'SELECT cutoff_revision, coverage_start, coverage_end_exclusive, observed_ms FROM marker WHERE workspace = ?1' },
+  tables: {
+    agent_runs: {
+      sql: 'SELECT workspace_id, run_id, revision FROM runs WHERE workspace = ?1',
+      columns: [
+        { name: 'workspace_id', type: 'VARCHAR' },
+        { name: 'run_id', type: 'VARCHAR' },
+        { name: 'revision', type: 'BIGINT' },
+      ],
+    },
+  },
+  limits: { max_rows: 100, max_bytes: 65536 },
+} as const satisfies AkidbSSnapshotOptions;
+const stagedSnapshot: StagedAkidbSSnapshot = await stageAkidbSSnapshot(snapshotOptions);
+const stagedCutoff: bigint = stagedSnapshot.snapshot.cutoff_revision;
+const stagedRows: bigint = stagedSnapshot.tables.agent_runs ?? 0n;
+const stagedCoverage: string = stagedSnapshot.snapshot.coverage?.start ?? '';
+void [stagedCutoff, stagedRows, stagedCoverage];
+await stageAkidbSSnapshot({
+  ...snapshotOptions,
+  tables: {
+    runs: {
+      sql: 'SELECT 1',
+      // @ts-expect-error Only the declared column types are accepted.
+      columns: [{ name: 'x', type: 'FLOAT' }],
+    },
+  },
+});
 // @ts-expect-error raw SQL is not a dimension
 await analyzeRuns({ ...request, group_by: ['model_id; SELECT 1'] }, host);
 // @ts-expect-error only catalog metrics are supported

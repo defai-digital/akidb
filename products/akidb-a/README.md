@@ -270,6 +270,70 @@ shows host-managed snapshots and citation checks. See the [product requirements]
 and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
 for the remaining work.
 
+## Stage an AkiDB-S snapshot
+
+`stageAkidbSSnapshot` reads only an offline AkiDB-S SQLite backup or export:
+a standalone rollback-journal file with no sidecars. It never opens a live
+AkiDB-S file. The host registers the read-only marker and table SELECTs and
+binds `?1` to `workspace_id`. The adapter verifies the file and its SHA-256
+digest before and after reading, stages every table in one DuckDB transaction
+with bound values, and returns a snapshot descriptor for `grant.snapshot`.
+
+```js
+import { stageAkidbSSnapshot } from 'akidb-a';
+
+const staged = await stageAkidbSSnapshot({
+  file: '/path/to/akidb-s-export.sqlite',
+  connection, // host-owned DuckDB connection
+  workspace_id: 'cedar',
+  marker: {
+    sql: `SELECT cutoff_revision, coverage_start, coverage_end_exclusive, observed_ms
+          FROM report_marker WHERE workspace = ?1`,
+  },
+  tables: {
+    agent_runs: {
+      sql: `SELECT workspace_id, run_id, revision, agent_id, model_id, completed_at, outcome
+            FROM runs WHERE workspace = ?1 ORDER BY run_id, revision`,
+      columns: [
+        { name: 'workspace_id', type: 'VARCHAR' },
+        { name: 'run_id', type: 'VARCHAR' },
+        { name: 'revision', type: 'BIGINT' },
+        { name: 'agent_id', type: 'VARCHAR' },
+        { name: 'model_id', type: 'VARCHAR' },
+        { name: 'completed_at', type: 'TIMESTAMP' },
+        { name: 'outcome', type: 'VARCHAR' },
+      ],
+    },
+  },
+});
+```
+
+The snapshot ID is `akidb-s/sha256:<hex>` using the SHA-256 digest of the
+source file. Pass `staged.snapshot` directly as `grant.snapshot`;
+`staged.tables` gives each table's row count as a BigInt. Any failed check
+throws `AnalysisError` and rolls back the DuckDB transaction.
+
+Each registered statement must start with `SELECT` or `WITH` and must
+select rows by `?1`. Binding alone filters nothing. Values must already
+have the declared type in SQLite:
+
+- `BIGINT`: an integer.
+- `BOOLEAN`: `0`, `1`, `'true'` or `'false'`.
+- `DECIMAL(p, s)`: text or an integer that fits the precision and scale.
+- `DATE`: `YYYY-MM-DD`.
+- `TIMESTAMP`: a UTC date, optionally followed by a time.
+
+The adapter rejects any other value instead of letting the cast convert
+it. It reads at most 1,000,000 rows and 256 MiB by default; set
+`limits.max_rows` and `limits.max_bytes` to change these limits. Errors:
+
+| Code | Cause |
+| --- | --- |
+| `INVALID_REQUEST` | Options or registered SQL are invalid, or a staged table already exists. |
+| `INVALID_SOURCE` | The file is live, linked or changed while it was read, fails its integrity or foreign key checks, or holds a value of the wrong type. |
+| `INCOMPLETE_SOURCE` | The marker is missing, repeated or out of range. |
+| `LIMIT_EXCEEDED` | The rows exceed a limit. |
+
 ## Installation
 
 Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)

@@ -160,6 +160,65 @@ export interface RunRow {
   readonly success_rate?: string | null;
 }
 
+export type AkidbSTableColumnType =
+  | 'VARCHAR' | 'BIGINT' | 'TIMESTAMP' | 'DATE' | 'BOOLEAN'
+  | `DECIMAL(${number},${number})`;
+
+export interface AkidbSTableColumn {
+  readonly name: string;
+  readonly type: AkidbSTableColumnType;
+}
+
+export interface AkidbSTableSource {
+  /** Trusted SELECT without a statement terminator. Positional ?1 is bound to workspace_id. */
+  readonly sql: string;
+  readonly columns: readonly AkidbSTableColumn[];
+}
+
+export interface DuckDBResultLike {
+  getRowObjects(): Promise<readonly Record<string, unknown>[]>;
+  closeSync(): void;
+}
+
+export interface DuckDBPreparedStatementLike {
+  bind(values: readonly unknown[]): void;
+  run(): Promise<{ closeSync(): void }>;
+  destroySync(): void;
+}
+
+export interface DuckDBConnectionLike {
+  run(sql: string, bindings?: readonly unknown[]): Promise<DuckDBResultLike>;
+  prepare(sql: string): Promise<DuckDBPreparedStatementLike>;
+}
+
+export interface AkidbSSnapshotOptions {
+  /** Offline AkiDB-S SQLite backup or export. */
+  readonly file: string;
+  /** Host-owned DuckDB connection. */
+  readonly connection: DuckDBConnectionLike;
+  readonly workspace_id: string;
+  readonly marker: Readonly<{ sql: string }>;
+  readonly tables: Readonly<Record<string, AkidbSTableSource>>;
+  readonly limits?: Readonly<{ max_rows?: number; max_bytes?: number }>;
+}
+
+export interface AkidbSSnapshotDescriptor {
+  readonly id: string;
+  readonly observed_at: string;
+  readonly cutoff_revision: bigint;
+  readonly complete: true;
+  readonly coverage: Readonly<{ start: string; end_exclusive: string; timezone: 'UTC' }>;
+}
+
+export interface StagedAkidbSSnapshot {
+  readonly snapshot: AkidbSSnapshotDescriptor;
+  readonly tables: Record<string, bigint>;
+  readonly source_sha256: string;
+}
+
+/** Stage an offline AkiDB-S SQLite snapshot into a host-owned DuckDB connection. */
+export function stageAkidbSSnapshot(options: AkidbSSnapshotOptions): Promise<StagedAkidbSSnapshot>;
+
 export interface RunResult {
   readonly query_id: string;
   readonly run_partitions: number;
