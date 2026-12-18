@@ -42,4 +42,4 @@ http-body-util = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true
-toml = "0.8"
+toml = "1.2"
