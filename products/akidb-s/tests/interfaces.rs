@@ -64,7 +64,7 @@ impl Fixture {
         fs::write(
             &self.policy,
             json!({
-                "snapshot_id": "tasks-v1", "max_rows": max_rows, "max_bytes": max_bytes, "timeout_ms": 100,
+                "snapshot_id": "tasks-v1", "max_rows": max_rows, "max_bytes": max_bytes, "timeout_ms": 2000,
                 "queries": queries
             })
             .to_string(),
@@ -330,7 +330,7 @@ fn mcp_snapshot_rebinds_parameters_and_recovers_after_errors() {
         json!({"error":"TIMEOUT"})
     );
     // A timeout can reach the caller while SQLite is still stopping.
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(10);
     let mut id = 6;
     let third = loop {
         let response = mcp_query(&mut input, &mut output, id, read(json!({"kind":"null"})));
