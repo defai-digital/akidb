@@ -127,7 +127,7 @@ unrounded contribution by absolute value. Nested claims and remainders carry
 follows its depth and query budgets and reauthorizes each grouped read,
 including its ancestor filters.
 
-The development checkout also accepts `max_branches: 2` with
+The 1.1.0-rc.3 candidate also accepts `max_branches: 2` with
 `drill_down: true`. This follows up to two nonzero displayed root groups
 through the later dimensions, one leading child per branch, in level order.
 The first-level groups and total are shared. Each deeper breakdown has its

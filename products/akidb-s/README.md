@@ -387,8 +387,8 @@ errors during the initial WAL transition for up to five seconds.
   including on connections opened before a migration. Use a mutable
   `Session` and finish the guard with `commit().await` or `rollback().await`.
   Dropping an unfinished guard or losing track of the transaction state
-  discards the session. The development source adds `session.is_discarded()?`
-  to determine whether to reconnect after finishing active operations.
+  discards the session. In 1.2.0, use `session.is_discarded()?` to determine
+  whether to reconnect after finishing active operations.
   Prepare statements on the replacement session. After an ambiguous commit
   failure, verify the durable outcome before replaying the operation.
   If a statement aborts the transaction, the guard rejects further SQL.
