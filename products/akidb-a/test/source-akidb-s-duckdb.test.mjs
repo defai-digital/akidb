@@ -445,6 +445,12 @@ test('rejects write and multi-statement SQL without changing the source file', a
       { tables: { agent_runs: { ...runsTable, sql: 'DELETE FROM runs' } } },
       { tables: { agent_runs: { ...runsTable, sql: `${runsTable.sql}; DELETE FROM runs` } } },
       { marker: { sql: 'DELETE FROM report_marker' } },
+      // A CTE can lead into a write; it is refused before SQLite sees it.
+      { tables: { agent_runs: { ...runsTable, sql: 'WITH d AS (SELECT 1 WHERE ?1 IS NOT NULL) DELETE FROM runs' } } },
+      { tables: { agent_runs: { ...runsTable, sql: `${runsTable.sql}; -- trailing\n SELECT 1` } } },
+      // ?1 inside a string literal binds nothing.
+      { tables: { agent_runs: { ...runsTable, sql: runsTable.sql.replace('= ?1', "= '?1'") } } },
+      { tables: { agent_runs: { ...runsTable, sql: `${runsTable.sql} /* unterminated` } } },
     ];
     for (const change of changes) {
       await assert.rejects(stageAkidbSSnapshot(stageOptions(source, change)), { code: 'INVALID_REQUEST' });
@@ -473,6 +479,23 @@ test('a registered query must bind the workspace and decimals must be exact', as
     }, file => withDirect(engine, file, read =>
       read("SELECT table_name FROM duckdb_tables() WHERE table_name = 'amounts'")));
     assert.deepEqual(tables, []);
+  });
+});
+
+test('accepts semicolons, keywords and CASE ... END inside literals and comments', async () => {
+  await withTempDir(async directory => {
+    const source = createSource(join(directory, 'source.sqlite'));
+    const sql = `SELECT workspace_id, run_id, revision, agent_id, model_id, completed_at,
+        CASE WHEN outcome = 'a;b' THEN 'delete; update' ELSE replace(outcome, 'x', 'x') END AS outcome
+      FROM runs -- ; DELETE FROM runs
+      WHERE workspace_id = ?1 /* ; drop */ ORDER BY run_id, revision;`;
+    let staged;
+    await withFixture(engine, async connection => {
+      staged = await stageAkidbSSnapshot(stageOptions(source, {
+        connection, tables: { agent_runs: { ...runsTable, sql } },
+      }));
+    }, () => undefined);
+    assert.ok(staged.tables.agent_runs > 0n);
   });
 });
 

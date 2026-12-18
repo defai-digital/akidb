@@ -202,17 +202,76 @@ export async function copySource(file, { afterCopy } = {}) {
   }
 }
 
+// Statement keywords that write, change the schema or control transactions.
+// PRAGMA query_only blocks writes as well; this check names the cause.
+// END closes CASE in a SELECT, and replace() is a string function, so both
+// are checked separately or left to query_only.
+const WRITE_KEYWORDS = new Set(['INSERT', 'UPDATE', 'DELETE', 'UPSERT', 'CREATE', 'DROP',
+  'ALTER', 'ATTACH', 'DETACH', 'PRAGMA', 'VACUUM', 'REINDEX', 'ANALYZE', 'BEGIN', 'COMMIT',
+  'ROLLBACK', 'SAVEPOINT', 'RELEASE']);
+
+// Return SQL with literals, quoted identifiers and comments blanked out.
+// Each is replaced by spaces of the same length, so tokens cannot join
+// across it and positions still match the original text.
+export function sqlCode(sql) {
+  let code = '';
+  let index = 0;
+  const closing = { "'": "'", '"': '"', '`': '`', '[': ']' };
+  while (index < sql.length) {
+    const char = sql[index];
+    const start = index;
+    if (char in closing) {
+      const end = closing[char];
+      index++;
+      for (;;) {
+        if (index >= sql.length) invalid();
+        if (sql[index] === end) {
+          // A doubled quote is an escaped quote inside the same literal.
+          if (end !== ']' && sql[index + 1] === end) {
+            index += 2;
+            continue;
+          }
+          index++;
+          break;
+        }
+        index++;
+      }
+      code += ' '.repeat(index - start);
+    } else if (char === '-' && sql[index + 1] === '-') {
+      const newline = sql.indexOf('\n', index);
+      index = newline === -1 ? sql.length : newline + 1;
+      code += ' '.repeat(index - start);
+    } else if (char === '/' && sql[index + 1] === '*') {
+      const close = sql.indexOf('*/', index + 2);
+      if (close === -1) invalid();
+      index = close + 2;
+      code += ' '.repeat(index - start);
+    } else {
+      code += char;
+      index++;
+    }
+  }
+  return code;
+}
+
 function validateRegisteredSql(sql) {
   if (typeof sql !== 'string' || sql.includes('\0')) invalid();
-  const trimmed = sql.trim();
-  if (!trimmed) invalid();
+  const code = sqlCode(sql);
+  const trimmed = code.trim();
   if (!/^(?:SELECT|WITH)\b/i.test(trimmed)) invalid();
+  // One statement: a semicolon outside literals and comments may only end it.
+  const semicolon = code.indexOf(';');
+  if (semicolon !== -1 && /[^\s;]/.test(code.slice(semicolon + 1))) invalid();
+  if (semicolon !== -1 && code.indexOf(';', semicolon + 1) !== -1) invalid();
+  for (const word of code.toUpperCase().match(/[A-Z_][A-Z0-9_]*/g) ?? []) {
+    if (WRITE_KEYWORDS.has(word)) invalid();
+  }
+  if (/\bREPLACE\b(?!\s*\()/i.test(code)) invalid();
   // The workspace must reach the statement. Binding alone filters nothing,
   // so the registered SQL must also use ?1 in its row selection.
-  if (!/\?1(?![0-9])/.test(sql)) invalid();
-  const semicolon = sql.indexOf(';');
-  if (semicolon !== -1 && /[^\s]/.test(sql.slice(semicolon + 1))) invalid();
-  return trimmed.replace(/;\s*$/, '').trimEnd();
+  if (!/\?1(?![0-9])/.test(code)) invalid();
+  // Drop only a trailing terminator; keep literals intact.
+  return sql.slice(0, semicolon === -1 ? sql.length : semicolon).trim();
 }
 
 function closeStatement(statement) {

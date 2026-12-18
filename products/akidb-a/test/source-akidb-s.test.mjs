@@ -187,3 +187,15 @@ test('rejects any journal, WAL or shared-memory sidecar', async () => {
     });
   }
 });
+
+test('sqlCode blanks literals, quoted names and comments without moving positions', async () => {
+  const { sqlCode } = await import('../src/source-akidb-s.mjs');
+  const sql = `SELECT 'it''s; x', "a;b", [c;d], \`e;f\` -- g;h\n/* i;j */ FROM t WHERE w = ?1;`;
+  const code = sqlCode(sql);
+  assert.equal(code.length, sql.length);
+  assert.equal(code.indexOf(';'), sql.length - 1);
+  assert.match(code, /^SELECT\s+,\s+,\s+,\s+\s+FROM t WHERE w = \?1;$/);
+  for (const broken of ["SELECT 'open", 'SELECT "open', 'SELECT [open', 'SELECT 1 /* open']) {
+    assert.throws(() => sqlCode(broken), { code: 'INVALID_REQUEST' });
+  }
+});

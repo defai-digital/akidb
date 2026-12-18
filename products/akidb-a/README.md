@@ -316,8 +316,11 @@ the adapter copied and read. Pass `staged.snapshot` directly as `grant.snapshot`
 `staged.tables` gives each table's row count as a BigInt. Any failed check
 throws `AnalysisError` and rolls back the DuckDB transaction.
 
-Each registered statement must start with `SELECT` or `WITH` and must
-select rows by `?1`. Binding alone filters nothing. Values must already
+Each registered statement must be a single `SELECT` or `WITH` query that
+selects rows by `?1`. Binding alone filters nothing. The adapter ignores
+string literals, quoted names and comments when it checks for a second
+statement, a write keyword or `?1`. It refuses a query such as
+`WITH … DELETE` before SQLite runs it. Values must already
 have the declared type in SQLite:
 
 - `BIGINT`: an integer.
