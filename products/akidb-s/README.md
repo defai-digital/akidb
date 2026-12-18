@@ -58,7 +58,7 @@ immediate transaction and are scoped by `workspace_id`.
 
 - `Committed`: the transition was written.
 - `Stale`: the conditional update matched no row, because the revision,
-  lease owner, lease version or lease expiry no longer matches.
+  run, lease owner, lease version or lease expiry no longer matches.
 - `AlreadyCommitted`: a retry after a lost acknowledgement. The same
   operation ID, event and deliveries were already recorded for this task.
 - `ConflictingOperation`: the operation ID is already recorded for another

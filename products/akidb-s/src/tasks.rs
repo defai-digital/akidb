@@ -328,7 +328,8 @@ pub fn renew(
             AND task_id = ?2
             AND lease_owner = ?3
             AND lease_version = ?4
-            AND lease_expires_ms > ?6",
+            AND lease_expires_ms > ?6
+            AND run_id = ?7",
         params![
             lease.workspace_id,
             lease.task_id,
@@ -336,6 +337,7 @@ pub fn renew(
             lease.lease_version,
             expires_ms,
             now_ms,
+            lease.run_id,
         ],
     )?;
     if changed == 0 {
@@ -405,7 +407,8 @@ pub fn transition(
             AND revision = ?5
             AND lease_owner = ?6
             AND lease_version = ?7
-            AND lease_expires_ms > ?8",
+            AND lease_expires_ms > ?8
+            AND run_id = ?9",
         params![
             transition.new_state,
             transition.checkpoint,
@@ -415,6 +418,7 @@ pub fn transition(
             lease.owner,
             lease.lease_version,
             now_ms,
+            lease.run_id,
         ],
     )?;
     if changed == 0 {

@@ -580,3 +580,29 @@ fn invalid_leases_limits_and_null_keys_are_rejected() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn a_lease_for_another_run_is_stale() -> Result<()> {
+    let (_dir, _path, mut conn) = setup()?;
+    assert!(tasks::create_task(
+        &mut conn, "ws", "task-1", "run-1", "queued"
+    )?);
+    let lease = tasks::claim(&mut conn, "ws", "task-1", "worker-a", 1_000, 5_000)?
+        .expect("claim should succeed");
+    let mut other_run = lease.clone();
+    other_run.run_id = "run-2".to_owned();
+    let before = task_snapshot(&conn, "ws", "task-1")?;
+    assert!(matches!(
+        tasks::transition(
+            &mut conn,
+            &other_run,
+            &transition("op-1", "evt-1", 1, lease.revision, "done"),
+            1_100
+        )?,
+        TransitionOutcome::Stale { .. }
+    ));
+    assert!(tasks::renew(&mut conn, &other_run, 1_100, 5_000)?.is_none());
+    assert_eq!(task_snapshot(&conn, "ws", "task-1")?, before);
+    assert_eq!(count(&conn, "akidb_task_events")?, 0);
+    Ok(())
+}
