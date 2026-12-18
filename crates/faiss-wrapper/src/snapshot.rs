@@ -65,7 +65,7 @@ pub fn durable_vector_fingerprint(records: &[DurableVectorRef<'_>]) -> String {
         order.sort_by_key(|record| (record.external_id, record.internal_id));
         order.into_iter().for_each(hash_record);
     }
-    format!("{:x}", hasher.finalize())
+    hex::encode(hasher.finalize())
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -583,11 +583,11 @@ fn sha256_file(path: &Path) -> Result<String> {
         }
         hasher.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hex::encode(hasher.finalize()))
 }
 
 fn sha256_bytes(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn path_str(path: &Path) -> Result<&str> {

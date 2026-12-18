@@ -232,7 +232,7 @@ pub async fn cleanup_orphaned_uploads(
 
     // Sign request
     use base64::Engine;
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     use sha1::Sha1;
 
     let string_to_sign = format!("GET\n\n\n{}\n/{}?uploads", date, bucket);
@@ -313,7 +313,7 @@ async fn abort_multipart_upload(
         .to_string();
 
     use base64::Engine;
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     use sha1::Sha1;
 
     let string_to_sign = format!("DELETE\n\n\n{}\n/{}{}", date, bucket, path);

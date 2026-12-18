@@ -505,7 +505,7 @@ fn is_strictly_sorted_unique(values: &[String]) -> bool {
 }
 
 fn sha256_hex(value: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(value))
+    hex::encode(Sha256::digest(value))
 }
 
 #[cfg(test)]

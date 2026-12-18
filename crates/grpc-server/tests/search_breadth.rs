@@ -189,8 +189,7 @@ async fn every_dense_rpc_preserves_omission_and_explicit_breadth() {
     // loopback gRPC connection, not only the request-construction helper.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let incoming =
-        tonic::transport::server::TcpIncoming::from_listener(listener, true, None).unwrap();
+    let incoming = tonic::transport::server::TcpIncoming::from(listener).with_nodelay(Some(true));
     let server = tokio::spawn(async move {
         tonic::transport::Server::builder()
             .add_service(akidb_grpc::proto::akidb_server::AkidbServer::new(service))

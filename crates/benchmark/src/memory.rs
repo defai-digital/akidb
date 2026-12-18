@@ -384,7 +384,7 @@ fn remember_request(args: &Args, index: usize) -> MemoryRememberRequest {
         unique_term(index),
         index % 1000
     );
-    let content_sha256 = format!("{:x}", Sha256::digest(text.as_bytes()));
+    let content_sha256 = hex::encode(Sha256::digest(text.as_bytes()));
     MemoryRememberRequest {
         context: Some(context(
             args,
@@ -743,7 +743,7 @@ fn hardware() -> Hardware {
             .ok()
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
-            .map(|value| format!("{:x}", Sha256::digest(value.as_bytes()))),
+            .map(|value| hex::encode(Sha256::digest(value.as_bytes()))),
         os,
         kernel: command_output("uname", &["-sr"]),
         architecture: std::env::consts::ARCH.to_string(),
@@ -845,16 +845,13 @@ fn start_rss_sampler(pid: Option<u32>) -> Option<RssSampler> {
 }
 
 fn dataset_sha256(args: &Args) -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(
-            format!(
-                "akidb-memory-bench-v1\0{}\0{}\0{}\0{}\0{}",
-                args.workspace, args.namespace, args.purpose, args.run_id, args.versions
-            )
-            .as_bytes()
+    hex::encode(Sha256::digest(
+        format!(
+            "akidb-memory-bench-v1\0{}\0{}\0{}\0{}\0{}",
+            args.workspace, args.namespace, args.purpose, args.run_id, args.versions
         )
-    )
+        .as_bytes(),
+    ))
 }
 
 fn write_report(path: &Path, report: &BenchmarkReport) -> Result<(), String> {

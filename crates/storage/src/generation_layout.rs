@@ -1803,7 +1803,7 @@ fn validate_digest(value: &str) -> LayoutResult<()> {
 }
 
 fn digest_bytes(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn revision_parent(paths: &GenerationPaths) -> PathBuf {
@@ -1905,7 +1905,7 @@ fn write_and_verify_bundle<R: Read>(
             actual: observed,
         });
     }
-    let actual = format!("{:x}", hasher.finalize());
+    let actual = hex::encode(hasher.finalize());
     if actual != reference.sha256 {
         return Err(GenerationLayoutError::BundleDigestMismatch {
             expected: reference.sha256.clone(),
@@ -1952,7 +1952,7 @@ fn verify_reader<R: Read>(
             actual: observed,
         });
     }
-    let actual = format!("{:x}", hasher.finalize());
+    let actual = hex::encode(hasher.finalize());
     if actual != reference.sha256 {
         return Err(GenerationLayoutError::BundleDigestMismatch {
             expected: reference.sha256.clone(),

@@ -613,7 +613,7 @@ impl WebhookSender {
 
 /// Compute HMAC-SHA256 signature for webhook payload body bytes
 fn compute_hmac_signature(secret: &str, body: &[u8]) -> String {
-    use hmac::{Hmac, Mac};
+    use hmac::{Hmac, KeyInit, Mac};
     use sha2::Sha256;
 
     type HmacSha256 = Hmac<Sha256>;
@@ -672,8 +672,10 @@ mod tests {
     #[test]
     fn test_hmac_signature() {
         let signature = compute_hmac_signature("secret", b"test body");
-        assert!(signature.starts_with("sha256="));
-        assert_eq!(signature.len(), 7 + 64); // "sha256=" + 64 hex chars
+        assert_eq!(
+            signature,
+            "sha256=eba645fdee8cbb64564d9d50ec1913116843c0d9fc08c1f8d75b18e20ac349b5"
+        );
     }
 
     #[test]

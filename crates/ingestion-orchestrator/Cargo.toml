@@ -44,8 +44,8 @@ aws-sdk-s3 = { version = "1.144", default-features = false, features = ["default
 aws-config = { version = "1.12", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
 
 # gRPC client for AkiDB
-tonic = { version = "0.12", features = ["transport"] }
-prost = "0.13"
+tonic = { workspace = true, features = ["transport"] }
+prost.workspace = true
 
 # AkiDB gRPC types (generated client)
 akidb-proto = { path = "../proto" }
@@ -67,7 +67,7 @@ thiserror = "2.0"
 
 # Hashing for idempotency
 sha2 = "0.11"
-hex = "0.4"
+hex.workspace = true
 base64 = "0.22"
 percent-encoding = "2"
 indexmap = "2.7"  # For ordered set in idempotency checker (LRU eviction)

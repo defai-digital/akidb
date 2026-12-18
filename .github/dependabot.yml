@@ -22,6 +22,10 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
+      grpc-protobuf:
+        patterns: ["prost", "prost-*", "tonic", "tonic-*"]
+      message-digests:
+        patterns: ["sha1", "sha2", "hmac"]
       all-minor-patch:
         update-types: ["minor", "patch"]
         patterns: ["*"]

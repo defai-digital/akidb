@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use akidb_common::config::AccessLogConfig;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::Serialize;
 use sha2::Sha256;
 use tokio::sync::mpsc;
@@ -221,13 +221,12 @@ impl AccessLog {
     /// access record. Length-prefixing makes concatenation boundaries
     /// unambiguous.
     pub fn query_digest(&self, parts: &[&[u8]]) -> String {
-        let mut mac =
-            <Hmac<Sha256> as Mac>::new_from_slice(&self.digest_key).expect("HMAC takes any key");
+        let mut mac = Hmac::<Sha256>::new_from_slice(&self.digest_key).expect("HMAC takes any key");
         for part in parts {
             mac.update(&(part.len() as u64).to_le_bytes());
             mac.update(part);
         }
-        format!("{:x}", mac.finalize().into_bytes())
+        hex::encode(mac.finalize().into_bytes())
     }
 
     pub fn dropped_count(&self) -> u64 {
@@ -570,6 +569,19 @@ mod tests {
             log.query_digest(&[b"ab".as_slice(), b"c".as_slice()])
         );
         assert_eq!(first.len(), 64);
+    }
+
+    #[test]
+    fn query_digest_preserves_existing_access_records() {
+        let log = AccessLog {
+            digest_key: Arc::new(b"fixture-only-key".to_vec()),
+            ..AccessLog::disabled()
+        };
+        // Independently computed over the two little-endian u64 length-prefixed parts.
+        assert_eq!(
+            log.query_digest(&[b"ab", b"c"]),
+            "63fab25d6ffcb8861135f77673f98e61c84adac64ac3ffc482d088eebea40aa7"
+        );
     }
 
     #[test]

@@ -1028,7 +1028,7 @@ fn mutation_receipt_json(receipt: &akidb_proto::MemoryMutationReceipt) -> serde_
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn hex_bytes(bytes: &[u8]) -> String {

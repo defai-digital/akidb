@@ -606,7 +606,7 @@ mod tests {
             bundle_compression: compression,
             bundle: ImmutableObjectReference {
                 uri: "s3://knowledge/generations/generation-a/bundle.ndjson".to_string(),
-                sha256: format!("{:x}", Sha256::digest(&object_bytes)),
+                sha256: hex::encode(Sha256::digest(&object_bytes)),
                 size_bytes: object_bytes.len() as u64,
             },
             base_sequence: 10,
@@ -638,7 +638,7 @@ mod tests {
         let manifest: KnowledgeGenerationManifest = serde_json::from_str(GOLDEN_MANIFEST).unwrap();
         assert_eq!(GOLDEN_BUNDLE.len() as u64, manifest.bundle.size_bytes);
         assert_eq!(
-            format!("{:x}", Sha256::digest(GOLDEN_BUNDLE)),
+            hex::encode(Sha256::digest(GOLDEN_BUNDLE)),
             manifest.bundle.sha256
         );
         let summary = consume_knowledge_bundle(GOLDEN_BUNDLE, &manifest, |_| Ok(())).unwrap();

@@ -1408,7 +1408,7 @@ fn file_identity(path: &Path) -> io::Result<FileIdentity> {
     Ok(FileIdentity {
         path: path.display().to_string(),
         bytes: path.metadata()?.len(),
-        sha256: format!("{:x}", digest.finalize()),
+        sha256: hex::encode(digest.finalize()),
     })
 }
 

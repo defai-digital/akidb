@@ -823,6 +823,25 @@ mod tests {
     }
 
     #[test]
+    fn tag_membership_round_trips_the_roaring_0_10_disk_format() {
+        // Written by roaring 0.10.12 across three containers, including u32::MAX.
+        let legacy = [
+            58u8, 48, 0, 0, 3, 0, 0, 0, 0, 0, 2, 0, 1, 0, 0, 0, 255, 255, 0, 0, 32, 0, 0, 0, 38, 0,
+            0, 0, 40, 0, 0, 0, 0, 0, 1, 0, 255, 255, 0, 0, 255, 255,
+        ];
+        let dir = tempdir().unwrap();
+        let db = Arc::new(DB::open_default(dir.path()).unwrap());
+        let key = TagIndex::index_key("text", "color", "red");
+        db.put(&key, legacy).unwrap();
+        let restored = TagIndex::new(db).get_bitmap(&key).unwrap();
+        assert_eq!(
+            restored.iter().collect::<Vec<_>>(),
+            [0, 1, 65535, 65536, u32::MAX]
+        );
+        assert_eq!(TagIndex::serialize_bitmap(&restored).unwrap(), legacy);
+    }
+
+    #[test]
     fn test_tag_index_add_and_query() {
         let db = create_test_db();
         let index = TagIndex::new(db);

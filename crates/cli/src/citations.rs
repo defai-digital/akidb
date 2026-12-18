@@ -60,7 +60,7 @@ fn hash_matches(bytes: &[u8], expected: &str) -> bool {
     if !matches!(expected.len(), 16 | 64) || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
         return false;
     }
-    let actual = format!("{:x}", Sha256::digest(bytes));
+    let actual = hex::encode(Sha256::digest(bytes));
     actual[..expected.len()].eq_ignore_ascii_case(expected)
 }
 
@@ -142,8 +142,8 @@ mod tests {
                 source_uri: url::Url::from_file_path(path).unwrap().to_string(),
                 start_offset: Some(7),
                 end_offset: Some(text.len() as u64),
-                content_hash: format!("{:x}", Sha256::digest("caf\u{e9}\n".as_bytes())),
-                document_version: format!("{:x}", Sha256::digest(text.as_bytes())),
+                content_hash: hex::encode(Sha256::digest("caf\u{e9}\n".as_bytes())),
+                document_version: hex::encode(Sha256::digest(text.as_bytes())),
                 ..Default::default()
             }),
             ..Default::default()

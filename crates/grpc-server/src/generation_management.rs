@@ -228,7 +228,7 @@ fn validate_manifest_digest(manifest_json: &[u8], expected: &str) -> Result<(), 
             "manifest_sha256 must be 64 lowercase hexadecimal characters",
         ));
     }
-    let actual = format!("{:x}", Sha256::digest(manifest_json));
+    let actual = hex::encode(Sha256::digest(manifest_json));
     if actual != expected {
         return Err(Status::invalid_argument(
             "manifest_sha256 does not match manifest_json",
@@ -399,7 +399,7 @@ mod tests {
     }
 
     fn digest(bytes: &[u8]) -> String {
-        format!("{:x}", Sha256::digest(bytes))
+        hex::encode(Sha256::digest(bytes))
     }
 
     fn service_with_bundle(

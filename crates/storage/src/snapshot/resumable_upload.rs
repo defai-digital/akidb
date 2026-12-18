@@ -505,7 +505,7 @@ impl ResumableUploader {
 
     /// Sign an S3 request (AWS Signature Version 2)
     fn sign_request(&self, method: &str, path: &str, date: &str) -> String {
-        use hmac::{Hmac, Mac};
+        use hmac::{Hmac, KeyInit, Mac};
         use sha1::Sha1;
 
         let string_to_sign = format!("{}\n\n\n{}\n/{}{}", method, date, self.bucket, path);

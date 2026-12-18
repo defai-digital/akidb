@@ -16,7 +16,7 @@ fn scope_key(workspace: &str, document: &str) -> String {
     hash.update((workspace.len() as u64).to_le_bytes());
     hash.update(workspace.as_bytes());
     hash.update(document.as_bytes());
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 /// Marks the shard's projections as requiring restart recovery unless disarmed.
@@ -129,7 +129,7 @@ impl<I: VectorIndex + 'static, S: StorageBackend + 'static> AkiDbService<I, S> {
             metadata.insert("source_uri".into(), req.source_uri.clone().into());
             metadata.insert(
                 "content_hash".into(),
-                format!("{:x}", Sha256::digest(chunk.text.as_bytes())).into(),
+                hex::encode(Sha256::digest(chunk.text.as_bytes())).into(),
             );
             chunk.metadata = stamp_write_metadata(
                 &serde_json::to_vec(&metadata).expect("JSON map"),
@@ -147,7 +147,7 @@ impl<I: VectorIndex + 'static, S: StorageBackend + 'static> AkiDbService<I, S> {
             .get_document(&key)
             .map_err(Self::to_status)?;
         let expected = std::mem::take(&mut req.expected_revision);
-        let request_hash = format!("{:x}", Sha256::digest(req.encode_to_vec()));
+        let request_hash = hex::encode(Sha256::digest(req.encode_to_vec()));
         if let Some(head) = &old {
             if head.request_hash == request_hash
                 && self

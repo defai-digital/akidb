@@ -248,7 +248,7 @@ impl GenerationBundleFetcher for LocalMirrorGenerationBundleFetcher {
                 destination.write_all(&buffer[..count]).await?;
             }
             if observed != reference.size_bytes
-                || format!("{:x}", digest.finalize()) != reference.sha256
+                || hex::encode(digest.finalize()) != reference.sha256
             {
                 return Err(GenerationFetchError::Rejected(
                     "local mirror bundle size or SHA-256 does not match publication".to_string(),
@@ -833,7 +833,7 @@ mod tests {
         let config = mirror_config(directory.path());
         let fetcher = LocalMirrorGenerationBundleFetcher::new(config.clone()).unwrap();
         let bytes = b"immutable logical bundle";
-        let sha256 = format!("{:x}", Sha256::digest(bytes));
+        let sha256 = hex::encode(Sha256::digest(bytes));
         let mirror_path = config.mirror_directory.join("sha256").join(&sha256);
         std::fs::write(&mirror_path, bytes).unwrap();
         let reference = ImmutableObjectReference {
@@ -857,7 +857,7 @@ mod tests {
         let config = mirror_config(directory.path());
         let fetcher = LocalMirrorGenerationBundleFetcher::new(config.clone()).unwrap();
         let bytes = b"immutable logical bundle";
-        let sha256 = format!("{:x}", Sha256::digest(bytes));
+        let sha256 = hex::encode(Sha256::digest(bytes));
         let mirror_path = config.mirror_directory.join("sha256").join(&sha256);
         let reference = ImmutableObjectReference {
             uri: format!("s3://knowledge/generations/{sha256}/bundle"),

@@ -1119,7 +1119,7 @@ fn mutation_tail_input_digest(
     for item in mutations {
         hash_part(&mut digest, &serde_json::to_vec(&item.mutation)?);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(hex::encode(digest.finalize()))
 }
 
 fn logical_materialization_digest(
@@ -1166,7 +1166,7 @@ fn logical_materialization_digest(
         hash_part(&mut digest, &edge.weight.to_bits().to_be_bytes());
         hash_part(&mut digest, &serde_json::to_vec(&edge.properties)?);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(hex::encode(digest.finalize()))
 }
 
 fn hash_part(digest: &mut Sha256, value: &[u8]) {
@@ -1465,7 +1465,7 @@ mod tests {
         include_str!("../../../contracts/fixtures/knowledge/v1/valid/bundle-manifest.json");
 
     fn digest(bytes: &[u8]) -> String {
-        format!("{:x}", Sha256::digest(bytes))
+        hex::encode(Sha256::digest(bytes))
     }
 
     fn fixture() -> (Vec<u8>, KnowledgeGenerationManifest, Vec<u8>) {
