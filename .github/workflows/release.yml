@@ -127,7 +127,7 @@ jobs:
             "$stem.development.cdx.json" "$stem-starter.zip" "$stem-starter.zip.sha256" \
             | sha256sum | cut -d' ' -f1)"
           echo "bundle_sha256=$bundle" >> "$GITHUB_OUTPUT"
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: products/akidb-a/dist/akidb-a-*
       - uses: actions/upload-artifact@v7
@@ -257,7 +257,7 @@ jobs:
           PY
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/${{ matrix.archive_prefix }}-${{ github.sha }}.tar.gz
 
@@ -278,7 +278,7 @@ jobs:
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
 
       - name: Check every archive before publication
         env:
@@ -444,7 +444,7 @@ jobs:
           } > "${RUNNER_TEMP}/release-notes.md"
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           # Keep release titles identical to the tag: vX.Y.Z
           name: ${{ github.ref_name }}

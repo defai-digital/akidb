@@ -72,7 +72,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build akidb-server
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: deploy/docker/akidb-server.Dockerfile
@@ -93,7 +93,7 @@ jobs:
         continue-on-error: true
 
       - name: Upload Trivy scan results
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: 'trivy-server-results.sarif'
         if: github.event_name != 'pull_request'
@@ -135,7 +135,7 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
 
       - name: Build akidb-coordinator
-        uses: docker/build-push-action@v5
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: deploy/docker/akidb-coordinator.Dockerfile
@@ -156,7 +156,7 @@ jobs:
         continue-on-error: true
 
       - name: Upload Trivy scan results
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: 'trivy-coordinator-results.sarif'
         if: github.event_name != 'pull_request'
