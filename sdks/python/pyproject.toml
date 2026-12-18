@@ -8,11 +8,11 @@ version = "2.6.1"
 description = "Python SDK for AkiDB: local-first retrieval for private AI that returns cited, token-budgeted context for agents"
 readme = "README.md"
 requires-python = ">=3.12"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
 dependencies = [
     # Keep runtime floors aligned with the pinned, security-patched generator.
     "grpcio>=1.86.1,<2",
-    "protobuf>=5.29.6,<6",
+    "protobuf>=7.37.0,<8",
 ]
 
 [project.optional-dependencies]

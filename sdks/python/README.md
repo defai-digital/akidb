@@ -4,6 +4,9 @@ A typed Python client for [AkiDB](../../README.md), local-first retrieval for pr
 
 ## Install
 
+The SDK requires Python 3.12 or later. The current generated bindings use
+`grpcio>=1.86.1,<2` and `protobuf>=7.37.0,<8`.
+
 ```bash
 pip install -e ".[dev]"   # from sdks/python
 ```
@@ -157,8 +160,8 @@ constructor options on both `AkiDBClient` and `AsyncAkiDBClient`.
 
 The committed `akidb/akidb_pb2*.py` are generated from the vendored
 `proto/akidb.proto` (a copy of `crates/proto/proto/akidb.proto`). Use the
-isolated, pinned codegen toolchain so generated files do not accidentally raise
-the SDK's runtime minimum:
+isolated toolchain pinned in `codegen-requirements.txt`. Update the SDK runtime
+requirements and regenerate the bindings together when upgrading it.
 
 ```bash
 python -m venv .codegen-venv

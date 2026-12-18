@@ -84,6 +84,8 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
+      grpc-protobuf:
+        patterns: ["grpcio", "grpcio-tools", "protobuf"]
       all-minor-patch:
         update-types: ["minor", "patch"]
         patterns: ["*"]

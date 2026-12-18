@@ -5,7 +5,7 @@ import warnings
 
 from . import akidb_pb2 as akidb__pb2
 
-GRPC_GENERATED_VERSION = '1.68.1'
+GRPC_GENERATED_VERSION = '1.86.1'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 
@@ -18,14 +18,14 @@ except ImportError:
 if _version_not_supported:
     raise RuntimeError(
         f'The grpc package installed is at version {GRPC_VERSION},'
-        + f' but the generated code in akidb_pb2_grpc.py depends on'
+        + ' but the generated code in akidb_pb2_grpc.py depends on'
         + f' grpcio>={GRPC_GENERATED_VERSION}.'
         + f' Please upgrade your grpc module to grpcio>={GRPC_GENERATED_VERSION}'
         + f' or downgrade your generated code using grpcio-tools<={GRPC_VERSION}.'
     )
 
 
-class AkidbStub(object):
+class AkidbStub:
     """AkiDB Vector Database Service
     """
 
@@ -117,7 +117,7 @@ class AkidbStub(object):
                 _registered_method=True)
 
 
-class AkidbServicer(object):
+class AkidbServicer:
     """AkiDB Vector Database Service
     """
 
@@ -321,7 +321,7 @@ def add_AkidbServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class Akidb(object):
+class Akidb:
     """AkiDB Vector Database Service
     """
 
@@ -758,7 +758,7 @@ class Akidb(object):
             _registered_method=True)
 
 
-class MemoryServiceStub(object):
+class MemoryServiceStub:
     """============================================
     Authoritative Agent Memory (experimental)
     ============================================
@@ -860,7 +860,7 @@ class MemoryServiceStub(object):
                 _registered_method=True)
 
 
-class MemoryServiceServicer(object):
+class MemoryServiceServicer:
     """============================================
     Authoritative Agent Memory (experimental)
     ============================================
@@ -1067,7 +1067,7 @@ def add_MemoryServiceServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class MemoryService(object):
+class MemoryService:
     """============================================
     Authoritative Agent Memory (experimental)
     ============================================
@@ -1536,7 +1536,7 @@ class MemoryService(object):
             _registered_method=True)
 
 
-class IngestionServiceStub(object):
+class IngestionServiceStub:
     """============================================
     Ingestion Service
     ============================================
@@ -1581,7 +1581,7 @@ class IngestionServiceStub(object):
                 _registered_method=True)
 
 
-class IngestionServiceServicer(object):
+class IngestionServiceServicer:
     """============================================
     Ingestion Service
     ============================================
@@ -1671,7 +1671,7 @@ def add_IngestionServiceServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class IngestionService(object):
+class IngestionService:
     """============================================
     Ingestion Service
     ============================================
@@ -1841,7 +1841,7 @@ class IngestionService(object):
             _registered_method=True)
 
 
-class GenerationManagementStub(object):
+class GenerationManagementStub:
     """============================================
     Generation Management - Privileged Immutable Publication
     ============================================
@@ -1879,7 +1879,7 @@ class GenerationManagementStub(object):
                 _registered_method=True)
 
 
-class GenerationManagementServicer(object):
+class GenerationManagementServicer:
     """============================================
     Generation Management - Privileged Immutable Publication
     ============================================
@@ -1946,7 +1946,7 @@ def add_GenerationManagementServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class GenerationManagement(object):
+class GenerationManagement:
     """============================================
     Generation Management - Privileged Immutable Publication
     ============================================
@@ -2065,7 +2065,7 @@ class GenerationManagement(object):
             _registered_method=True)
 
 
-class ManagementServiceStub(object):
+class ManagementServiceStub:
     """============================================
     Management Service - Read/Plan-Only Operations Console
     ============================================
@@ -2118,7 +2118,7 @@ class ManagementServiceStub(object):
                 _registered_method=True)
 
 
-class ManagementServiceServicer(object):
+class ManagementServiceServicer:
     """============================================
     Management Service - Read/Plan-Only Operations Console
     ============================================
@@ -2216,7 +2216,7 @@ def add_ManagementServiceServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class ManagementService(object):
+class ManagementService:
     """============================================
     Management Service - Read/Plan-Only Operations Console
     ============================================
@@ -2416,7 +2416,7 @@ class ManagementService(object):
             _registered_method=True)
 
 
-class AdminServiceStub(object):
+class AdminServiceStub:
     """============================================
     Admin Service - Background Task Management
     ============================================
@@ -2471,7 +2471,7 @@ class AdminServiceStub(object):
                 _registered_method=True)
 
 
-class AdminServiceServicer(object):
+class AdminServiceServicer:
     """============================================
     Admin Service - Background Task Management
     ============================================
@@ -2585,7 +2585,7 @@ def add_AdminServiceServicer_to_server(servicer, server):
 
 
  # This class is part of an EXPERIMENTAL API.
-class AdminService(object):
+class AdminService:
     """============================================
     Admin Service - Background Task Management
     ============================================
