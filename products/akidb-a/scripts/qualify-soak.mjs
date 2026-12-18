@@ -64,7 +64,7 @@ function inspect(path) {
   }
   if (machine.platform === 'win32') assert.match(machine.os, /^Windows\b/i);
   if (machine.platform === 'darwin') assert.match(machine.os, /^macOS \d+/);
-  assert.equal(report.workload, 'embedded-run-soak-v3');
+  assert.equal(report.workload, 'embedded-run-soak-v4');
   assert.equal(report.route, 'local DuckDB and private run materialization');
   assert.deepEqual(report.capacity, { max_concurrent: 1, max_queued: 3, cache_bytes: 65_536 });
   assert.ok(report.verified === true && report.unchanged === true && report.closed === true);
@@ -120,7 +120,7 @@ function inspect(path) {
   assert.equal(counts.incremental, probes * 4);
   assert.equal(counts.refresh_grants, probes * 19);
   assert.equal(counts.analysis_sessions, probes * 2);
-  assert.equal(counts.analysis_sql_reads, probes * 8);
+  assert.equal(counts.analysis_sql_reads, probes * 16);
   assert.equal(counts.evidence_reads, probes);
   assert.equal(counts.denied_replays, probes);
   for (const field of ['expected_timeouts', 'refresh_cancelled', 'access_denied', 'isolated_reads', 'reopens']) {

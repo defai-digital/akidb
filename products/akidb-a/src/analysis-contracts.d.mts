@@ -24,8 +24,10 @@ export interface AnalysisGoalRequest {
   readonly period: InputPeriod;
   readonly baseline_period?: InputPeriod;
   readonly allowed_dimensions: readonly string[];
-  /** Follow the strongest displayed group at each level, in dimension order. */
+  /** Follow ranked displayed groups in dimension order. */
   readonly drill_down?: boolean;
+  /** With drill_down enabled, follow up to two root paths, each through its strongest visible descendants. */
+  readonly max_branches?: 1 | 2;
   readonly budget?: Readonly<Partial<SessionBudget>>;
   readonly include_document_evidence?: boolean;
 }
@@ -140,7 +142,10 @@ export interface SessionManifest {
     }>[];
     unit: string; timezone: 'UTC'; aggregation: MetricDefinition['aggregation'];
     nulls: 'sql_aggregate'; division_by_zero: 'null';
-    ranking?: Readonly<{ order: 'absolute_contribution_desc'; tie_break: 'utf16_asc_nulls_last'; prefer_visible: boolean }>;
+    ranking?: Readonly<{
+      order: 'absolute_contribution_desc'; tie_break: 'utf16_asc_nulls_last'; prefer_visible: boolean;
+      max_branches?: 2;
+    }>;
   }>;
   /** SHA-256 of the plan fingerprint input. */
   readonly plan_fingerprint: string;

@@ -133,6 +133,18 @@ test('retained diagnosis and anomaly sessions replay with new identities and sta
   });
 });
 
+test('explicit single-branch diagnosis preserves the legacy fingerprints', async () => {
+  await withSales(async read => {
+    const legacy = await run(diagnosis, owner(read).host);
+    const explicit = await run({ ...diagnosis, max_branches: 1 }, owner(read).host);
+    assert.equal(legacy.status, 'completed');
+    assert.equal(explicit.status, 'completed');
+    assert.equal(explicit.result.manifest.plan_fingerprint, legacy.result.manifest.plan_fingerprint);
+    assert.equal(explicit.result.manifest.result_fingerprint, legacy.result.manifest.result_fingerprint);
+    assert.deepEqual(explicit.result.claim_graph, legacy.result.claim_graph);
+  });
+});
+
 test('evidence retrieval reauthorizes the exact filtered branch without issuing a query', async () => {
   await withSales(async read => {
     const original = await run(diagnosis, owner(read).host);
@@ -168,6 +180,97 @@ test('a published partial diagnosis replays the same bounded result', async () =
     assert.equal(replay.result.manifest.replay_of, original.session_id);
     assert.equal(reads.length, 4);
   });
+});
+
+test('two-branch replay reauthorizes every retained path and preserves evidence order', async () => {
+  const change = `UPDATE sales SET amount = amount + 4
+    WHERE region = 'East' AND sold_on >= DATE '2026-03-08';`;
+  await withSales(async read => {
+    const goal = { ...diagnosis, max_branches: 2, budget: { top_k: 2 } };
+    const from = owner(read);
+    const original = await run(goal, from.host);
+    assert.equal(original.status, 'completed', JSON.stringify(original));
+    assert.equal(original.result.outcome, 'verified');
+    assert.equal(original.budget_usage.queries, 8);
+    const { claims, evidence, manifest } = original.result;
+    assert.equal(claims[0].delta, '58.00');
+    const east = claims.find(claim => claim.group.region === 'East' && claim.group.channel === 'store');
+    const west = claims.find(claim => claim.group.region === 'West' && claim.group.channel === 'web');
+    assert.equal(east.delta, '28.00');
+    assert.equal(west.delta, '30.00');
+    assert.notEqual(east.parent_claim_id, west.parent_claim_id);
+    assert.deepEqual(west.evidence_ids.slice(-2), evidence.slice(4, 6).map(item => item.evidence_id));
+    assert.deepEqual(east.evidence_ids.slice(-2), evidence.slice(6, 8).map(item => item.evidence_id));
+
+    const to = owner(read);
+    const replay = await (await replayAnalysis(model, original, to.host)).result;
+    assert.equal(replay.status, 'completed');
+    assert.equal(replay.result.manifest.replay_of, original.session_id);
+    assert.equal(replay.result.manifest.result_fingerprint, manifest.result_fingerprint);
+    assert.equal(replay.result.manifest.plan_fingerprint, manifest.plan_fingerprint);
+    assert.deepEqual(claimValues(replay), claimValues(original));
+    assert.deepEqual(replay.result.claim_graph, original.result.claim_graph);
+    assert.deepEqual(to.reads.map(({ plan }) => plan.filters), from.reads.map(({ plan }) => plan.filters));
+    assert.equal(to.reads.length, 8);
+
+    const denied = owner(read, { amend: plan => plan.filters?.some(filter =>
+      filter.dimension === 'region' && filter.value === 'East') ? { dimensions: ['day', 'region'] } : {} });
+    assert.equal(await getAnalysisEvidence(model, original, west.evidence_ids.at(-1), denied.host),
+      evidence[5]);
+    await assert.rejects(getAnalysisEvidence(model, original, east.evidence_ids.at(-1), denied.host),
+      { code: 'ACCESS_DENIED' });
+    await assert.rejects(replayAnalysis(model, original, denied.host), { code: 'ACCESS_DENIED' });
+    assert.equal(denied.reads.length, 0);
+  }, change);
+});
+
+test('replay of a query-capped two-branch diagnosis reproduces the first completed path', async () => {
+  const change = `UPDATE sales SET amount = amount + 4
+    WHERE region = 'East' AND sold_on >= DATE '2026-03-08';`;
+  await withSales(async read => {
+    const goal = { ...diagnosis, max_branches: 2, budget: { top_k: 2, max_queries: 7 } };
+    const original = await run(goal, owner(read).host);
+    assert.equal(original.status, 'partial', JSON.stringify(original));
+    assert.equal(original.budget_usage.queries, 6);
+    assert.ok(original.result.warnings.includes('QUERY_BUDGET_LIMIT'));
+    assert.ok(original.result.claims.some(claim => claim.group.region === 'West' && claim.group.channel === 'web'));
+    assert.ok(!original.result.claims.some(claim => claim.group.region === 'East' && Object.hasOwn(claim.group, 'channel')));
+    const to = owner(read);
+    const replay = await (await replayAnalysis(model, original, to.host)).result;
+    assert.equal(replay.status, 'partial');
+    assert.equal(replay.result.manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+    assert.deepEqual(replay.result.claim_graph, original.result.claim_graph);
+    assert.equal(to.reads.length, 6);
+  }, change);
+});
+
+test('two-branch replay preserves a second branch whose second read hit capacity', async () => {
+  const change = `UPDATE sales SET amount = amount + 4
+    WHERE region = 'East' AND sold_on >= DATE '2026-03-08';`;
+  await withSales(async read => {
+    const goal = { ...diagnosis, max_branches: 2, budget: { top_k: 2 } };
+    let calls = 0;
+    const from = owner((...args) => {
+      if (++calls === 8) throw Object.assign(new Error('capacity'), { code: 'CAPACITY' });
+      return read(...args);
+    });
+    const original = await run(goal, from.host);
+    assert.equal(original.status, 'partial', JSON.stringify(original));
+    assert.equal(original.budget_usage.queries, 8);
+    assert.equal(original.result.evidence.length, 6);
+    assert.deepEqual(original.result.warnings, ['DIMENSION_CELL_LIMIT']);
+    const to = owner(read);
+    const replay = await (await replayAnalysis(model, original, to.host)).result;
+    assert.equal(replay.status, 'partial', JSON.stringify(replay));
+    assert.equal(replay.result.manifest.result_fingerprint, original.result.manifest.result_fingerprint);
+    assert.deepEqual(replay.result.claim_graph, original.result.claim_graph);
+    assert.equal(replay.budget_usage.queries, 7);
+    assert.equal(to.reads.length, 7);
+    assert.ok(to.approvals.some(({ plan }) => plan.filters?.some(filter => filter.value === 'East') &&
+      plan.period.start === goal.period.start));
+    assert.ok(!to.reads.some(({ plan }) => plan.filters?.some(filter => filter.value === 'East') &&
+      plan.period.start === goal.period.start));
+  }, change);
 });
 
 test('default nonretention, absent owner reuse scope and cloned results cannot start replay', async () => {

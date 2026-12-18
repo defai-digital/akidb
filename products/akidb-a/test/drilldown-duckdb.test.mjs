@@ -7,7 +7,7 @@ import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
-const model = registerDataset({
+const salesDefinition = {
   dataset: 'sales', version: 1, grain: ['workspace_id', 'id'], time_field: 'sold_on',
   columns: { workspace_id: required('VARCHAR'), id: required('BIGINT'), sold_on: required('DATE'),
     region: { type: 'VARCHAR', nullable: true }, channel: required('VARCHAR'), product: required('VARCHAR'),
@@ -20,7 +20,8 @@ const model = registerDataset({
     unit_price: { aggregation: 'ratio_of_sums', numerator: 'amount', denominator: 'units',
       version: 1, unit: 'USD/unit' },
   },
-});
+};
+const model = registerDataset(salesDefinition);
 
 const seed = `
 CREATE TABLE sales AS
@@ -188,12 +189,15 @@ test('a nonzero ratio below display precision stops with the exact-change warnin
       ('cedar', 2, '2026-01-04', 'a', 'offline', 'A', '', 3.01, 5000000, true);
   `;
   await withSales(async read => {
-    const session = await run({ ...goal, metric: 'unit_price' }, owner(read, []));
-    assert.equal(session.status, 'completed');
-    assert.equal(session.budget_usage.queries, 4);
-    assert.equal(session.result.claims[1].delta, '0.00000000');
-    assert.equal(session.result.claims[1].contribution_share, 1);
-    assert.deepEqual(session.result.warnings, ['LEADER_BELOW_DISPLAY_PRECISION']);
+    for (const [options, warning] of [[{}, 'LEADER_BELOW_DISPLAY_PRECISION'],
+      [{ max_branches: 2 }, 'NO_DISPLAYED_CONTRIBUTION']]) {
+      const session = await run({ ...goal, metric: 'unit_price', ...options }, owner(read, []));
+      assert.equal(session.status, 'completed');
+      assert.equal(session.budget_usage.queries, 4);
+      assert.equal(session.result.claims[1].delta, '0.00000000');
+      assert.equal(session.result.claims[1].contribution_share, 1);
+      assert.deepEqual(session.result.warnings, [warning]);
+    }
   }, direct, withDirect, data);
 });
 
@@ -253,7 +257,191 @@ test('an authorized second branch reveals offsetting child changes outside the l
     ]);
     assert.equal(second.budget_usage.queries, 4);
     assert.deepEqual(secondPlans.map(([group]) => group), [[], [], ['channel'], ['channel']]);
+
+    const bothPlans = [];
+    const both = await run({ ...request, max_branches: 2 }, owner(read, bothPlans));
+    assert.equal(both.status, 'completed');
+    assert.equal(both.result.manifest.source.snapshot_id, leading.result.manifest.source.snapshot_id);
+    assert.equal(both.budget_usage.queries, 8);
+    assert.deepEqual(both.result.claims.map(({ group, delta, total_delta }) => [group, delta, total_delta]), [
+      [{}, '18.00', '18.00'],
+      [{ region: 'North' }, '12.00', '18.00'],
+      [{ region: 'South' }, '6.00', '18.00'],
+      [{ region: 'North', channel: 'web' }, '12.00', '12.00'],
+      [{ region: 'South', channel: 'web' }, '30.00', '6.00'],
+      [{ region: 'South', channel: 'store' }, '-24.00', '6.00'],
+    ]);
+    assert.deepEqual(bothPlans, [
+      ...originalPlans, ...Array.from({ length: 2 }, () => [
+        ['channel'], [{ dimension: 'region', op: 'eq', value: 'South' }],
+      ]),
+    ]);
+    const [, north, south, northChild, ...southChildren] = both.result.claims;
+    assert.equal(northChild.parent_claim_id, north.claim_id);
+    assert.ok(southChildren.every(child => child.parent_claim_id === south.claim_id));
+    assert.deepEqual(northChild.evidence_ids, [...north.evidence_ids, ...both.result.evidence.slice(4, 6).map(e => e.evidence_id)]);
+    assert.deepEqual(southChildren[0].evidence_ids, [...south.evidence_ids, ...both.result.evidence.slice(6, 8).map(e => e.evidence_id)]);
+    assert.deepEqual(southChildren[1].evidence_ids, southChildren[0].evidence_ids);
   }, direct, withDirect, sql);
+});
+
+test('two root paths retain their order through deeper ratio and additive reconciliations', async () => {
+  await withSales(async read => {
+    const west = { dimension: 'region', op: 'eq', value: 'West' };
+    const store = { dimension: 'channel', op: 'eq', value: 'store' };
+    const expectedPlans = [
+      ...traces.slice(0, 6), [['channel'], [west]], [['channel'], [west]],
+      ...traces.slice(6), [['product'], [west, store]], [['product'], [west, store]],
+    ];
+    const expectedGroups = [
+      {}, { region: null }, { region: 'West' },
+      { region: null, channel: '' }, { region: null, channel: 'web' }, { region: 'West', channel: 'store' },
+      { region: null, channel: '', product: 'Rose' }, { region: null, channel: '', product: 'Old' },
+      { region: 'West', channel: 'store', product: 'West SKU' },
+    ];
+    for (const [metric, expectedDeltas] of [
+      ['revenue', ['7.35', '9.45', '-3.15', '6.30', '3.15', '-3.15', '7.35', '-1.05', '-3.15']],
+      ['unit_price', ['-0.38684211', '-0.30947369', '-0.11605263', '-0.42552632', '0.11605263',
+        '-0.11605263', '-0.38684211', '-0.03868421', '-0.11605263']],
+    ]) {
+      const plans = [];
+      const session = await run({ ...goal, metric, max_branches: 2, budget: { top_k: 2 } }, owner(read, plans));
+      assert.equal(session.status, 'completed');
+      assert.deepEqual(plans, expectedPlans);
+      assert.equal(session.budget_usage.depth, 3);
+      assert.equal(session.budget_usage.queries, 12);
+      assert.deepEqual(session.result.claims.map(({ group }) => group), expectedGroups);
+      assert.deepEqual(session.result.claims.map(({ delta }) => delta), expectedDeltas);
+      const [total, first, second, ...children] = session.result.claims;
+      const [rootRemainder] = session.result.remainders;
+      assert.equal(session.result.remainders.length, 1);
+      assert.equal(units(first.delta) + units(second.delta) + units(rootRemainder.delta), units(total.delta));
+      for (const parent of [first, second, children[0], children[2]]) {
+        const members = children.filter(child => child.parent_claim_id === parent.claim_id);
+        assert.equal(members.reduce((sum, child) => sum + units(child.delta), 0n), units(parent.delta));
+        assert.ok(members.every(child => child.total_delta === parent.delta &&
+          child.evidence_ids.slice(0, -2).every((id, index) => id === parent.evidence_ids[index])));
+      }
+    }
+  });
+});
+
+test('two-branch budgets stop the entire breadth-first schedule at its first limit', async () => {
+  await withSales(async read => {
+    for (const [budget, queries, depth, warning] of [
+      [{ max_queries: 7 }, 6, 2, 'QUERY_BUDGET_LIMIT'],
+      [{ max_queries: 9 }, 8, 2, 'QUERY_BUDGET_LIMIT'],
+      [{ max_queries: 11 }, 10, 3, 'QUERY_BUDGET_LIMIT'],
+      [{ max_depth: 2 }, 8, 2, 'DEPTH_LIMIT'],
+    ]) {
+      const plans = [];
+      const session = await run({ ...goal, max_branches: 2, budget: { top_k: 2, ...budget } }, owner(read, plans));
+      assert.equal(session.status, 'partial');
+      assert.equal(session.budget_usage.queries, queries);
+      assert.equal(session.budget_usage.depth, depth);
+      assert.equal(plans.length, queries);
+      assert.equal(session.result.evidence.length, queries);
+      assert.ok(session.result.warnings.includes(warning));
+      const roots = session.result.claims.filter(cell => Object.keys(cell.group).length === 1);
+      const completed = session.result.claims.filter(cell => cell.parent_claim_id === roots[1].claim_id);
+      assert.equal(completed.length, queries >= 8 ? 1 : 0);
+      assert.ok(completed.every(cell => cell.group.region === 'West'));
+    }
+
+    const plans = [];
+    const session = await run({ ...goal, max_branches: 2 }, owner(read, plans));
+    assert.equal(session.status, 'completed');
+    assert.deepEqual(plans, traces);
+    assert.equal(session.budget_usage.queries, 8);
+
+    const allRootsPlans = [];
+    const allRoots = await run({ ...goal, max_branches: 2, budget: { top_k: 10 } }, owner(read, allRootsPlans));
+    assert.equal(allRoots.status, 'completed');
+    assert.deepEqual(allRoots.result.claims.filter(cell => Object.keys(cell.group).length === 1)
+      .map(cell => cell.group.region), [null, 'West', 'East']);
+    assert.ok(allRootsPlans.every(([, filters]) => filters.every(filter => filter.value !== 'East')));
+    assert.equal(allRoots.budget_usage.queries, 12);
+  });
+});
+
+test('reconcile a separate truncated channel breakdown for each selected root', async () => {
+  const sql = seed + `
+    DELETE FROM sales;
+    INSERT INTO sales VALUES
+      ('cedar', 1, '2026-01-01', 'A', 'web', 'a', '', 100, 1, true),
+      ('cedar', 2, '2026-01-04', 'A', 'web', 'a', '', 112, 1, true),
+      ('cedar', 3, '2026-01-01', 'A', 'app', 'b', '', 100, 1, true),
+      ('cedar', 4, '2026-01-04', 'A', 'app', 'b', '', 98, 1, true),
+      ('cedar', 5, '2026-01-01', 'A', 'store', 'c', '', 100, 1, true),
+      ('cedar', 6, '2026-01-04', 'A', 'store', 'c', '', 109, 1, true),
+      ('cedar', 7, '2026-01-01', 'B', 'web', 'd', '', 100, 1, true),
+      ('cedar', 8, '2026-01-04', 'B', 'web', 'd', '', 115, 1, true),
+      ('cedar', 9, '2026-01-01', 'B', 'app', 'e', '', 100, 1, true),
+      ('cedar', 10,'2026-01-04', 'B', 'app', 'e', '', 92, 1, true),
+      ('cedar', 11,'2026-01-01', 'B', 'store', 'f', '', 100, 1, true),
+      ('cedar', 12,'2026-01-04', 'B', 'store', 'f', '', 107, 1, true);
+  `;
+  await withSales(async read => {
+    const request = { ...goal, allowed_dimensions: ['region', 'channel'], max_branches: 2, budget: { top_k: 2 } };
+    const session = await run(request, owner(read, []));
+    assert.equal(session.status, 'completed');
+    const { claims, remainders, warnings } = session.result;
+    assert.ok(warnings.includes('TOP_K_TRUNCATED'));
+    assert.deepEqual(remainders.map(({ dimension, omitted_groups, delta }) => [dimension, omitted_groups, delta]),
+      [['channel', 1, '-2.00'], ['channel', 1, '7.00']]);
+    assert.deepEqual(remainders.map(cell => cell.parent_claim_id), [claims[1].claim_id, claims[2].claim_id]);
+    for (const [root, remainder] of [[claims[1], remainders[0]], [claims[2], remainders[1]]]) {
+      const children = claims.filter(cell => cell.parent_claim_id === root.claim_id);
+      assert.deepEqual(children[0].evidence_ids, remainder.evidence_ids);
+      assert.equal(children.reduce((sum, cell) => sum + units(cell.delta), units(remainder.delta)), units(root.delta));
+    }
+    assert.equal(session.budget_usage.queries, 8);
+  }, direct, withDirect, sql);
+});
+
+test('a NULL metric in the second branch retains prior reconciliations and only the completed pair evidence', async () => {
+  const nullableModel = registerDataset({ ...salesDefinition, columns: {
+    ...salesDefinition.columns, amount: { ...salesDefinition.columns.amount, nullable: true },
+  } });
+  const sql = seed + `
+    DELETE FROM sales;
+    INSERT INTO sales VALUES
+      ('cedar', 1, '2026-01-01', 'North', 'web', 'a', '', 100, 1, true),
+      ('cedar', 2, '2026-01-04', 'North', 'web', 'a', '', 112, 1, true),
+      ('cedar', 3, '2026-01-01', 'South', 'web', 'b', '', 60, 1, true),
+      ('cedar', 4, '2026-01-04', 'South', 'web', 'b', '', 106, 1, true),
+      ('cedar', 5, '2026-01-01', 'South', 'store', 'c', '', 40, 1, true),
+      ('cedar', 6, '2026-01-04', 'South', 'store', 'c', '', NULL, 1, true);
+  `;
+  await withSales(async read => {
+    const plans = [];
+    const request = { ...goal, max_branches: 2, budget: { top_k: 2 } };
+    const session = await (await startAnalysis(nullableModel, request,
+      owner(read, plans, () => ({ dataset: nullableModel })))).result;
+    assert.equal(session.status, 'partial');
+    assert.ok(session.result.warnings.includes('MISSING_DIMENSION_VALUES'));
+    assert.deepEqual(session.result.claims.map(({ group, delta }) => [group, delta]), [
+      [{}, '18.00'], [{ region: 'North' }, '12.00'], [{ region: 'South' }, '6.00'],
+      [{ region: 'North', channel: 'web' }, '12.00'],
+    ]);
+    assert.equal(session.result.evidence.length, 8);
+    assert.equal(session.budget_usage.queries, 8);
+    assert.ok(plans.every(([group]) => !group.includes('product')));
+    assert.deepEqual(session.result.claims.at(-1).evidence_ids, session.result.evidence.slice(0, 6).map(item => item.evidence_id));
+  }, direct, withDirect, sql);
+});
+
+test('refuse the entire diagnosis if the second root path is denied', async () => {
+  await withSales(async read => {
+    const plans = [];
+    const rejected = owner(read, plans, plan => plan.filters?.some(filter => filter.value === 'West')
+      ? { dimensions: ['channel', 'product'] } : {});
+    const session = await run({ ...goal, max_branches: 2, budget: { top_k: 2 } }, rejected);
+    assert.equal(session.status, 'failed');
+    assert.equal(session.error, 'ACCESS_DENIED');
+    assert.equal(session.result, undefined);
+    assert.deepEqual(plans, traces.slice(0, 6));
+  });
 });
 
 test('the default diagnosis keeps independent dimensions and no parent filters', async () => {
@@ -316,14 +504,16 @@ test('stop descending when no contribution is nonzero', async () => {
       FROM sales WHERE sold_on < DATE '2026-01-04';
   `;
   await withSales(async read => {
-    const plans = [];
-    const session = await run(goal, owner(read, plans));
-    assert.equal(session.status, 'completed');
-    assert.ok(session.result.claims.every(claim => claim.delta === '0.00'));
-    assert.ok(session.result.warnings.includes('NO_DISPLAYED_CONTRIBUTION'));
-    assert.ok(plans.every(([group]) => group.length === 0 || group[0] === 'region'));
-    assert.equal(session.budget_usage.queries, plans.length);
-    assert.ok(plans.length <= 4);
+    for (const options of [{}, { max_branches: 2 }]) {
+      const plans = [];
+      const session = await run({ ...goal, ...options }, owner(read, plans));
+      assert.equal(session.status, 'completed');
+      assert.ok(session.result.claims.every(claim => claim.delta === '0.00'));
+      assert.ok(session.result.warnings.includes('NO_DISPLAYED_CONTRIBUTION'));
+      assert.ok(plans.every(([group]) => group.length === 0 || group[0] === 'region'));
+      assert.equal(session.budget_usage.queries, plans.length);
+      assert.ok(plans.length <= 4);
+    }
   }, direct, withDirect, identical);
 });
 

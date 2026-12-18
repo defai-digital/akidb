@@ -47,9 +47,11 @@ interrupt forces the child to stop. A forced stop may leave incomplete
 evidence. Start a new attempt in a fresh directory.
 
 Compare `before.sdk_sha256` with the package receipt from the same checkout.
-The current driver emits `embedded-run-soak-v3`. Keep older receipts with
-their original driver and source revision. The v3 inspector additionally
-checks native binary identity and the delay after the final wave.
+The current driver emits `embedded-run-soak-v4`. This version exercises
+two-branch diagnosis at every scheduled probe. Keep older receipts with
+their original driver and source revision. The inspector checks native
+binary identity and the delay after the final wave, including the checks
+introduced by v3.
 For the distribution build, require `pinned_engine: true` in the report
 and the inspection summary. The upgrade and smoke reports must agree on
 the native package, source ID and both file hashes.
@@ -167,12 +169,15 @@ measurement. Do not concatenate partial runs.
   tombstone, reactivation and a missing change feed. It compares every
   published result with a fresh DuckDB query at the same cutoff.
   Each probe checks two snapshot rebuilds and four incremental updates.
-* Each probe also runs an exact revenue diagnosis and replays it after
-  looking up one authorized evidence record. The two sessions must have
-  matching result fingerprints and distinct query IDs across eight actual
-  reads. A revoked grant must prevent another replay. The fixture includes
-  a one-cent precision check beyond the safe integer range, an excluded row
-  and a separate workspace. The driver fingerprints the probe source.
+* Each probe runs an exact two-branch revenue diagnosis with a regional
+  breakdown and channel-level contributions within the two largest
+  regions. It reconciles the root change of USD 5.20, both subtrees and
+  their separate evidence pairs. The replay follows an authorized lookup
+  of the second branch's evidence. Both sessions must have matching result
+  fingerprints and distinct query IDs across sixteen actual reads. Revoking
+  access to the second branch must prevent another replay before any read.
+  The fixture includes precision beyond the safe integer range, an excluded
+  row and a separate workspace. The driver fingerprints the probe source.
 * The probe cancels a staged update and denies another during the final
   authorization. The prior published result must still agree in both cases.
   Reopening the chart must reject a different principal and return the

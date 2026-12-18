@@ -77,14 +77,14 @@ test('soak inspection rejects internally contradictory duration and engine recei
   assert.equal(run.status, 0, run.stderr || run.stdout);
   const path = join(directory, 'receipt.json');
   const original = JSON.parse(run.stdout);
-  assert.equal(original.workload, 'embedded-run-soak-v3');
+  assert.equal(original.workload, 'embedded-run-soak-v4');
   const native = original.before.versions.native;
   assert.equal(original.pinned_engine, isPinnedEngine(native));
   assert.match(original.before.files['scripts/native-engine.mjs'], /^[a-f0-9]{64}$/);
   assert.match(original.before.files['scripts/native-pins.json'], /^[a-f0-9]{64}$/);
   assert.ok(!run.stdout.includes('node_modules'));
   assert.equal(original.counts.analysis_sessions, 2);
-  assert.equal(original.counts.analysis_sql_reads, 8);
+  assert.equal(original.counts.analysis_sql_reads, 16);
   assert.equal(original.counts.denied_replays, 1);
   assert.equal(original.counts.evidence_reads, 1);
   assert.match(original.before.files['bench/soak-analysis.mjs'], /^[a-f0-9]{64}$/);
@@ -208,6 +208,8 @@ test('soak inspection rejects internally contradictory duration and engine recei
 
   for (const [name, edit] of [
     ['an older workload without binary provenance', r => { r.workload = 'embedded-run-soak-v2'; }],
+    ['an older workload without two-branch diagnosis', r => { r.workload = 'embedded-run-soak-v3'; }],
+    ['the older single-path analysis read count', r => { r.counts.analysis_sql_reads = r.counts.probes * 8; }],
     ['missing last completion time', r => { delete r.last_wave_end_ms; }],
     ['last completion after shutdown', r => { r.last_wave_end_ms = r.elapsed_monotonic_ms + 1; }],
     ['an unmeasured pause after the final wave', r => {

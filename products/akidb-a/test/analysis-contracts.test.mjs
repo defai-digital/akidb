@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { anomalyBucketStarts, validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { anomalyBucketStarts, sessionPlan, validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
+import { claimGraph, resultFingerprint, sealAnalysisDraft } from '../src/analysis-fingerprint.mjs';
 import { model, permit, policy } from './support/catalog.mjs';
 
 const goal = {
@@ -55,6 +56,120 @@ test('resolve and copy the goal, budget, allowlist, catalog version and trusted 
   assert.deepEqual(request.allowed_dimensions, ['region']);
   assert.equal(request.snapshot.id, grant.snapshot.id);
   assert.ok(Object.isFrozen(request.period) && Object.isFrozen(request.snapshot));
+});
+
+test('bind opt-in root branch width to a distinct plan and preserve the default fingerprint', () => {
+  const defaultRequest = validateAnalysisRequest({ ...goal, drill_down: true }, grant);
+  const explicitOne = validateAnalysisRequest({ ...goal, drill_down: true, max_branches: 1 }, grant);
+  assert.deepEqual(defaultRequest, explicitOne);
+  assert.deepEqual(sessionPlan(defaultRequest), sessionPlan(explicitOne));
+  const two = validateAnalysisRequest({ ...goal, drill_down: true, max_branches: 2 }, grant);
+  assert.equal(two.max_branches, 2);
+  assert.notEqual(sessionPlan(two).plan_fingerprint, sessionPlan(defaultRequest).plan_fingerprint);
+  assert.equal(sessionPlan(two).semantics.ranking.max_branches, 2);
+  assert.deepEqual(sessionPlan(two).operators.find(entry => entry.operator === 'ranked_drill_down'),
+    { operator: 'ranked_drill_down', version: 2 });
+  for (const input of [{ max_branches: 1 }, { drill_down: false, max_branches: 2 },
+    ...[0, 3, 1.5, '2', undefined, null].map(max_branches => ({ drill_down: true, max_branches }))]) {
+    assert.throws(() => validateAnalysisRequest({ ...goal, ...input }, grant), { code: 'INVALID_REQUEST' });
+  }
+});
+
+// Seal each synthetic draft after mutation so the structural verifier
+// must actually check the schedule, rather than reject a stale fingerprint.
+function branchedPublication(mutator = () => {}, max_queries = 8) {
+  const session_id = 'branched';
+  const dimensions = ['region', 'status'];
+  const request = validateAnalysisRequest({ ...goal, allowed_dimensions: dimensions,
+    drill_down: true, max_branches: 2, budget: { top_k: 2, max_queries },
+  }, { ...grant, dimensions });
+  const makeClaim = (claim_id, group, delta, total_delta, indices, parent_claim_id) => ({
+    claim_id, type: 'additive_contribution', group, delta, total_delta,
+    contribution_share: Number(delta) / Number(total_delta), unit: 'USD',
+    evidence_ids: indices.map(index => 'e' + index), verification: 'reconciled', causal_claim: false,
+    ...(parent_claim_id && { parent_claim_id }),
+  });
+  const makeRemainder = (id, dimension, delta, total, indices, parent) => {
+    const { group, ...entry } = makeClaim(id, {}, delta, total, indices, parent);
+    return { ...entry, dimension, omitted_groups: 1 };
+  };
+  const total = [0, 1], root = [...total, 2, 3], north = [...root, 4, 5], south = [...root, 6, 7];
+  const evidence = [null, null, 'region', 'region', 'status', 'status', 'status', 'status']
+    .map((dimension, i) => ({ evidence_id: 'e' + i, query_id: 'q' + i, kind: 'metric',
+      manifest_ref: session_id + ':manifest', query_fingerprint: 'a'.repeat(64),
+      operator: 'catalog_aggregate', operator_version: 1, dimension, window: i % 2 ? 'assessment' : 'baseline' }));
+  const claims = [
+    makeClaim('total', {}, '20.00', '20.00', total),
+    makeClaim('north', { region: 'North' }, '12.00', '20.00', root),
+    makeClaim('south', { region: 'South' }, '8.00', '20.00', root),
+    makeClaim('na', { region: 'North', status: 'A' }, '9.00', '12.00', north, 'north'),
+    makeClaim('nb', { region: 'North', status: 'B' }, '5.00', '12.00', north, 'north'),
+    makeClaim('sa', { region: 'South', status: 'A' }, '20.00', '8.00', south, 'south'),
+    makeClaim('sb', { region: 'South', status: 'B' }, '-15.00', '8.00', south, 'south'),
+  ];
+  const remainders = [
+    makeRemainder('rroot', 'region', '0.00', '20.00', root),
+    makeRemainder('rn', 'status', '-2.00', '12.00', north, 'north'),
+    makeRemainder('rs', 'status', '3.00', '8.00', south, 'south'),
+  ];
+  const result = { outcome: 'verified', manifest: { ...sessionPlan(request), manifest_id: session_id + ':manifest' },
+    claims, remainders, evidence, warnings: ['TOP_K_TRUNCATED'] };
+  const state = { session_id, status: 'completed', budget_usage: { queries: 8, depth: 2, elapsed_ms: 1 }, result };
+  mutator(state);
+  result.claim_graph = claimGraph(result);
+  result.manifest.result_fingerprint = resultFingerprint(request, result);
+  sealAnalysisDraft(request, result);
+  return validateAnalysisSession(state, request);
+}
+
+test('verify both root paths and their separate ranked remainders', () => {
+  assert.equal(branchedPublication().result.remainders.length, 3);
+  const invalidBranch = mutate => assert.throws(() => branchedPublication(mutate), invalid);
+  invalidBranch(({ result }) => { result.claims[4].group.status = result.claims[3].group.status; });
+  invalidBranch(({ result }) => { result.claims[6].group.region = 'North'; });
+  invalidBranch(({ result }) => {
+    const reused = result.claims[3].evidence_ids;
+    for (const entry of [...result.claims.slice(5), result.remainders[2]]) entry.evidence_ids = reused;
+  });
+  invalidBranch(({ result }) => {
+    result.claims.splice(3, 4, ...result.claims.slice(5), ...result.claims.slice(3, 5));
+    [result.remainders[1], result.remainders[2]] = [result.remainders[2], result.remainders[1]];
+  });
+  invalidBranch(({ result }) => {
+    result.remainders[2].delta = '3.01';
+  });
+  invalidBranch(({ result }) => {
+    result.evidence[6].operator = 'ranked_drill_down';
+    result.evidence[6].operator_version = 2;
+  });
+  invalidBranch(({ result }) => { result.manifest.operators = result.manifest.operators.map(entry =>
+    entry.operator === 'ranked_drill_down' ? { ...entry, version: 1 } : entry); });
+  invalidBranch(state => {
+    state.result.claims.splice(5);
+    state.result.remainders.pop();
+    state.result.evidence.splice(6);
+    state.budget_usage.queries = 6;
+  });
+});
+
+test('partial branch publications retain the complete prefix only', () => {
+  function interrupt(state, reason, retainPair) {
+    const { result } = state;
+    result.claims.splice(5);
+    result.remainders.pop();
+    if (!retainPair) result.evidence.splice(6);
+    result.outcome = 'partial';
+    result.warnings.push(reason);
+    state.budget_usage.queries = result.evidence.length;
+    state.status = 'partial';
+  }
+  const budgetLimited = branchedPublication(state => interrupt(state, 'QUERY_BUDGET_LIMIT', false), 7);
+  assert.equal(budgetLimited.budget_usage.queries, 6);
+  assert.equal(budgetLimited.result.claims[2].delta, '8.00');
+  const missing = branchedPublication(state => interrupt(state, 'MISSING_DIMENSION_VALUES', true));
+  assert.equal(missing.result.evidence.length, 8);
+  assert.throws(() => branchedPublication(state => interrupt(state, 'MISSING_DIMENSION_VALUES', false)), invalid);
+  assert.throws(() => branchedPublication(state => interrupt(state, 'QUERY_BUDGET_LIMIT', true)), invalid);
 });
 
 test('accept a catalog owner grant and keep its per-query limits out of the session budget', () => {

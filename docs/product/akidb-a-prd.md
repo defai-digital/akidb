@@ -443,9 +443,13 @@ identities with each result.
 | P0 | Qualify platform stability | Collect continuous 24-hour reports from native Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. Verify the original reports using the matching checkout and the existing duration gate. Retain progress logs and any interrupted reports with the matching candidate identity. |
 | P0 | Validate a saved AX BI KPI | Compare one registered count KPI against the authoritative chart on the same snapshot and row policy. Exercise authorized, empty and denied requests, then switch the shadow off and verify the authoritative response. Run the local rehearsal before a production trial on an approved chart. |
 
-Use the pilot to identify cases where the ordered drill-down misses an
-important contribution. Qualify bounded multi-branch exploration against
-those cases and report its query cost. Cross-process replay requires a
+Use synthetic and representative cases where the ordered drill-down misses an
+important contribution to qualify bounded multi-branch exploration. The
+[development comparison](../development/akidb-a-statistics.md#follow-up-to-two-ordered-root-branches)
+shares totals and the first ranking across two paths. Require each child
+breakdown to reconcile to its authorized parent, preserve ordered query
+evidence and stop at the existing limits. Report query cost alongside
+diagnostic coverage. Cross-process replay requires a
 durable, versioned record that binds the plan to its source and policy
 identities and supports reauthorization after restart.
 

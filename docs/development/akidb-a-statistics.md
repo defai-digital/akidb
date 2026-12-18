@@ -323,6 +323,26 @@ with the reconciled levels. An empty ranking or zero leading contribution
 stops further drill-down with `NO_DISPLAYED_CONTRIBUTION`. A nonzero ratio
 leader rounded to zero stops with `LEADER_BELOW_DISPLAY_PRECISION`.
 
+### Follow up to two ordered root branches
+
+The development checkout accepts `max_branches: 2` when
+`drill_down: true`. The first-level ranking is shared. It selects the
+first two groups with nonzero displayed deltas in the published order,
+subject to `top_k`. Each path then follows its first nonzero displayed
+child through the subsequent dimensions, without creating additional
+paths. The planner visits each dimension in order, completing each
+parent's pair before the next parent at that level.
+
+For example, three dimensions and two paths that can both descend need
+up to twelve reads, two for the overall totals, two for the first ranking
+and up to four per subsequent dimension, before fallback or population
+queries. The same `max_depth`, `max_queries` and other session budgets
+cap the work. The result stops at the first limit or unavailable breakdown
+and retains completed parent reconciliations as a partial outcome.
+Whenever neither path can descend while dimensions remain, the planner
+reports `NO_DISPLAYED_CONTRIBUTION`. The default and explicit
+`max_branches: 1` retain the single-path behavior.
+
 The [DuckDB drill-down fixture](../../products/akidb-a/test/drilldown-duckdb.test.mjs)
 shows how a smaller net change can contain larger opposing movements.
 The overall revenue change is USD 18.00. The first level ranks North at
@@ -332,11 +352,12 @@ same snapshot and reconciles USD 30.00 from web and −USD 24.00 from
 stores to South's USD 6.00. The fixture excludes another workspace and
 unpaid rows on both paths.
 
-Use these values to check a future two-branch plan. With two reads per
-baseline and assessment pair, one shared total, one regional breakdown
-and two channel breakdowns would use eight reads before any fallback.
-Each child must cite its own branch reads and reconcile to its parent.
-Reconcile ratios using the original full-period weights.
+The two-branch goal with `allowed_dimensions: ['region', 'channel']`,
+`drill_down: true`, `max_branches: 2` and `budget: { max_queries: 8, top_k: 2 }`
+completes both channel breakdowns in the same session. Each parent's
+breakdown has its own evidence pair and reconciles separately, including its matching
+remainder when groups are omitted. Ratios use the original full-period
+weights across both paths.
 
 ## Describe associations and compare independent means
 

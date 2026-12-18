@@ -9,6 +9,7 @@ export const plannerVersion = 9;
 // the workspace, or the names of restricted inputs to a derived metric.
 export function planDetails(model, request, coverage) {
   const { goal, dataset, dataset_version, metric, metric_version, snapshot } = request;
+  const branched = Object.hasOwn(request, 'max_branches') && request.max_branches === 2;
   const selected = new Set(request.allowed_dimensions);
   if (request.time_dimension) selected.add(request.time_dimension);
   if (request.population_gate) selected.add(request.population_gate.time_dimension);
@@ -25,6 +26,7 @@ export function planDetails(model, request, coverage) {
     ...(goal === 'diagnose_change' && { ranking: {
       order: 'absolute_contribution_desc', tie_break: 'utf16_asc_nulls_last',
       prefer_visible: !!request.drill_down && request.allow_ratio_contributions,
+      ...(branched && { max_branches: 2 }),
     } }),
   };
   const operators = goal === 'compare_groups' ? ['welch_t'] : goal === 'profile_quality' ?
@@ -37,7 +39,9 @@ export function planDetails(model, request, coverage) {
       complete: true, coverage: coverage ?? null },
     metric: { metric, version: metric_version }, semantics,
     planner_version: plannerVersion,
-    operators: ['catalog_aggregate', ...operators].map(operator => ({ operator, version: 1 })),
+    operators: ['catalog_aggregate', ...operators].map(operator => ({
+      operator, version: operator === 'ranked_drill_down' && branched ? 2 : 1,
+    })),
   };
   return freeze({ ...details, plan_fingerprint: digest({ request, details }) });
 }

@@ -98,6 +98,89 @@ test('MCP session and one-shot tools follow only the authorized leading region',
         single.result.evidence.map(e => e.query_fingerprint));
     }));
 
+test('MCP exposes and replays an authorized two-branch drill-down within eight queries', () =>
+  served(seed, { retain_for_replay: true,
+    snapshot: { ...policy.snapshot, coverage: { start: october.start, end_exclusive: november.end_exclusive } } },
+    async ({ request, call }) => {
+      const { result: { tools } } = await request('tools/list', {});
+      const oneShot = tools.find(tool => tool.name === 'diagnose_change').inputSchema;
+      const goals = tools.find(tool => tool.name === 'start_analysis').inputSchema.oneOf;
+      const diagnosis = goals.find(goal => goal.properties.goal.const === 'diagnose_change');
+      for (const { properties, required } of [oneShot, diagnosis]) {
+        assert.equal(properties.max_branches.type, 'integer');
+        assert.equal(properties.max_branches.minimum, 1);
+        assert.equal(properties.max_branches.maximum, 2);
+        assert.ok(!required.includes('max_branches'));
+      }
+      for (const goal of goals.filter(goal => goal !== diagnosis)) {
+        assert.ok(!Object.hasOwn(goal.properties, 'max_branches'));
+      }
+
+      const goal = { metric: 'orders', allowed_dimensions: ['region', 'status'], drill_down: true,
+        budget: { top_k: 2, max_queries: 8 } };
+      const args = { ...goal, current: november, previous: october };
+      const sessionGoal = { ...goal, goal: 'diagnose_change', dataset: 'orders',
+        period: november, baseline_period: october };
+      for (const invalid of [{ max_branches: 0 }, { max_branches: 3 }, { max_branches: 1.5 },
+        { max_branches: '2' }, { max_branches: true }, { max_branches: null },
+        { max_branches: 2, drill_down: false }, { max_branches: 1, drill_down: false },
+        { max_branches: 2, drill_down: undefined }]) {
+        for (const [tool, value] of [['diagnose_change', args], ['start_analysis', sessionGoal]]) {
+          assert.deepEqual((await call(tool, { ...value, ...invalid })).structuredContent, { error: 'INVALID_REQUEST' });
+        }
+      }
+      const anomaly = { metric: 'orders', time_dimension: 'day', current: november, baseline: october,
+        max_branches: 2 };
+      assert.deepEqual((await call('discover_anomaly', anomaly)).structuredContent, { error: 'INVALID_REQUEST' });
+      assert.deepEqual((await call('start_analysis', { goal: 'discover_anomaly', dataset: 'orders',
+        metric: 'orders', time_dimension: 'day', period: november, baseline_period: october, max_branches: 2 }))
+        .structuredContent, { error: 'INVALID_REQUEST' });
+
+      const single = (await call('diagnose_change', args)).structuredContent;
+      assert.equal(single.status, 'completed', JSON.stringify(single));
+      const explicitOne = (await call('diagnose_change', { ...args, max_branches: 1 })).structuredContent;
+      assert.equal(explicitOne.status, 'completed', JSON.stringify(explicitOne));
+      assert.equal(single.budget_usage.queries, 6);
+      for (const key of ['plan_fingerprint', 'result_fingerprint']) {
+        assert.equal(single.result.manifest[key], explicitOne.result.manifest[key]);
+      }
+
+      const two = (await call('diagnose_change', { ...args, max_branches: 2 })).structuredContent;
+      const { session_id } = (await call('start_analysis', { ...sessionGoal, max_branches: 2 })).structuredContent;
+      assert.equal(typeof session_id, 'string');
+      const session = await waitForAnalysis(call, session_id);
+      for (const response of [two, session]) {
+        assert.equal(response.status, 'completed', JSON.stringify(response));
+        assert.deepEqual({ queries: response.budget_usage.queries, depth: response.budget_usage.depth },
+          { queries: 8, depth: 2 });
+        const { claims, remainders, evidence, manifest } = response.result;
+        assert.deepEqual(claims.map(claim => [claim.group, claim.delta]), [
+          [{}, '4'], [{ region: 'West' }, '2'], [{ region: 'East' }, '1'],
+          [{ region: 'West', status: 'PAID' }, '1'], [{ region: 'West', status: 'paid' }, '1'],
+          [{ region: 'East', status: 'paid' }, '1'],
+        ]);
+        assert.equal(claims[3].parent_claim_id, claims[1].claim_id);
+        assert.equal(claims[4].parent_claim_id, claims[1].claim_id);
+        assert.equal(claims[5].parent_claim_id, claims[2].claim_id);
+        assert.deepEqual(remainders.map(claim => claim.delta), ['1']);
+        assert.equal(evidence.length, 8);
+        assert.notDeepEqual(claims[3].evidence_ids, claims[5].evidence_ids);
+        assert.deepEqual(claims[3].evidence_ids, evidence.slice(0, 6).map(item => item.evidence_id));
+        assert.deepEqual(claims[5].evidence_ids, [...evidence.slice(0, 4), ...evidence.slice(6, 8)]
+          .map(item => item.evidence_id));
+        assert.notEqual(manifest.plan_fingerprint, single.result.manifest.plan_fingerprint);
+        assert.doesNotMatch(JSON.stringify(response), /Private|foreign|\bSELECT\b|bindings/);
+      }
+      assert.equal(two.result.manifest.plan_fingerprint, session.result.manifest.plan_fingerprint);
+      assert.equal(two.result.manifest.result_fingerprint, session.result.manifest.result_fingerprint);
+      const replayStart = (await call('replay_analysis', { session_id })).structuredContent;
+      assert.equal(typeof replayStart.session_id, 'string');
+      const replay = await waitForAnalysis(call, replayStart.session_id);
+      assert.equal(replay.status, 'completed', JSON.stringify(replay));
+      assert.equal(replay.result.manifest.replay_of, session_id);
+      assert.equal(replay.result.manifest.result_fingerprint, session.result.manifest.result_fingerprint);
+    }));
+
 test('only a trusted boolean policy enables MCP replay on the retained snapshot', async () => {
   const snapshot = { ...policy.snapshot, coverage: { start: october.start, end_exclusive: november.end_exclusive } };
   const goal = { goal: 'diagnose_change', dataset: 'orders', metric: 'orders', allowed_dimensions: ['region'],

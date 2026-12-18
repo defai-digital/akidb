@@ -74,6 +74,9 @@ const diagnosis = {
   baseline_period: { start: '2026-10-01', end_exclusive: '2026-11-01' },
 } satisfies DiagnosisRequest;
 const handle = await startAnalysis(sales, { ...diagnosis, allowed_dimensions: ['region', 'status'], drill_down: true }, salesHost);
+const branched = await startAnalysis(sales, { ...diagnosis, allowed_dimensions: ['region', 'status'],
+  drill_down: true, max_branches: 2 }, salesHost);
+branched.cancel();
 const terminal = await handle.result;
 if (terminal.status === 'completed' || terminal.status === 'partial') {
   const fingerprint: string = terminal.result.manifest.result_fingerprint;
@@ -103,6 +106,8 @@ if (terminal.status === 'completed' || terminal.status === 'partial') {
 await startAnalysis(sales, { ...diagnosis, baseline_period: undefined }, salesHost);
 // @ts-expect-error Branch selection accepts only a boolean.
 await startAnalysis(sales, { ...diagnosis, drill_down: ['region'] }, salesHost);
+// @ts-expect-error At most two branches are supported.
+await startAnalysis(sales, { ...diagnosis, drill_down: true, max_branches: 3 }, salesHost);
 const population_gate = { metric: 'orders', time_dimension: 'day', minimum_per_bucket: 5 };
 const guarded = await (await startAnalysis(sales, diagnosis, { ...salesHost, population_gate })).result;
 if (guarded.status === 'completed') {
@@ -127,6 +132,8 @@ if (discovered.status === 'completed' || discovered.status === 'partial') {
 }
 // @ts-expect-error Observations come from the authorized catalog, not the goal.
 await startAnalysis(sales, { ...discovery, observations: [10, 99] }, salesHost);
+// @ts-expect-error Branch selection applies only to a change diagnosis.
+await startAnalysis(sales, { ...discovery, max_branches: 2 }, salesHost);
 
 const profile = {
   goal: 'profile_quality', dataset: 'orders', metric: 'orders', time_dimension: 'day',

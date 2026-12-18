@@ -23,7 +23,7 @@ const capacity = { max_concurrent: 1, max_queued: 3, cache_bytes: 65_536 };
 const period = 60_000;
 const pace = 100;
 const evidence = {
-  workload: 'embedded-run-soak-v3', route: 'local DuckDB and private run materialization',
+  workload: 'embedded-run-soak-v4', route: 'local DuckDB and private run materialization',
   verified: false, completed_24h: false, capacity, wave_interval_ms: pace, probe_interval_ms: period,
 };
 const counts = evidence.counts = {
@@ -345,7 +345,7 @@ async function soak(engine, file, read, progress) {
   assert.equal(counts.incremental, probes * (history.length - 2));
   assert.equal(counts.refresh_grants, probes * (history.length * 2 + 7));
   assert.equal(counts.analysis_sessions, probes * 2);
-  assert.equal(counts.analysis_sql_reads, probes * 8);
+  assert.equal(counts.analysis_sql_reads, probes * 16);
   assert.equal(counts.evidence_reads, probes);
   assert.equal(counts.denied_replays, probes);
   for (const key of ['expected_timeouts', 'reopens', 'access_denied', 'refresh_cancelled', 'isolated_reads']) {

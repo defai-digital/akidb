@@ -124,15 +124,27 @@ of reads to the leading group's key. Nested claims and remainders reference
 their parent with `parent_claim_id`. Each level reports the signed local
 total and local shares. Ratios keep the full-period weights across levels.
 
+In the development checkout, add `"max_branches": 2` to either diagnosis
+tool with `"drill_down": true` to follow up to two nonzero displayed
+root groups. The planner visits each level in dimension order and follows
+one nonzero displayed child per branch at later levels. The reported
+contributions and any remainders use their respective parent's
+`parent_claim_id` and ordered query evidence. The default is a single path,
+which can also be requested with `"max_branches": 1`.
+
 Use `budget.max_depth` and `budget.max_queries` to cap work. When a
 dimension remains, an empty ranking or a zero leading contribution stops
-the path with `NO_DISPLAYED_CONTRIBUTION`. Tied ratio leaders favor a
-visible amount. A nonzero leader rounding to zero stops with
-`LEADER_BELOW_DISPLAY_PRECISION`. `budget.top_k` is a
-per-level display limit. Include the matching `result.remainders`
-delta to recover the exact displayed
-total for that level. Every read stays within the policy's authorized
-dimensions, rows and snapshot.
+the single path with `NO_DISPLAYED_CONTRIBUTION`. Tied ratio leaders favor a
+visible amount. A nonzero single-path leader rounding to zero stops with
+`LEADER_BELOW_DISPLAY_PRECISION`. A two-branch diagnosis can continue
+through one branch when the other cannot descend and emits
+`NO_DISPLAYED_CONTRIBUTION` when all paths stop with dimensions remaining.
+`budget.top_k` limits the displayed groups for each parent, and caps
+the number of displayed root groups available for branch selection.
+A limit or unavailable breakdown stops the analysis with the completed
+reconciliations and a partial outcome. Include each parent's matching
+`result.remainders` delta to recover the exact displayed local total.
+Every read stays within the policy's authorized dimensions, rows and snapshot.
 [Drill-down method and result fields](akidb-a-statistics.md#follow-an-ordered-change-drill-down)
 
 For `discover_anomaly`, supply `time_dimension` and optionally

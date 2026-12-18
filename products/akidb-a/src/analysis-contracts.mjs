@@ -75,8 +75,12 @@ function goalFields(input) {
     fields(input, [...common, 'baseline_period', 'time_dimension', 'allowed_dimensions'], ['budget']);
   } else {
     check(goal === 'diagnose_change');
-    fields(input, [...common, 'allowed_dimensions'], ['baseline_period', 'budget', 'include_document_evidence', 'drill_down']);
+    fields(input, [...common, 'allowed_dimensions'],
+      ['baseline_period', 'budget', 'include_document_evidence', 'drill_down', 'max_branches']);
     if (has(input, 'drill_down')) check(typeof input.drill_down === 'boolean');
+    if (has(input, 'max_branches')) {
+      check(has(input, 'drill_down') && input.drill_down === true && [1, 2].includes(input.max_branches));
+    }
   }
   check(identifier(input.dataset) && identifier(input.metric));
   if (has(input, 'time_dimension')) check(identifier(input.time_dimension));
@@ -166,6 +170,7 @@ export function validateAnalysisRequest(input, grant) {
     ...family,
     ...((anomaly || quality) && calendarScope(model, input, assessment, baseline)),
     ...(input.goal === 'diagnose_change' && input.drill_down === true && { drill_down: true }),
+    ...(input.goal === 'diagnose_change' && has(input, 'max_branches') && input.max_branches === 2 && { max_branches: 2 }),
     allowed_dimensions: allowed, budget, include_document_evidence: wantsDocuments,
     allow_ratio_contributions: input.goal === 'diagnose_change' && aggregation === 'ratio_of_sums' &&
       grant.allow_ratio_contributions === true,
@@ -306,6 +311,131 @@ function claimOf(input, request, evidence, remainder = false) {
   return { ...recordCopy(input), group, evidence_ids };
 }
 
+function checkContributionCells(cells, omitted, dimension, parent, nested, topK, units, ratio, evidence) {
+  const magnitude = value => value < 0n ? -value : value;
+  const target = units(parent.delta);
+  const noShare = !nested && parent.contribution_share === null;
+  check(cells.length <= topK && new Set(cells.map(cell => cell.group[dimension])).size === cells.length);
+  if (nested) {
+    check(cells.every(cell => Object.keys(parent.group).every(key => cell.group[key] === parent.group[key])));
+  }
+  // Ratio ranking uses unrounded contributions. Their displayed
+  // magnitudes can differ by a quantum because of residual balancing.
+  for (let i = 1; i < cells.length; i++) {
+    const prior = cells[i - 1];
+    const next = cells[i];
+    const left = magnitude(units(prior.delta));
+    const right = magnitude(units(next.delta));
+    if (ratio) {
+      check(right <= left + 1n);
+      if (!noShare) check(Math.abs(next.contribution_share) <= Math.abs(prior.contribution_share));
+    } else {
+      check(left > right || (left === right && compareKeys(prior.group[dimension], next.group[dimension]) < 0));
+    }
+  }
+  if (omitted) {
+    check(cells.length === topK);
+    const maximum = magnitude(units(cells.at(-1).delta)) + (ratio ? 1n : 0n);
+    check(magnitude(units(omitted.delta)) <= maximum * BigInt(omitted.omitted_groups));
+  }
+  const ids = cells[0].evidence_ids;
+  check(ids.length === parent.evidence_ids.length + 2 && parent.evidence_ids.every((id, index) => id === ids[index]));
+  checkPair(ids.slice(-2), evidence, dimension);
+  let sum = 0n;
+  for (const cell of omitted ? [...cells, omitted] : cells) {
+    check(cell.parent_claim_id === (nested ? parent.claim_id : undefined));
+    check(cell.total_delta === parent.delta && cell.evidence_ids.length === ids.length &&
+      ids.every((id, index) => id === cell.evidence_ids[index]));
+    const value = units(cell.delta);
+    sum += value;
+    check((cell.contribution_share === null) === noShare);
+    if (!ratio && !noShare) check(cell.contribution_share === Number(value) / Number(target));
+  }
+  check(sum === target);
+  return ids;
+}
+
+// Reconstruct the bounded breadth-first schedule from the published ranks.
+// A sibling may share its ancestor evidence, but must have its own pair.
+function checkBranchedBreakdowns(total, groups, remainders, request, evidence, depth, outcome, warnings, units, ratio) {
+  const metrics = [...evidence.values()].filter(item => item.operator === 'catalog_aggregate');
+  check(metrics.length >= 2 && metrics.length % 2 === 0);
+  check(total.evidence_ids.every((id, index) => id === metrics[index].evidence_id));
+  check(!warnings.includes('INDEPENDENT_DIMENSION_BREAKDOWNS') && !warnings.includes('LEADER_BELOW_DISPLAY_PRECISION'));
+  const limits = ['DEPTH_LIMIT', 'QUERY_BUDGET_LIMIT', 'DIMENSION_CELL_LIMIT',
+    'MISSING_DIMENSION_VALUES', 'UNDEFINED_RATIO_DIMENSION'];
+  const partial = outcome === 'partial';
+  check(partial === limits.some(code => warnings.includes(code)));
+
+  const { max_depth, top_k } = request.budget;
+  let frontier = [total];
+  let metricOffset = 2;
+  let groupOffset = 0;
+  let remainderOffset = 0;
+  let observedDepth = request.population_gate ? 1 : 0;
+  let interruptedLevel;
+  let stopped = false;
+  levels: for (const [level, dimension] of request.allowed_dimensions.entries()) {
+    if (!frontier.length) {
+      stopped = true;
+      break;
+    }
+    const next = [];
+    for (const parent of frontier) {
+      check(level === 0 || units(parent.delta) !== 0n);
+      if (metricOffset === metrics.length) {
+        interruptedLevel = level;
+        check(!warnings.includes('MISSING_DIMENSION_VALUES') && !warnings.includes('UNDEFINED_RATIO_DIMENSION'));
+        break levels;
+      }
+      check(level < max_depth);
+      const pair = metrics.slice(metricOffset, metricOffset + 2).map(item => item.evidence_id);
+      checkPair(pair, evidence, dimension);
+      metricOffset += 2;
+      observedDepth = Math.max(observedDepth, level + 1);
+
+      const parentId = level ? parent.claim_id : undefined;
+      const first = groupOffset;
+      while (groupOffset < groups.length && groups[groupOffset].parent_claim_id === parentId &&
+        Object.keys(groups[groupOffset].group).length === level + 1) {
+        check(has(groups[groupOffset].group, dimension));
+        groupOffset++;
+      }
+      const cells = groups.slice(first, groupOffset);
+      const remainder = remainders[remainderOffset];
+      const omitted = remainder?.parent_claim_id === parentId && remainder?.dimension === dimension ? remainder : undefined;
+      if (omitted) remainderOffset++;
+      if (!cells.length) {
+        check(!omitted);
+        if (partial) {
+          check(['DIMENSION_CELL_LIMIT', 'MISSING_DIMENSION_VALUES', 'UNDEFINED_RATIO_DIMENSION']
+            .some(code => warnings.includes(code)));
+          interruptedLevel = level;
+          break levels;
+        }
+        // An empty root breakdown is valid for an empty additive population.
+        check(level === 0 && units(total.delta) === 0n);
+        continue;
+      }
+      const ids = checkContributionCells(cells, omitted, dimension, parent, level > 0,
+        top_k, units, ratio, evidence);
+      check(pair.every((id, index) => id === ids[ids.length - 2 + index]));
+      const eligible = cells.filter(cell => units(cell.delta) !== 0n);
+      next.push(...eligible.slice(0, level === 0 ? request.max_branches : 1));
+    }
+    frontier = next;
+  }
+  check(metricOffset === metrics.length && groupOffset === groups.length && remainderOffset === remainders.length);
+  check(partial === (interruptedLevel !== undefined));
+  check(warnings.includes('NO_DISPLAYED_CONTRIBUTION') === stopped);
+  if (partial) {
+    // A failed owner read may have charged a query and entered the next
+    // depth without returning a complete pair. An unstarted pair does not.
+    check(depth >= observedDepth && depth <= Math.max(observedDepth, Math.min(interruptedLevel + 1, max_depth)));
+    if (warnings.includes('DEPTH_LIMIT')) check(interruptedLevel === max_depth);
+  } else check(depth === observedDepth);
+}
+
 // Every level adds back to its published parent at display precision.
 // A real NULL or a category named "Other" remains a normal key.
 function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, warnings) {
@@ -320,6 +450,9 @@ function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, 
   const ratio = request.aggregation === 'ratio_of_sums';
   check(total.contribution_share === 1 || (total.contribution_share === null && units(total.delta) === 0n));
   if (!ratio && units(total.delta) === 0n) check(total.contribution_share === null);
+  if (has(request, 'max_branches') && request.max_branches === 2) {
+    return checkBranchedBreakdowns(total, groups, remainders, request, evidence, depth, outcome, warnings, units, ratio);
+  }
   const dimensions = request.allowed_dimensions;
   const byDimension = new Map();
   let lastLevel = 0;
@@ -338,53 +471,13 @@ function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, 
   }
   const rest = indexBy(remainders, 'dimension');
   for (const dimension of rest.keys()) check(byDimension.has(dimension));
-  const magnitude = value => value < 0n ? -value : value;
   for (const [dimension, cells] of byDimension) {
     const index = dimensions.indexOf(dimension);
     const nested = request.drill_down && index > 0;
     const parent = nested ? byDimension.get(dimensions[index - 1])?.[0] : total;
     check(parent && (!nested || units(parent.delta) !== 0n));
-    const target = units(parent.delta);
-    const noShare = !nested && total.contribution_share === null;
-    check(cells.length <= request.budget.top_k && new Set(cells.map(cell => cell.group[dimension])).size === cells.length);
-    if (nested) {
-      check(cells.every(cell => Object.keys(parent.group).every(key => cell.group[key] === parent.group[key])));
-    }
-    // Ratio ranking uses unrounded contributions. Their displayed
-    // magnitudes can differ by a quantum because of residual balancing.
-    for (let i = 1; i < cells.length; i++) {
-      const prior = cells[i - 1];
-      const next = cells[i];
-      const left = magnitude(units(prior.delta));
-      const right = magnitude(units(next.delta));
-      if (ratio) {
-        check(right <= left + 1n);
-        if (!noShare) check(Math.abs(next.contribution_share) <= Math.abs(prior.contribution_share));
-      } else {
-        check(left > right || (left === right && compareKeys(prior.group[dimension], next.group[dimension]) < 0));
-      }
-    }
-    if (rest.has(dimension)) {
-      check(cells.length === request.budget.top_k);
-      const omitted = rest.get(dimension);
-      const maximum = magnitude(units(cells.at(-1).delta)) + (ratio ? 1n : 0n);
-      check(magnitude(units(omitted.delta)) <= maximum * BigInt(omitted.omitted_groups));
-      cells.push(omitted);
-    }
-    const ids = cells[0].evidence_ids;
-    check(ids.length === parent.evidence_ids.length + 2 && parent.evidence_ids.every((id, index) => id === ids[index]));
-    checkPair(ids.slice(-2), evidence, dimension);
-    let sum = 0n;
-    for (const cell of cells) {
-      check(cell.parent_claim_id === (nested ? parent.claim_id : undefined));
-      check(cell.total_delta === parent.delta && cell.evidence_ids.length === ids.length &&
-        ids.every((id, index) => id === cell.evidence_ids[index]));
-      const value = units(cell.delta);
-      sum += value;
-      check((cell.contribution_share === null) === noShare);
-      if (!ratio && !noShare) check(cell.contribution_share === Number(value) / Number(target));
-    }
-    check(sum === target);
+    checkContributionCells(cells, rest.get(dimension), dimension, parent, nested,
+      request.budget.top_k, units, ratio, evidence);
   }
   if (request.drill_down) {
     check(!warnings.includes('INDEPENDENT_DIMENSION_BREAKDOWNS'));
@@ -636,18 +729,25 @@ function sessionOf(input, request) {
   check(queries <= request.budget.max_queries && elapsed_ms <= request.budget.timeout_ms && depth <= request.budget.max_depth);
   const manifest = manifestOf(result.manifest, request);
   const operatorIndex = indexBy(manifest.operators, 'operator');
-  if (request.drill_down) check(manifest.planner_version >= 5 && operatorIndex.get('ranked_drill_down')?.version === 1);
-  else check(!operatorIndex.has('ranked_drill_down'));
+  const branched = has(request, 'max_branches') && request.max_branches === 2;
+  if (request.drill_down) {
+    check(manifest.planner_version >= (branched ? 9 : 5) &&
+      operatorIndex.get('ranked_drill_down')?.version === (branched ? 2 : 1));
+  } else check(!operatorIndex.has('ranked_drill_down'));
   const evidence = checkedList(result.evidence, entry => evidenceOf(entry, request, manifest, operatorIndex));
   const evidenceIndex = indexBy(evidence, 'evidence_id');
   if (manifest.planner_version >= 4) {
     const metrics = evidence.filter(entry => entry.kind === 'metric');
     check(metrics.length <= queries);
+    if (branched) check(metrics.every(entry => entry.operator === 'catalog_aggregate' ||
+      (request.population_gate && entry.operator === 'catalog_population')));
     indexBy(metrics, 'query_id');
   }
-  const claims = items(result.claims, diagnosis ? 1 + request.allowed_dimensions.length * request.budget.top_k : 0)
+  const dimensions = request.allowed_dimensions.length;
+  const breakdowns = branched ? Math.max(0, 2 * dimensions - 1) : dimensions;
+  const claims = items(result.claims, diagnosis ? 1 + breakdowns * request.budget.top_k : 0)
     .map(entry => claimOf(entry, request, evidenceIndex));
-  const remainders = has(result, 'remainders') ? items(result.remainders, request.allowed_dimensions.length)
+  const remainders = has(result, 'remainders') ? items(result.remainders, breakdowns)
     .map(entry => claimOf(entry, request, evidenceIndex, true)) : [];
   indexBy([...claims, ...remainders], 'claim_id');
   const insufficient = result.outcome === 'insufficient_data';
