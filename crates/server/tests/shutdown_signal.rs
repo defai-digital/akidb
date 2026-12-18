@@ -11,6 +11,7 @@ const READINESS_TIMEOUT: Duration = Duration::from_secs(60);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
+const BIND_FAILURE_WINDOW: Duration = Duration::from_millis(200);
 const MAX_STARTUP_ATTEMPTS: usize = 3;
 
 static NEXT_TEMP_DIR: AtomicU64 = AtomicU64::new(0);
@@ -155,7 +156,13 @@ fn wait_until_ready(server: &mut ServerProcess) -> Result<(), ExitStatus> {
             return Err(status);
         }
         if TcpStream::connect_timeout(&server.grpc_addr, CONNECT_TIMEOUT).is_ok() {
-            return Ok(());
+            // Another process may have taken the port. In that case this child
+            // exits shortly with a bind error, so check that it is still running.
+            thread::sleep(BIND_FAILURE_WINDOW);
+            return match server.child.try_wait().expect("poll akidb-server") {
+                Some(status) => Err(status),
+                None => Ok(()),
+            };
         }
         if Instant::now() >= deadline {
             panic!(

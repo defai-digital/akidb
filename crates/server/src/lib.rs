@@ -203,7 +203,9 @@ fn arm_forced_exit(deadline: Duration) {
 
 /// Completes on the first stop signal after arming the forced-exit watchdog
 /// for the drain bound plus the exit grace. A second stop signal during the
-/// drain logs a warning and exits the process without waiting.
+/// drain logs a warning and exits the process without waiting. If SIGINT and
+/// SIGTERM both arrive before the first is handled, the other one counts as
+/// that second signal.
 ///
 /// On Unix the SIGINT and SIGTERM handlers are installed when this function is
 /// called, before the caller binds its listener. On other platforms the Ctrl+C
@@ -2326,7 +2328,18 @@ mod tests {
         // tests that run in parallel. stop_signal calls first_stop_signal
         // synchronously; exercising first_stop_signal avoids arming the
         // forced-exit watchdog and the second-signal exit.
-        let (signal, _streams) = first_stop_signal();
+        let (signal, streams) = first_stop_signal();
+        {
+            // Without both handlers the SIGTERM below would kill the whole
+            // test binary instead of failing this test.
+            let installed = streams
+                .try_lock()
+                .expect("nothing holds the streams before the first poll");
+            assert!(
+                installed.interrupt.is_some() && installed.terminate.is_some(),
+                "SIGINT and SIGTERM handlers should be installed by first_stop_signal"
+            );
+        }
         let pid = std::process::id().to_string();
         let status = std::process::Command::new("kill")
             .args(["-TERM", &pid])
