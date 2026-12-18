@@ -2,7 +2,9 @@
 
 **Accepted decision** · Keep three independently deployable components.
 Unify how an application follows a task across them. The proposed integration
-protocol below has yet to ship. See the [product requirements](../product/agentic-data-platform.md)
+protocol below has yet to ship as a cross-component SDK. Its SQLite WAL
+transition and delivery slice is in preview as
+[`akidb_s::tasks`](../../products/akidb-s/README.md#task-protocol-preview). See the [product requirements](../product/agentic-data-platform.md)
 for the use case and acceptance tests.
 
 ## Context and decision

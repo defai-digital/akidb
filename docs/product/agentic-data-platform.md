@@ -70,6 +70,26 @@ the proposed identifiers, transaction boundaries and recovery rules.
 | Integrated developer experience | Ship an example and a documented SDK with shared identifiers, permission checks, explicit errors and supported component versions. Run it in a real consumer and test upgrades and independent installation. |
 | Coordinated recovery | Restore an older backup with delivery paused. Prove that revoked access, expired leases and completed external work cannot be revived. Reconcile the owners and rebuild reports before reopening. |
 
+## Priorities after v2.6.3
+
+Deepen integration through the boundaries in ADR-0001 and ADR-0002. Do not
+replace them with a shared query layer.
+
+| Priority | Work | Status |
+| --- | --- | --- |
+| P0 | Promote AkiDB-A 1.1 to stable. Collect three native 24-hour reports and meet the noisy seasonal detection targets. | Open. See the [qualification plan](akidb-a-prd.md#next-qualification-work). |
+| P0 | Ship the shared task protocol from ADR-0001. | The SQLite WAL slice is in preview as `akidb_s::tasks`. MVCC policies, the cross-component SDK and coordinated recovery remain open. |
+| P0 | Keep AkiDB-A evidence and replay receipts in a host-owned store such as AkiDB-S. | AkiDB-A can export a signed receipt, and a later process can import it for replay or evidence lookup. |
+| P1 | Add an AkiDB-S snapshot source adapter for AkiDB-A. AkiDB-A reads verified snapshots, never live files. | `stageAkidbSSnapshot` stages registered SELECTs from an offline AkiDB-S backup or export into the host's DuckDB connection. It refuses live WAL files. |
+| P1 | Add incremental refresh (A14), comparing each result to a full rebuild. | Run metrics only, through `openRunMaterialization`. Set `verify_every` to compare incremental refreshes with a full rebuild at run time. Registered metrics remain open. |
+| P1 | Let diagnosis choose adaptively among the dimensions the host authorizes. | Open. Requires the detection targets first. |
+| P2 | Forecasting and scenario analysis. | Open. Results remain associations unless a validated causal design supports a stronger claim. |
+
+These require a new ADR before any work: a connector that reads live
+AkiDB-S or AkiDB-R files, a router that chooses between transactional and
+analytical engines automatically, and positioning AkiDB as an HTAP database.
+Each would hide which owner and cutoff produced an answer.
+
 ## Later work and limits
 
 Prioritize the recoverable task and evidence trail before expanding the SDK.

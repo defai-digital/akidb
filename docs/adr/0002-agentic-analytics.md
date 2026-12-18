@@ -149,5 +149,35 @@ fixed without waiting for an upstream release. Change an operator in the
 fork, or add an extension, only after [profiling](https://duckdb.org/docs/2.0/dev/profiling)
 shows that it dominates a representative workload.
 
+### Replacing DuckDB (reviewed for v2.6.3)
+
+On 2026-12-19 the project reconsidered replacing DuckDB with another
+embedded engine (DataFusion, Polars, embedded ClickHouse), with
+AkiDB-S SQLite or Turso, or with an engine of its own. The decision stands:
+keep the pinned upstream DuckDB through the 1.1 stable promotion and adopt
+the fork only through the ADR-0004 gates.
+
+- The SDK compiles to DuckDB SQL (`::` casts, `range()`, `date_trunc`,
+  `HUGEINT`, `DECIMAL(38, s)`) and decodes DuckDB type names. A different
+  engine would need a new compiler and decoder, and new decimal reference
+  checks.
+- The remaining 1.1 gate is three native 24-hour reports for this engine
+  build. A new engine would also restart the reference, rollback and
+  scale qualification.
+- No recorded miss is attributed to DuckDB itself. The stored-rollup path
+  missed its one-million-row p95 target. The fork already carries the
+  window and string scan changes that profiling selected.
+
+Reopen the question only on one of these triggers:
+
+- An engine defect fails a release check, and the fork cannot carry the fix
+  within the ADR-0004 gates.
+- Prebuilt Node binaries or the license stop covering a supported platform,
+  and the fork cannot ship them.
+- A declared PRD target is missed after rollups and reuse are applied, and a
+  candidate engine closes the gap on the same fixture. It must also produce
+  identical decimals, NULL placement and rounding against the Python
+  references.
+
 See [ADR-0001](0001-agentic-data-platform.md) for the application transaction
 and recovery boundaries.
