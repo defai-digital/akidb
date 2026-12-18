@@ -1,6 +1,6 @@
 {
   "name": "akidb-a",
-  "version": "1.1.0-rc.3",
+  "version": "1.1.0-rc.4",
   "description": "Authorized analytics for agents over versioned DuckDB snapshots",
   "private": true,
   "type": "module",

@@ -5,7 +5,7 @@
 The agent never writes SQL. The operator chooses the database, the workspace
 and what may be seen.
 
-The [1.1.0-rc.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
+The [1.1.0-rc.4](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
 package includes `list_metrics`, `explain_metric`, `query_metrics`,
 `profile_dimension`, `compare_periods`, `explain_change`, `diagnose_change`,
 `discover_anomaly`, and the asynchronous analysis tools below. See the [analysis session workflow](../images/analysis-workflow.svg).

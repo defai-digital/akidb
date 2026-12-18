@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "akidb-s"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "async-lock",
  "futures-timer",

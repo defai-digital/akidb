@@ -1,6 +1,6 @@
 # Import metric definitions into AkiDB-A
 
-**1.1.0-rc.3** · `akidb-a import` turns an existing semantic model into
+**1.1.0-rc.4** · `akidb-a import` turns an existing semantic model into
 a draft AkiDB-A dataset and a report. You review the draft and register it.
 The command reads two JSON files. It opens no database, uses no network and
 never copies SQL.

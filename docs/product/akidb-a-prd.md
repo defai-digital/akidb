@@ -2,8 +2,8 @@
 
 **Agentic Analytics Engine** · Release candidate and requirements
 
-[AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
-distributes the [1.1.0-rc.3 SDK and CLI](../../products/akidb-a/README.md)
+[AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
+distributes the [1.1.0-rc.4 SDK and CLI](../../products/akidb-a/README.md)
 and a [chart starter](../development/akidb-a-charts.md). Section 2
 describes what the candidate implements. Performance targets and stable
 release criteria remain separate from measured results.
@@ -45,7 +45,7 @@ Python calculations.
 The [first A08 example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 uses verified S snapshots and bounded R citations through a local host.
 
-**1.1.0-rc.3** retains the embedded A01–A15 scope.
+**1.1.0-rc.4** retains the embedded A01–A15 scope.
 The [catalog and CLI](../development/akidb-a-catalog.md) register models,
 validate grain and controlled lookups, aggregate and rank exact measures
 and profile permitted dimensions. [Statistics](../development/akidb-a-statistics.md)
@@ -485,7 +485,7 @@ measured parity and an exercised rollback before routing user traffic.
 
 ## 15. References
 
-- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.6.2/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
+- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.6.3/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
 - DuckDB [grouping sets](https://duckdb.org/docs/2.0/sql/query_syntax/grouping_sets), [aggregate functions](https://duckdb.org/docs/2.0/sql/functions/aggregates) and [profiling](https://duckdb.org/docs/2.0/dev/profiling)
 - DuckDB [workload tuning](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads) and [execution safeguards](https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview)
 - [dbt Semantic Layer architecture](https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture) for a comparison of shared metric definitions
