@@ -14,8 +14,8 @@ fi
 from importlib.metadata import version
 
 expected = {
-    "grpcio-tools": "1.68.1",
-    "protobuf": "5.29.6",
+    "grpcio-tools": "1.86.1",
+    "protobuf": "7.37.0",
 }
 actual = {package: version(package) for package in expected}
 if actual != expected:
