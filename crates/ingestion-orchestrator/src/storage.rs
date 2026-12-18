@@ -3,9 +3,9 @@
 //! Fetches documents from the SeaweedFS S3 gateway.
 
 use aws_config::BehaviorVersion;
-use aws_sdk_s3::Client as S3Client;
 use aws_sdk_s3::config::{Builder, Credentials, Region};
-use tracing::{debug, info, error};
+use aws_sdk_s3::Client as S3Client;
+use tracing::{debug, error, info};
 
 use crate::config::StorageConfig;
 use crate::Result;
@@ -48,15 +48,16 @@ impl StorageClient {
         // Verify connectivity
         match client.list_buckets().send().await {
             Ok(response) => {
-                let bucket_names: Vec<_> = response.buckets()
-                    .iter()
-                    .filter_map(|b| b.name())
-                    .collect();
+                let bucket_names: Vec<_> =
+                    response.buckets().iter().filter_map(|b| b.name()).collect();
                 info!(?bucket_names, "Connected to SeaweedFS");
             }
             Err(e) => {
                 error!(?e, "Failed to connect to SeaweedFS");
-                return Err(crate::IngestionError::Storage(format!("SeaweedFS connection failed: {}", e)));
+                return Err(crate::IngestionError::Storage(format!(
+                    "SeaweedFS connection failed: {}",
+                    e
+                )));
             }
         }
 
@@ -89,18 +90,21 @@ impl StorageClient {
             )));
         }
 
-        let response = self.client
+        let response = self
+            .client
             .get_object()
             .bucket(bucket)
             .key(key)
             .send()
             .await
-            .map_err(|e| crate::IngestionError::Storage(format!("Failed to fetch {}/{}: {}", bucket, key, e)))?;
+            .map_err(|e| {
+                crate::IngestionError::Storage(format!("Failed to fetch {}/{}: {}", bucket, key, e))
+            })?;
 
-        let body = response.body
-            .collect()
-            .await
-            .map_err(|e| crate::IngestionError::Storage(format!("Failed to read body: {}", e)))?;
+        let body =
+            response.body.collect().await.map_err(|e| {
+                crate::IngestionError::Storage(format!("Failed to read body: {}", e))
+            })?;
 
         let bytes = body.into_bytes().to_vec();
         debug!(bucket, key, size = bytes.len(), "Object fetched");
@@ -115,7 +119,8 @@ impl StorageClient {
 
     /// Check if an object exists
     pub async fn exists(&self, bucket: &str, key: &str) -> Result<bool> {
-        match self.client
+        match self
+            .client
             .head_object()
             .bucket(bucket)
             .key(key)
@@ -127,7 +132,10 @@ impl StorageClient {
                 if e.to_string().contains("NoSuchKey") || e.to_string().contains("404") {
                     Ok(false)
                 } else {
-                    Err(crate::IngestionError::Storage(format!("Failed to check existence: {}", e)))
+                    Err(crate::IngestionError::Storage(format!(
+                        "Failed to check existence: {}",
+                        e
+                    )))
                 }
             }
         }
@@ -135,13 +143,16 @@ impl StorageClient {
 
     /// Get object metadata (size, content type, etc.)
     pub async fn metadata(&self, bucket: &str, key: &str) -> Result<ObjectMetadata> {
-        let response = self.client
+        let response = self
+            .client
             .head_object()
             .bucket(bucket)
             .key(key)
             .send()
             .await
-            .map_err(|e| crate::IngestionError::Storage(format!("Failed to get metadata: {}", e)))?;
+            .map_err(|e| {
+                crate::IngestionError::Storage(format!("Failed to get metadata: {}", e))
+            })?;
 
         Ok(ObjectMetadata {
             size: response.content_length().unwrap_or(0) as u64,

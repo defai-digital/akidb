@@ -145,7 +145,10 @@ impl MemoryEntry {
     /// take precedence over custom tags.
     pub fn to_metadata(&self) -> Value {
         let mut map = Map::new();
-        map.insert("memory_kind".into(), Value::String(self.kind.as_str().into()));
+        map.insert(
+            "memory_kind".into(),
+            Value::String(self.kind.as_str().into()),
+        );
         if let Some(v) = &self.conversation_id {
             map.insert("conversation_id".into(), Value::String(v.clone()));
         }
@@ -173,7 +176,11 @@ impl MemoryEntry {
     /// Reconstruct an entry from a retrieval result: its id, text, and the stored
     /// metadata JSON. Unknown/extra metadata keys become tags. Returns `None` if
     /// the metadata lacks a recognizable `memory_kind`.
-    pub fn from_metadata(id: impl Into<String>, text: impl Into<String>, metadata: &Value) -> Option<Self> {
+    pub fn from_metadata(
+        id: impl Into<String>,
+        text: impl Into<String>,
+        metadata: &Value,
+    ) -> Option<Self> {
         let obj = metadata.as_object()?;
         let kind = obj
             .get("memory_kind")

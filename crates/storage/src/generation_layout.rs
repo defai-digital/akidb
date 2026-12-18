@@ -1128,14 +1128,13 @@ impl GenerationStore {
         let mut candidates = Vec::new();
         for entry in entries {
             let directory = entry.path();
-            let file_type =
-                entry
-                    .file_type()
-                    .map_err(|source| GenerationLayoutError::Io {
-                        operation: "inspect generation GC candidate",
-                        path: directory.clone(),
-                        source,
-                    })?;
+            let file_type = entry
+                .file_type()
+                .map_err(|source| GenerationLayoutError::Io {
+                    operation: "inspect generation GC candidate",
+                    path: directory.clone(),
+                    source,
+                })?;
             if file_type.is_symlink() {
                 return Err(GenerationLayoutError::SymbolicLink(directory));
             }
@@ -1170,12 +1169,10 @@ impl GenerationStore {
             }
             let manifest_bytes =
                 read_bounded_file(&directory.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)?;
-            let manifest: KnowledgeGenerationManifest =
-                serde_json::from_slice(&manifest_bytes).map_err(|source| {
-                    GenerationLayoutError::Json {
-                        path: directory.join(MANIFEST_FILE),
-                        source,
-                    }
+            let manifest: KnowledgeGenerationManifest = serde_json::from_slice(&manifest_bytes)
+                .map_err(|source| GenerationLayoutError::Json {
+                    path: directory.join(MANIFEST_FILE),
+                    source,
                 })?;
             manifest.validate()?;
             if manifest.scope() != *scope {
@@ -1191,8 +1188,7 @@ impl GenerationStore {
                     directory.display()
                 )));
             }
-            let journal: GenerationBuildJournal =
-                read_json(&directory.join(JOURNAL_FILE))?;
+            let journal: GenerationBuildJournal = read_json(&directory.join(JOURNAL_FILE))?;
             let manifest_digest = digest_bytes(&manifest_bytes);
             validate_journal(&journal, &manifest, &manifest_digest)?;
             let evidence = GenerationGcEntry {
@@ -2197,12 +2193,10 @@ fn directory_size_checked(root: &Path) -> LayoutResult<u64> {
     let mut total = 0_u64;
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
-        for entry in fs::read_dir(&directory).map_err(|source| {
-            GenerationLayoutError::Io {
-                operation: "scan generation directory size",
-                path: directory.clone(),
-                source,
-            }
+        for entry in fs::read_dir(&directory).map_err(|source| GenerationLayoutError::Io {
+            operation: "scan generation directory size",
+            path: directory.clone(),
+            source,
         })? {
             let entry = entry.map_err(|source| GenerationLayoutError::Io {
                 operation: "read generation directory size entry",
@@ -2252,9 +2246,7 @@ fn sum_gc_entry_bytes(entries: &[GenerationGcEntry]) -> LayoutResult<u64> {
         .iter()
         .try_fold(0_u64, |total, entry| total.checked_add(entry.size_bytes))
         .ok_or_else(|| {
-            GenerationLayoutError::CorruptState(
-                "generation GC byte count overflowed".to_string(),
-            )
+            GenerationLayoutError::CorruptState("generation GC byte count overflowed".to_string())
         })
 }
 
@@ -2284,8 +2276,7 @@ mod tests {
             .unwrap()
             .replace("generation-bundle-fixture", generation_id)
             .into_bytes();
-        let mut manifest: KnowledgeGenerationManifest =
-            serde_json::from_str(MANIFEST).unwrap();
+        let mut manifest: KnowledgeGenerationManifest = serde_json::from_str(MANIFEST).unwrap();
         manifest.generation_id = generation_id.to_string();
         manifest.bundle.uri = format!(
             "s3://knowledge/generations/{generation_id}/{}/bundle.ndjson",
@@ -2332,20 +2323,11 @@ mod tests {
         bundle: &[u8],
         timestamp: u64,
     ) -> ReadyGeneration {
-        store
-            .install_bundle(prepared, bundle, timestamp)
-            .unwrap();
-        store
-            .mark_materializing(prepared, timestamp + 1)
-            .unwrap();
+        store.install_bundle(prepared, bundle, timestamp).unwrap();
+        store.mark_materializing(prepared, timestamp + 1).unwrap();
         let summary = consume_knowledge_bundle(bundle, manifest, |_| Ok(())).unwrap();
         store
-            .record_materialization(
-                prepared,
-                &summary,
-                manifest.target_sequence,
-                timestamp + 2,
-            )
+            .record_materialization(prepared, &summary, manifest.target_sequence, timestamp + 2)
             .unwrap();
         store.finalize_ready(prepared, timestamp + 3).unwrap()
     }
@@ -2567,9 +2549,7 @@ mod tests {
 
         let (orphan_bytes, orphan, orphan_digest, orphan_bundle) =
             fixture_for_generation("generation-orphan-fixture");
-        let orphan_prepared = store
-            .prepare(&orphan_bytes, &orphan_digest, 10)
-            .unwrap();
+        let orphan_prepared = store.prepare(&orphan_bytes, &orphan_digest, 10).unwrap();
         complete_bytes(&store, &orphan_prepared, &orphan, &orphan_bundle, 11);
 
         let (young_bytes, young, young_digest, _) =

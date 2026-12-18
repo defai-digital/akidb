@@ -17,13 +17,23 @@ pub use index::{
     IndexStats, SearchFilter, SearchParams, SearchWindow, VectorIndex, VectorIndexAsync,
 };
 pub use rebuild::{
-    // Original rebuild types
-    RebuildConfig, RebuildManager, RebuildProgress, RebuildState,
-    // Persistent state types
-    InMemoryRebuildPersistence, PersistentRebuildPhase, PersistentRebuildStateMachine,
-    RebuildCheckpoint, RebuildPersistentConfig, RebuildStatePersistence, RebuildStateRecord,
     // Checkpoint types
-    CheckpointConfig, CheckpointManager, ResourceAwareScheduler,
+    CheckpointConfig,
+    CheckpointManager,
+    // Persistent state types
+    InMemoryRebuildPersistence,
+    PersistentRebuildPhase,
+    PersistentRebuildStateMachine,
+    RebuildCheckpoint,
+    // Original rebuild types
+    RebuildConfig,
+    RebuildManager,
+    RebuildPersistentConfig,
+    RebuildProgress,
+    RebuildState,
+    RebuildStatePersistence,
+    RebuildStateRecord,
+    ResourceAwareScheduler,
 };
 pub use snapshot::{durable_vector_fingerprint, DurableVectorRef, HNSW_SNAPSHOT_DIR};
 pub use tombstone::TombstoneBitset;

@@ -188,9 +188,7 @@ mod tests {
         let chunks = segment(&text, "rs", 120, true);
 
         assert!(
-            chunks
-                .iter()
-                .all(|chunk| chunk.text.chars().count() <= 120),
+            chunks.iter().all(|chunk| chunk.text.chars().count() <= 120),
             "a blank gap must not push a chunk over the budget: {chunks:?}"
         );
         assert!(chunks.iter().any(|chunk| chunk.text.contains("fn a")));

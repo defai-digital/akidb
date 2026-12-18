@@ -146,8 +146,7 @@ impl Reindexer {
         let documents: Vec<DocumentToReindex> = manifests
             .into_iter()
             .filter(|m| {
-                m.doc_id.category_uid.as_deref() == Some(category_uid)
-                    && m.delete_state.is_active()
+                m.doc_id.category_uid.as_deref() == Some(category_uid) && m.delete_state.is_active()
             })
             .map(|m| DocumentToReindex {
                 source_path: m.key.clone(),
@@ -292,8 +291,7 @@ impl Reindexer {
     pub fn tombstone_old_version(&self, category_uid: &str, version: u64) -> Result<u64> {
         let Some(tombstoner) = &self.tombstoner else {
             return Err(IngestionError::Storage(
-                "Cannot tombstone old reindex version: no vector tombstoner configured"
-                    .to_string(),
+                "Cannot tombstone old reindex version: no vector tombstoner configured".to_string(),
             ));
         };
 
@@ -314,8 +312,7 @@ impl Reindexer {
         let max_version = manifests
             .into_iter()
             .filter(|m| {
-                m.doc_id.category_uid.as_deref() == Some(category_uid)
-                    && m.delete_state.is_active()
+                m.doc_id.category_uid.as_deref() == Some(category_uid) && m.delete_state.is_active()
             })
             .map(|m| m.version)
             .max();
@@ -367,7 +364,8 @@ impl Reindexer {
             "Resuming reindex operation"
         );
 
-        self.execute_reindex(&remaining_plan, process_document).await
+        self.execute_reindex(&remaining_plan, process_document)
+            .await
     }
 }
 
@@ -430,8 +428,8 @@ mod tests {
     }
 
     fn create_categorized_manifest(key: &str, category: &str) -> ObjectManifest {
-        let doc_id = DocumentIdentifier::new(b"test content", key.to_string())
-            .with_category(category);
+        let doc_id =
+            DocumentIdentifier::new(b"test content", key.to_string()).with_category(category);
         ObjectManifest::new(key.to_string(), "etag123".to_string(), doc_id)
     }
 
@@ -441,9 +439,15 @@ mod tests {
         let reindexer = Reindexer::new(Arc::clone(&store), ReindexConfig::default());
 
         // Add documents to category
-        store.upsert(&create_categorized_manifest("doc1.pdf", "category-a")).unwrap();
-        store.upsert(&create_categorized_manifest("doc2.pdf", "category-a")).unwrap();
-        store.upsert(&create_categorized_manifest("doc3.pdf", "category-b")).unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc1.pdf", "category-a"))
+            .unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc2.pdf", "category-a"))
+            .unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc3.pdf", "category-b"))
+            .unwrap();
 
         let plan = reindexer.plan_reindex_category("category-a").unwrap();
 
@@ -475,7 +479,9 @@ mod tests {
         let reindexer = Reindexer::new(Arc::clone(&store), ReindexConfig::default());
 
         // Add active document
-        store.upsert(&create_categorized_manifest("active.pdf", "cat")).unwrap();
+        store
+            .upsert(&create_categorized_manifest("active.pdf", "cat"))
+            .unwrap();
 
         // Add deleted document
         let mut deleted = create_categorized_manifest("deleted.pdf", "cat");
@@ -494,8 +500,12 @@ mod tests {
         let reindexer = Reindexer::new(Arc::clone(&store), ReindexConfig::default());
 
         // Add documents
-        store.upsert(&create_categorized_manifest("doc1.pdf", "test-cat")).unwrap();
-        store.upsert(&create_categorized_manifest("doc2.pdf", "test-cat")).unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc1.pdf", "test-cat"))
+            .unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc2.pdf", "test-cat"))
+            .unwrap();
 
         let plan = reindexer.plan_reindex_category("test-cat").unwrap();
 
@@ -550,8 +560,12 @@ mod tests {
         let reindexer = Reindexer::new(Arc::clone(&store), ReindexConfig::default());
 
         // Add documents
-        store.upsert(&create_categorized_manifest("doc1.pdf", "test-cat")).unwrap();
-        store.upsert(&create_categorized_manifest("doc2.pdf", "test-cat")).unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc1.pdf", "test-cat"))
+            .unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc2.pdf", "test-cat"))
+            .unwrap();
 
         let plan = reindexer.plan_reindex_category("test-cat").unwrap();
 
@@ -587,7 +601,9 @@ mod tests {
             },
         );
 
-        store.upsert(&create_categorized_manifest("doc1.pdf", "test-cat")).unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc1.pdf", "test-cat"))
+            .unwrap();
         let plan = reindexer.plan_reindex_category("test-cat").unwrap();
 
         let result = reindexer
@@ -615,9 +631,8 @@ mod tests {
     fn test_tombstone_old_version_delegates_to_tombstoner() {
         let store = create_test_store();
         let tombstoner = Arc::new(MockTombstoner::new(7));
-        let reindexer =
-            Reindexer::new(Arc::clone(&store), ReindexConfig::default())
-                .with_tombstoner(tombstoner.clone());
+        let reindexer = Reindexer::new(Arc::clone(&store), ReindexConfig::default())
+            .with_tombstoner(tombstoner.clone());
 
         let tombstoned = reindexer.tombstone_old_version("test-cat", 3).unwrap();
 
@@ -633,7 +648,9 @@ mod tests {
         let store = create_test_store();
         let reindexer = Reindexer::new(Arc::clone(&store), ReindexConfig::default());
 
-        store.upsert(&create_categorized_manifest("doc1.pdf", "test-cat")).unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc1.pdf", "test-cat"))
+            .unwrap();
 
         let checkpoint = ReindexCheckpoint {
             category_uid: Some("test-cat".to_string()),
@@ -661,7 +678,9 @@ mod tests {
         assert!(reindexer.get_category_version("test").unwrap().is_none());
 
         // Add document
-        store.upsert(&create_categorized_manifest("doc.pdf", "test")).unwrap();
+        store
+            .upsert(&create_categorized_manifest("doc.pdf", "test"))
+            .unwrap();
 
         // Version should be 0 (initial)
         assert_eq!(reindexer.get_category_version("test").unwrap(), Some(0));

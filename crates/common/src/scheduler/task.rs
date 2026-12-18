@@ -85,7 +85,10 @@ impl ResourceRequirements {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FailureAction {
     /// Retry with exponential backoff
-    Retry { max_attempts: u32, backoff: Vec<Duration> },
+    Retry {
+        max_attempts: u32,
+        backoff: Vec<Duration>,
+    },
     /// Skip this execution, continue schedule
     Skip,
     /// Disable the task
@@ -154,7 +157,8 @@ impl TaskContext {
 
     /// Cancel the task
     pub fn cancel(&self) {
-        self.cancelled.store(true, std::sync::atomic::Ordering::Release);
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 }
 

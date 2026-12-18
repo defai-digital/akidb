@@ -502,4 +502,3 @@ mod tests {
         assert!(!result.text.contains("Hidden important visibility token"));
     }
 }
-

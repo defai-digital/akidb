@@ -1014,11 +1014,12 @@ impl BroadcastUpdateResult {
     /// existed. The cleanup-delete evidence is a fallback for a shard that did
     /// not report a status.
     pub fn reported_status(&self) -> UpdateStatus {
-        self.update_status.unwrap_or(if self.delete_result.was_deleted() {
-            UpdateStatus::Updated
-        } else {
-            UpdateStatus::Created
-        })
+        self.update_status
+            .unwrap_or(if self.delete_result.was_deleted() {
+                UpdateStatus::Updated
+            } else {
+                UpdateStatus::Created
+            })
     }
 
     /// Check if the overall update was successful.
@@ -1296,10 +1297,7 @@ mod tests {
         // A transport-level status leaves the shard's state unknown.
         let unreachable = ShardSearchFailure::from_status(&tonic::Status::unavailable("down"));
         assert!(unreachable.indicates_unhealthy_shard());
-        assert!(matches!(
-            unreachable,
-            ShardSearchFailure::Unreachable(_)
-        ));
+        assert!(matches!(unreachable, ShardSearchFailure::Unreachable(_)));
     }
 
     #[test]

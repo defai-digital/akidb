@@ -16,9 +16,7 @@ pub use lifecycle::{
     ChangeType, DeleteState, ObjectManifest, SyncResult, DEFAULT_HARD_DELETE_DELAY_DAYS,
     DELETION_THRESHOLD,
 };
-pub use tag::{
-    TagValidationError, TagValue, Tags, MAX_TAGS, MAX_TAG_KEY_LEN, MAX_TAG_VALUE_LEN,
-};
+pub use tag::{TagValidationError, TagValue, Tags, MAX_TAGS, MAX_TAG_KEY_LEN, MAX_TAG_VALUE_LEN};
 
 // ============================================================================
 // Core vector types (originally in types.rs)
@@ -40,7 +38,10 @@ impl VectorId {
     /// FIX BUG-H017: Added debug assertion to catch empty IDs during development
     pub fn new(id: impl Into<String>) -> Self {
         let id = id.into();
-        debug_assert!(!id.is_empty(), "VectorId should not be empty - use try_new() for validated construction");
+        debug_assert!(
+            !id.is_empty(),
+            "VectorId should not be empty - use try_new() for validated construction"
+        );
         Self(id)
     }
 

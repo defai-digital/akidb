@@ -252,7 +252,9 @@ mod tests {
         let mut recovered = false;
         invariant_or!(
             true,
-            { recovered = true; },
+            {
+                recovered = true;
+            },
             "Should not recover"
         );
         assert!(!recovered);
@@ -263,7 +265,9 @@ mod tests {
         let mut recovered = false;
         invariant_or!(
             false,
-            { recovered = true; },
+            {
+                recovered = true;
+            },
             "Should recover"
         );
         assert!(recovered);

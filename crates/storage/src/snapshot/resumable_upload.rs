@@ -118,7 +118,12 @@ impl ResumableUploader {
     }
 
     fn object_url(&self, object_key: &str) -> String {
-        format!("{}/{}{}", self.endpoint, self.bucket, Self::object_path(object_key))
+        format!(
+            "{}/{}{}",
+            self.endpoint,
+            self.bucket,
+            Self::object_path(object_key)
+        )
     }
 
     fn upload_part_path(object_key: &str, upload_id: &str, part_number: u32) -> String {
@@ -213,7 +218,9 @@ impl ResumableUploader {
                 )
                 .header("Content-Length", data.len())
                 .body(data.to_vec())
-                .timeout(std::time::Duration::from_secs(self.config.chunk_timeout_secs))
+                .timeout(std::time::Duration::from_secs(
+                    self.config.chunk_timeout_secs,
+                ))
                 .send()
                 .await;
 
@@ -387,9 +394,9 @@ impl ResumableUploader {
         record: &mut SnapshotStateRecord,
     ) -> Result<String> {
         // Get file size
-        let metadata = tokio::fs::metadata(local_path).await.map_err(|e| {
-            AkiDbError::Internal(format!("Failed to get file metadata: {}", e))
-        })?;
+        let metadata = tokio::fs::metadata(local_path)
+            .await
+            .map_err(|e| AkiDbError::Internal(format!("Failed to get file metadata: {}", e)))?;
         let file_size = metadata.len();
         let total_chunks = self.calculate_chunks(file_size);
 
@@ -413,7 +420,12 @@ impl ResumableUploader {
                         })
                         .collect();
                     // Use the checkpoint's bytes_uploaded value when resuming
-                    (checkpoint.upload_id.clone(), parts, checkpoint.next_part, checkpoint.bytes_uploaded)
+                    (
+                        checkpoint.upload_id.clone(),
+                        parts,
+                        checkpoint.next_part,
+                        checkpoint.bytes_uploaded,
+                    )
                 } else {
                     // Different upload, start fresh
                     let upload_id = self.initiate_upload(object_key).await?;
@@ -440,15 +452,15 @@ impl ResumableUploader {
         state_machine.transition_to_uploading(record, total_chunks, file_size, checkpoint)?;
 
         // Open file and seek to resume position
-        let mut file = File::open(local_path).await.map_err(|e| {
-            AkiDbError::Internal(format!("Failed to open file: {}", e))
-        })?;
+        let mut file = File::open(local_path)
+            .await
+            .map_err(|e| AkiDbError::Internal(format!("Failed to open file: {}", e)))?;
 
         let start_offset = calculate_start_offset(start_part, self.config.chunk_size)?;
         if start_offset > 0 {
-            file.seek(SeekFrom::Start(start_offset)).await.map_err(|e| {
-                AkiDbError::Internal(format!("Failed to seek: {}", e))
-            })?;
+            file.seek(SeekFrom::Start(start_offset))
+                .await
+                .map_err(|e| AkiDbError::Internal(format!("Failed to seek: {}", e)))?;
         }
 
         // Upload remaining parts
@@ -457,9 +469,10 @@ impl ResumableUploader {
         let mut buffer = vec![0u8; self.config.chunk_size];
 
         loop {
-            let bytes_read = file.read(&mut buffer).await.map_err(|e| {
-                AkiDbError::Internal(format!("Failed to read file: {}", e))
-            })?;
+            let bytes_read = file
+                .read(&mut buffer)
+                .await
+                .map_err(|e| AkiDbError::Internal(format!("Failed to read file: {}", e)))?;
 
             if bytes_read == 0 {
                 break;
@@ -509,8 +522,7 @@ impl ResumableUploader {
         use sha1::Sha1;
 
         let string_to_sign = format!("{}\n\n\n{}\n/{}{}", method, date, self.bucket, path);
-        let mut mac = Hmac::<Sha1>::new_from_slice(self.secret_key.as_bytes())
-            .expect("HMAC init");
+        let mut mac = Hmac::<Sha1>::new_from_slice(self.secret_key.as_bytes()).expect("HMAC init");
         mac.update(string_to_sign.as_bytes());
         let result = mac.finalize();
         base64::engine::general_purpose::STANDARD.encode(result.into_bytes())
@@ -576,10 +588,7 @@ pub struct SnapshotUploadExecutor<S: StorageBackend> {
 
 impl<S: StorageBackend> SnapshotUploadExecutor<S> {
     /// Create a new upload executor
-    pub fn new(
-        uploader: ResumableUploader,
-        state_machine: Arc<SnapshotStateMachine<S>>,
-    ) -> Self {
+    pub fn new(uploader: ResumableUploader, state_machine: Arc<SnapshotStateMachine<S>>) -> Self {
         Self {
             uploader,
             state_machine,
@@ -606,8 +615,7 @@ impl<S: StorageBackend> SnapshotUploadExecutor<S> {
                 Ok(etag)
             }
             Err(e) => {
-                self.state_machine
-                    .fail_operation(record, e.to_string())?;
+                self.state_machine.fail_operation(record, e.to_string())?;
                 Err(e)
             }
         }
@@ -632,7 +640,8 @@ impl<S: StorageBackend> SnapshotUploadExecutor<S> {
             (checkpoint.local_path.clone(), checkpoint.object_key.clone())
         };
 
-        self.execute(Path::new(&local_path), &object_key, record).await
+        self.execute(Path::new(&local_path), &object_key, record)
+            .await
     }
 }
 
@@ -642,33 +651,26 @@ mod tests {
 
     #[test]
     fn test_calculate_chunks() {
-        let uploader = ResumableUploader::new(
-            "http://localhost:9000",
-            "test",
-            "access",
-            "secret",
-        );
+        let uploader = ResumableUploader::new("http://localhost:9000", "test", "access", "secret");
 
         assert_eq!(uploader.calculate_chunks(0), 1);
         assert_eq!(uploader.calculate_chunks(DEFAULT_CHUNK_SIZE as u64), 1);
         assert_eq!(uploader.calculate_chunks(DEFAULT_CHUNK_SIZE as u64 + 1), 2);
-        assert_eq!(uploader.calculate_chunks(DEFAULT_CHUNK_SIZE as u64 * 10), 10);
+        assert_eq!(
+            uploader.calculate_chunks(DEFAULT_CHUNK_SIZE as u64 * 10),
+            10
+        );
     }
 
     #[test]
     fn test_config_sanitizes_zero_values() {
-        let uploader = ResumableUploader::new(
-            "http://localhost:9000",
-            "test",
-            "access",
-            "secret",
-        )
-        .with_config(ResumableUploadConfig {
-            chunk_size: 0,
-            max_chunk_retries: 0,
-            chunk_timeout_secs: 0,
-            verify_checksums: false,
-        });
+        let uploader = ResumableUploader::new("http://localhost:9000", "test", "access", "secret")
+            .with_config(ResumableUploadConfig {
+                chunk_size: 0,
+                max_chunk_retries: 0,
+                chunk_timeout_secs: 0,
+                verify_checksums: false,
+            });
 
         assert_eq!(uploader.config.chunk_size, MIN_CHUNK_SIZE);
         assert_eq!(uploader.config.max_chunk_retries, 1);
@@ -679,12 +681,7 @@ mod tests {
 
     #[test]
     fn test_calculate_chunks_does_not_overflow_for_large_file_size() {
-        let uploader = ResumableUploader::new(
-            "http://localhost:9000",
-            "test",
-            "access",
-            "secret",
-        );
+        let uploader = ResumableUploader::new("http://localhost:9000", "test", "access", "secret");
 
         let expected = (u64::MAX / DEFAULT_CHUNK_SIZE as u64) + 1;
         assert_eq!(uploader.calculate_chunks(u64::MAX), expected);
@@ -735,12 +732,8 @@ mod tests {
 
     #[test]
     fn test_multipart_object_url_uses_encoded_path() {
-        let uploader = ResumableUploader::new(
-            "http://localhost:9000",
-            "bucket",
-            "access",
-            "secret",
-        );
+        let uploader =
+            ResumableUploader::new("http://localhost:9000", "bucket", "access", "secret");
 
         assert_eq!(
             uploader.object_url("snapshots/snap 1/data/a?b#c.txt"),

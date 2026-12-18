@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use akidb_storage::{RocksDbBackend, StorageBackend};
 use tracing::{debug, info, warn};
 
-use akidb_common::types::{DeleteState, ObjectManifest};
 use crate::{IngestionError, Result};
+use akidb_common::types::{DeleteState, ObjectManifest};
 
 /// Prefix for manifest entries in RocksDB
 const MANIFEST_PREFIX: &[u8] = b"manifest:";
@@ -29,9 +29,8 @@ pub struct ManifestStore {
 impl ManifestStore {
     /// Open or create a manifest store at the given path
     pub fn open(path: impl AsRef<std::path::Path>) -> Result<Self> {
-        let backend = RocksDbBackend::open(path).map_err(|e| {
-            IngestionError::Manifest(format!("Failed to open manifest DB: {}", e))
-        })?;
+        let backend = RocksDbBackend::open(path)
+            .map_err(|e| IngestionError::Manifest(format!("Failed to open manifest DB: {}", e)))?;
 
         info!("Manifest store opened");
         Ok(Self {
@@ -81,9 +80,9 @@ impl ManifestStore {
             IngestionError::Manifest(format!("Failed to serialize manifest: {}", e))
         })?;
 
-        self.backend.put(&key, &data).map_err(|e| {
-            IngestionError::Manifest(format!("Failed to write manifest: {}", e))
-        })?;
+        self.backend
+            .put(&key, &data)
+            .map_err(|e| IngestionError::Manifest(format!("Failed to write manifest: {}", e)))?;
 
         debug!(key = %manifest.key, "Manifest entry upserted");
         Ok(())
@@ -93,9 +92,10 @@ impl ManifestStore {
     ///
     /// BUG-H004 FIX: Uses write lock for thread safety
     pub fn upsert(&self, manifest: &ObjectManifest) -> Result<()> {
-        let _guard = self.write_lock.lock().map_err(|e| {
-            IngestionError::Manifest(format!("Write lock poisoned: {}", e))
-        })?;
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| IngestionError::Manifest(format!("Write lock poisoned: {}", e)))?;
         self.upsert_internal(manifest)
     }
 
@@ -103,14 +103,15 @@ impl ManifestStore {
     ///
     /// BUG-H004 FIX: Uses write lock for thread safety
     pub fn delete(&self, object_key: &str) -> Result<()> {
-        let _guard = self.write_lock.lock().map_err(|e| {
-            IngestionError::Manifest(format!("Write lock poisoned: {}", e))
-        })?;
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| IngestionError::Manifest(format!("Write lock poisoned: {}", e)))?;
 
         let key = Self::manifest_key(object_key);
-        self.backend.delete(&key).map_err(|e| {
-            IngestionError::Manifest(format!("Failed to delete manifest: {}", e))
-        })?;
+        self.backend
+            .delete(&key)
+            .map_err(|e| IngestionError::Manifest(format!("Failed to delete manifest: {}", e)))?;
 
         debug!(key = %object_key, "Manifest entry deleted");
         Ok(())
@@ -132,9 +133,10 @@ impl ManifestStore {
         deletion_threshold: u8,
     ) -> Result<u8> {
         // Acquire write lock for atomic read-modify-write
-        let _guard = self.write_lock.lock().map_err(|e| {
-            IngestionError::Manifest(format!("Write lock poisoned: {}", e))
-        })?;
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| IngestionError::Manifest(format!("Write lock poisoned: {}", e)))?;
 
         let mut manifest = self.get(object_key)?.ok_or_else(|| {
             IngestionError::Manifest(format!("Manifest not found: {}", object_key))
@@ -155,9 +157,10 @@ impl ManifestStore {
     /// BUG-002/BUG-009 FIX: Uses write lock and returns error for missing manifests
     pub fn mark_seen(&self, object_key: &str, epoch: u64) -> Result<bool> {
         // Acquire write lock for atomic read-modify-write
-        let _guard = self.write_lock.lock().map_err(|e| {
-            IngestionError::Manifest(format!("Write lock poisoned: {}", e))
-        })?;
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| IngestionError::Manifest(format!("Write lock poisoned: {}", e)))?;
 
         if let Some(mut manifest) = self.get(object_key)? {
             manifest.mark_seen(epoch);
@@ -200,9 +203,10 @@ impl ManifestStore {
     /// BUG-002 FIX: Uses write lock for atomic read-modify-write
     pub fn increment_epoch(&self) -> Result<u64> {
         // Acquire write lock for atomic read-modify-write
-        let _guard = self.write_lock.lock().map_err(|e| {
-            IngestionError::Manifest(format!("Write lock poisoned: {}", e))
-        })?;
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|e| IngestionError::Manifest(format!("Write lock poisoned: {}", e)))?;
 
         let epoch = self.current_epoch()?.checked_add(1).ok_or_else(|| {
             IngestionError::Manifest("Manifest epoch space exhausted".to_string())
@@ -300,10 +304,9 @@ impl ManifestStore {
 }
 
 fn decode_epoch(data: &[u8]) -> Result<u64> {
-    Ok(u64::from_le_bytes(
-        data.try_into()
-            .map_err(|_| IngestionError::Manifest("Invalid epoch data".to_string()))?,
-    ))
+    Ok(u64::from_le_bytes(data.try_into().map_err(|_| {
+        IngestionError::Manifest("Invalid epoch data".to_string())
+    })?))
 }
 
 fn is_epoch_bytes(data: &[u8]) -> bool {
