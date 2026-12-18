@@ -34,7 +34,7 @@ zip = { version = "9.0", default-features = false, features = ["deflate"] } # Of
 
 # Text processing
 unicode-segmentation = "1.12"
-tiktoken-rs = "0.6"         # Token counting
+tiktoken-rs = "0.12"         # Token counting
 
 # SQLite for state tracking
 rusqlite = { version = "0.44", features = ["bundled"] }
