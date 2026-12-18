@@ -160,6 +160,7 @@ export async function buildRollup(model, request, host) {
       const id = identity(model, name, access, reuse, shared);
       const relation = relationOf(id);
       let count;
+      let committing = false;
       try {
         count = await transaction(async execute => {
           const run = async ({ sql, bindings = [] }) => {
@@ -179,11 +180,14 @@ export async function buildRollup(model, request, host) {
             if (old.id !== id) await run({ sql: `DROP TABLE IF EXISTS ${relationOf(old.id)}` });
           }
           // The callback has finished its statements. The host commits next.
+          committing = true;
           lifecycle.beginCommit();
           return total;
         }, signal);
       } catch (error) {
-        signal.throwIfAborted();
+        // An abort during the statements wins. A failed COMMIT keeps its own
+        // error even if the deadline passed while it ran.
+        if (!committing) signal.throwIfAborted();
         throw error;
       }
       lifecycle.markCommitted();

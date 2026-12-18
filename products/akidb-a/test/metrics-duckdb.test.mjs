@@ -331,6 +331,58 @@ test('a committed rollup build returns its receipt after cancellation or timeout
   }));
 });
 
+test('a build whose COMMIT stalls or fails after the deadline ends with a bounded, accurate result', async () => {
+  await withFixture(engine, seed, file => withWriter(engine, file, async writer => {
+    async function stalledCommit(finish) {
+      const commitStarted = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const settled = Promise.withResolvers();
+      let transactionSignal;
+      const transaction = async (work, signal) => {
+        transactionSignal = signal;
+        await writer.execute('BEGIN');
+        try {
+          const value = await work(writer.execute);
+          commitStarted.resolve();
+          await release.promise;
+          return await finish(value);
+        } catch (error) {
+          await writer.execute('ROLLBACK');
+          throw error;
+        } finally {
+          settled.resolve();
+        }
+      };
+      const host = { authorize: () => ({ ...policy, ...everything,
+        read: () => assert.fail('a build reads inside its transaction'), reuse, transaction }) };
+      const started = performance.now();
+      const pending = buildRollup(model, { rollup: 'daily', budget: { max_rows: 1000, timeout_ms: 150 } }, host)
+        .then(value => ({ value }), error => ({ error }));
+      await commitStarted.promise;
+      if (!transactionSignal.aborted) {
+        await new Promise(resolve => transactionSignal.addEventListener('abort', resolve, { once: true }));
+      }
+      return { pending, release, started, settled: settled.promise };
+    }
+
+    // A COMMIT that never settles: the call ends one extra budget after the deadline.
+    const stalled = await stalledCommit(async () => { throw new Error('the commit was abandoned'); });
+    const outcome = await stalled.pending;
+    const elapsed = performance.now() - stalled.started;
+    assert.equal(outcome.error?.code, 'TIMEOUT');
+    assert.ok(elapsed < 2_000, `waited ${elapsed} ms for a stalled commit`);
+    stalled.release.resolve();
+    await stalled.settled;
+
+    // A COMMIT that fails after the deadline reports its own error, not TIMEOUT.
+    const failed = await stalledCommit(async () => { throw new Error('commit failed on disk'); });
+    failed.release.resolve();
+    const failure = await failed.pending;
+    await failed.settled;
+    assert.equal(failure.error?.message, 'commit failed on disk');
+  }));
+});
+
 test('a cached analytics runtime admits rollup builds and caches subsequent reads', async () => {
   await withFixture(engine, seed, file => withWriter(engine, file, async writer => {
     const runtime = createAnalyticsRuntime({ cache_bytes: 256 * 1024 });

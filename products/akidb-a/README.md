@@ -276,7 +276,11 @@ npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.3.tgz
 The SDK has no required npm runtime dependencies. For the local runner,
 also install `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
 Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.3`.
-Use the CLI only with trusted operator files. The distribution channel is
+Use the CLI only with trusted operator files. When a command fails, the
+first line of standard error is one JSON object such as
+`{"error":"TIMEOUT"}` and the exit code is 1. Parse only that line. After an
+unexpected internal error, reported as `EXECUTION_FAILED`, the following
+lines hold the stack trace for the operator's log. The distribution channel is
 GitHub Releases. The package stays private to npm.
 
 ### Build from source
