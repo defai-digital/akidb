@@ -55,8 +55,9 @@ isolation, recovery, and throughput.
 
 ## Install and run
 
-Build the 1.1.0 source in `products/akidb-s/` with stable Rust, a C
-compiler and libclang. From that directory run `cargo test --locked`.
+Build the 1.1.0 source in `products/akidb-s/` with Rust 1.100.1, the version
+pinned in the repository's `rust-toolchain.toml`, a C compiler and libclang.
+From that directory run `cargo test --locked`.
 The SQL package has its own Cargo workspace. Use a path dependency from
 the application and commit the application's lockfile. The examples
 assume that the app and the `akidb` checkout are sibling directories.

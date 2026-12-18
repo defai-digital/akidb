@@ -1,7 +1,7 @@
 # AkiDB Ingestion Orchestrator
 # Rust-based document processing pipeline
 
-FROM rust:1-bookworm AS builder
+FROM rust:1.100.1-bookworm AS builder
 
 WORKDIR /app
 

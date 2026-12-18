@@ -35,6 +35,9 @@ See the [AkiDB-S release checklist](products/akidb-s/GA.md),
 [Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce)
 and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
 
+The repository pins Rust 1.100.1 in `rust-toolchain.toml`; CI and the container
+images use the same version.
+
 For AkiDB-A, run the [Node.js, TypeScript and DuckDB checks](products/akidb-a/README.md#testing).
 Check results and permissions before comparing execution time.
 

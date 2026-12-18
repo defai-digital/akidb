@@ -2,6 +2,7 @@
 name = "akidb-ingestion"
 version.workspace = true
 edition = "2021"
+rust-version.workspace = true
 description = "AkiDB Ingestion Orchestrator - Hybrid document processing pipeline"
 license = "Apache-2.0"
 repository.workspace = true
