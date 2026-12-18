@@ -30,7 +30,7 @@ available packaging and qualification.
 
 - **Try standalone:** [source-build quickstart](../../docs/development/quickstart.md)
   walks through diagnosis, safe indexing, and a verifiable pack using public
-  synthetic documents. These commands ship in the v2.6.2 archive.
+  synthetic documents. These commands ship in the v2.6.3 archive.
 - **Integrate Fabric:** [lifecycle checklist](../../docs/development/fabric-integration.md)
   covers publication, activation, rollback, rebuild, and compatibility evidence.
 - **Help improve reliability:** [contributor guide](../../CONTRIBUTING.md) explains
@@ -95,7 +95,7 @@ storage and PostgreSQL retain the canonical data and publication state.
 
 ## Where it runs
 
-AkiDB-R v2.6.2 uses the CPU-portable HNSW backend. Supported release targets are
+AkiDB-R v2.6.3 uses the CPU-portable HNSW backend. Supported release targets are
 macOS 26 on Apple Silicon and Ubuntu 24.04 or newer on AMD64.
 
 | Operating system | Architecture | Delivery path |

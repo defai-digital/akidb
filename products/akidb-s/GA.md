@@ -15,6 +15,10 @@ ships the 1.0.1 patch with managed immediate batch admission. See the
 [AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
 packages AkiDB-S 1.2.0 with `Session::is_discarded` and a concurrency regression
 test for cancellation and resumption during a write conflict.
+[AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
+packages AkiDB-S 1.2.1 and pins Turso MVCC to the maintained 0.8.4 fork.
+See the [fork adoption record](../../docs/adr/0004-maintained-engine-forks.md)
+for the revision and platform qualification.
 Verify the distribution on each deployment target. The measurements below
 identify the specific builds and platforms tested.
 

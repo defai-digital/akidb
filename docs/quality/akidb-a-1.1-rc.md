@@ -1,5 +1,12 @@
 # AkiDB-A 1.1 qualification
 
+## 1.1.0-rc.4
+
+[AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
+bounds rollup commit waits and evidence checks, preserves driver errors
+from failed commits, and improves MCP shutdown when a client stops reading.
+The stable promotion requirements below apply to this candidate.
+
 ## 1.1.0-rc.3
 
 [AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)

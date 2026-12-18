@@ -5,11 +5,11 @@ contain several packages with different version numbers and test coverage.
 
 ## Choose a package
 
-| Product | What ships in v2.6.2 | Platform scope |
+| Product | What ships in v2.6.3 | Platform scope |
 | --- | --- | --- |
 | [AkiDB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AkiDB-A 1.1.0-rc.3](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
-| [AkiDB-S 1.2.0](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
+| [AkiDB-A 1.1.0-rc.4](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
+| [AkiDB-S 1.2.1](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
@@ -23,7 +23,7 @@ Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 11 x64. Stable coverage requires
 [24-hour evidence](../development/akidb-a-soak.md) on each claimed platform.
 
-For AkiDB-S 1.2.0, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
+For AkiDB-S 1.2.1, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.

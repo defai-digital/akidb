@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="760" viewBox="0 0 960 760" role="img">
   <title>AkiDB three databases</title>
-  <desc>The application calls three products, and each product points at its own engine. AkiDB-S chooses one engine for a file: SQLite WAL or Turso MVCC. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns. v2.6.2 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.</desc>
+  <desc>The application calls three products, and each product points at its own engine. AkiDB-S chooses one engine for a file: SQLite WAL or Turso MVCC. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns. v2.6.3 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.</desc>
   <rect width="960" height="760" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Three databases, each on its own engine</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">The product is the upper card. The engine is the card it points to.</text>
@@ -82,5 +82,5 @@
   <text x="44" y="624" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Not connected</text>
   <text x="44" y="652" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">AkiDB-S keeps task state in the engine it opened. AkiDB-R returns cited passages. AkiDB-A asks DuckDB for a metric.</text>
   <text x="44" y="678" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">No shared transaction. Automatic delivery and coordinated restore are not drawn: they do not exist yet.</text>
-  <text x="44" y="706" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">v2.6.2 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.</text>
+  <text x="44" y="706" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">v2.6.3 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.</text>
 </svg>

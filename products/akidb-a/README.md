@@ -15,6 +15,7 @@ chooses the source, permission policy and resource limits.
 | [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) · **1.1.0-rc.1** | Composable metrics, reusable snapshot checks, optional rollups, MCP and model import. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/quality/akidb-a-1.1-rc.md). |
 | [AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1) · **1.1.0-rc.2** | Bounded analysis sessions, seasonal discovery, claim verification and replay, plus loopback gRPC. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
 | [AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2) · **1.1.0-rc.3** | Two-branch diagnosis with per-level evidence and replay, and stricter anomaly and request validation. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
+| [AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3) · **1.1.0-rc.4** | Bounded rollup commit and evidence verification, plus reliable MCP shutdown. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only.
@@ -23,9 +24,9 @@ executor. The CLI opens a local DuckDB snapshot read-only.
 
 ## Try the release candidate
 
-Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-a-1.1.0-rc.3-starter.zip)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-a-1.1.0-rc.3-starter.zip.sha256).
-[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.6.2/docs/development/akidb-a-charts.md#download-a-tested-starter)
+Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip.sha256).
+[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.6.3/docs/development/akidb-a-charts.md#download-a-tested-starter)
 the archive to a fresh directory. Use Node.js 24 or later and npm there.
 
 ```sh
@@ -263,19 +264,19 @@ for the remaining work.
 
 ## Installation
 
-Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-a-1.1.0-rc.3.tgz)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-a-1.1.0-rc.3.tgz.sha256).
-Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-a-1.1.0-rc.3.receipt.json)
-identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-a-1.1.0-rc.3.development.cdx.json)
+Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
+and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
+Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.receipt.json)
+identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.development.cdx.json)
 describes the development dependencies. The same tarball is in the starter.
 
 ```sh
-npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.3.tgz
+npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.4.tgz
 ```
 
 The SDK has no required npm runtime dependencies. For the local runner,
 also install `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
-Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.3`.
+Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.4`.
 Use the CLI only with trusted operator files. When a command fails, the
 first line of standard error is one JSON object such as
 `{"error":"TIMEOUT"}` and the exit code is 1. Parse only that line. After an
