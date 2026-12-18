@@ -50,13 +50,15 @@ test('an unexpected CLI failure keeps the JSON error line and prints a stack', {
     const directory = dirname(file);
     const policyFile = join(directory, 'policy.json');
     await writeFile(policyFile, JSON.stringify({ ...policy, model: definition }));
-    const preload = fileURLToPath(new URL('./support/throw-local.mjs', import.meta.url));
+    // --import takes a module specifier. A Windows path such as D:\... would
+    // read as a URL with the scheme d:, so pass the file URL itself.
+    const preload = new URL('./support/throw-local.mjs', import.meta.url).href;
     const result = spawnSync(process.execPath, ['--import', preload, executable, 'mcp',
       '--database', file, '--policy', policyFile], { encoding: 'utf8', timeout: 20_000 });
     assert.ifError(result.error);
     assert.equal(result.status, 1);
     assert.equal(result.stdout, '');
-    const [first, ...rest] = result.stderr.split('\n');
+    const [first, ...rest] = result.stderr.split(/\r?\n/);
     assert.equal(first, '{"error":"EXECUTION_FAILED"}');
     assert.match(rest.join('\n'), /\n\s+at /);
     assert.match(result.stderr, /TypeError: injected local owner failure/);
