@@ -13,11 +13,16 @@ env:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Fast checks that run on every PR
   check:
     name: Check
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -53,7 +58,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy (portable path)
-        run: cargo clippy --workspace --all-targets
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Check (no default features)
         run: cargo check --workspace --no-default-features
@@ -66,6 +71,7 @@ jobs:
   analytics:
     name: AkiDB-A (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -169,6 +175,7 @@ jobs:
   embedded-sql:
     name: Embedded SQL (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -245,6 +252,7 @@ jobs:
   test:
     name: Test (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -287,7 +295,7 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run tests
-        run: cargo test --workspace --verbose
+        run: cargo test --workspace --locked --verbose
 
       - name: Exercise standalone onboarding with a real server
         run: |
@@ -311,6 +319,7 @@ jobs:
   macos-arm64:
     name: macOS 26 Apple Silicon
     runs-on: macos-26
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -449,6 +458,7 @@ jobs:
   security:
     name: Security Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -457,7 +467,7 @@ jobs:
 
       - name: Install cargo-audit
         id: install-audit
-        run: cargo install cargo-audit
+        run: cargo install cargo-audit --locked
 
       - name: Audit the root Cargo workspace
         run: cargo audit
@@ -470,6 +480,7 @@ jobs:
   docs:
     name: Documentation
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -491,6 +502,7 @@ jobs:
   validation-smoke:
     name: Validation Smoke
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -580,6 +592,7 @@ jobs:
   python-test:
     name: Python Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       matrix:
         service: [doc-parser, upload-gateway]
@@ -610,6 +623,7 @@ jobs:
   test-ingestion:
     name: Test Ingestion Orchestrator
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 

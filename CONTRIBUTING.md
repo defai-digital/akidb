@@ -20,7 +20,8 @@ For AkiDB-R, run `akidb doctor --json` for a content-free prerequisite report on
 that includes the command. It does not upload anything. Inspect any attachment
 before sharing it. Do not post tokens, private documents, raw production logs,
 private paths, or a database dump. A reproduction using synthetic data is enough.
-Report suspected security issues privately through the repository's GitHub
+Report suspected security issues privately as described in the
+[security policy](SECURITY.md), through the repository's GitHub
 security reporting channel when available; do not publish exploit details or
 private data in a public issue. If no private channel is available, request one
 without including sensitive details.
