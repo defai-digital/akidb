@@ -13,13 +13,13 @@ them and controls what data each one can see.
 
 | Start with | What you can do today | How it runs |
 | --- | --- | --- |
-| [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Start with SQLite WAL, or explicitly select Turso MVCC for measured independent-row concurrency. The 1.1.0 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
+| [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Start with SQLite WAL, or explicitly select Turso MVCC for measured independent-row concurrency. The 1.2.0 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
-| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. The 1.1.0-rc.2 candidate diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK, a local CLI, and loopback gRPC. |
+| [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. The 1.1.0-rc.3 candidate diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK, a local CLI, and loopback gRPC. |
 
-**[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)**
-ships the AkiDB-R tools, AkiDB-S 1.1.0 Rust source and the standalone
-**AkiDB-A 1.1.0-rc.2** SDK, CLI and [chart starter](#try-akidb-a).
+**[AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)**
+ships the AkiDB-R tools, AkiDB-S 1.2.0 Rust source and the standalone
+**AkiDB-A 1.1.0-rc.3** SDK, CLI and [chart starter](#try-akidb-a).
 The analytics SDK remains a release candidate pending 24-hour tests on
 each supported platform.
 See the [platform matrix](docs/platform/SUPPORT.md),
@@ -37,7 +37,7 @@ See the [platform matrix](docs/platform/SUPPORT.md),
 
 ### Three databases
 
-![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses one engine, SQLite WAL or Turso MVCC, and keeps the live file in that process. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns. v2.6.1 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](docs/images/three-systems.svg)
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses one engine, SQLite WAL or Turso MVCC, and keeps the live file in that process. AkiDB-R stores in local RocksDB. AkiDB-A sends read-only SQL to DuckDB. No arrow joins the three columns. v2.6.2 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](docs/images/three-systems.svg)
 
 ### AkiDB-S architecture
 
@@ -49,7 +49,7 @@ See the [platform matrix](docs/platform/SUPPORT.md),
 
 ### AkiDB-A architecture
 
-![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.2.](docs/images/akidb-a-architecture.svg)
+![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.3.](docs/images/akidb-a-architecture.svg)
 
 Request paths for search, writes, and published generations stay in the [AkiDB-R guide](products/akidb-r/README.md#how-one-request-becomes-a-pack). The analysis session stays in the [AkiDB-A guide](products/akidb-a/README.md#run-an-analysis-session). Loopback listeners are in the [command and service interfaces](docs/development/product-interfaces.md).
 
@@ -92,7 +92,7 @@ the MCP `pack` tool.
 ## Try AkiDB-S
 
 **Embed SQL in a Rust app.** Use `products/akidb-s/` as a Cargo path
-dependency to evaluate 1.1.0. Start with the SQLite-only dependency in the
+dependency to evaluate 1.2.0. Start with the SQLite-only dependency in the
 [Rust guide](products/akidb-s/README.md#direct-sqlite-access). Enable the
 [MVCC option](products/akidb-s/README.md#concurrent-writes-with-turso) explicitly when the workload requires it. The [1.x support scope](products/akidb-s/GA.md)
 covers one application process with multiple connections on local storage.
@@ -105,8 +105,8 @@ SQLite transaction or configure the shared MVCC handle with
 `WritePolicy::Immediate`. Foreign keys serialize managed MVCC writers.
 Applications using 0.2.1 should also review the [managed session changes](products/akidb-s/README.md#upgrading-from-021).
 
-**Download the SQL package.** AkiDB v2.6.1 provides the
-[1.1.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-source.tar.gz)
+**Download the SQL package.** AkiDB v2.6.2 provides the
+[1.2.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-source.tar.gz)
 and [diagnostics ZIPs](products/akidb-s/README.md#platform-coverage) for
 Windows x64, macOS arm64 and Ubuntu AMD64. Verify the matching checksum.
 In a diagnostics ZIP, follow `RUN.md` to test a disposable database.
@@ -138,7 +138,7 @@ while a cancelled reader stops. See the
 
 ## Try AkiDB-A
 
-**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-a-1.1.0-rc.2-starter.zip)
+**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-a-1.1.0-rc.3-starter.zip)
 and [verify its SHA-256](docs/development/akidb-a-charts.md#download-a-tested-starter).
 Extract it in a new directory on macOS Apple Silicon, Windows x64 or Linux
 AMD64. With Node.js 24 or later, run these commands inside that directory.

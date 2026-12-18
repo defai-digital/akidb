@@ -1,6 +1,6 @@
 # AkiDB-S
 
-**1.1.0 Rust library** · [Support scope and qualification](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
+**1.2.0 Rust library** · [Support scope and qualification](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
 
 Embed transactional SQL in a Rust application. Run multiple connections
 in one process against private local storage. The live file does not need
@@ -16,9 +16,9 @@ path. Managed migrations exclude active operations. Foreign keys still
 serialize managed writers. Measure [validation costs](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
 on your own schema.
 
-The [AkiDB v2.6.1 release](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
-contains the [AkiDB-S 1.1.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-source.tar.gz)
-and its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-source.tar.gz.sha256).
+The [AkiDB v2.6.2 release](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
+contains the [AkiDB-S 1.2.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-source.tar.gz)
+and its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-source.tar.gz.sha256).
 Use the [native diagnostic utilities](#platform-coverage) to test a machine.
 
 Keep verified backups. Physical power interruption, shared storage and
@@ -67,7 +67,7 @@ before selecting MVCC.
 
 ## Install and run
 
-Build the 1.1.0 source in `products/akidb-s/` with Rust 1.100.1, the version
+Build the 1.2.0 source in `products/akidb-s/` with Rust 1.100.1, the version
 pinned in the repository's `rust-toolchain.toml`, and a C compiler. MVCC
 also requires libclang. From that directory run
 `cargo test --locked --no-default-features --features bundled` for SQLite.
@@ -84,15 +84,15 @@ and follow the [0.3.0 instructions](https://github.com/defai-digital/akidb/blob/
 
 ### Platform coverage
 
-The table lists the **1.1.0 downloads**. See the
+The table lists the **1.2.0 downloads**. See the
 [verification record and remaining checks](GA.md#platform-evidence) and
 run the [qualification commands](#qualification) on your deployment target.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
-| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-macos-arm64.zip.sha256) |
-| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.1/akidb-s-1.1.0-linux-amd64.zip.sha256) |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.2/akidb-s-1.2.0-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
 checksums and `qualification.json` for that binary. Put stock `sqlite3`
@@ -104,7 +104,7 @@ The Windows binary is unsigned. The Apple Silicon binary has an ad hoc
 signature and no Apple notarization. Where local policy limits execution,
 use a source build in an approved development environment.
 
-The 1.1.0 source targets Ubuntu 24.04 AMD64. Install `build-essential`,
+The 1.2.0 source targets Ubuntu 24.04 AMD64. Install `build-essential`,
 `clang`, `libclang-dev` and `sqlite3` for the default build and probes.
 
 On Windows, install Rust for MSVC, Visual Studio C++ build tools and a
@@ -227,7 +227,7 @@ The following changes matter when updating an application.
   for the planned batch size and child table sizes.
 
 To rehearse an upgrade, extract a verified [0.3.0 source archive](#install-and-run)
-beside the 1.1.0 package. In the 1.1.0 directory run the following with
+beside the 1.2.0 package. In the 1.2.0 directory run the following with
 Python 3.9 or later and the Rust build prerequisites.
 
 ```sh

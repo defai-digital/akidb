@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="760" viewBox="0 0 960 760" role="img">
   <title>AkiDB-A architecture</title>
-  <desc>The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK compiles that metric into parameterized SQL and DuckDB executes it read only. DuckDB is the engine. Agents do not write SQL. The SDK does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.2.</desc>
+  <desc>The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK compiles that metric into parameterized SQL and DuckDB executes it read only. DuckDB is the engine. Agents do not write SQL. The SDK does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.3.</desc>
   <rect width="960" height="760" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">AkiDB-A: one snapshot in DuckDB</text>
   <text x="24" y="66" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">The SDK plans the metric. DuckDB is the engine that reads it.</text>
@@ -35,7 +35,7 @@
   <text x="60" y="388" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Exact reads</text>
   <text x="60" y="412" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Decimal strings, not rounded floats.</text>
   <rect x="480" y="358" width="436" height="78" rx="10" fill="#f8fafc" stroke="#e2e8f0"/>
-  <text x="496" y="388" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">1.1.0-rc.2</text>
+  <text x="496" y="388" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">1.1.0-rc.3</text>
   <text x="496" y="412" fill="#526077" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="13">Diagnosis, seasonality, claims, and replay.</text>
 
   <rect x="44" y="452" width="872" height="64" rx="10" fill="#fff7ed" stroke="#9a3412"/>
