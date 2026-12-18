@@ -1529,7 +1529,7 @@ fn generation_from_row(
 ) -> Result<AuthoritativeGeneration, ReplicaWorkerError> {
     let manifest_bytes: Vec<u8> = row.try_get("manifest_bytes")?;
     let manifest_sha256: String = row.try_get("manifest_sha256")?;
-    let actual = format!("{:x}", Sha256::digest(&manifest_bytes));
+    let actual = hex::encode(Sha256::digest(&manifest_bytes));
     if actual != manifest_sha256 {
         return Err(ReplicaWorkerError::Contract(format!(
             "manifest bytes digest {actual} differs from authority {manifest_sha256}"
@@ -1597,7 +1597,7 @@ fn digest_for_marker(marker: &ReadyGenerationMarker, index_format_version: &str)
             digest.update(value.as_bytes());
             digest.update([0]);
         }
-        return format!("{:x}", digest.finalize());
+        return hex::encode(digest.finalize());
     }
     materialization_digest(
         &marker.manifest_sha256,
@@ -1621,7 +1621,7 @@ fn parse_verified_mutation_payload(
             mutation.mutation_id
         )));
     }
-    let payload_sha256 = format!("{:x}", Sha256::digest(bytes));
+    let payload_sha256 = hex::encode(Sha256::digest(bytes));
     if payload_sha256 != reference.sha256 {
         return Err(ReplicaWorkerError::Contract(format!(
             "mutation {} payload digest {} differs from authority {}",
@@ -1656,7 +1656,7 @@ fn materialization_digest(
         digest.update(value.as_bytes());
         digest.update([0]);
     }
-    format!("{:x}", digest.finalize())
+    hex::encode(digest.finalize())
 }
 
 fn validate_text(field: &str, value: &str) -> Result<(), ReplicaWorkerError> {
@@ -2237,7 +2237,7 @@ mod tests {
     async fn seed_generation_and_mutation(client: &Client) {
         let manifest_bytes =
             include_bytes!("../../../contracts/fixtures/knowledge/v1/valid/bundle-manifest.json");
-        let manifest_sha256 = format!("{:x}", Sha256::digest(manifest_bytes));
+        let manifest_sha256 = hex::encode(Sha256::digest(manifest_bytes));
         let manifest: KnowledgeGenerationManifest = serde_json::from_slice(manifest_bytes).unwrap();
         let mutation: KnowledgeMutation = serde_json::from_slice(include_bytes!(
             "../../../contracts/fixtures/knowledge/v1/valid/mutation-upsert-bundle.json"

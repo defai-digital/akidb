@@ -63,7 +63,7 @@ fn scoped<T>(body: T, workspace: &str) -> Request<T> {
     request
 }
 fn digest(text: &str) -> String {
-    format!("{:x}", Sha256::digest(text))
+    hex::encode(Sha256::digest(text))
 }
 fn replacement(version: &str, revision: &str, count: usize) -> ReplaceDocumentRequest {
     ReplaceDocumentRequest {

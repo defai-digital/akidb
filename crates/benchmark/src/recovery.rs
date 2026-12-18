@@ -1244,7 +1244,7 @@ fn sha256_file(path: &Path) -> io::Result<String> {
         }
         digest.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(hex::encode(digest.finalize()))
 }
 
 fn write_json_atomic(path: &Path, value: &impl Serialize) -> io::Result<()> {

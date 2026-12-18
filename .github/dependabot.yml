@@ -22,6 +22,10 @@ updates:
       day: monday
     open-pull-requests-limit: 2
     groups:
+      grpc-protobuf:
+        patterns: ["prost", "prost-*", "tonic", "tonic-*"]
+      rustcrypto-digests:
+        patterns: ["hmac", "sha1", "sha2"]
       all-minor-patch:
         update-types: ["minor", "patch"]
         patterns: ["*"]

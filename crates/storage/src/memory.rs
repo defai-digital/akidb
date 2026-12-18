@@ -21,7 +21,7 @@ use akidb_contracts::{
     MAX_MEMORY_ACTIVE_HEADS, MAX_MEMORY_DELETION_TARGETS, MAX_MEMORY_EVIDENCE, MAX_MEMORY_ID_BYTES,
     MEMORY_IDENTITY_HASH_VERSION, MEMORY_SCHEMA_VERSION,
 };
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use parking_lot::Mutex;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use sha2::{Digest, Sha256};

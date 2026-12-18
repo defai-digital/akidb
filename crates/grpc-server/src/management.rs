@@ -838,7 +838,7 @@ fn sanitize_text(value: &str) -> String {
 }
 
 fn sha256_hex(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value.as_bytes()))
+    hex::encode(Sha256::digest(value.as_bytes()))
 }
 
 fn now_ms() -> i64 {

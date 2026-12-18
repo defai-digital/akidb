@@ -662,7 +662,7 @@ impl S3SnapshotBackend {
 
     fn sign_request(&self, method: &str, path: &str, date: &str) -> String {
         use base64::Engine;
-        use hmac::{Hmac, Mac};
+        use hmac::{Hmac, KeyInit, Mac};
         use sha1::Sha1;
 
         // AWS Signature Version 2 uses HMAC-SHA1 (not SHA256)

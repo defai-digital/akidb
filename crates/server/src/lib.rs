@@ -757,7 +757,7 @@ async fn add_operational_services(
         "Operational gRPC services"
     );
     if config.server.grpc_health_enabled {
-        let (mut reporter, health_service) = tonic_health::server::health_reporter();
+        let (reporter, health_service) = tonic_health::server::health_reporter();
         match readiness {
             Some(readiness) => {
                 tokio::spawn(health_watch_task(reporter, readiness));
@@ -787,7 +787,7 @@ async fn add_operational_services(
 /// Keep the standard health protocol's overall ("") status in sync with the
 /// shard's index readiness, mirroring the custom `Akidb/Health` RPC.
 async fn health_watch_task(
-    mut reporter: tonic_health::server::HealthReporter,
+    reporter: tonic_health::server::HealthReporter,
     readiness: Arc<dyn Fn() -> bool + Send + Sync>,
 ) {
     loop {

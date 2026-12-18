@@ -68,7 +68,7 @@ impl<S: StorageBackend> IdMapping<S> {
                 .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
             use sha2::{Digest, Sha256};
             if metadata["document_version"] != head.document_version
-                || metadata["content_hash"] != format!("{:x}", Sha256::digest(&text))
+                || metadata["content_hash"] != hex::encode(Sha256::digest(&text))
             {
                 return Ok(false);
             }

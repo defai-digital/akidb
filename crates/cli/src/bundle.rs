@@ -101,7 +101,7 @@ fn import_bundle(
         hasher.update(&buffer[..count]);
         staged.write_all(&buffer[..count])?;
     }
-    if observed != expected_size || format!("{:x}", hasher.finalize()) != expected_sha256 {
+    if observed != expected_size || hex::encode(hasher.finalize()) != expected_sha256 {
         bail!("bundle source does not match the publication size and SHA-256");
     }
     if target.exists() {
@@ -145,7 +145,7 @@ fn verify_file(path: &Path, expected_sha256: &str, expected_size: u64) -> Result
         }
         hasher.update(&buffer[..count]);
     }
-    if observed != expected_size || format!("{:x}", hasher.finalize()) != expected_sha256 {
+    if observed != expected_size || hex::encode(hasher.finalize()) != expected_sha256 {
         bail!("existing mirror bundle does not match the publication SHA-256");
     }
     Ok(())
@@ -193,7 +193,7 @@ mod tests {
         let mirror = directory.path().join("mirror");
         let bytes = b"published bundle";
         fs::write(&source, bytes).unwrap();
-        let digest = format!("{:x}", Sha256::digest(bytes));
+        let digest = hex::encode(Sha256::digest(bytes));
 
         let (path, installed) =
             import_bundle(&source, &mirror, &digest, bytes.len() as u64).unwrap();
