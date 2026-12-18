@@ -1,8 +1,10 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdtemp, open, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { AnalysisError, date } from './contract.mjs';
 
@@ -10,7 +12,9 @@ const IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
 const DECIMAL_TYPE = /^DECIMAL\(([1-9][0-9]?),(0|[1-9][0-9]?)\)$/;
 const BASE_TYPES = new Set(['VARCHAR', 'BIGINT', 'TIMESTAMP', 'DATE', 'BOOLEAN']);
 const MARKER_COLUMNS = ['cutoff_revision', 'coverage_start', 'coverage_end_exclusive', 'observed_ms'];
-const SIDECARS = ['-wal', '-shm', '-journal'];
+// The journal names AkiDB-S refuses beside a backup (src/snapshot.rs).
+const SIDECARS = ['-wal', '-shm', '-journal', '-log'];
+const COPY_CHUNK = 1024 * 1024;
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'latin1');
 const DEFAULT_MAX_ROWS = 1_000_000;
 const DEFAULT_MAX_BYTES = 256 * 1024 * 1024;
@@ -118,51 +122,84 @@ function validateOptions(options) {
   return { file, connection, workspace_id, markerSql: marker.sql, tableEntries, limits };
 }
 
-async function assertSourceFile(file) {
-  let stats;
+async function checkSidecars(file) {
+  for (const suffix of SIDECARS) {
+    try {
+      await lstat(file + suffix);
+    } catch (error) {
+      if (error?.code === 'ENOENT') continue;
+      invalid('INVALID_SOURCE');
+    }
+    invalid('INVALID_SOURCE');
+  }
+}
+
+async function hashHandle(handle, size, sink) {
+  const hash = createHash('sha256');
+  const buffer = Buffer.alloc(COPY_CHUNK);
+  let position = 0n;
+  for (;;) {
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, Number(position));
+    if (bytesRead === 0) break;
+    const chunk = buffer.subarray(0, bytesRead);
+    hash.update(chunk);
+    if (sink) await sink.write(chunk);
+    position += BigInt(bytesRead);
+  }
+  if (position !== size) invalid('INVALID_SOURCE');
+  return hash.digest('hex');
+}
+
+// Read the source through one descriptor into a private copy, as AkiDB-S
+// stages a backup before inspecting it. The digest, SQLite and every row
+// then come from the same bytes, even if the path is replaced meanwhile.
+// Exported for tests: `afterCopy` runs between the copy and its recheck.
+export async function copySource(file, { afterCopy } = {}) {
+  let handle;
   try {
-    stats = await lstat(file);
+    handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
   } catch {
     invalid('INVALID_SOURCE');
   }
-  if (!stats.isFile() || stats.isSymbolicLink() || stats.nlink !== 1) invalid('INVALID_SOURCE');
-
-  for (const suffix of SIDECARS) {
-    let sidecar;
-    try {
-      sidecar = await lstat(file + suffix);
-    } catch (error) {
-      if (error?.code !== 'ENOENT') invalid('INVALID_SOURCE');
-      sidecar = undefined;
-    }
-    if (sidecar) invalid('INVALID_SOURCE');
-  }
-
-  let handle;
+  let directory;
   try {
-    handle = await open(file, 'r');
+    const before = await handle.stat({ bigint: true });
+    if (!before.isFile() || before.nlink !== 1n) invalid('INVALID_SOURCE');
+    // The path must still name this regular file, not a link to it.
+    const named = await lstat(file, { bigint: true });
+    if (!named.isFile() || named.dev !== before.dev || named.ino !== before.ino) invalid('INVALID_SOURCE');
+    await checkSidecars(file);
     const header = Buffer.alloc(100);
     const { bytesRead } = await handle.read(header, 0, 100, 0);
     if (bytesRead < 100 || !header.subarray(0, 16).equals(SQLITE_MAGIC) ||
         header[18] !== 1 || header[19] !== 1) {
       invalid('INVALID_SOURCE');
     }
+    directory = await mkdtemp(join(tmpdir(), 'akidb-a-source-'));
+    const copy = join(directory, 'source.sqlite');
+    const sink = await open(copy, 'wx', 0o600);
+    let sha256;
+    try {
+      sha256 = await hashHandle(handle, before.size, sink);
+    } finally {
+      await sink.close();
+    }
+    await afterCopy?.();
+    // A writer during the copy changes the descriptor's size, time or bytes.
+    const after = await handle.stat({ bigint: true });
+    if (after.size !== before.size || after.mtimeNs !== before.mtimeNs || after.ino !== before.ino ||
+        await hashHandle(handle, after.size) !== sha256) {
+      invalid('INVALID_SOURCE');
+    }
+    await checkSidecars(file);
+    return { directory, copy, sha256 };
   } catch (error) {
+    if (directory) await rm(directory, { recursive: true, force: true });
     if (error instanceof AnalysisError) throw error;
     invalid('INVALID_SOURCE');
   } finally {
     try { await handle?.close(); } catch {}
   }
-}
-
-async function sha256File(file) {
-  const hash = createHash('sha256');
-  try {
-    for await (const chunk of createReadStream(file)) hash.update(chunk);
-  } catch {
-    invalid('INVALID_SOURCE');
-  }
-  return hash.digest('hex');
 }
 
 function validateRegisteredSql(sql) {
@@ -363,14 +400,9 @@ function bindValue(column, value) {
   if (value === null || value === undefined) return null;
   const { type } = column;
   if (type === 'BOOLEAN') {
-    if (typeof value === 'boolean') return value;
-    if (value === 0n || value === 0) return false;
-    if (value === 1n || value === 1) return true;
-    if (typeof value === 'string') {
-      const lower = value.toLowerCase();
-      if (lower === '0' || lower === 'false') return false;
-      if (lower === '1' || lower === 'true') return true;
-    }
+    // A SQLite INTEGER arrives as a bigint; a REAL 0.0 or 1.0 is refused.
+    if (value === 0n || value === 'false') return false;
+    if (value === 1n || value === 'true') return true;
     invalid('INVALID_SOURCE');
   }
   if (type === 'BIGINT') {
@@ -411,7 +443,7 @@ async function runDuckDb(connection, sql, bindings) {
   }
 }
 
-async function stageTables(connection, tableRows, file, beforeHash) {
+async function stageTables(connection, tableRows) {
   let open = false;
   try {
     await runDuckDb(connection, 'BEGIN');
@@ -448,11 +480,6 @@ async function stageTables(connection, tableRows, file, beforeHash) {
       }
       if (actual !== BigInt(table.rows.length)) invalid('INVALID_RESULT');
     }
-    // Recheck the path as well as its bytes, so a file replaced after the
-    // first checks cannot pass by hashing the same replacement twice.
-    await assertSourceFile(file);
-    const afterHash = await sha256File(file);
-    if (afterHash !== beforeHash) invalid('INVALID_SOURCE');
     await runDuckDb(connection, 'COMMIT');
     open = false;
     return Object.fromEntries(tableRows.map(table => [table.name, BigInt(table.rows.length)]));
@@ -472,17 +499,18 @@ async function stageTables(connection, tableRows, file, beforeHash) {
  */
 export async function stageAkidbSSnapshot(options) {
   const { file, connection, workspace_id, markerSql, tableEntries, limits } = validateOptions(options);
-  await assertSourceFile(file);
-  const beforeHash = await sha256File(file);
-  // Check the path again just before SQLite opens it.
-  await assertSourceFile(file);
-
+  const markerQuery = validateRegisteredSql(markerSql);
+  const tableQueries = tableEntries.map(entry => ({
+    ...entry,
+    sql: validateRegisteredSql(entry.sql),
+  }));
+  const source = await copySource(file);
   let database;
   let marker;
   let tableRows;
   try {
     try {
-      database = new DatabaseSync(file, { readOnly: true, allowExtension: false });
+      database = new DatabaseSync(source.copy, { readOnly: true, allowExtension: false });
     } catch {
       invalid('INVALID_SOURCE');
     }
@@ -500,11 +528,6 @@ export async function stageAkidbSSnapshot(options) {
     }
     if (String(Object.values(journal ?? {})[0]).toLowerCase() === 'wal') invalid('INVALID_SOURCE');
     checkIntegrity(database);
-    const markerQuery = validateRegisteredSql(markerSql);
-    const tableQueries = tableEntries.map(entry => ({
-      ...entry,
-      sql: validateRegisteredSql(entry.sql),
-    }));
     marker = readMarker(database, markerQuery, workspace_id);
     const budget = { rows: 0, bytes: 0, max_rows: limits.max_rows, max_bytes: limits.max_bytes };
     tableRows = tableQueries.map(entry => ({
@@ -516,15 +539,16 @@ export async function stageAkidbSSnapshot(options) {
     if (database) {
       try { database.close(); } catch {}
     }
+    await rm(source.directory, { recursive: true, force: true });
   }
 
-  const tables = await stageTables(connection, tableRows, file, beforeHash);
+  const tables = await stageTables(connection, tableRows);
   const snapshot = {
-    id: `akidb-s/sha256:${beforeHash}`,
+    id: `akidb-s/sha256:${source.sha256}`,
     observed_at: marker.observed_at,
     cutoff_revision: marker.cutoff_revision,
     complete: true,
     coverage: marker.coverage,
   };
-  return { snapshot, tables, source_sha256: beforeHash };
+  return { snapshot, tables, source_sha256: source.sha256 };
 }

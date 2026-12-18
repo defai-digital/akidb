@@ -2,13 +2,14 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { link as hardLink, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { analyzeRuns, stageAkidbSSnapshot } from '../index.mjs';
+import { copySource } from '../src/source-akidb-s.mjs';
 import { loadEngine, withDirect, withFixture } from './support/duckdb.mjs';
 import { expected, host, request } from './support/runs.mjs';
 
@@ -260,6 +261,9 @@ test('rejects values that SQLite stored with a different type than declared', as
     const cases = [
       ['flag', 'BOOLEAN', '2'],
       ['flag', 'BOOLEAN', '0.5'],
+      ['flag', 'BOOLEAN', '1.0'],
+      ['flag', 'BOOLEAN', "'TRUE'"],
+      ['flag', 'BOOLEAN', "'1'"],
       ['id', 'BIGINT', '1.5'],
       ['id', 'BIGINT', "'7'"],
       ['label', 'VARCHAR', '42'],
@@ -333,10 +337,11 @@ test('rejects symlinks and hard-linked source files', async () => {
   });
 });
 
-test('rejects a source changed after its first hash and rolls back staging', async () => {
+test('stages the bytes it copied, even if the source changes afterwards', async () => {
   await withTempDir(async directory => {
     const source = createSource(join(directory, 'source.sqlite'));
-    let failure;
+    const original = await sha256(source);
+    let staged;
     const tables = await withFixture(engine, async connection => {
       let mutated = false;
       const hooked = {
@@ -351,16 +356,38 @@ test('rejects a source changed after its first hash and rolls back staging', asy
           return connection.prepare(sql);
         },
       };
-      try {
-        await stageAkidbSSnapshot(stageOptions(source, { connection: hooked }));
-      } catch (error) {
-        failure = error;
-      }
+      staged = await stageAkidbSSnapshot(stageOptions(source, { connection: hooked }));
     }, file => withDirect(engine, file, async read =>
       read("SELECT count(*) AS n FROM duckdb_tables() WHERE table_name = 'agent_runs'")));
 
-    assert.equal(failure?.code, 'INVALID_SOURCE');
-    assert.equal(tables[0].n, 0n);
+    // The ID names the bytes that were read, not the file as it is now.
+    assert.equal(staged.snapshot.id, `akidb-s/sha256:${original}`);
+    assert.notEqual(await sha256(source), original);
+    assert.equal(tables[0].n, 1n);
+  });
+});
+
+test('rejects a source written while it is being copied and removes the copy', async () => {
+  await withTempDir(async directory => {
+    const source = createSource(join(directory, 'source.sqlite'));
+    await assert.rejects(copySource(source, {
+      afterCopy() {
+        appendFileSync(source, 'tampered');
+      },
+    }), { code: 'INVALID_SOURCE' });
+    const clean = createSource(join(directory, 'clean.sqlite'));
+    const copied = await copySource(clean);
+    assert.equal(copied.sha256, await sha256(clean));
+    assert.equal(await sha256(copied.copy), copied.sha256);
+    await rm(copied.directory, { recursive: true, force: true });
+  });
+});
+
+test('rejects a source with an AkiDB-S logical log beside it', async () => {
+  await withTempDir(async directory => {
+    const source = createSource(join(directory, 'source.sqlite'));
+    writeFileSync(source + '-log', '');
+    await assert.rejects(stageAkidbSSnapshot(stageOptions(source)), { code: 'INVALID_SOURCE' });
   });
 });
 

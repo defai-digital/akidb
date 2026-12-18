@@ -273,11 +273,14 @@ for the remaining work.
 ## Stage an AkiDB-S snapshot
 
 `stageAkidbSSnapshot` reads only an offline AkiDB-S SQLite backup or export:
-a standalone rollback-journal file with no sidecars. It never opens a live
-AkiDB-S file. The host registers the read-only marker and table SELECTs and
-binds `?1` to `workspace_id`. The adapter verifies the file and its SHA-256
-digest before and after reading, stages every table in one DuckDB transaction
-with bound values, and returns a snapshot descriptor for `grant.snapshot`.
+a standalone rollback-journal file with no `-wal`, `-shm`, `-journal` or
+`-log` sidecar. It never opens a live AkiDB-S file. The adapter reads the
+file through one descriptor into a private copy and checks that the
+source did not change during the copy. The digest, SQLite and every row
+then come from those bytes. The host registers the read-only marker and
+table SELECTs, and the adapter binds `?1` to `workspace_id`. It stages
+every table in one DuckDB transaction with bound values and returns a
+snapshot descriptor for `grant.snapshot`.
 
 ```js
 import { stageAkidbSSnapshot } from 'akidb-a';
@@ -308,8 +311,8 @@ const staged = await stageAkidbSSnapshot({
 });
 ```
 
-The snapshot ID is `akidb-s/sha256:<hex>` using the SHA-256 digest of the
-source file. Pass `staged.snapshot` directly as `grant.snapshot`;
+The snapshot ID is `akidb-s/sha256:<hex>`, the SHA-256 digest of the bytes
+the adapter copied and read. Pass `staged.snapshot` directly as `grant.snapshot`;
 `staged.tables` gives each table's row count as a BigInt. Any failed check
 throws `AnalysisError` and rolls back the DuckDB transaction.
 
@@ -318,7 +321,7 @@ select rows by `?1`. Binding alone filters nothing. Values must already
 have the declared type in SQLite:
 
 - `BIGINT`: an integer.
-- `BOOLEAN`: `0`, `1`, `'true'` or `'false'`.
+- `BOOLEAN`: the integer `0` or `1`, or the text `'true'` or `'false'`.
 - `DECIMAL(p, s)`: text or an integer that fits the precision and scale.
 - `DATE`: `YYYY-MM-DD`.
 - `TIMESTAMP`: a UTC date, optionally followed by a time.
@@ -330,7 +333,7 @@ it. It reads at most 1,000,000 rows and 256 MiB by default; set
 | Code | Cause |
 | --- | --- |
 | `INVALID_REQUEST` | Options or registered SQL are invalid, or a staged table already exists. |
-| `INVALID_SOURCE` | The file is live, linked or changed while it was read, fails its integrity or foreign key checks, or holds a value of the wrong type. |
+| `INVALID_SOURCE` | The file is live, linked or written while it is copied, fails its integrity or foreign key checks, or holds a value of the wrong type. |
 | `INCOMPLETE_SOURCE` | The marker is missing, repeated or out of range. |
 | `LIMIT_EXCEEDED` | The rows exceed a limit. |
 
