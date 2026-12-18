@@ -30,7 +30,7 @@ jobs:
       PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.120.0
+      - uses: dtolnay/rust-toolchain@1.100.1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
