@@ -172,6 +172,9 @@ fn start_ready_coordinator(label: &str) -> CoordinatorProcess {
                     "akidb-coordinator exited before becoming ready ({status}):\n{}",
                     server.logs()
                 );
+                // Show every failed attempt, so a start-up crash that a
+                // retry hides still appears in the test output.
+                eprintln!("{last_attempt}");
             }
         }
     }
@@ -191,7 +194,7 @@ fn send_signal(pid: u32, signal: &str) {
     );
 }
 
-fn assert_exits_zero_on_signal(signal: &str, expected_signal_name: &str) {
+fn assert_exits_zero_on_signal(signal: &str, expected_signal_name: &str, expected_log: &str) {
     let mut server = start_ready_coordinator(expected_signal_name);
 
     send_signal(server.child.id(), signal);
@@ -209,14 +212,19 @@ fn assert_exits_zero_on_signal(signal: &str, expected_signal_name: &str) {
         Some(0),
         "expected exit code 0 after SIG{expected_signal_name}, got {status}:\n{logs}"
     );
+    // Exit code 0 alone would also pass if the process stopped by itself.
+    assert!(
+        logs.contains(expected_log),
+        "expected the log line {expected_log:?} after SIG{expected_signal_name}:\n{logs}"
+    );
 }
 
 #[test]
 fn sigterm_on_idle_coordinator_exits_zero() {
-    assert_exits_zero_on_signal("-TERM", "TERM");
+    assert_exits_zero_on_signal("-TERM", "TERM", "Received SIGTERM, starting shutdown");
 }
 
 #[test]
 fn sigint_on_idle_coordinator_exits_zero() {
-    assert_exits_zero_on_signal("-INT", "INT");
+    assert_exits_zero_on_signal("-INT", "INT", "Received Ctrl+C, starting shutdown");
 }
