@@ -1,20 +1,7 @@
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
 const { types } = require('node:util');
-
-const ADDON_FILE = `akidb-s.${process.platform}-${process.arch}.node`;
-const ADDON_PATH = path.join(__dirname, ADDON_FILE);
-
-if (!fs.existsSync(ADDON_PATH)) {
-  throw new Error(
-    `AkiDB-S native addon is missing: ${ADDON_FILE} was not found in ${__dirname}. ` +
-      'Run "npm run build" in the package directory to build it.',
-  );
-}
-
-const addon = require(ADDON_PATH);
+const addon = require('./native.js');
 
 const I64_MIN = -(1n << 63n);
 const I64_MAX = (1n << 63n) - 1n;

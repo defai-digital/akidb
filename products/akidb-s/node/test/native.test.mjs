@@ -1,4 +1,4 @@
-// The addon is driven directly here, without index.js. The wrapper already
+// Drive the private binding without index.js. The public wrapper already
 // stops these sequences, so only this file shows that the session thread
 // refuses them by itself.
 import test from 'node:test';
@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { tempDir } from './support.mjs';
 
 const require = createRequire(import.meta.url);
-const addon = require(`../akidb-s.${process.platform}-${process.arch}.node`);
+const addon = require('../native.js');
+const raw = require(`../akidb-s.${process.platform}-${process.arch}.node`);
 
 const rejectsWith = (promise, pattern) =>
   assert.rejects(promise, (error) => {
@@ -132,6 +133,41 @@ test('bad native parameters reject without reaching the engine', async (t) => {
       [[-(1n << 63n)]],
     );
   } finally {
+    await session.close();
+    await db.close();
+  }
+});
+
+test('native calls require a handle of the matching type', async (t) => {
+  const db = await raw.openDatabase(join(tempDir(t), 'typed.db'), true, false);
+  const session = await raw.database.connect(db);
+  try {
+    for (const value of [null, undefined, {}, db]) {
+      assert.throws(() => raw.session.close(value), { code: 'InvalidArg' });
+    }
+    for (const value of [null, undefined, {}, session]) {
+      assert.throws(() => raw.database.close(value), { code: 'InvalidArg' });
+    }
+    const row = await raw.session.query(session, 'SELECT 1', null, [], false, 0);
+    assert.deepEqual(row.rows, [[1]]);
+    const second = await raw.database.connect(db);
+    await raw.session.close(second);
+  } finally {
+    await raw.session.close(session);
+    await raw.database.close(db);
+  }
+});
+
+test('a detached method stays bound to its original handle', async (t) => {
+  const { db, session } = await open(t);
+  const other = await db.connect();
+  try {
+    const close = session.close;
+    await close.call(other);
+    await rejectsWith(count(session), /^AKIDB_S_CLOSED: /);
+    assert.equal(await count(other), 0);
+  } finally {
+    await other.close();
     await session.close();
     await db.close();
   }

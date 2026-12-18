@@ -13,7 +13,7 @@ use akidb_s::{
 };
 use futures_executor::block_on;
 use napi::{
-    bindgen_prelude::{Object, ToNapiValue},
+    bindgen_prelude::{External, Object, ToNapiValue},
     Env, JsDeferred,
 };
 use std::{
@@ -308,7 +308,7 @@ fn serve(
     db: Database,
     sender: Sender<Command>,
     commands: Receiver<Command>,
-    ready: Reply<NativeSession>,
+    ready: Reply<External<NativeSession>>,
 ) {
     // The session owns the connection. Release the startup handle before
     // acknowledging readiness so close only needs to drop the session.
@@ -317,7 +317,7 @@ fn serve(
         Ok(Err(failure)) => return ready.reject(failure),
         Err(Panicked) => return ready.reject(panicked()),
     };
-    ready.resolve(move |_| Ok(NativeSession::new(sender)));
+    ready.resolve(move |_| Ok(External::new(NativeSession::new(sender))));
     while let Ok(command) = commands.recv() {
         match command {
             Command::Work {

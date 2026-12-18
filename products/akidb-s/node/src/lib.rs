@@ -1,5 +1,6 @@
-//! Node.js binding for the AkiDB-S managed MVCC API. `index.js` is the only
-//! caller: it validates arguments and gives errors their codes.
+//! Node.js binding for the AkiDB-S managed MVCC API. The private adapter in
+//! `native.js` binds typed handles. `index.js` validates the public arguments
+//! and gives errors their codes.
 
 mod error;
 mod value;
@@ -9,7 +10,7 @@ use akidb_s::{rusqlite, turso::params::Params, Database, WritePolicy};
 use error::{Failure, INVALID_ARGUMENT, UNSUPPORTED};
 use futures_executor::block_on;
 use napi::{
-    bindgen_prelude::{Either, Null, Object, PromiseRaw, ToNapiValue},
+    bindgen_prelude::{Either, External, Null, Object, PromiseRaw, ToNapiValue},
     Env, JsValue,
 };
 use napi_derive::napi;
@@ -75,7 +76,7 @@ pub fn open_database<'env>(
             })?;
             Ok(with_policy(db, immediate))
         },
-        |db, _| Ok(NativeDatabase::new(db)),
+        |db, _| Ok(External::new(NativeDatabase::new(db))),
     )
 }
 
@@ -110,7 +111,7 @@ pub fn import_sqlite<'env>(
             let db = block_on(Database::import_sqlite(&connection, &destination))?;
             Ok(with_policy(db, immediate))
         },
-        |db, _| Ok(NativeDatabase::new(db)),
+        |db, _| Ok(External::new(NativeDatabase::new(db))),
     )
 }
 
@@ -143,7 +144,9 @@ struct Batch {
     table: value::Table,
 }
 
-#[napi]
+// Use the typed External conversion for both handles. It checks the
+// external pointer and TypeId before borrowing. No JS receiver is unwrapped
+// as a Rust class, and no borrowed handle crosses the call boundary.
 pub struct NativeDatabase {
     db: Mutex<Option<Database>>,
 }
@@ -166,7 +169,7 @@ impl NativeDatabase {
         }
     }
 
-    fn handle(&self) -> Result<Database, Failure> {
+    fn clone_database(&self) -> Result<Database, Failure> {
         self.db
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -176,10 +179,15 @@ impl NativeDatabase {
 }
 
 #[napi]
-impl NativeDatabase {
+pub mod database {
+    use super::*;
+
     #[napi]
-    pub fn connect<'env>(&self, env: &'env Env) -> napi::Result<Object<'env>> {
-        match self.handle() {
+    pub fn connect<'env>(
+        handle: &External<NativeDatabase>,
+        env: &'env Env,
+    ) -> napi::Result<Object<'env>> {
+        match handle.clone_database() {
             Ok(db) => worker::session(env, db),
             Err(failure) => rejected(env, failure),
         }
@@ -187,13 +195,13 @@ impl NativeDatabase {
 
     #[napi]
     pub fn write_batch<'env>(
-        &self,
+        handle: &External<NativeDatabase>,
         env: &'env Env,
         statements: Vec<NativeStatement>,
         max_retries: u32,
         bigint: bool,
     ) -> napi::Result<Object<'env>> {
-        let prepared = self.handle().and_then(|db| {
+        let prepared = handle.clone_database().and_then(|db| {
             let retries = u8::try_from(max_retries)
                 .map_err(|_| Failure::new(INVALID_ARGUMENT, "expected at most 255 retries"))?;
             let statements = statements
@@ -254,8 +262,12 @@ impl NativeDatabase {
     }
 
     #[napi]
-    pub fn backup<'env>(&self, env: &'env Env, destination: String) -> napi::Result<Object<'env>> {
-        match self.handle() {
+    pub fn backup<'env>(
+        handle: &External<NativeDatabase>,
+        env: &'env Env,
+        destination: String,
+    ) -> napi::Result<Object<'env>> {
+        match handle.clone_database() {
             Ok(db) => operation(
                 env,
                 move || Ok(block_on(db.backup(&destination))?),
@@ -267,11 +279,11 @@ impl NativeDatabase {
 
     #[napi]
     pub fn export_sqlite<'env>(
-        &self,
+        handle: &External<NativeDatabase>,
         env: &'env Env,
         destination: String,
     ) -> napi::Result<Object<'env>> {
-        match self.handle() {
+        match handle.clone_database() {
             Ok(db) => operation(
                 env,
                 move || Ok(block_on(db.export_sqlite(&destination))?),
@@ -283,8 +295,11 @@ impl NativeDatabase {
 
     /// Release this handle. Sessions keep the engine open until they close.
     #[napi]
-    pub fn close<'env>(&self, env: &'env Env) -> napi::Result<Object<'env>> {
-        let db = self
+    pub fn close<'env>(
+        handle: &External<NativeDatabase>,
+        env: &'env Env,
+    ) -> napi::Result<Object<'env>> {
+        let db = handle
             .db
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -301,7 +316,6 @@ impl NativeDatabase {
     }
 }
 
-#[napi]
 pub struct NativeSession {
     sender: Mutex<Option<Sender<Command>>>,
 }
@@ -352,17 +366,19 @@ impl NativeSession {
 }
 
 #[napi]
-impl NativeSession {
+pub mod session {
+    use super::*;
+
     #[napi]
     pub fn execute<'env>(
-        &self,
+        handle: &External<NativeSession>,
         env: &'env Env,
         sql: String,
         names: Option<Vec<String>>,
         values: Vec<JsParam>,
         scope: u32,
     ) -> napi::Result<Object<'env>> {
-        self.statement(env, scope, names, values, |params, reply| Work::Execute {
+        handle.statement(env, scope, names, values, |params, reply| Work::Execute {
             sql,
             params,
             reply,
@@ -371,7 +387,7 @@ impl NativeSession {
 
     #[napi]
     pub fn query<'env>(
-        &self,
+        handle: &External<NativeSession>,
         env: &'env Env,
         sql: String,
         names: Option<Vec<String>>,
@@ -379,7 +395,7 @@ impl NativeSession {
         bigint: bool,
         scope: u32,
     ) -> napi::Result<Object<'env>> {
-        self.statement(env, scope, names, values, |params, reply| Work::Query {
+        handle.statement(env, scope, names, values, |params, reply| Work::Query {
             sql,
             params,
             bigint,
@@ -389,12 +405,12 @@ impl NativeSession {
 
     #[napi]
     pub fn execute_batch<'env>(
-        &self,
+        handle: &External<NativeSession>,
         env: &'env Env,
         sql: String,
         scope: u32,
     ) -> napi::Result<Object<'env>> {
-        self.send(env, |reply| {
+        handle.send(env, |reply| {
             Ok(Command::Work {
                 scope,
                 work: Work::ExecuteBatch { sql, reply },
@@ -403,8 +419,12 @@ impl NativeSession {
     }
 
     #[napi]
-    pub fn set_busy_timeout<'env>(&self, env: &'env Env, ms: f64) -> napi::Result<Object<'env>> {
-        self.send(env, |reply| {
+    pub fn set_busy_timeout<'env>(
+        handle: &External<NativeSession>,
+        env: &'env Env,
+        ms: f64,
+    ) -> napi::Result<Object<'env>> {
+        handle.send(env, |reply| {
             if !(0.0..=f64::from(u32::MAX)).contains(&ms) {
                 let failure =
                     Failure::new(INVALID_ARGUMENT, "expected milliseconds from 0 to 2^32-1");
@@ -420,12 +440,12 @@ impl NativeSession {
 
     #[napi]
     pub fn begin<'env>(
-        &self,
+        handle: &External<NativeSession>,
         env: &'env Env,
         immediate: bool,
         scope: u32,
     ) -> napi::Result<Object<'env>> {
-        self.send(env, |reply| {
+        handle.send(env, |reply| {
             Ok(Command::Begin {
                 immediate,
                 scope,
@@ -435,20 +455,31 @@ impl NativeSession {
     }
 
     #[napi]
-    pub fn commit<'env>(&self, env: &'env Env, scope: u32) -> napi::Result<Object<'env>> {
-        self.send(env, |reply| Ok(Command::Commit { scope, reply }))
+    pub fn commit<'env>(
+        handle: &External<NativeSession>,
+        env: &'env Env,
+        scope: u32,
+    ) -> napi::Result<Object<'env>> {
+        handle.send(env, |reply| Ok(Command::Commit { scope, reply }))
     }
 
     #[napi]
-    pub fn rollback<'env>(&self, env: &'env Env, scope: u32) -> napi::Result<Object<'env>> {
-        self.send(env, |reply| Ok(Command::Rollback { scope, reply }))
+    pub fn rollback<'env>(
+        handle: &External<NativeSession>,
+        env: &'env Env,
+        scope: u32,
+    ) -> napi::Result<Object<'env>> {
+        handle.send(env, |reply| Ok(Command::Rollback { scope, reply }))
     }
 
     /// Discard any open transaction and release the connection. Idempotent.
     #[napi]
-    pub fn close<'env>(&self, env: &'env Env) -> napi::Result<Object<'env>> {
+    pub fn close<'env>(
+        handle: &External<NativeSession>,
+        env: &'env Env,
+    ) -> napi::Result<Object<'env>> {
         let (reply, promise) = Reply::<()>::new(env, "the session")?;
-        let sender = self
+        let sender = handle
             .sender
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

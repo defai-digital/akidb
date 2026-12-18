@@ -10,6 +10,7 @@
   },
   "files": [
     "index.js",
+    "native.js",
     "index.d.ts",
     "akidb-s.*.node",
     "README.md",

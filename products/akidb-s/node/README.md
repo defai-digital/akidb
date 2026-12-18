@@ -13,6 +13,11 @@ needs Rust, a C compiler and libclang, the same prerequisites as the core
 crate. Extra arguments are passed to Cargo, for example
 `npm run build -- --features macos-fullfsync`.
 
+Rebuild the native module when updating the JavaScript package. The private
+`native.js` adapter and the compiled addon must come from the same revision.
+Use the package entry point for the supported API. Run `npm test` after the
+build to check handle validation, transactions and shutdown.
+
 ## Example
 
 ```js
