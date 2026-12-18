@@ -38,8 +38,8 @@ tiktoken-rs = "0.6"         # Token counting
 rusqlite = { version = "0.44", features = ["bundled"] }
 
 # S3 client (SeaweedFS S3 gateway)
-aws-sdk-s3 = { version = "1.137", default-features = false, features = ["default-https-client", "rt-tokio"] }
-aws-config = { version = "1.8", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
+aws-sdk-s3 = { version = "1.144", default-features = false, features = ["default-https-client", "rt-tokio"] }
+aws-config = { version = "1.12", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
 
 # gRPC client for AkiDB
 tonic = { version = "0.12", features = ["transport"] }

@@ -9,13 +9,14 @@ authors = [
     {name = "AkiDB Team"}
 ]
 dependencies = [
-    "fastapi>=0.115.0",
+    "fastapi>=0.143.3,<0.144",
+    # Enforce security fixes not required by FastAPI's transitive minimum.
+    "starlette>=1.3.1,<2",
     "uvicorn[standard]>=0.34.0",
-    "python-multipart>=0.0.20",
-    "pypdf>=5.0.0",
-    "pdfplumber>=0.11.0",
+    "python-multipart>=0.0.32,<0.1",
+    "pypdf>=6.21.1,<7",
+    "pdfplumber>=0.11.10,<0.12",
     "python-docx>=1.1.0",
-    "unstructured>=0.16.0",
     "prometheus-client>=0.21.0",
     "structlog>=24.4.0",
     "httpx>=0.27.0",

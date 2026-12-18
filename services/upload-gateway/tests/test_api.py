@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException, Response, UploadFile, status
+from fastapi.testclient import TestClient
 from nats.js.api import StreamConfig
 
 from gateway import api, events
@@ -320,3 +321,32 @@ async def test_upload_sanitizes_filename_and_rejects_unsafe_prefix(monkeypatch):
     with pytest.raises(HTTPException) as raised:
         await api.upload_document(unsafe, prefix="../escape")
     assert raised.value.status_code == status.HTTP_400_BAD_REQUEST
+
+
+def test_real_multipart_upload_preserves_content_and_filename(monkeypatch):
+    """Exercise Starlette/python-multipart while keeping external I/O stubbed."""
+    captured = {}
+
+    class Storage:
+        @staticmethod
+        def upload(**kwargs):
+            captured.update(kwargs)
+            return True
+
+    class Publisher:
+        @staticmethod
+        async def publish(_event):
+            return True
+
+    async def get_publisher():
+        return Publisher()
+
+    monkeypatch.setattr(api, "get_storage_client", Storage)
+    monkeypatch.setattr(api, "get_event_publisher", get_publisher)
+    response = TestClient(api.app).post(
+        "/upload", files={"file": ("synthetic.txt", b"Cedar service port 7410", "text/plain")}
+    )
+
+    assert response.status_code == 200
+    assert captured["metadata"]["original_filename"] == "synthetic.txt"
+    assert captured["data"] == b"Cedar service port 7410"

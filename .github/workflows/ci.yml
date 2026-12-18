@@ -460,7 +460,7 @@ jobs:
         run: cargo install cargo-audit
 
       - name: Audit the root Cargo workspace
-        run: cargo audit
+        run: cargo audit --deny unsound --deny yanked
 
       - name: Audit the separate AkiDB-S workspace
         if: ${{ !cancelled() && steps.install-audit.outcome == 'success' }}
@@ -500,7 +500,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install Ansible syntax validator
-        run: pip install ansible-core==2.21.2
+        run: pip install ansible-core==2.21.5
 
       # QA unit tests (feature-matrix / correctness-kpi) import scripts that need numpy.
       - name: Install Python test dependencies
@@ -599,6 +599,14 @@ jobs:
       - name: Run tests
         working-directory: services/${{ matrix.service }}
         run: pytest tests/ -v
+
+      - name: Audit installed Python dependencies
+        working-directory: services/${{ matrix.service }}
+        run: |
+          # Capture tested versions before installing the audit tool.
+          pip freeze --exclude-editable > "$RUNNER_TEMP/service-dependencies.txt"
+          pip install pip-audit==2.10.1
+          pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/service-dependencies.txt"
 
       - name: Run ruff
         working-directory: services/${{ matrix.service }}
