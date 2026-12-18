@@ -63,7 +63,7 @@ fs2 = "0.4"
 
 # Testing
 criterion = "0.5"
-mockall = "0.12"
+mockall = "0.15"
 tempfile = "3.10"
 
 # Utilities
