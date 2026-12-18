@@ -5,7 +5,7 @@
 The agent never writes SQL. The operator chooses the database, the workspace
 and what may be seen.
 
-The [1.1.0-rc.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
+The [1.1.0-rc.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
 package includes `list_metrics`, `explain_metric`, `query_metrics`,
 `profile_dimension`, `compare_periods`, `explain_change`, `diagnose_change`,
 `discover_anomaly`, and the asynchronous analysis tools below. See the [analysis session workflow](../images/analysis-workflow.svg).
@@ -124,7 +124,7 @@ of reads to the leading group's key. Nested claims and remainders reference
 their parent with `parent_claim_id`. Each level reports the signed local
 total and local shares. Ratios keep the full-period weights across levels.
 
-In the development checkout, add `"max_branches": 2` to either diagnosis
+In 1.1.0-rc.3, add `"max_branches": 2` to either diagnosis
 tool with `"drill_down": true` to follow up to two nonzero displayed
 root groups. The planner visits each level in dimension order and follows
 one nonzero displayed child per branch at later levels. The reported

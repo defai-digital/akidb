@@ -3,7 +3,7 @@
 Choose the component that owns the data you need. Applications connect the
 components today. The engines do not call each other.
 
-![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses SQLite WAL or Turso MVCC and keeps the live file in that process. AkiDB-R stores in RocksDB. AkiDB-A sends SQL to DuckDB. No line joins the columns. v2.6.1 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](images/three-systems.svg)
+![Three databases. The application calls AkiDB-S, AkiDB-R, and AkiDB-A. AkiDB-S chooses SQLite WAL or Turso MVCC and keeps the live file in that process. AkiDB-R stores in RocksDB. AkiDB-A sends SQL to DuckDB. No line joins the columns. v2.6.2 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](images/three-systems.svg)
 
 Our [product requirements](product/agentic-data-platform.md)
 and [architecture decision](adr/0001-agentic-data-platform.md) describe the
@@ -38,16 +38,16 @@ Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results.
 The [architecture diagram](images/akidb-s-architecture.svg) shows the library
 choosing SQLite WAL or Turso MVCC. Live writes stay in the embedding process.
-The 1.1.0 source can also serve registered reads of a pinned SQLite snapshot
+The 1.2.0 source can also serve registered reads of a pinned SQLite snapshot
 over the CLI, MCP, and loopback gRPC. That listener does not open the live
 file and does not call the other products.
-[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
-includes AkiDB-S 1.1.0 source and three native diagnostics packages.
+[AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
+includes AkiDB-S 1.2.0 source and three native diagnostics packages.
 
 | Task | Guide |
 | --- | --- |
 | Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/akidb-s/GA.md) |
-| Download a 1.1.0 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
+| Download a 1.2.0 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
 | Call the managed MVCC API from Node.js 22+ | [Preview binding](../products/akidb-s/README.md#nodejs-binding-preview). Closing the database waits for admitted work. |
 | Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
@@ -75,9 +75,9 @@ includes AkiDB-S 1.1.0 source and three native diagnostics packages.
 
 ## AkiDB-A analytics
 
-AkiDB v2.6.1 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
+AkiDB v2.6.2 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
 and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
-**AkiDB-A 1.1.0-rc.2** retains the count compiler shipped in v2.3.0.
+**AkiDB-A 1.1.0-rc.3** retains the count compiler shipped in v2.3.0.
 The [architecture diagram](images/akidb-a-architecture.svg) shows the SDK
 sending read-only SQL to DuckDB. DuckDB does not open the other two engines.
 The candidate adds diagnosis sessions, seasonal discovery, a bounded

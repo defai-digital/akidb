@@ -1,6 +1,6 @@
 # AkiDB-A datasets, metrics and local queries
 
-**1.1.0-rc.2** · Use a registered model for facts that already have one
+**1.1.0-rc.3** · Use a registered model for facts that already have one
 row per key. For histories that still contain corrections and retries,
 use the [run catalog](akidb-a-runs.md) or resolve the complete history
 in the host first. Both routes require an authorized, immutable snapshot.

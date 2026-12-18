@@ -1,6 +1,6 @@
 [package]
 name = "akidb-s"
-version = "1.1.0"
+version = "1.2.0"
 edition = "2021"
 license = "Apache-2.0"
 description = "Embedded SQLite WAL for Rust with optional Turso MVCC"

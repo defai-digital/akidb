@@ -140,7 +140,7 @@ fn sqlite_import_refuses_orphans_and_duplicate_sequence_counters() -> Result<()>
 fn pending_retry_can_be_cancelled_or_resumed_without_partial_writes() -> Result<()> {
     use std::{
         future::Future,
-        task::{Context, Waker},
+        task::{Context, Poll, Waker},
     };
     block_on(async {
         let directory = tempfile::tempdir()?;
@@ -155,8 +155,22 @@ fn pending_retry_can_be_cancelled_or_resumed_without_partial_writes() -> Result<
         assert!(cancelled.as_mut().poll(&mut cx).is_pending());
         drop(cancelled);
         // The retry is the final attempt and still needs both original inputs.
-        let mut pending = Box::pin(db.write_batch(transfer, 1));
-        assert!(pending.as_mut().poll(&mut cx).is_pending());
+        // On a busy host the 100 microsecond retry delay can elapse inside this
+        // one poll. The final attempt then runs while `tx` is still open and
+        // reports the conflict. Try again until a poll stops in the delay.
+        let mut pending = None;
+        for _ in 0..100 {
+            let mut candidate = Box::pin(db.write_batch(transfer, 1));
+            match candidate.as_mut().poll(&mut cx) {
+                Poll::Pending => {
+                    pending = Some(candidate);
+                    break;
+                }
+                Poll::Ready(Err(error)) if is_contention(&error) => {}
+                Poll::Ready(result) => panic!("unexpected write_batch result: {result:?}"),
+            }
+        }
+        let pending = pending.expect("write_batch did not stay pending in 100 attempts");
         tx.commit().await?;
         assert_eq!(
             number(&owner, "SELECT balance FROM accounts WHERE id=2").await?,

@@ -5,7 +5,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     groups:
       all-minor-patch:
         update-types: ["minor", "patch"]
@@ -20,12 +20,12 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     groups:
       grpc-protobuf:
         patterns: ["prost", "prost-*", "tonic", "tonic-*"]
-      message-digests:
-        patterns: ["sha1", "sha2", "hmac"]
+      rustcrypto-digests:
+        patterns: ["hmac", "sha1", "sha2"]
       all-minor-patch:
         update-types: ["minor", "patch"]
         patterns: ["*"]
@@ -41,7 +41,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     groups:
       grpc-protobuf:
         patterns: ["prost", "prost-*", "tonic", "tonic-*"]
@@ -61,7 +61,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     groups:
       all-minor-patch:
         update-types: ["minor", "patch"]
@@ -75,7 +75,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     groups:
       all-minor-patch:
         update-types: ["minor", "patch"]
@@ -86,7 +86,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 2
     groups:
       grpc-protobuf:
         patterns: ["grpcio", "grpcio-tools", "protobuf"]

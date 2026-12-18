@@ -1,5 +1,15 @@
 # AkiDB-A 1.1 qualification
 
+## 1.1.0-rc.3
+
+[AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
+adds bounded two-branch diagnosis. The [DuckDB tests](../../products/akidb-a/test/drilldown-duckdb.test.mjs)
+exercise reconciliation and partial results for both branches. The
+[replay tests](../../products/akidb-a/test/replay-duckdb.test.mjs) cover stored
+evidence, and the [compatibility tests](../../products/akidb-a/test/upgrade-compatibility.test.mjs)
+cover upgrade and rollback. The stable promotion requirements below apply
+to this candidate.
+
 ## 1.1.0-rc.2
 
 [AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
@@ -31,7 +41,7 @@ Ubuntu AMD64 and Windows x64.
 
 ## Stable promotion
 
-Both builds are release candidates. Stable promotion requires matching
+Stable promotion requires matching
 [native 24-hour reports](../development/akidb-a-soak.md) for Apple Silicon,
 Ubuntu AMD64 and Windows x64, tied to the candidate's SDK and driver digests.
 The current [stable packaging procedure](../development/akidb-a-soak.md#bind-a-stable-release-to-its-reports)
