@@ -11,7 +11,7 @@ use std::{
     fs,
     io::{ErrorKind, Read},
     path::Path,
-    sync::Arc,
+    sync::{Arc, Once},
     time::Duration,
 };
 pub use turso;
@@ -84,10 +84,22 @@ pub struct Database {
     pub(crate) settings: Settings,
 }
 
+/// futures-timer 3.0.x starts its global helper thread on the first `Delay`.
+/// If that thread cannot be created, the crate returns an inert handle with no
+/// error and polling the resulting `Delay` panics. Create and drop one `Delay`
+/// per process when a database is opened, before later thread exhaustion can
+/// reach a waiting path. Whether the helper thread actually started cannot be
+/// checked here because the crate exposes no error for it.
+fn ensure_timer_thread() {
+    static PRIMED: Once = Once::new();
+    PRIMED.call_once(|| drop(futures_timer::Delay::new(Duration::ZERO)));
+}
+
 impl Database {
     /// Create or reopen a dedicated MVCC file. Use a UTF-8 path ending in
     /// `.db`. To migrate a stock SQLite file, use [`Self::import_sqlite`].
     pub async fn open(path: impl AsRef<Path>) -> Result<Self, Error> {
+        ensure_timer_thread();
         let path = path.as_ref();
         database_path(path)?;
         if !path.try_exists()? {
@@ -105,6 +117,7 @@ impl Database {
     /// Reopen a provisioned MVCC database without initializing a new one.
     /// A missing main file or invalid header fails before opening the engine.
     pub async fn open_existing(path: impl AsRef<Path>) -> Result<Self, Error> {
+        ensure_timer_thread();
         let path = path.as_ref();
         let filename = database_path(path)?;
         check_mvcc_header(path)?;
