@@ -20,10 +20,15 @@ permissions:
 
 concurrency:
   group: akidb-s-turso-fork-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   qualify:
+    # This job qualifies only the Turso fork source, so it deliberately does not
+    # repeat the SQLite engine checks, cargo fmt, the script unit tests, or the
+    # SQLite-only feature profile with its dependency-isolation check from
+    # ci.yml: those do not depend on which Turso source is used and stay in the
+    # embedded-sql job of ci.yml.
     name: Turso fork (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -77,6 +82,9 @@ jobs:
 
       - name: Prove Cargo resolves Turso from the fork
         run: |
+          out="target/fork-qualification"
+          rm -rf "$out"
+          mkdir -p "$out"
           rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
           parser_rev="$(sed -nE 's/^turso_parser = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
           test -n "$rev"
@@ -84,13 +92,18 @@ jobs:
           echo "Pinned fork rev: $rev"
           cargo metadata --format-version 1 --config engine-forks/turso.toml | jq -e --arg rev "$rev" '
             ["turso", "turso_core", "turso_parser"] as $required
-            | [.packages[] | select(.name as $name | $required | index($name))] as $matched
-            | (([$matched[].name] | unique | sort) == ($required | sort))
-              and all($matched[];
-                ((.source // "") | contains("github.com/defai-digital/turso"))
-                and ((.source // "") | contains($rev))
-                and (((.source // "") | contains("crates.io")) | not))
-          '
+            | [.packages[]
+               | select(.name == "turso" or (.name | startswith("turso_")))
+               | {name, version, source}] as $matched
+            | if ((($required - [$matched[].name]) | length) == 0)
+                 and all($matched[];
+                   ((.source // "") | contains("github.com/defai-digital/turso"))
+                   and ((.source // "") | contains($rev))
+                   and (((.source // "") | contains("crates.io")) | not))
+              then $matched
+              else error("Turso packages do not all resolve from the pinned fork")
+              end
+          ' | tee "$out/turso-packages.json"
 
       - name: Run clippy
         run: cargo clippy --all-targets --all-features --config engine-forks/turso.toml -- -D warnings
@@ -101,16 +114,29 @@ jobs:
       - name: Build the qualification example
         run: cargo build --example qualification --config engine-forks/turso.toml
 
+      - name: Exercise the Turso transaction workloads
+        run: |
+          cargo build --example managed_hotpath --config engine-forks/turso.toml
+          runner="${CARGO_TARGET_DIR:-target}/debug/examples/managed_hotpath"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            runner="$runner.exe"
+          fi
+          for policy in automatic immediate automatic-session immediate-session; do
+            "$runner" "$policy" disjoint 4 10 20
+            "$runner" "$policy" hot 4 10 20
+            "$runner" "$policy" disjoint-audit-fk 4 10 20
+          done
+
       - name: Run the Turso probe, recovery and benchmark checks
         run: |
           out="target/fork-qualification"
-          rm -rf "$out"
           mkdir -p "$out"
           runner="${CARGO_TARGET_DIR:-target}/debug/examples/qualification"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             runner="$runner.exe"
             # The Windows composite action provides the pinned stock SQLite CLI.
-            test -f "$AKIDB_S_SQLITE3"
+            sqlite3_path="$(cygpath -u "$AKIDB_S_SQLITE3")"
+            test -f "$sqlite3_path"
           fi
           if [[ "$RUNNER_OS" == "macOS" ]]; then
             # The macOS qualifier uses the system SQLite CLI.
@@ -160,6 +186,7 @@ jobs:
             --arg runner_os "$RUNNER_OS_NAME" \
             --arg runner_arch "$RUNNER_ARCH_NAME" \
             --arg rustc "$(rustc --version)" \
+            --slurpfile turso_packages "$out/turso-packages.json" \
             --slurpfile probe "$out/probe.json" \
             --slurpfile recover_pending "$out/recovery-pending.json" \
             --slurpfile recover_commit "$out/recovery-commit.json" \
@@ -174,6 +201,7 @@ jobs:
               runner_os: $runner_os,
               runner_arch: $runner_arch,
               rustc: $rustc,
+              turso_packages: $turso_packages[0],
               probe: $probe[0],
               recovery: {
                 pending: $recover_pending[0],
@@ -201,6 +229,6 @@ jobs:
       - name: Upload the qualification receipt
         uses: actions/upload-artifact@v7
         with:
-          name: akidb-s-turso-fork-${{ matrix.os }}-${{ github.sha }}
+          name: akidb-s-turso-fork-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
           path: products/akidb-s/target/akidb-s-turso-fork-receipt.json
           if-no-files-found: error
