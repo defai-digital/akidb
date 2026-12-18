@@ -84,14 +84,14 @@ jobs:
         with:
           # Exercise pinned v2.3.0 and v2.5.0 source across upgrade and rollback.
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: matrix.os == 'macos-26'
         with:
           node-version: '26'
       - name: Exercise runtime cache keys and byte budgets under Node.js 26 coverage
         if: matrix.os == 'macos-26'
         run: node --test --experimental-test-coverage test/runtime.test.mjs
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - run: npm test
@@ -320,7 +320,7 @@ jobs:
           cargo build --locked -p akidb-cli
           python3 scripts/qa_adoption.py
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: runner.os == 'Linux'
         with:
           node-version: '24'
