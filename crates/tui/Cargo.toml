@@ -17,7 +17,7 @@ akidb-proto = { path = "../proto" }
 
 # TUI framework
 ratatui = "0.30"
-crossterm = "0.28"
+crossterm = "0.29"
 
 # Async runtime
 tokio.workspace = true
