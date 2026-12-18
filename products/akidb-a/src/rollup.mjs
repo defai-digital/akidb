@@ -156,28 +156,41 @@ export async function buildRollup(model, request, host) {
       try { reuse = reuseOf(grant); } catch { throw new AnalysisError('ACCESS_DENIED'); }
       return access;
     },
-    async compute(access, read, signal) {
+    async compute(access, read, signal, _stopped, lifecycle) {
       const id = identity(model, name, access, reuse, shared);
       const relation = relationOf(id);
-      const count = await transaction(async execute => {
-        const run = async ({ sql, bindings = [] }) => {
-          signal.throwIfAborted();
-          const rows = await execute(sql, bindings, signal);
-          signal.throwIfAborted();
-          return rows;
-        };
-        validateIntegrity((await run(integrityQuery(model, access)))?.[0]);
-        // The row cap bounds storage. One extra row reveals an oversized build.
-        const { sql, bindings } = cellQuery(model, access, rollup.dimensions, cells);
-        await run({ sql: `CREATE OR REPLACE TABLE ${relation} AS ${sql}\nLIMIT ${max_rows + 1}`, bindings });
-        const total = (await run({ sql: `SELECT count(*) AS total FROM ${relation}` }))?.[0]?.total;
-        check(typeof total === 'bigint', 'INVALID_RESULT');
-        check(total <= BigInt(max_rows), 'LIMIT_EXCEEDED');
-        for (const old of retired) {
-          if (old.id !== id) await run({ sql: `DROP TABLE IF EXISTS ${relationOf(old.id)}` });
-        }
-        return total;
-      }, signal);
+      let count;
+      let committing = false;
+      try {
+        count = await transaction(async execute => {
+          const run = async ({ sql, bindings = [] }) => {
+            signal.throwIfAborted();
+            const rows = await execute(sql, bindings, signal);
+            signal.throwIfAborted();
+            return rows;
+          };
+          validateIntegrity((await run(integrityQuery(model, access)))?.[0]);
+          // The row cap bounds storage. One extra row reveals an oversized build.
+          const { sql, bindings } = cellQuery(model, access, rollup.dimensions, cells);
+          await run({ sql: `CREATE OR REPLACE TABLE ${relation} AS ${sql}\nLIMIT ${max_rows + 1}`, bindings });
+          const total = (await run({ sql: `SELECT count(*) AS total FROM ${relation}` }))?.[0]?.total;
+          check(typeof total === 'bigint', 'INVALID_RESULT');
+          check(total <= BigInt(max_rows), 'LIMIT_EXCEEDED');
+          for (const old of retired) {
+            if (old.id !== id) await run({ sql: `DROP TABLE IF EXISTS ${relationOf(old.id)}` });
+          }
+          // The callback has finished its statements. The host commits next.
+          committing = true;
+          lifecycle.beginCommit();
+          return total;
+        }, signal);
+      } catch (error) {
+        // An abort during the statements wins. A failed COMMIT keeps its own
+        // error even if the deadline passed while it ran.
+        if (!committing) signal.throwIfAborted();
+        throw error;
+      }
+      lifecycle.markCommitted();
       return { receipt: freeze({ rollup: name, version: rollup.version, id, rows: Number(count), shared }) };
     },
   });

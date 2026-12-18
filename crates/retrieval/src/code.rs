@@ -113,7 +113,11 @@ pub fn chunk_code(source: &str, lang: Language) -> Vec<CodeChunk> {
 }
 
 /// Extract import / call / tested_by edges from a source unit for graph indexing.
-pub fn extract_code_edges(source: &str, lang: Language, from_symbol: Option<&str>) -> Vec<CodeEdge> {
+pub fn extract_code_edges(
+    source: &str,
+    lang: Language,
+    from_symbol: Option<&str>,
+) -> Vec<CodeEdge> {
     let mut edges = Vec::new();
     match lang {
         Language::Rust => {
@@ -986,7 +990,9 @@ fn chunk_js_family(source: &str) -> Vec<CodeChunk> {
 }
 
 fn js_symbol_start(trimmed: &str) -> Option<(SymbolKind, Option<String>)> {
-    let t = trimmed.trim_start_matches("export ").trim_start_matches("default ");
+    let t = trimmed
+        .trim_start_matches("export ")
+        .trim_start_matches("default ");
     if t.starts_with("function ") || t.starts_with("async function ") {
         let rest = t
             .trim_start_matches("async ")
@@ -1960,11 +1966,17 @@ export class Greeter {
 }
 "#;
         let chunks = chunk_code(src, Language::TypeScript);
-        assert!(chunks.len() >= 2, "got {:?}", chunks.iter().map(|c| &c.name).collect::<Vec<_>>());
+        assert!(
+            chunks.len() >= 2,
+            "got {:?}",
+            chunks.iter().map(|c| &c.name).collect::<Vec<_>>()
+        );
         assert!(chunks.iter().any(|c| c.name.as_deref() == Some("greet")));
         assert!(chunks.iter().any(|c| c.name.as_deref() == Some("Greeter")));
         let edges = extract_code_edges(src, Language::TypeScript, Some("greet"));
-        assert!(edges.iter().any(|e| e.kind == CodeEdgeKind::Imports && e.to_symbol.contains("foo")));
+        assert!(edges
+            .iter()
+            .any(|e| e.kind == CodeEdgeKind::Imports && e.to_symbol.contains("foo")));
     }
 
     #[test]
@@ -1988,7 +2000,9 @@ func TestAdd(t *testing.T) {
         assert!(chunks.iter().any(|c| c.name.as_deref() == Some("Add")));
         assert!(chunks.iter().any(|c| c.name.as_deref() == Some("TestAdd")));
         let edges = extract_code_edges(src, Language::Go, Some("TestAdd"));
-        assert!(edges.iter().any(|e| e.kind == CodeEdgeKind::TestedBy && e.to_symbol == "Add"));
+        assert!(edges
+            .iter()
+            .any(|e| e.kind == CodeEdgeKind::TestedBy && e.to_symbol == "Add"));
         assert!(edges.iter().any(|e| e.kind == CodeEdgeKind::Imports));
     }
 

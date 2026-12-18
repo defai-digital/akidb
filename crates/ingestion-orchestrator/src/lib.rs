@@ -8,33 +8,33 @@
 //! - Backpressure based on AkiDB latency
 //! - Memory coordinator for local host pressure
 
-pub mod config;
-pub mod nats;
-pub mod parsers;
-pub mod python_client;
-pub mod chunker;
-pub mod batcher;
-pub mod circuit_breaker;
+pub mod akidb_client;
 pub mod backpressure;
-pub mod memory;
+pub mod batcher;
+pub mod chunker;
+pub mod circuit_breaker;
+pub mod config;
 pub mod embedding;
 pub mod idempotency;
-pub mod state;
-pub mod metrics;
-pub mod storage;
-pub mod akidb_client;
-pub mod pipeline;
-pub mod manifest;
-pub mod scheduler;
 pub mod lifecycle;
+pub mod manifest;
+pub mod memory;
+pub mod metrics;
+pub mod nats;
+pub mod parsers;
+pub mod pipeline;
+pub mod python_client;
 pub mod reindex;
+pub mod scheduler;
+pub mod state;
+pub mod storage;
 
 pub use config::IngestionConfig;
-pub use pipeline::IngestionPipeline;
+pub use lifecycle::{DocumentHardDeleter, LifecycleConfig, LifecycleManager};
 pub use manifest::ManifestStore;
+pub use pipeline::IngestionPipeline;
+pub use reindex::{ReindexConfig, ReindexResult, Reindexer, VersionTombstoner};
 pub use scheduler::{ChangeDetector, IngestionScheduler, SchedulerConfig};
-pub use lifecycle::{DocumentHardDeleter, LifecycleManager, LifecycleConfig};
-pub use reindex::{Reindexer, ReindexConfig, ReindexResult, VersionTombstoner};
 
 /// Result type for ingestion operations
 pub type Result<T> = std::result::Result<T, IngestionError>;

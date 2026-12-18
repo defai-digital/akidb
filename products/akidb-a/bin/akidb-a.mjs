@@ -208,8 +208,13 @@ async function main(args) {
 try {
   await main(process.argv.slice(2));
 } catch (error) {
-  const code = error instanceof AnalysisError ? error.code : 'EXECUTION_FAILED';
+  const known = error instanceof AnalysisError;
+  const code = known ? error.code : 'EXECUTION_FAILED';
   process.stderr.write(JSON.stringify({ error: code }) + '\n');
+  if (!known) {
+    const detail = typeof error?.stack === 'string' && error.stack ? error.stack : String(error);
+    process.stderr.write(detail + '\n');
+  }
   process.exitCode = 1;
 } finally {
   if (signalReceived && process.stdout.writableLength > 0) {

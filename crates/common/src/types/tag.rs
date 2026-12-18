@@ -196,7 +196,10 @@ mod tests {
         assert_eq!(TagValue::Text("test".into()).type_name(), "txt");
         assert_eq!(TagValue::Number(42.0).type_name(), "num");
         assert_eq!(TagValue::Boolean(true).type_name(), "bool");
-        assert_eq!(TagValue::TextList(vec!["item".to_string()]).type_name(), "lst");
+        assert_eq!(
+            TagValue::TextList(vec!["item".to_string()]).type_name(),
+            "lst"
+        );
     }
 
     #[test]

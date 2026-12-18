@@ -237,7 +237,10 @@ impl IdempotencyChecker {
     /// fails after `check_and_mark`, allowing the same content to be retried.
     pub fn unmark_hash(&self, hash: &str) -> Result<(), String> {
         // Recover from poisoned lock to preserve idempotency state
-        self.processed.write().unwrap_or_else(|e| e.into_inner()).shift_remove(hash);
+        self.processed
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .shift_remove(hash);
 
         if let Some(ref db) = self.db {
             let conn = db
@@ -253,7 +256,10 @@ impl IdempotencyChecker {
     /// Get number of tracked hashes
     pub fn len(&self) -> usize {
         // Recover from poisoned lock to preserve idempotency state
-        self.processed.read().unwrap_or_else(|e| e.into_inner()).len()
+        self.processed
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
     }
 
     /// Check if empty
@@ -268,7 +274,10 @@ impl IdempotencyChecker {
     /// "cleared" hashes from SQLite, making clear() ineffective across restarts.
     pub fn clear(&self) -> Result<(), String> {
         // Clear in-memory state (recover from poisoned lock)
-        self.processed.write().unwrap_or_else(|e| e.into_inner()).clear();
+        self.processed
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
 
         // FIX BUG-H028: Also clear SQLite table
         if let Some(ref db) = self.db {

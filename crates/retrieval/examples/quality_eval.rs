@@ -13,7 +13,9 @@ use akidb_retrieval::run_controlled_eval;
 
 fn main() {
     let k = 10;
-    let summary = run_controlled_eval(/*queries*/ 50, /*distractors*/ 2000, /*dims*/ 64, k);
+    let summary = run_controlled_eval(
+        /*queries*/ 50, /*distractors*/ 2000, /*dims*/ 64, k,
+    );
 
     println!("Retrieval quality — controlled corpus");
     println!(
@@ -22,9 +24,18 @@ fn main() {
     );
     println!("  strategy   recall@{k}   nDCG@{k}", k = k);
     println!("  --------   ---------   -------");
-    println!("  dense      {:>8.3}   {:>6.3}", summary.dense.recall, summary.dense.ndcg);
-    println!("  lexical    {:>8.3}   {:>6.3}", summary.lexical.recall, summary.lexical.ndcg);
-    println!("  hybrid     {:>8.3}   {:>6.3}", summary.hybrid.recall, summary.hybrid.ndcg);
+    println!(
+        "  dense      {:>8.3}   {:>6.3}",
+        summary.dense.recall, summary.dense.ndcg
+    );
+    println!(
+        "  lexical    {:>8.3}   {:>6.3}",
+        summary.lexical.recall, summary.lexical.ndcg
+    );
+    println!(
+        "  hybrid     {:>8.3}   {:>6.3}",
+        summary.hybrid.recall, summary.hybrid.ndcg
+    );
 
     let lift_dense = summary.hybrid.recall - summary.dense.recall;
     let lift_lex = summary.hybrid.recall - summary.lexical.recall;
@@ -33,7 +44,9 @@ fn main() {
         lift_dense, lift_lex
     );
 
-    if summary.hybrid.recall <= summary.dense.recall || summary.hybrid.recall <= summary.lexical.recall {
+    if summary.hybrid.recall <= summary.dense.recall
+        || summary.hybrid.recall <= summary.lexical.recall
+    {
         eprintln!("QUALITY GATE FAILED: hybrid did not beat both single-mode retrievers");
         std::process::exit(1);
     }

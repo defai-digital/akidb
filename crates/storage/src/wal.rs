@@ -1,12 +1,12 @@
 //! Write-Ahead Log for durability and rebuild replay
 
 use crate::{AkiDbError, Result};
+use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use parking_lot::Mutex;
 use tracing::{debug, info, warn};
 
 /// BUG-HUNT-013: CRC32 checksum for WAL entry integrity verification
@@ -79,10 +79,7 @@ pub enum WalEntry {
         timestamp: u64,
     },
     /// Checkpoint marker
-    Checkpoint {
-        lsn: u64,
-        timestamp: u64,
-    },
+    Checkpoint { lsn: u64, timestamp: u64 },
 }
 
 impl WalEntry {
@@ -125,8 +122,9 @@ impl WriteAheadLog {
 
         // Create parent directory if needed
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)
-                .map_err(|e| AkiDbError::StorageError(format!("Failed to create WAL directory: {}", e)))?;
+            std::fs::create_dir_all(parent).map_err(|e| {
+                AkiDbError::StorageError(format!("Failed to create WAL directory: {}", e))
+            })?;
         }
 
         // FIX BUG-H014: Clean up orphaned temp files from previous crashes
@@ -181,8 +179,9 @@ impl WriteAheadLog {
             return Ok(0);
         }
 
-        let file = File::open(path)
-            .map_err(|e| AkiDbError::StorageError(format!("Failed to open WAL for reading: {}", e)))?;
+        let file = File::open(path).map_err(|e| {
+            AkiDbError::StorageError(format!("Failed to open WAL for reading: {}", e))
+        })?;
 
         let reader = BufReader::new(file);
         let mut max_lsn = 0u64;
@@ -311,8 +310,8 @@ impl WriteAheadLog {
         writer_guard: &mut Option<BufWriter<File>>,
         entry: &WalEntry,
     ) -> Result<()> {
-        let data = bincode::serialize(entry)
-            .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+        let data =
+            bincode::serialize(entry).map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
 
         // FIX BUG-HUNT-403: Validate entry size matches read path limit (100MB)
         // Previously, write allowed up to 4GB but read rejected >100MB, causing
@@ -325,11 +324,13 @@ impl WriteAheadLog {
             )));
         }
 
-        let writer = writer_guard.as_mut()
+        let writer = writer_guard
+            .as_mut()
             .ok_or_else(|| AkiDbError::StorageError("WAL writer closed".to_string()))?;
 
         // BUG-HUNT-013: Write magic bytes for entry start marker
-        writer.write_all(&WAL_ENTRY_MAGIC)
+        writer
+            .write_all(&WAL_ENTRY_MAGIC)
             .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
 
         // FIX BUG-055: Check for length prefix overflow before casting
@@ -342,25 +343,31 @@ impl WriteAheadLog {
                 u32::MAX
             ))
         })?;
-        writer.write_all(&len.to_le_bytes())
+        writer
+            .write_all(&len.to_le_bytes())
             .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
 
         // Write data
-        writer.write_all(&data)
+        writer
+            .write_all(&data)
             .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
 
         // BUG-HUNT-013: Write CRC32 checksum for integrity verification
         let checksum = crc32(&data);
-        writer.write_all(&checksum.to_le_bytes())
+        writer
+            .write_all(&checksum.to_le_bytes())
             .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
 
         // Sync based on mode
         match sync_mode {
             WalSyncMode::Sync => {
-                writer.flush()
+                writer
+                    .flush()
                     .map_err(|e| AkiDbError::StorageError(format!("WAL flush error: {}", e)))?;
                 // Actually sync to disk - flush() only writes to OS buffer
-                writer.get_ref().sync_all()
+                writer
+                    .get_ref()
+                    .sync_all()
                     .map_err(|e| AkiDbError::StorageError(format!("WAL sync error: {}", e)))?;
             }
             WalSyncMode::BatchSync | WalSyncMode::NoSync => {}
@@ -382,10 +389,13 @@ impl WriteAheadLog {
     pub fn flush(&self) -> Result<()> {
         let mut writer_guard = self.writer.lock();
         if let Some(writer) = writer_guard.as_mut() {
-            writer.flush()
+            writer
+                .flush()
                 .map_err(|e| AkiDbError::StorageError(format!("WAL flush error: {}", e)))?;
             // Actually sync to disk - flush() only writes to OS buffer
-            writer.get_ref().sync_all()
+            writer
+                .get_ref()
+                .sync_all()
                 .map_err(|e| AkiDbError::StorageError(format!("WAL sync error: {}", e)))?;
         }
         Ok(())
@@ -393,8 +403,9 @@ impl WriteAheadLog {
 
     /// Read all entries from the WAL
     pub fn read_entries(&self) -> Result<Vec<WalEntry>> {
-        let file = File::open(&self.path)
-            .map_err(|e| AkiDbError::StorageError(format!("Failed to open WAL for reading: {}", e)))?;
+        let file = File::open(&self.path).map_err(|e| {
+            AkiDbError::StorageError(format!("Failed to open WAL for reading: {}", e))
+        })?;
 
         let reader = BufReader::new(file);
         Self::read_entries_from_reader(reader).collect()
@@ -403,7 +414,10 @@ impl WriteAheadLog {
     /// Read entries with LSN > start_lsn
     pub fn read_entries_since(&self, start_lsn: u64) -> Result<Vec<WalEntry>> {
         let entries = self.read_entries()?;
-        Ok(entries.into_iter().filter(|e| e.lsn() > start_lsn).collect())
+        Ok(entries
+            .into_iter()
+            .filter(|e| e.lsn() > start_lsn)
+            .collect())
     }
 
     /// Iterator over entries from a reader
@@ -412,7 +426,9 @@ impl WriteAheadLog {
     /// BUG-HUNT-014: Continues scanning after corruption to recover subsequent valid entries
     ///
     /// Entry format: [magic:4][len:4][data:len][crc32:4]
-    fn read_entries_from_reader(mut reader: BufReader<File>) -> impl Iterator<Item = Result<WalEntry>> {
+    fn read_entries_from_reader(
+        mut reader: BufReader<File>,
+    ) -> impl Iterator<Item = Result<WalEntry>> {
         let mut corruption_recovery_mode = false;
         // A pre-magic legacy entry can only be the file's first record, because
         // only that record was written without the magic prefix.
@@ -442,7 +458,12 @@ impl WriteAheadLog {
                     match reader.read_exact(&mut magic_buf) {
                         Ok(_) => {}
                         Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return None,
-                        Err(e) => return Some(Err(AkiDbError::StorageError(format!("WAL read error: {}", e)))),
+                        Err(e) => {
+                            return Some(Err(AkiDbError::StorageError(format!(
+                                "WAL read error: {}",
+                                e
+                            ))))
+                        }
                     }
                     let is_file_header = at_file_start;
                     at_file_start = false;
@@ -509,7 +530,10 @@ impl WriteAheadLog {
                 // FIX BUG-HUNT-403: Use constant for max entry size
                 // Sanity check length
                 if len > MAX_WAL_ENTRY_BYTES {
-                    warn!("WAL corruption: invalid entry length {}. Scanning for next valid entry.", len);
+                    warn!(
+                        "WAL corruption: invalid entry length {}. Scanning for next valid entry.",
+                        len
+                    );
                     corruption_recovery_mode = true;
                     continue;
                 }
@@ -525,7 +549,10 @@ impl WriteAheadLog {
                 // BUG-HUNT-013: Read and verify CRC32 checksum
                 let mut checksum_buf = [0u8; 4];
                 if let Err(e) = reader.read_exact(&mut checksum_buf) {
-                    warn!("WAL checksum read error: {}. Scanning for next valid entry.", e);
+                    warn!(
+                        "WAL checksum read error: {}. Scanning for next valid entry.",
+                        e
+                    );
                     corruption_recovery_mode = true;
                     continue;
                 }
@@ -603,8 +630,9 @@ impl WriteAheadLog {
         *writer_guard = None;
 
         // Read entries from disk
-        let file = File::open(&self.path)
-            .map_err(|e| AkiDbError::StorageError(format!("Failed to open WAL for reading: {}", e)))?;
+        let file = File::open(&self.path).map_err(|e| {
+            AkiDbError::StorageError(format!("Failed to open WAL for reading: {}", e))
+        })?;
         let reader = BufReader::new(file);
 
         // FIX BUG-067: Track and warn about corrupted entries instead of silently discarding
@@ -660,7 +688,8 @@ impl WriteAheadLog {
                 .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
 
             // Write magic bytes
-            writer.write_all(&WAL_ENTRY_MAGIC)
+            writer
+                .write_all(&WAL_ENTRY_MAGIC)
                 .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
 
             // FIX BUG-097: Use try_into() with proper error handling like append_entry()
@@ -671,21 +700,26 @@ impl WriteAheadLog {
                     data.len()
                 ))
             })?;
-            writer.write_all(&len.to_le_bytes())
+            writer
+                .write_all(&len.to_le_bytes())
                 .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
-            writer.write_all(&data)
+            writer
+                .write_all(&data)
                 .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
 
             // Write CRC32 checksum
             let checksum = crc32(&data);
-            writer.write_all(&checksum.to_le_bytes())
+            writer
+                .write_all(&checksum.to_le_bytes())
                 .map_err(|e| AkiDbError::StorageError(format!("WAL write error: {}", e)))?;
         }
 
         Write::flush(&mut writer)
             .map_err(|e| AkiDbError::StorageError(format!("WAL flush error: {}", e)))?;
         // Sync temp file to disk before rename
-        writer.get_ref().sync_all()
+        writer
+            .get_ref()
+            .sync_all()
             .map_err(|e| AkiDbError::StorageError(format!("WAL sync error: {}", e)))?;
         // Drop writer to close file handle before rename
         drop(writer);
@@ -703,7 +737,11 @@ impl WriteAheadLog {
 
         *writer_guard = Some(BufWriter::new(file));
 
-        info!("Truncated WAL to LSN {}, {} entries remaining", checkpoint_lsn, entries.len());
+        info!(
+            "Truncated WAL to LSN {}, {} entries remaining",
+            checkpoint_lsn,
+            entries.len()
+        );
         Ok(())
     }
 
@@ -726,9 +764,15 @@ impl Drop for WriteAheadLog {
         if let Some(writer) = self.writer.get_mut().as_mut() {
             if let Err(e) = writer.flush() {
                 // Log but don't panic - we're in Drop
-                tracing::error!("WAL flush failed during drop: {}. Data may have been lost.", e);
+                tracing::error!(
+                    "WAL flush failed during drop: {}. Data may have been lost.",
+                    e
+                );
             } else if let Err(e) = writer.get_ref().sync_all() {
-                tracing::error!("WAL sync failed during drop: {}. Data may have been lost.", e);
+                tracing::error!(
+                    "WAL sync failed during drop: {}. Data may have been lost.",
+                    e
+                );
             }
         }
     }
@@ -747,8 +791,12 @@ mod tests {
         let wal = WriteAheadLog::open(&wal_path, WalSyncMode::Sync).unwrap();
 
         // Append entries
-        let lsn1 = wal.append_insert("vec-1", 0, &[1.0, 2.0, 3.0], None).unwrap();
-        let lsn2 = wal.append_insert("vec-2", 1, &[4.0, 5.0, 6.0], None).unwrap();
+        let lsn1 = wal
+            .append_insert("vec-1", 0, &[1.0, 2.0, 3.0], None)
+            .unwrap();
+        let lsn2 = wal
+            .append_insert("vec-2", 1, &[4.0, 5.0, 6.0], None)
+            .unwrap();
         let lsn3 = wal.append_delete("vec-1", 0).unwrap();
 
         assert_eq!(lsn1, 1);

@@ -4,3 +4,6 @@ docs/quality/evidence/akidb-a/*/*.json -text
 
 # Use identical SDK and soak driver bytes on each runner.
 products/akidb-a/** text eol=lf
+
+# RocksDB reads these fixture files byte for byte.
+crates/storage/tests/fixtures/** binary

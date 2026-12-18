@@ -13,7 +13,7 @@ pub mod snapshot;
 mod tag_index;
 mod wal;
 
-pub use backend::{BatchOperation, RocksDbBackend, StorageBackend};
+pub use backend::{BatchOperation, RocksDbBackend, StorageBackend, SST_FORMAT_VERSION};
 pub use generation_bundle::{
     consume_knowledge_bundle, consume_knowledge_bundle_with_limits, KnowledgeBundleReadError,
     KnowledgeBundleReadLimits, KnowledgeBundleSummary,

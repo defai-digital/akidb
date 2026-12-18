@@ -357,9 +357,8 @@ async fn legacy_migration_ignores_tombstoned_legacy_chunks() {
                 id: "0123456789abcdef-00001".into(),
                 vector: vec![1.0, 0.0],
                 text: "document legacy".into(),
-                metadata:
-                    br#"{"ingest":"akidb-index","source_uri":"file:///synthetic/source.md"}"#
-                        .to_vec(),
+                metadata: br#"{"ingest":"akidb-index","source_uri":"file:///synthetic/source.md"}"#
+                    .to_vec(),
             },
             "alpha",
         ))

@@ -385,9 +385,7 @@ impl SpoolWriter {
             let _ = file.flush();
         }
         let sequence = self.sequence + 1;
-        let path = self
-            .directory
-            .join(format!("access-{sequence:06}.jsonl"));
+        let path = self.directory.join(format!("access-{sequence:06}.jsonl"));
         // The spool holds access metadata (principal, workspace, query
         // digests): owner-read/write only, never group/world readable.
         let mut options = OpenOptions::new();

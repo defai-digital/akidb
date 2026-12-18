@@ -21,6 +21,8 @@ export interface EvidenceRequest {
   readonly references: readonly EvidenceReference[];
   /** Only false is accepted. Requests requiring a shared cutoff are rejected. */
   readonly common_cutoff?: false;
+  /** Whole-millisecond deadline for verifyRunEvidence, from 1 to 60000. Defaults to 60000. */
+  readonly timeout_ms?: number;
 }
 
 /** Snapshot identity, UTC observation time and optional source version supplied by the host. */
@@ -83,7 +85,8 @@ export interface EvidenceResult {
 /**
  * Validate and authorize bounded A08 run evidence without changing chart facts.
  * Rejects invalid requests, denied or revoked access, incomplete or mismatched sources,
- * tampered references, invalid ranges, changed bytes and aborted operations with an AnalysisError.
+ * tampered references, invalid ranges, changed bytes, timeouts and aborted operations
+ * with an AnalysisError.
  */
 export function verifyRunEvidence(input: EvidenceRequest, host: EvidenceHost): Promise<EvidenceResult>;
 

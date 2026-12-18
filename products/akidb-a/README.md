@@ -251,6 +251,11 @@ It verifies each cited run in the chart and checks document versions and
 byte ranges. Two references to one run leave the denominator unchanged.
 The host supplies both grants and the maximum observation gap. The SDK
 returns the chart and citations together or rejects both.
+Standalone `verifyRunEvidence(request, host)` accepts an optional
+`timeout_ms` request field from 1 to 60,000 whole milliseconds (default
+60,000). The deadline covers authorization and every reference resolution
+and rejects with `TIMEOUT` when it expires. The combined chart call uses
+its request budget for one shared deadline.
 The [three-component example](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 shows host-managed snapshots and citation checks. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
 and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
@@ -271,7 +276,11 @@ npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.3.tgz
 The SDK has no required npm runtime dependencies. For the local runner,
 also install `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
 Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.3`.
-Use the CLI only with trusted operator files. The distribution channel is
+Use the CLI only with trusted operator files. When a command fails, the
+first line of standard error is one JSON object such as
+`{"error":"TIMEOUT"}` and the exit code is 1. Parse only that line. After an
+unexpected internal error, reported as `EXECUTION_FAILED`, the following
+lines hold the stack trace for the operator's log. The distribution channel is
 GitHub Releases. The package stays private to npm.
 
 ### Build from source

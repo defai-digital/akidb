@@ -25,8 +25,22 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
   active();
   const listener = caller && addAbortListener(caller, cancel);
   const timer = setTimeout(timeout, Math.max(1, Math.ceil(remaining())));
+  // Builds write in the host transaction inside compute. Once its callback
+  // finishes its statements and the host begins COMMIT, an abort must not
+  // discard the receipt of a build that then commits. The call waits for the
+  // commit for at most one more budget, so a host whose COMMIT never settles
+  // still ends with the abort reason.
+  let commitStarted = false;
+  let committed = false;
+  let commitGrace;
   const stopped = new Promise((_, reject) =>
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    signal.addEventListener('abort', () => {
+      if (operation === 'build' && commitStarted) {
+        commitGrace = setTimeout(() => reject(signal.reason), plan.budget.timeout_ms);
+      } else {
+        reject(signal.reason);
+      }
+    }, { once: true }));
   async function execute(runtime) {
     active();
     let grant;
@@ -60,7 +74,11 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
       active();
       return raw;
     }
-    const payload = await compute(access, read, signal, stopped);
+    const payload = await compute(access, read, signal, stopped,
+      operation === 'build' ? {
+        beginCommit() { commitStarted = true; },
+        markCommitted() { committed = true; },
+      } : undefined);
     const result = {
       query_id: randomUUID(), plan: publicPlan, source: access.source,
       exact: true, cache: runtime?.cache ?? 'disabled', evidence: [], ...payload,
@@ -68,13 +86,14 @@ export async function executePlan({ start, plan, host, operation, catalog, autho
     };
     const response = assemble ? assemble(result, access) : result;
     check(Buffer.byteLength(JSON.stringify(response)) <= access.maxBytes, 'LIMIT_EXCEEDED');
-    active();
+    if (!committed) active();
     return response;
   }
   try {
-    return await Promise.race([runManaged(host, signal, execute), stopped]);
+    return await Promise.race([runManaged(host, signal, execute, () => committed), stopped]);
   } finally {
     clearTimeout(timer);
+    clearTimeout(commitGrace);
     listener?.[Symbol.dispose]();
   }
 }

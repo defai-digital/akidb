@@ -45,8 +45,7 @@ impl<'a> ProjectionFaultGuard<'a> {
 impl Drop for ProjectionFaultGuard<'_> {
     fn drop(&mut self) {
         if self.armed {
-            self.flag
-                .store(true, std::sync::atomic::Ordering::Release);
+            self.flag.store(true, std::sync::atomic::Ordering::Release);
         }
     }
 }

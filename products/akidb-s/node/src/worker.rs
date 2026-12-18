@@ -3,7 +3,7 @@
 //! keeps the borrowed transaction guard on that thread's stack.
 
 use crate::{
-    error::{Failure, MISUSE, PANIC},
+    error::{Failure, IO, MISUSE, PANIC},
     value::{self, Table},
     NativeSession, RowSet,
 };
@@ -18,7 +18,10 @@ use napi::{
 };
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
-    sync::mpsc::{Receiver, Sender},
+    sync::{
+        mpsc::{Receiver, Sender},
+        Arc, Mutex,
+    },
     thread,
     time::Duration,
 };
@@ -95,6 +98,29 @@ fn panicked() -> Failure {
     Failure::new(PANIC, "the engine panicked, reopen the database")
 }
 
+/// Report a failed thread spawn as an I/O failure, keeping the OS error text.
+fn spawn_failure(error: &std::io::Error) -> Failure {
+    Failure::new(IO, format!("a worker thread could not be started: {error}"))
+}
+
+/// A reply shared with the worker thread until it takes it. Keeping the reply
+/// outside the thread closure lets a failed spawn reject the promise with the
+/// spawn error instead of dropping the reply as if the handle were closed.
+type SharedReply<T> = Arc<Mutex<Option<Reply<T>>>>;
+
+fn share_reply<T: ToNapiValue + 'static>(reply: Reply<T>) -> (SharedReply<T>, SharedReply<T>) {
+    let shared: SharedReply<T> = Arc::new(Mutex::new(Some(reply)));
+    (Arc::clone(&shared), shared)
+}
+
+fn take_reply<T: ToNapiValue + 'static>(shared: &SharedReply<T>) -> Reply<T> {
+    shared
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .take()
+        .expect("the reply is settled once")
+}
+
 /// Run one database-level call on its own thread and return its promise.
 pub(crate) fn operation<'env, T: Send + 'static, R: ToNapiValue + 'static>(
     env: &'env Env,
@@ -102,17 +128,22 @@ pub(crate) fn operation<'env, T: Send + 'static, R: ToNapiValue + 'static>(
     make: impl FnOnce(T, Env) -> napi::Result<R> + Send + 'static,
 ) -> napi::Result<Object<'env>> {
     let (reply, promise) = Reply::new(env, "the database")?;
-    // If the thread cannot start, the closure is dropped and the reply with it.
-    let _ = thread::Builder::new()
+    let (caller, worker) = share_reply(reply);
+    let spawned = thread::Builder::new()
         .name("akidb-s-op".into())
         .spawn(move || {
+            let reply = take_reply(&worker);
             let _ = settle(reply, attempt(work), make);
         });
+    if let Err(error) = spawned {
+        take_reply(&caller).reject(spawn_failure(&error));
+    }
     Ok(promise)
 }
 
 /// Drop a database handle off the calling thread. If no thread can start,
-/// the handle is dropped where it is.
+/// the closure is dropped and the handle is released on the calling thread.
+/// No promise reports this drop, so there is nothing to reject.
 pub(crate) fn release(db: Database) {
     let _ = thread::Builder::new()
         .name("akidb-s-op".into())
@@ -377,8 +408,42 @@ fn serve(
 pub(crate) fn session<'env>(env: &'env Env, db: Database) -> napi::Result<Object<'env>> {
     let (ready, promise) = Reply::new(env, "the session")?;
     let (sender, commands) = std::sync::mpsc::channel();
-    let _ = thread::Builder::new()
+    let (caller, worker) = share_reply(ready);
+    let spawned = thread::Builder::new()
         .name("akidb-s-session".into())
-        .spawn(move || serve(db, sender, commands, ready));
+        .spawn(move || {
+            let ready = take_reply(&worker);
+            serve(db, sender, commands, ready);
+        });
+    if let Err(error) = spawned {
+        take_reply(&caller).reject(spawn_failure(&error));
+    }
     Ok(promise)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+
+    #[test]
+    fn spawn_failure_is_reported_as_io() {
+        let cause = io::Error::other("resource temporarily unavailable");
+        let error = spawn_failure(&cause).into_napi();
+        assert!(
+            error.reason.starts_with("AKIDB_S_IO: "),
+            "unexpected reason: {}",
+            error.reason
+        );
+        assert!(
+            error.reason.contains("worker thread could not be started"),
+            "unexpected reason: {}",
+            error.reason
+        );
+        assert!(
+            error.reason.contains("resource temporarily unavailable"),
+            "unexpected reason: {}",
+            error.reason
+        );
+    }
 }

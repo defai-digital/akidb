@@ -13,7 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from qualification import ROOT, require, sha256, source_hash, verify_engine
+from qualification import ROOT, require, sha256, source_hash, turso_sources, verify_engine
 
 SQLITE = "/usr/bin/sqlite3"
 
@@ -172,6 +172,7 @@ def main():
         "volume_rows": int(os.environ["AKIDB_S_VOLUME_ROWS"]),
         "differential_batches": int(os.environ["AKIDB_S_DIFFERENTIAL_BATCHES"]),
         "source_sha256": source_hash(__file__),
+        "turso_sources": turso_sources(ROOT / "Cargo.lock"),
         "test_volume": test_volume(),
         "macos": run("sw_vers", "-productVersion"),
         "build": run("sw_vers", "-buildVersion"),

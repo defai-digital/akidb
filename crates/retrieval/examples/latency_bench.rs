@@ -42,7 +42,10 @@ impl Lcg {
 }
 
 fn env_usize(key: &str, default: usize) -> usize {
-    std::env::var(key).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -71,14 +74,29 @@ fn main() {
     for i in 0..n {
         let id = VectorId::new(format!("v{i}"));
         index.insert(&id, &rng.vector(dims)).expect("insert");
-        let text = format!("{} {} {} {}", rng.word(vocab), rng.word(vocab), rng.word(vocab), rng.word(vocab));
+        let text = format!(
+            "{} {} {} {}",
+            rng.word(vocab),
+            rng.word(vocab),
+            rng.word(vocab),
+            rng.word(vocab)
+        );
         bm25.insert(id, &text);
     }
-    println!("  build: {} docs in {:.1}s", n, build_start.elapsed().as_secs_f64());
+    println!(
+        "  build: {} docs in {:.1}s",
+        n,
+        build_start.elapsed().as_secs_f64()
+    );
 
     // Pre-generate queries.
     let qs: Vec<(Vec<f32>, String)> = (0..queries)
-        .map(|_| (rng.vector(dims), format!("{} {}", rng.word(vocab), rng.word(vocab))))
+        .map(|_| {
+            (
+                rng.vector(dims),
+                format!("{} {}", rng.word(vocab), rng.word(vocab)),
+            )
+        })
         .collect();
 
     let fuser = HybridFuser::new();
@@ -88,7 +106,10 @@ fn main() {
     for (qv, qt) in qs.iter().take(20) {
         let dense = index.search(qv, &SearchParams::new(pool)).unwrap();
         let lexical = bm25.search(qt, pool);
-        let dense_scored: Vec<ScoredId> = dense.iter().map(|r| ScoredId::new(r.id.clone(), r.score)).collect();
+        let dense_scored: Vec<ScoredId> = dense
+            .iter()
+            .map(|r| ScoredId::new(r.id.clone(), r.score))
+            .collect();
         let _ = fuser.fuse(&dense_scored, &lexical, top_k);
     }
 
@@ -102,7 +123,10 @@ fn main() {
 
         let t1 = Instant::now();
         let lexical = bm25.search(qt, pool);
-        let dense_scored: Vec<ScoredId> = dense.iter().map(|r| ScoredId::new(r.id.clone(), r.score)).collect();
+        let dense_scored: Vec<ScoredId> = dense
+            .iter()
+            .map(|r| ScoredId::new(r.id.clone(), r.score))
+            .collect();
         let _ = fuser.fuse(&dense_scored, &lexical, top_k);
         let hybrid_elapsed = dense_elapsed + t1.elapsed().as_secs_f64() * 1e6;
 

@@ -20,9 +20,9 @@ use tokio::time::Instant;
 use tracing::{debug, error, info, warn};
 use uuid::Uuid;
 
-use akidb_common::types::{ChangeType, DeleteState, ObjectManifest, SyncResult};
 use crate::manifest::ManifestStore;
 use crate::{IngestionError, Result};
+use akidb_common::types::{ChangeType, DeleteState, ObjectManifest, SyncResult};
 
 /// Configuration for the ingestion scheduler
 #[derive(Debug, Clone)]
@@ -44,7 +44,7 @@ pub struct SchedulerConfig {
 impl Default for SchedulerConfig {
     fn default() -> Self {
         Self {
-            interval: Duration::from_secs(3600), // 1 hour
+            interval: Duration::from_secs(3600),  // 1 hour
             jitter_max: Duration::from_secs(300), // 5 minutes
             manual_trigger_enabled: true,
             deletion_threshold: 3,
@@ -110,8 +110,12 @@ impl IngestionScheduler {
 
         // BUG-008 FIX: Add initial random jitter so instances don't start synchronized
         if !self.config.jitter_max.is_zero() {
-            let initial_jitter = rand::thread_rng().gen_range(Duration::ZERO..self.config.jitter_max);
-            debug!(jitter_ms = initial_jitter.as_millis(), "Initial jitter before first sync");
+            let initial_jitter =
+                rand::thread_rng().gen_range(Duration::ZERO..self.config.jitter_max);
+            debug!(
+                jitter_ms = initial_jitter.as_millis(),
+                "Initial jitter before first sync"
+            );
             tokio::time::sleep(initial_jitter).await;
         }
 
@@ -147,7 +151,9 @@ impl IngestionScheduler {
         Fut: std::future::Future<Output = Result<SyncResult>> + Send,
     {
         if !self.config.manual_trigger_enabled {
-            return Err(IngestionError::Scheduler("Manual trigger disabled".to_string()));
+            return Err(IngestionError::Scheduler(
+                "Manual trigger disabled".to_string(),
+            ));
         }
 
         self.execute_sync(&sync_fn).await
@@ -206,7 +212,10 @@ impl IngestionScheduler {
             Ok(sync_result) => {
                 // BUG-003 FIX: Only increment epoch AFTER successful sync
                 let committed_epoch = self.manifest.increment_epoch()?;
-                debug_assert_eq!(committed_epoch, tentative_epoch, "Epoch mismatch after sync");
+                debug_assert_eq!(
+                    committed_epoch, tentative_epoch,
+                    "Epoch mismatch after sync"
+                );
 
                 info!(
                     %run_id,
@@ -506,8 +515,12 @@ mod tests {
         let changes = detector.detect_changes(storage_objects, 1).unwrap();
 
         assert_eq!(changes.len(), 2);
-        assert!(changes.iter().any(|c| c.key == "file2.pdf" && c.change_type == ChangeType::Updated));
-        assert!(changes.iter().any(|c| c.key == "file3.pdf" && c.change_type == ChangeType::New));
+        assert!(changes
+            .iter()
+            .any(|c| c.key == "file2.pdf" && c.change_type == ChangeType::Updated));
+        assert!(changes
+            .iter()
+            .any(|c| c.key == "file3.pdf" && c.change_type == ChangeType::New));
     }
 
     #[test]

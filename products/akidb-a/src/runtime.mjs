@@ -8,9 +8,9 @@ const managers = new WeakMap();
 
 // The SDK calls this *inside* the original deadline. The permit check and
 // result validation both run on cache hits. No global runtime or result cache.
-export function runManaged(host, signal, execute) {
+export function runManaged(host, signal, execute, committed) {
   const manage = managers.get(host.authorize);
-  return manage ? manage(signal, execute) : execute();
+  return manage ? manage(signal, execute, committed) : execute();
 }
 
 // Preserve admission and reuse when internal code guards a host's authorization.
@@ -218,8 +218,8 @@ function cacheStore(budget, stats) {
     return {
       get cache() { return status; },
       prepare,
-      publish() {
-        signal.throwIfAborted();
+      publish(committed = false) {
+        if (!committed) signal.throwIfAborted();
         snapshot?.publish();
         if (!current()) return;
         for (const [key, entry] of pending) {
@@ -270,7 +270,7 @@ export function createAnalyticsRuntime(options = {}) {
     else if (error?.code === 'TIMEOUT') stats.timed_out++;
     else stats.failed++;
   }
-  function manage(signal, execute) {
+  function manage(signal, execute, committed) {
     if (state !== 'ready' || (stats.active >= max_concurrent && queue.size >= max_queued)) {
       stats.refused++;
       return Promise.reject(new AnalysisError('OWNER_BUSY'));
@@ -290,7 +290,7 @@ export function createAnalyticsRuntime(options = {}) {
         const session = cache.session(signal);
         try {
           const result = await execute(session);
-          session.publish();
+          session.publish(committed?.() === true);
           stats.completed++;
           resolve(result);
         } catch (error) {

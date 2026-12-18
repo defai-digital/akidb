@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { analyze, buildRollup, createAnalyticsRuntime, profileDataset, registerDataset } from 'akidb-a';
 import { common, definition, policy, seed, tables } from './support/catalog.mjs';
@@ -259,6 +260,126 @@ test('a failed, oversized or interrupted build publishes nothing and keeps the p
     await assert.rejects(buildRollup(model, { rollup: 'daily', budget: { max_rows: 99, timeout_ms: 5000 } }, cancelled),
       { code: 'CANCELLED' });
     assert.deepEqual(await stored(), before);
+  }));
+});
+
+test('a committed rollup build returns its receipt after cancellation or timeout during commit', async () => {
+  await withFixture(engine, seed, file => withWriter(engine, file, async writer => {
+    const stored = async id => (await writer.execute(
+      'SELECT table_name FROM information_schema.tables WHERE table_name = ?',
+      [`akidb_a_${id.slice(0, 40)}`])).map(row => row.table_name);
+
+    async function buildDuringCommit({ rollup, mode }) {
+      const controller = new AbortController();
+      const runtime = createAnalyticsRuntime();
+      const commitStarted = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      let transactionSignal;
+      const transaction = async (work, signal) => {
+        transactionSignal = signal;
+        await writer.execute('BEGIN');
+        try {
+          const value = await work(writer.execute);
+          commitStarted.resolve();
+          await release.promise;
+          await writer.execute('COMMIT');
+          return value;
+        } catch (error) {
+          await writer.execute('ROLLBACK');
+          throw error;
+        }
+      };
+      const owner = {
+        authorize: () => ({ ...policy, ...everything, read: () => assert.fail('a build reads inside its transaction'),
+          reuse, transaction }),
+      };
+      if (mode === 'abort') owner.signal = controller.signal;
+      const host = mode === 'abort' ? runtime.host(owner) : owner;
+      const request = { rollup, budget: { max_rows: 1000, timeout_ms: mode === 'timeout' ? 150 : 5000 } };
+      const pending = buildRollup(model, request, host).then(value => ({ value }), error => ({ error }));
+      try {
+        await commitStarted.promise;
+        if (mode === 'abort') controller.abort();
+        else {
+          if (!transactionSignal.aborted) {
+            await new Promise(resolve => transactionSignal.addEventListener('abort', resolve, { once: true }));
+          }
+        }
+        assert.equal(transactionSignal.aborted, true);
+        release.resolve();
+        const outcome = await pending;
+        assert.equal(outcome.error, undefined, outcome.error?.message);
+        const receipt = outcome.value;
+        assert.equal(receipt.rollup, rollup);
+        assert.deepEqual(await stored(receipt.id), [`akidb_a_${receipt.id.slice(0, 40)}`]);
+        if (mode === 'abort') {
+          assert.deepEqual(getEventListeners(controller.signal, 'abort'), []);
+          assert.deepEqual(
+            (() => { const { active, queued, completed, failed, cancelled, timed_out } = runtime.health();
+              return { active, queued, completed, failed, cancelled, timed_out }; })(),
+            { active: 0, queued: 0, completed: 1, failed: 0, cancelled: 0, timed_out: 0 });
+        }
+        return receipt;
+      } finally {
+        release.resolve();
+        await runtime.close();
+      }
+    }
+
+    await buildDuringCommit({ rollup: 'daily', mode: 'abort' });
+    await buildDuringCommit({ rollup: 'clients', mode: 'timeout' });
+  }));
+});
+
+test('a build whose COMMIT stalls or fails after the deadline ends with a bounded, accurate result', async () => {
+  await withFixture(engine, seed, file => withWriter(engine, file, async writer => {
+    async function stalledCommit(finish) {
+      const commitStarted = Promise.withResolvers();
+      const release = Promise.withResolvers();
+      const settled = Promise.withResolvers();
+      let transactionSignal;
+      const transaction = async (work, signal) => {
+        transactionSignal = signal;
+        await writer.execute('BEGIN');
+        try {
+          const value = await work(writer.execute);
+          commitStarted.resolve();
+          await release.promise;
+          return await finish(value);
+        } catch (error) {
+          await writer.execute('ROLLBACK');
+          throw error;
+        } finally {
+          settled.resolve();
+        }
+      };
+      const host = { authorize: () => ({ ...policy, ...everything,
+        read: () => assert.fail('a build reads inside its transaction'), reuse, transaction }) };
+      const started = performance.now();
+      const pending = buildRollup(model, { rollup: 'daily', budget: { max_rows: 1000, timeout_ms: 150 } }, host)
+        .then(value => ({ value }), error => ({ error }));
+      await commitStarted.promise;
+      if (!transactionSignal.aborted) {
+        await new Promise(resolve => transactionSignal.addEventListener('abort', resolve, { once: true }));
+      }
+      return { pending, release, started, settled: settled.promise };
+    }
+
+    // A COMMIT that never settles: the call ends one extra budget after the deadline.
+    const stalled = await stalledCommit(async () => { throw new Error('the commit was abandoned'); });
+    const outcome = await stalled.pending;
+    const elapsed = performance.now() - stalled.started;
+    assert.equal(outcome.error?.code, 'TIMEOUT');
+    assert.ok(elapsed < 2_000, `waited ${elapsed} ms for a stalled commit`);
+    stalled.release.resolve();
+    await stalled.settled;
+
+    // A COMMIT that fails after the deadline reports its own error, not TIMEOUT.
+    const failed = await stalledCommit(async () => { throw new Error('commit failed on disk'); });
+    failed.release.resolve();
+    const failure = await failed.pending;
+    await failed.settled;
+    assert.equal(failure.error?.message, 'commit failed on disk');
   }));
 });
 

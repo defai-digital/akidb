@@ -6,6 +6,7 @@ use akidb_s::turso;
 pub(crate) const CLOSED: &str = "AKIDB_S_CLOSED";
 pub(crate) const INVALID_ARGUMENT: &str = "AKIDB_S_INVALID_ARGUMENT";
 pub(crate) const INTEGER_RANGE: &str = "AKIDB_S_INTEGER_RANGE";
+pub(crate) const IO: &str = "AKIDB_S_IO";
 pub(crate) const MISUSE: &str = "AKIDB_S_MISUSE";
 pub(crate) const PANIC: &str = "AKIDB_S_PANIC";
 pub(crate) const UNSUPPORTED: &str = "AKIDB_S_UNSUPPORTED";
@@ -51,7 +52,7 @@ fn classify(error: &turso::Error) -> (&'static str, Option<usize>) {
         turso::Error::Misuse(_) => (MISUSE, None),
         turso::Error::Constraint(_) => ("AKIDB_S_CONSTRAINT", None),
         turso::Error::Corrupt(_) | turso::Error::NotAdb(_) => ("AKIDB_S_CORRUPT", None),
-        turso::Error::IoError(..) => ("AKIDB_S_IO", None),
+        turso::Error::IoError(..) => (IO, None),
         _ => ("AKIDB_S_ERROR", None),
     }
 }
@@ -77,7 +78,7 @@ impl From<akidb_s::Error> for Failure {
                 return inner.into();
             }
             akidb_s::Error::Sqlite(_) => "AKIDB_S_SQLITE",
-            akidb_s::Error::Io(_) => "AKIDB_S_IO",
+            akidb_s::Error::Io(_) => IO,
             akidb_s::Error::DirectorySync(_) => "AKIDB_S_DIRECTORY_SYNC",
             akidb_s::Error::Busy => "AKIDB_S_SNAPSHOT_BUSY",
             akidb_s::Error::Unsupported(_) => UNSUPPORTED,

@@ -19,6 +19,38 @@ def sha256(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
+def turso_sources(lock):
+    """Return the sorted unique sources of every Turso package in Cargo.lock."""
+    # The qualification scripts support Python 3.9, where tomllib is not
+    # available. Cargo.lock writes one simple string per field, so scan the
+    # [[package]] blocks directly.
+    sources = set()
+    in_package = False
+    name = None
+    source = None
+
+    def finish_package():
+        if in_package and name is not None and (name == "turso" or name.startswith("turso_")):
+            require(source is not None, f"Turso package {name} has no source in {lock}")
+            sources.add(source)
+
+    with Path(lock).open(encoding="utf-8") as file:
+        for line in file:
+            line = line.strip()
+            if line.startswith("[[package]]"):
+                finish_package()
+                in_package, name, source = True, None, None
+            elif line.startswith("["):
+                finish_package()
+                in_package, name, source = False, None, None
+            elif in_package and line.startswith("name = "):
+                name = line.split("=", 1)[1].strip().strip('"')
+            elif in_package and line.startswith("source = "):
+                source = line.split("=", 1)[1].strip().strip('"')
+    finish_package()
+    return sorted(sources)
+
+
 def source_hash(runner):
     files = [
         ROOT / "Cargo.toml",
@@ -47,7 +79,8 @@ def build_example(source, work, example):
     shutil.copy2(binary, probe)
     version = subprocess.check_output([probe, "--version"], text=True, timeout=10).strip()
     return probe, {"version": version, "executable_sha256": sha256(probe),
-                   "lock_sha256": sha256(source / "Cargo.lock")}
+                   "lock_sha256": sha256(source / "Cargo.lock"),
+                   "turso_sources": turso_sources(source / "Cargo.lock")}
 
 
 def verify_engine(engine, invoke, expected, cycles):
