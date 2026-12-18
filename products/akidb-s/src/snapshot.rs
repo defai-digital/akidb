@@ -241,6 +241,7 @@ pub(crate) fn private_dir(parent: &Path) -> io::Result<TempDir> {
     #[cfg(unix)]
     {
         tempfile::Builder::new()
+            .prefix(".akidb-s-staging-")
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir_in(parent)
     }
@@ -251,7 +252,9 @@ pub(crate) fn private_dir(parent: &Path) -> io::Result<TempDir> {
         // MAX_PATH even when the caller supplied a shorter filename.
         #[cfg(windows)]
         let parent = crate::windows::resolve_path(parent)?;
-        tempfile::tempdir_in(parent)
+        tempfile::Builder::new()
+            .prefix(".akidb-s-staging-")
+            .tempdir_in(parent)
     }
 }
 

@@ -27,6 +27,11 @@ The import command turns an Ossie document or a dbt semantic manifest into draft
 Install @duckdb/node-api@${metadata.peerDependencies['@duckdb/node-api']} to use this runner.
 `;
 
+// Wait for a stalled stdout reader to drain after a signal before forcing exit.
+const exitDelay = 2_000;
+let signalReceived = false;
+let signalAt = 0;
+
 async function json(stream, limit, code) {
   try {
     const chunks = [];
@@ -115,17 +120,23 @@ async function convert({ input, context, 'allow-partial': partial }) {
 // when the input closes and are cancelled by a signal.
 async function serve(options, signal) {
   const session = createMcpSession(options);
+  // Stop accepting requests when the command's signal aborts, but keep
+  // flushing responses already queued to a client that is still reading.
+  const drain = new AbortController();
+  let timer;
   const stop = () => {
     session.close();
     process.stdin.destroy();
+    timer = setTimeout(() => drain.abort(), exitDelay);
   };
   signal.addEventListener('abort', stop, { once: true });
   try {
     signal.throwIfAborted();
-    await serveStdio(session, process.stdin, process.stdout);
+    await serveStdio(session, process.stdin, process.stdout, drain.signal);
   } catch (error) {
     if (!signal.aborted) throw error;
   } finally {
+    clearTimeout(timer);
     signal.removeEventListener('abort', stop);
     await session.close();
   }
@@ -160,7 +171,14 @@ async function main(args) {
   const request = command === 'mcp' || serving ? null : await json(process.stdin, 64 * 1024, 'INVALID_REQUEST');
   const database = await file(values.database, 'INVALID_SOURCE');
   const controller = new AbortController();
-  const cancel = () => controller.abort();
+  const cancel = () => {
+    signalReceived = true;
+    signalAt = performance.now();
+    // The process is ending. A client that closes its end of stdout from here
+    // on must not turn the exit into an unhandled stream error.
+    process.stdout.on('error', () => {});
+    controller.abort();
+  };
   process.once('SIGINT', cancel);
   process.once('SIGTERM', cancel);
   try {
@@ -193,4 +211,9 @@ try {
   const code = error instanceof AnalysisError ? error.code : 'EXECUTION_FAILED';
   process.stderr.write(JSON.stringify({ error: code }) + '\n');
   process.exitCode = 1;
+} finally {
+  if (signalReceived && process.stdout.writableLength > 0) {
+    const remaining = Math.max(0, exitDelay - (performance.now() - signalAt));
+    setTimeout(() => process.exit(process.exitCode ?? 0), remaining).unref();
+  }
 }

@@ -1,0 +1,10 @@
+# Not used by normal builds. This file makes Cargo take the two Turso crates
+# (turso and turso_parser) from the maintained fork at one pinned commit. It is
+# used only by the fork qualification workflow; see docs/adr/0004-maintained-engine-forks.md.
+# To qualify a new fork commit, change both rev values below together.
+# Pass it from products/akidb-s with `cargo --config engine-forks/turso.toml`.
+# Because the patch changes dependency resolution, commands that use it cannot
+# pass --locked.
+[patch.crates-io]
+turso = { git = "https://github.com/defai-digital/turso", rev = "ef77698ad70ff0938a156f874d95458049529bb0" }
+turso_parser = { git = "https://github.com/defai-digital/turso", rev = "ef77698ad70ff0938a156f874d95458049529bb0" }

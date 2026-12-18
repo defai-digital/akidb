@@ -522,15 +522,33 @@ fn simultaneous_first_sqlite_writers_share_one_database() -> Result<()> {
 
 #[test]
 fn sqlite_wal_transition_waits_for_a_legacy_writer() -> Result<()> {
+    use std::sync::mpsc;
+
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("transition.db");
     let legacy = rusqlite::Connection::open(&path)?;
     legacy.execute_batch("CREATE TABLE t(v); BEGIN IMMEDIATE; INSERT INTO t VALUES(42)")?;
-    let opened = std::thread::scope(|scope| {
-        let waiter = scope.spawn(|| open(&path));
+    let (started, running) = mpsc::channel();
+    let (finished, done) = mpsc::channel();
+    let opened = std::thread::scope(|scope| -> Result<_> {
+        let waiter = scope.spawn(|| {
+            started.send(()).unwrap();
+            let result = open(&path);
+            finished.send(()).unwrap();
+            result
+        });
+        running.recv()?;
+        // Let the waiter enter open and block on the legacy writer's lock.
         std::thread::sleep(std::time::Duration::from_millis(100));
+        match done.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => {}
+            Ok(()) => panic!("opener finished before the legacy writer committed"),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                panic!("opener panicked before the legacy writer committed")
+            }
+        }
         legacy.execute_batch("COMMIT")?;
-        waiter.join().expect("SQLite opener panicked")
+        Ok(waiter.join().expect("SQLite opener panicked")?)
     })?;
     assert_eq!(
         opened.query_row("SELECT v FROM t", [], |r| r.get::<_, i64>(0))?,

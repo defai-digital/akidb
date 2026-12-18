@@ -604,6 +604,12 @@ private temporary directory owned by the parent and checks cleanup on
 exit. An application managing child processes can use the same pattern.
 Keep scratch cleanup separate from the live database and its journals.
 
+Backup, restore, import, export and first-time creation stage their output in
+a hidden directory named `.akidb-s-staging-<random>` next to the destination.
+AkiDB-S removes the directory on success and on error. An abrupt process exit
+can leave it behind. A leftover directory is safe to delete once no AkiDB-S
+process is writing to that location.
+
 The tested interchange profile covers UTF-8 rowid tables, primary keys,
 ordinary and unique indexes, INTEGER, REAL, TEXT, BLOB, NULL,
 `application_id`, `user_version` and AUTOINCREMENT counters. Imports reject

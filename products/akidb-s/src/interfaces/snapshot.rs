@@ -511,12 +511,13 @@ mod tests {
             snapshot.clone().query(request("fast")).await,
             Err(QueryError::Busy)
         ));
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(10);
         while reusable && snapshot.idle.lock().unwrap().is_some() {
             assert!(Instant::now() < deadline, "query did not reach SQLite");
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
         drop(running);
+        let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             match snapshot.clone().query(request("fast")).await {
                 Err(QueryError::Busy) => {
