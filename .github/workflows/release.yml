@@ -444,7 +444,7 @@ jobs:
           } > "${RUNNER_TEMP}/release-notes.md"
 
       - name: Create Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           # Keep release titles identical to the tag: vX.Y.Z
           name: ${{ github.ref_name }}
