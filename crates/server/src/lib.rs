@@ -176,7 +176,11 @@ where
 
 fn install_rustls_crypto_provider() -> Result<(), Box<dyn std::error::Error>> {
     match RUSTLS_CRYPTO_PROVIDER.get_or_init(|| {
-        rustls::crypto::ring::default_provider()
+        // Preserve the configured ring provider across the Rustls 0.23
+        // update. Moving to another provider changes the TLS configuration.
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        provider
             .install_default()
             .map_err(|_| "a Rustls CryptoProvider was installed before AkiDB startup")
     }) {
@@ -1753,8 +1757,11 @@ mod tests {
         install_rustls_crypto_provider().expect("first provider installation must succeed");
         install_rustls_crypto_provider().expect("provider installation must be idempotent");
 
-        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
-        let _ = rustls::ServerConfig::builder();
+        let provider =
+            rustls::crypto::CryptoProvider::get_default().expect("the provider must be installed");
+        let _ = rustls::ServerConfig::builder_with_provider(Arc::clone(provider))
+            .with_safe_default_protocol_versions()
+            .expect("the installed provider must support the default TLS protocols");
     }
 
     #[test]
