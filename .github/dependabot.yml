@@ -10,6 +10,10 @@ updates:
       all-minor-patch:
         update-types: ["minor", "patch"]
         patterns: ["*"]
+    # The toolchain version is coordinated with rust-toolchain.toml and the
+    # container builds. Update it deliberately across all three locations.
+    ignore:
+      - dependency-name: "dtolnay/rust-toolchain"
 
   - package-ecosystem: cargo
     directory: /
@@ -35,6 +39,8 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
+      grpc-protobuf:
+        patterns: ["prost", "prost-*", "tonic", "tonic-*"]
       all-minor-patch:
         update-types: ["minor", "patch"]
         patterns: ["*"]

@@ -1,6 +1,6 @@
 //! Spreadsheet Document Parser
 
-use quick_xml::events::{BytesStart, BytesText, Event};
+use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
@@ -317,9 +317,9 @@ fn read_shared_strings(archive: &mut ZipArchive<Cursor<&[u8]>>) -> Result<Vec<St
                 in_si = true;
                 current.clear();
             }
-            Ok(Event::Text(e)) if in_si => current.push_str(&decode_text(&e)),
+            Ok(Event::Text(e)) if in_si => current.push_str(e.as_ref()),
             Ok(Event::CData(e)) if in_si => {
-                current.push_str(&String::from_utf8_lossy(e.as_ref()));
+                current.push_str(e.as_ref());
             }
             Ok(Event::End(e)) if local_name(e.name().as_ref()) == b"si" => {
                 strings.push(std::mem::take(&mut current));
@@ -480,7 +480,7 @@ fn attr_value_bytes(start: &BytesStart<'_>, key: &[u8]) -> Option<Vec<u8>> {
         .attributes()
         .filter_map(|attr| attr.ok())
         .find(|attr| local_name(attr.key.as_ref()) == key)
-        .map(|attr| attr.value.as_ref().to_vec())
+        .map(|attr| attr.value.as_bytes().to_vec())
 }
 
 fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Result<Vec<Vec<Option<String>>>> {
@@ -517,9 +517,9 @@ fn parse_sheet_xml(xml: &str, shared_strings: &[String]) -> Result<Vec<Vec<Optio
                     place_cell(row, col, None);
                 }
             }
-            Ok(Event::Text(e)) if collecting_value => current_cell_value.push_str(&decode_text(&e)),
+            Ok(Event::Text(e)) if collecting_value => current_cell_value.push_str(e.as_ref()),
             Ok(Event::CData(e)) if collecting_value => {
-                current_cell_value.push_str(&String::from_utf8_lossy(e.as_ref()));
+                current_cell_value.push_str(e.as_ref());
             }
             Ok(Event::End(e)) => match local_name(e.name().as_ref()) {
                 b"is" | b"v" | b"t" => collecting_value = false,
@@ -602,7 +602,7 @@ fn attr_value(start: &BytesStart<'_>, key: &[u8]) -> Option<String> {
         .attributes()
         .filter_map(|attr| attr.ok())
         .find(|attr| local_name(attr.key.as_ref()) == key)
-        .map(|attr| String::from_utf8_lossy(attr.value.as_ref()).into_owned())
+        .map(|attr| attr.value.into_owned())
 }
 
 fn normalize_sheet_target(target: &str) -> String {
@@ -614,13 +614,8 @@ fn normalize_sheet_target(target: &str) -> String {
     }
 }
 
-fn decode_text(text: &BytesText<'_>) -> String {
-    text.decode()
-        .map(|text| text.into_owned())
-        .unwrap_or_else(|_| String::from_utf8_lossy(text.as_ref()).into_owned())
-}
-
-fn local_name(name: &[u8]) -> &[u8] {
+fn local_name(name: &str) -> &[u8] {
+    let name = name.as_bytes();
     name.rsplit(|byte| *byte == b':').next().unwrap_or(name)
 }
 
@@ -634,6 +629,16 @@ mod tests {
     fn test_xlsx_parser_creation() {
         let parser = XlsxParser::new();
         assert_eq!(parser.format(), DocumentFormat::Xlsx);
+    }
+
+    #[test]
+    fn test_parse_xlsx_preserves_unicode_text_and_cdata() {
+        let data = minimal_xlsx_with_sheet_data(
+            r#"<row r="1"><c r="A1" t="inlineStr"><is><t>name</t></is></c></row>
+            <row r="2"><c r="A2" t="inlineStr"><is><t>日本語<![CDATA[ 中文 🍉]]></t></is></c></row>"#,
+        );
+        let text = XlsxParser::new().parse(&data).unwrap().text;
+        assert!(text.contains("name 日本語 中文 🍉"), "{text}");
     }
 
     #[test]

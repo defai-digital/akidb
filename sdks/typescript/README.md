@@ -51,6 +51,9 @@ without a running server.
 
 ## Tests
 
+Use Node.js 24 for the development toolchain. CI also exercises the
+built SDK against the live server using Node.js 20.
+
 ```bash
 npm test
 ```

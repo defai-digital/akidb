@@ -1,4 +1,6 @@
+# Name the compiler only. Listing components here makes rustup install them
+# the first time cargo runs in a CI job that did not ask for them, and that
+# install failed the generation serving job. CI jobs that lint or format
+# request clippy and rustfmt in their own toolchain step.
 [toolchain]
 channel = "1.100.1"
-components = ["rustfmt", "clippy"]
-profile = "minimal"

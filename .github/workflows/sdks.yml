@@ -45,7 +45,14 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
+
+      - name: Record the Node.js 20 runtime for consumer compatibility
+        run: echo "AKIDB_SDK_NODE20=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
 
       - name: Proto drift check
         run: ./sdks/check-proto-drift.sh
@@ -68,12 +75,12 @@ jobs:
           pip install -e ".[dev]"
           pytest tests/test_client.py tests/test_aio.py tests/test_proto_drift.py -q
 
-      - name: TypeScript SDK — install + typecheck + unit tests
+      - name: TypeScript SDK — install + build + unit tests
         working-directory: sdks/typescript
         run: |
           npm ci
           npm audit --audit-level=low
-          npx tsc --noEmit
+          npm run build
           npm test -- src/client.test.ts src/proto-drift.test.ts
 
       - name: Live integration tests (real server)
@@ -95,4 +102,5 @@ jobs:
           export AKIDB_SERVER_ADDR=127.0.0.1:51999 AKIDB_TEST_DIM=8
           (cd sdks/python && pytest tests/test_live.py -q)
           (cd sdks/typescript && npm test -- src/live.test.ts)
+          (cd sdks/typescript && "$AKIDB_SDK_NODE20" scripts/smoke-runtime.mjs)
           cat "$TMP/server.log"
