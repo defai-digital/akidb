@@ -63,7 +63,8 @@ mvcc = ["dep:async-lock", "dep:futures-timer", "dep:futures-util", "dep:turso", 
 
 interfaces = [
     "dep:anyhow", "dep:base64", "dep:clap", "dep:prost", "dep:rmcp", "dep:serde",
-    "dep:serde_json", "dep:subtle", "dep:tokio", "dep:tokio-stream", "dep:tonic", "dep:tonic-build",
+    "dep:serde_json", "dep:subtle", "dep:tokio", "dep:tokio-stream", "dep:tonic",
+    "dep:tonic-prost", "dep:tonic-prost-build",
     "dep:protoc-bin-vendored", "rusqlite/hooks", "rusqlite/limits",
 ]
 
@@ -78,7 +79,8 @@ serde_json = { version = "1", optional = true }
 subtle = { version = "2.6", optional = true }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"], optional = true }
 tokio-stream = { version = "0.1", features = ["net"], optional = true }
-tonic = { version = "0.12", optional = true }
+tonic = { version = "0.14", optional = true }
+tonic-prost = { version = "0.14", optional = true }
 async-lock = { version = "3.5", optional = true }
 futures-timer = { version = "3", optional = true }
 futures-util = { version = "0.3.34", optional = true, default-features = false, features = ["std"] }
@@ -90,7 +92,7 @@ turso_parser = { version = "=0.8.4", optional = true, default-features = false }
 
 [build-dependencies]
 protoc-bin-vendored = { version = "3", optional = true }
-tonic-build = { version = "0.14", optional = true }
+tonic-prost-build = { version = "0.14", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem"] }
