@@ -72,7 +72,7 @@ uuid = { version = "1.7", features = ["v4", "v7", "serde"] }
 roaring = "0.12"
 bytes = "1.5"
 parking_lot = "0.12"
-dashmap = "5.5"
+dashmap = "6.2"
 
 # Object storage (S3-compatible, served by the SeaweedFS S3 gateway)
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "blocking"], default-features = false }
