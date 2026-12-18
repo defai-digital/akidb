@@ -327,6 +327,9 @@ services:
       context: ../..
       dockerfile: deploy/docker/akidb-server.Dockerfile
     user: "1000:1000"
+    # The service drains in-flight RPCs for up to 30 s after SIGTERM and
+    # forces exit 10 s later. Docker's default of 10 s would kill it mid-drain.
+    stop_grace_period: 45s
     ports:
       - "127.0.0.1:50051:50051"   # gRPC
       - "127.0.0.1:9092:9090"     # Metrics (mapped to avoid conflict with prometheus)
@@ -363,6 +366,9 @@ services:
       context: ../..
       dockerfile: deploy/docker/akidb-coordinator.Dockerfile
     user: "1000:1000"
+    # The service drains in-flight RPCs for up to 30 s after SIGTERM and
+    # forces exit 10 s later. Docker's default of 10 s would kill it mid-drain.
+    stop_grace_period: 45s
     ports:
       - "127.0.0.1:50052:50052"   # gRPC
       - "127.0.0.1:9091:9091"     # Metrics
