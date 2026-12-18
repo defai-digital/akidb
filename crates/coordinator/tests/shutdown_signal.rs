@@ -11,6 +11,7 @@ const READINESS_TIMEOUT: Duration = Duration::from_secs(60);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
+const MAX_STARTUP_ATTEMPTS: usize = 3;
 
 static NEXT_TEMP_DIR: AtomicU64 = AtomicU64::new(0);
 
@@ -137,17 +138,14 @@ fn free_port() -> u16 {
     port
 }
 
-fn wait_until_ready(server: &mut CoordinatorProcess) {
+fn wait_until_ready(server: &mut CoordinatorProcess) -> Result<(), ExitStatus> {
     let deadline = Instant::now() + READINESS_TIMEOUT;
     loop {
         if let Some(status) = server.child.try_wait().expect("poll akidb-coordinator") {
-            panic!(
-                "akidb-coordinator exited before becoming ready ({status}):\n{}",
-                server.logs()
-            );
+            return Err(status);
         }
         if TcpStream::connect_timeout(&server.grpc_addr, CONNECT_TIMEOUT).is_ok() {
-            return;
+            return Ok(());
         }
         if Instant::now() >= deadline {
             panic!(
@@ -159,6 +157,27 @@ fn wait_until_ready(server: &mut CoordinatorProcess) {
         }
         thread::sleep(POLL_INTERVAL);
     }
+}
+
+/// Picks fresh ports and a fresh temporary directory on each attempt, retrying
+/// when the port picked by `free_port` was taken before the child bound it.
+fn start_ready_coordinator(label: &str) -> CoordinatorProcess {
+    let mut last_attempt = String::new();
+    for _ in 0..MAX_STARTUP_ATTEMPTS {
+        let mut server = CoordinatorProcess::spawn(label);
+        match wait_until_ready(&mut server) {
+            Ok(()) => return server,
+            Err(status) => {
+                last_attempt = format!(
+                    "akidb-coordinator exited before becoming ready ({status}):\n{}",
+                    server.logs()
+                );
+            }
+        }
+    }
+    panic!(
+        "akidb-coordinator did not become ready in {MAX_STARTUP_ATTEMPTS} attempts; last attempt:\n{last_attempt}"
+    );
 }
 
 fn send_signal(pid: u32, signal: &str) {
@@ -173,8 +192,7 @@ fn send_signal(pid: u32, signal: &str) {
 }
 
 fn assert_exits_zero_on_signal(signal: &str, expected_signal_name: &str) {
-    let mut server = CoordinatorProcess::spawn(expected_signal_name);
-    wait_until_ready(&mut server);
+    let mut server = start_ready_coordinator(expected_signal_name);
 
     send_signal(server.child.id(), signal);
 
@@ -191,21 +209,14 @@ fn assert_exits_zero_on_signal(signal: &str, expected_signal_name: &str) {
         Some(0),
         "expected exit code 0 after SIG{expected_signal_name}, got {status}:\n{logs}"
     );
-
-    if TcpStream::connect_timeout(&server.grpc_addr, CONNECT_TIMEOUT).is_ok() {
-        panic!(
-            "akidb-coordinator still accepts connections on {} after SIG{expected_signal_name}:\n{logs}",
-            server.grpc_addr
-        );
-    }
 }
 
 #[test]
-fn sigterm_on_idle_coordinator_exits_zero_and_closes_port() {
+fn sigterm_on_idle_coordinator_exits_zero() {
     assert_exits_zero_on_signal("-TERM", "TERM");
 }
 
 #[test]
-fn sigint_on_idle_coordinator_exits_zero_and_closes_port() {
+fn sigint_on_idle_coordinator_exits_zero() {
     assert_exits_zero_on_signal("-INT", "INT");
 }

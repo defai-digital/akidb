@@ -1212,35 +1212,108 @@ const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// before the process is forced to exit.
 const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(10);
 
-/// Resolves when the first stop signal (Ctrl+C or SIGTERM) arrives.
-async fn shutdown_signal() {
-    let ctrl_c = async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            warn!("Failed to install Ctrl+C handler: {error}");
-            std::future::pending::<()>().await;
+/// Installs the Unix stop-signal handlers immediately and returns a future
+/// that resolves on the first stop signal together with the installed streams.
+///
+/// The handlers are installed when this function is called, not when the
+/// returned future is first polled, so a signal delivered right after the
+/// listener starts accepting connections is still handled. The second value
+/// holds the same streams so the second-signal watcher can reuse them.
+#[cfg(unix)]
+fn first_stop_signal() -> (
+    impl std::future::Future<Output = ()> + Send + 'static,
+    Arc<tokio::sync::Mutex<StopSignalStreams>>,
+) {
+    let streams = Arc::new(tokio::sync::Mutex::new(StopSignalStreams::install()));
+    let first = wait_for_stop_signal(Arc::clone(&streams));
+    (first, streams)
+}
+
+/// Already-installed Unix stop-signal streams shared by the first-signal
+/// waiter and the second-signal watcher.
+#[cfg(unix)]
+struct StopSignalStreams {
+    interrupt: Option<tokio::signal::unix::Signal>,
+    terminate: Option<tokio::signal::unix::Signal>,
+}
+
+#[cfg(unix)]
+impl StopSignalStreams {
+    fn install() -> Self {
+        let interrupt =
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
+                Ok(signal) => Some(signal),
+                Err(error) => {
+                    warn!("Failed to install Ctrl+C handler: {error}");
+                    None
+                }
+            };
+        let terminate =
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(signal) => Some(signal),
+                Err(error) => {
+                    warn!("Failed to install SIGTERM handler: {error}");
+                    None
+                }
+            };
+        Self {
+            interrupt,
+            terminate,
         }
-    };
-
-    #[cfg(unix)]
-    let terminate = async {
-        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-            Ok(mut signal) => {
-                signal.recv().await;
-            }
-            Err(error) => {
-                warn!("Failed to install SIGTERM handler: {error}");
-                std::future::pending::<()>().await;
-            }
-        }
-    };
-
-    #[cfg(not(unix))]
-    let terminate = std::future::pending::<()>();
-
-    tokio::select! {
-        _ = ctrl_c => info!("Received Ctrl+C, starting shutdown"),
-        _ = terminate => info!("Received SIGTERM, starting shutdown"),
     }
+}
+
+#[cfg(unix)]
+async fn wait_for_stream(signal: &mut Option<tokio::signal::unix::Signal>) {
+    match signal {
+        Some(signal) => {
+            let _ = signal.recv().await;
+        }
+        None => std::future::pending::<()>().await,
+    }
+}
+
+/// Waits for the next stop signal on the already-installed Unix streams.
+#[cfg(unix)]
+async fn wait_for_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
+    let mut streams = streams.lock().await;
+    let StopSignalStreams {
+        interrupt,
+        terminate,
+    } = &mut *streams;
+    tokio::select! {
+        _ = wait_for_stream(interrupt) => info!("Received Ctrl+C, starting shutdown"),
+        _ = wait_for_stream(terminate) => info!("Received SIGTERM, starting shutdown"),
+    }
+}
+
+/// On non-Unix platforms the Ctrl+C handler stays lazy and is installed when
+/// the returned future is first polled.
+#[cfg(not(unix))]
+async fn shutdown_signal() {
+    if let Err(error) = tokio::signal::ctrl_c().await {
+        warn!("Failed to install Ctrl+C handler: {error}");
+        std::future::pending::<()>().await;
+    }
+    info!("Received Ctrl+C, starting shutdown");
+}
+
+#[cfg(not(unix))]
+fn first_stop_signal() -> (impl std::future::Future<Output = ()> + Send + 'static, ()) {
+    let first = async {
+        shutdown_signal().await;
+    };
+    (first, ())
+}
+
+#[cfg(not(unix))]
+async fn wait_for_second_stop_signal(_streams: ()) {
+    shutdown_signal().await;
+}
+
+#[cfg(unix)]
+async fn wait_for_second_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
+    wait_for_stop_signal(streams).await;
 }
 
 /// Starts a detached watchdog thread that forces the process to exit after
@@ -1265,14 +1338,22 @@ fn arm_forced_exit(deadline: Duration) {
 /// Completes on the first stop signal after arming the forced-exit watchdog
 /// for the drain bound plus the exit grace. A second stop signal during the
 /// drain logs a warning and exits the process without waiting.
-async fn stop_signal() {
-    shutdown_signal().await;
-    arm_forced_exit(SHUTDOWN_DRAIN_TIMEOUT + SHUTDOWN_EXIT_GRACE);
-    tokio::spawn(async {
-        shutdown_signal().await;
-        warn!("second stop signal received; exiting without waiting for the drain");
-        std::process::exit(1);
-    });
+///
+/// On Unix the Ctrl+C (SIGINT) and SIGTERM handlers are installed when this
+/// function is called, before the caller binds its listener. On other
+/// platforms the Ctrl+C handler is installed when the returned future is first
+/// polled. Must be called inside the Tokio runtime.
+fn stop_signal() -> impl std::future::Future<Output = ()> + Send + 'static {
+    let (first, second) = first_stop_signal();
+    async move {
+        first.await;
+        arm_forced_exit(SHUTDOWN_DRAIN_TIMEOUT + SHUTDOWN_EXIT_GRACE);
+        tokio::spawn(async move {
+            wait_for_second_stop_signal(second).await;
+            warn!("second stop signal received; exiting without waiting for the drain");
+            std::process::exit(1);
+        });
+    }
 }
 
 /// Serve `router` on `addr`, draining in-flight RPCs for at most `drain` after
@@ -2092,5 +2173,27 @@ mod tests {
         .expect("serve_until should return after the stop signal");
 
         assert!(result.is_ok());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_signal_installs_handlers_before_first_poll() {
+        // Signal dispositions are process-wide. Once any Tokio signal stream
+        // for SIGTERM exists in this process, Tokio keeps its handler installed
+        // for the rest of the process lifetime, so this SIGTERM is delivered to
+        // the listener instead of killing the test binary or confusing other
+        // tests that run in parallel. stop_signal calls first_stop_signal
+        // synchronously; exercising first_stop_signal avoids arming the
+        // forced-exit watchdog and the second-signal exit.
+        let (signal, _streams) = first_stop_signal();
+        let pid = std::process::id().to_string();
+        let status = std::process::Command::new("kill")
+            .args(["-TERM", &pid])
+            .status()
+            .expect("run kill");
+        assert!(status.success(), "kill -TERM failed: {status}");
+        tokio::time::timeout(Duration::from_secs(5), signal)
+            .await
+            .expect("eagerly installed SIGTERM handler should resolve the first stop signal");
     }
 }
