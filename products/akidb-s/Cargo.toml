@@ -69,7 +69,7 @@ interfaces = [
 
 [dependencies]
 anyhow = { version = "1", optional = true }
-base64 = { version = "0.22", optional = true }
+base64 = { version = "0.23", optional = true }
 clap = { version = "4.5", features = ["derive"], optional = true }
 prost = { version = "0.13", optional = true }
 rmcp = { version = "3.15", default-features = false, features = ["server", "transport-io"], optional = true }
