@@ -21,7 +21,10 @@ export interface EvidenceRequest {
   readonly references: readonly EvidenceReference[];
   /** Only false is accepted. Requests requiring a shared cutoff are rejected. */
   readonly common_cutoff?: false;
-  /** Whole-millisecond deadline for verifyRunEvidence, from 1 to 60000. Defaults to 60000. */
+  /**
+   * Whole-millisecond deadline for verifyRunEvidence, from 1 to 60000. Defaults to 60000.
+   * analyzeRunsWithEvidence rejects this field; its chart budget bounds the whole call.
+   */
   readonly timeout_ms?: number;
 }
 
