@@ -540,10 +540,13 @@ fn sqlite_wal_transition_waits_for_a_legacy_writer() -> Result<()> {
         running.recv()?;
         // Let the waiter enter open and block on the legacy writer's lock.
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(
-            matches!(done.try_recv(), Err(mpsc::TryRecvError::Empty)),
-            "waiter finished before the legacy writer committed"
-        );
+        match done.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => {}
+            Ok(()) => panic!("opener finished before the legacy writer committed"),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                panic!("opener panicked before the legacy writer committed")
+            }
+        }
         legacy.execute_batch("COMMIT")?;
         Ok(waiter.join().expect("SQLite opener panicked")?)
     })?;
