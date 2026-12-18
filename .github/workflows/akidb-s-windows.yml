@@ -33,12 +33,12 @@ jobs:
       run:
         working-directory: products/akidb-s
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.100.1
         with:
           components: clippy
           targets: x86_64-pc-windows-msvc
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           architecture: x64

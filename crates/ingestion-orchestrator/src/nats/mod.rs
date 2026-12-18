@@ -18,6 +18,13 @@ pub use publisher::DlqPublisher;
 /// anonymous. An absent credential section keeps the historical anonymous
 /// behavior so existing loopback/compose deployments keep working.
 pub(crate) async fn connect(config: &crate::config::NatsConfig) -> Result<async_nats::Client> {
+    // NATS uses the process provider for TLS. The ingestion dependency graph
+    // enables both ring and AWS-LC, so Rustls cannot choose one automatically.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
+
     let options = async_nats::ConnectOptions::new();
     let options = if let Some(path) = &config.credentials_file {
         options

@@ -72,7 +72,7 @@ uuid = { version = "1.7", features = ["v4", "v7", "serde"] }
 roaring = "0.12"
 bytes = "1.5"
 parking_lot = "0.12"
-dashmap = "5.5"
+dashmap = "6.2"
 
 # Object storage (S3-compatible, served by the SeaweedFS S3 gateway)
 reqwest = { version = "0.12", features = ["json", "rustls-tls", "blocking"], default-features = false }
@@ -94,7 +94,7 @@ codegen-units = 1
 inherits = "release"
 debug = true
 
-# async-nats 0.49 requires nkeys 0.4. Keep credential file support on the
+# async-nats requires nkeys 0.4. Keep credential file support on the
 # current signing implementation until the client accepts nkeys 0.6 directly.
 [patch.crates-io]
 nkeys = { path = "crates/ingestion-orchestrator/nkeys-compat" }
