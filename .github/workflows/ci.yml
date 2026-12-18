@@ -102,7 +102,7 @@ jobs:
         run: >-
           node --test bench/capture/tools-b2.test.mjs bench/capture/tools-b3.test.mjs
           bench/capture/workflow.test.mjs bench/capture/audit.test.mjs bench/capture/entry.test.mjs
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - run: npm run test:reference
@@ -381,7 +381,7 @@ jobs:
             pkg-config \
             protobuf-compiler
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -454,7 +454,7 @@ jobs:
           replica_heartbeat_survives_slow_fetch_and_failed_fetch_backoff
           -- --ignored --nocapture
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -525,7 +525,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -618,7 +618,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
