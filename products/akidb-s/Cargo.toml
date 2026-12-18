@@ -90,7 +90,7 @@ turso_parser = { version = "=0.8.4", optional = true, default-features = false }
 
 [build-dependencies]
 protoc-bin-vendored = { version = "3", optional = true }
-tonic-build = { version = "0.12", optional = true }
+tonic-build = { version = "0.14", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem"] }
