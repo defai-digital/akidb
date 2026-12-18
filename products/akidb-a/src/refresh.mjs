@@ -174,23 +174,28 @@ function deadline(signal, timeout) {
   };
 }
 
-function report(plan, access, groups, method) {
+function finalized(plan, groups) {
   if (!groups.size && (plan.rollup || !plan.group_by.length)) {
     const record = Object.fromEntries(plan.group_by.map(key => [key, null]));
     const level = (1 << plan.group_by.length) - 1;
     if (plan.rollup) record.grouping_id = String(level);
     groups.set('', { record, level, wins: 0n, runs: 0n });
   }
+  return finalize(plan, groups, 2);
+}
+
+function report(plan, access, groups, method, verified = false) {
   const result = {
-    plan, method, source: access.source, position: String(access.snapshot.position),
+    plan, method, ...(verified ? { verified: true } : {}),
+    source: access.source, position: String(access.snapshot.position),
     metric_versions: Object.fromEntries(plan.metrics.map(name => [name, agentRuns.metrics[name].version])),
-    exact: true, rows: finalize(plan, groups, 2),
+    exact: true, rows: finalized(plan, groups),
   };
   check(Buffer.byteLength(JSON.stringify(result)) <= access.maxBytes, 'LIMIT_EXCEEDED');
   return result;
 }
 
-async function execute(store, plan, authorize, operation, maxEvents, control) {
+async function execute(store, plan, authorize, operation, maxEvents, verifyEvery, verifyCount, control) {
   const grant = async () => grantFor(plan, await control.wait(
     () => authorize(plan, control.signal, operation), 'ACCESS_DENIED'));
   const access = await grant();
@@ -207,7 +212,7 @@ async function execute(store, plan, authorize, operation, maxEvents, control) {
     const current = equal(from, snapshot);
     const { groups, proof } = store.groups(plan, scope, from, current ? access.maxBytes : undefined);
     check(proof === head.proof, 'INVALID_RESULT');
-    if (current) return report(plan, access, groups, 'current');
+    if (current) return { result: report(plan, access, groups, 'current'), publication: null };
     check(snapshot.id !== from.id && snapshot.position >= from.position &&
       snapshot.cutoff_revision >= from.cutoff_revision, invalid);
   }
@@ -220,7 +225,30 @@ async function execute(store, plan, authorize, operation, maxEvents, control) {
     incremental = await ingest(store, plan, access, changes, from, maxEvents, control);
     if (!incremental) store.discardChanges();
   }
-  if (!incremental) {
+  let groups;
+  let proof;
+  let verified = false;
+  if (incremental) {
+    ({ groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes));
+    if (verifyEvery > 0 && verifyCount + 1 >= verifyEvery) {
+      // Compare the incremental result with a full rebuild from the
+      // authoritative snapshot inside the same transaction.
+      const full = await control.wait(() => access.readSnapshot(control.signal));
+      check(full?.source_id === access.sourceId && full.workspace_id === access.workspace &&
+        full.snapshot_id === snapshot.id && full.cutoff_revision === snapshot.cutoff_revision &&
+        full.position === snapshot.position, incomplete);
+      if (from) store.preserveHistory();
+      store.clear();
+      check(await ingest(store, plan, access, full, null, maxEvents, control), incomplete);
+      if (from) store.verifyHistory();
+      const rebuilt = store.groups(plan, scope, snapshot, access.maxBytes);
+      const expected = JSON.stringify(finalized(plan, groups));
+      const actual = JSON.stringify(finalized(plan, rebuilt.groups));
+      check(proof === rebuilt.proof && expected === actual, 'INVALID_RESULT');
+      ({ groups, proof } = rebuilt);
+      verified = true;
+    }
+  } else {
     // Compare the rebuild against the committed history only. A partial
     // change feed or a different authorization scope cannot establish it.
     const full = await control.wait(() => access.readSnapshot(control.signal));
@@ -228,27 +256,33 @@ async function execute(store, plan, authorize, operation, maxEvents, control) {
     store.clear();
     check(await ingest(store, plan, access, full, null, maxEvents, control), incomplete);
     if (from) store.verifyHistory();
+    ({ groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes));
   }
-  const { groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes);
-  const result = report(plan, access, groups, incremental ? 'incremental' : 'snapshot');
+  const result = report(plan, access, groups, incremental ? 'incremental' : 'snapshot', verified);
   const confirmed = await grant();
   check(confirmed.scope === scope, 'ACCESS_DENIED');
   check(equal(confirmed.snapshot, snapshot), incomplete);
   check(Buffer.byteLength(JSON.stringify(result)) <= confirmed.maxBytes, 'LIMIT_EXCEEDED');
   store.publish(scope, snapshot, proof);
-  return result;
+  return {
+    result,
+    publication: incremental ? (verified ? 'verified' : 'incremental') : 'snapshot',
+  };
 }
 
 /** Open private derived state for one authorized agent_runs chart at a time. */
 export async function openRunMaterialization({
   filename, request, authorize, max_storage_bytes = 64 * 1024 * 1024, max_events = 1_000_000,
+  verify_every = 0,
 }) {
   const plan = validate(request);
   check(typeof authorize === 'function', 'ACCESS_DENIED');
   check(Number.isSafeInteger(max_events) && max_events > 0);
+  check(Number.isSafeInteger(verify_every) && verify_every >= 0);
   const store = await openStore(filename, max_storage_bytes);
   let active = false;
   let closed = false;
+  let incrementalSinceCheck = 0;
   const available = () => {
     check(!closed, 'EXECUTION_FAILED');
     check(!active, 'OWNER_BUSY');
@@ -258,9 +292,12 @@ export async function openRunMaterialization({
     const control = deadline(signal, plan.budget.timeout_ms);
     active = true;
     try {
-      const result = await execute(store, plan, authorize, operation, max_events, control);
+      const { result, publication } = await execute(store, plan, authorize, operation,
+        max_events, verify_every, incrementalSinceCheck, control);
       control.active();
       store.commit();
+      if (publication === 'verified' || publication === 'snapshot') incrementalSinceCheck = 0;
+      else if (publication === 'incremental') incrementalSinceCheck++;
       return result;
     } catch (error) {
       store.rollback();
@@ -279,6 +316,7 @@ export async function openRunMaterialization({
         store.begin(true);
         store.clear();
         store.commit();
+        incrementalSinceCheck = 0;
       } catch (error) {
         store.rollback();
         throw sanitized(error);

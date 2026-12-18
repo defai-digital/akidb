@@ -68,6 +68,12 @@ export interface RunMaterializationOptions {
   readonly request: RunRequest;
   /** Per input feed. Defaults to 1,000,000 events. */
   readonly max_events?: number;
+  /**
+   * Verify every Nth successful incremental publication against a full snapshot
+   * rebuild. `0` disables verification. The in-memory count resets on open,
+   * full-snapshot publication, verified publication and `clear()`.
+   */
+  readonly verify_every?: number;
   /** Main SQLite file. Defaults to 64 MiB, minimum 64 KiB. */
   readonly max_storage_bytes?: number;
   /** Needed for every operation and again before publishing a new snapshot. */
@@ -77,6 +83,8 @@ export interface RunMaterializationOptions {
 
 export interface RunRefreshResult extends Pick<RunResult, 'plan' | 'source' | 'exact' | 'rows'> {
   readonly method: 'current' | 'snapshot' | 'incremental';
+  /** Present when an incremental refresh was verified against a full rebuild. */
+  readonly verified?: true;
   readonly position: string;
   readonly metric_versions: Readonly<Partial<Record<RunMetric, 1>>>;
 }

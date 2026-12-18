@@ -137,7 +137,34 @@ revisions, authorization failures and thrown source errors fail directly.
 For either callback, `rows` may be an array or an asynchronous sequence of
 nonempty pages. Use pages to bound source memory. The host must validate
 its upstream source. No local algorithm can detect a silently omitted
-event when a feed declares a consistent count and uninterrupted positions.
+event when a feed declares a consistent count and uninterrupted positions;
+`verify_every` detects it at the cost of a full rebuild.
+
+## Verify incremental results
+
+Set `verify_every` to a safe integer greater than zero to compare
+incremental refreshes with a full rebuild. The default `0` disables the
+check. Other invalid values return `INVALID_REQUEST`. The handle counts
+successful incremental publications since the last verified or
+full-snapshot publication. When the refresh being performed would be
+the N-th, AkiDB-A verifies it, so `1` verifies every incremental
+refresh. The counter lives in memory for the handle. It resets on open,
+on a verified publication, on a full `snapshot` publication and on
+`clear()`. Reopening the file starts at zero.
+
+A verified refresh reads the snapshot and rebuilds the chart inside the
+same transaction. It therefore costs a full snapshot read and rebuild in
+addition to the incremental work. The snapshot must describe the same
+target. Every revision the incremental path ingested must also appear in
+the snapshot, with the same payload. The rebuilt counts and finalized
+rows must equal the incremental result. A different target or a missing
+revision returns `INCOMPLETE_SOURCE`; a different payload returns
+`CONFLICTING_REVISION`; different counts return `INVALID_RESULT`. Other
+input and limit errors remain unchanged. A failed verification rolls
+back and leaves the last committed publication intact. Verified results
+keep `method: 'incremental'` and include `verified: true`; unverified
+results omit that field. A refresh that already falls back to a full
+rebuild is not rebuilt twice.
 
 ## Reopen, retry and discard
 

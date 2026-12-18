@@ -95,6 +95,11 @@ test('every delivery agrees with a full reverse-order rebuild and a fresh DuckDB
       request: plan, filename: join(directory, charts.length + '.sqlite'), authorize: () => grant,
     }));
   }
+  const verifying = await openRunMaterialization({
+    request: plans[0], filename: join(directory, charts.length + '.sqlite'),
+    authorize: () => grant, verify_every: 1,
+  });
+  charts.push(verifying);
   for (const row of [null, ...deliveries()]) {
     if (row) {
       history.push(row);
@@ -108,6 +113,7 @@ test('every delivery agrees with a full reverse-order rebuild and a fresh DuckDB
       ]);
     }
     grant.snapshot = { ...snapshot, id: 'v' + position, cutoff_revision, position };
+    let directRows;
     for (const [i, plan] of plans.entries()) {
       const incremental = await charts[i * 2].refresh();
       const full = charts[i * 2 + 1];
@@ -121,6 +127,12 @@ test('every delivery agrees with a full reverse-order rebuild and a fresh DuckDB
       assert.equal(rebuilt.method, 'snapshot', where);
       assert.deepEqual(incremental.rows, rebuilt.rows, where);
       assert.deepEqual(incremental.rows, direct.rows, where);
+      if (i === 0) directRows = direct.rows;
     }
+    const checked = await verifying.refresh();
+    const where = `delivery ${history.length}, verified plan 0`;
+    assert.equal(checked.method, history.length % 17 ? 'incremental' : 'snapshot', where);
+    assert.equal(checked.verified, history.length % 17 ? true : undefined, where);
+    assert.deepEqual(checked.rows, directRows, where);
   }
 });

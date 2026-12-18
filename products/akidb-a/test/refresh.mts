@@ -26,7 +26,7 @@ const grant: RunRefreshGrant = {
   },
 };
 const options: RunMaterializationOptions = {
-  request, filename: '/private/analytics.db',
+  request, filename: '/private/analytics.db', verify_every: 1,
   authorize(plan, signal, operation) {
     return !signal.aborted && plan.mode === 'exact' && operation === 'refresh' ? grant : null;
   },
@@ -34,6 +34,7 @@ const options: RunMaterializationOptions = {
 const materialization = await openRunMaterialization(options);
 const result = await materialization.refresh();
 const method: 'current' | 'incremental' | 'snapshot' = result.method;
+const verified: true | undefined = result.verified;
 const count: string | undefined = result.rows[0].run_count;
 const position: string = result.position;
 // @ts-expect-error No raw SQL is accepted by a materialization.
