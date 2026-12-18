@@ -90,16 +90,18 @@ jobs:
           test -n "$rev"
           test "$rev" = "$parser_rev"
           echo "Pinned fork rev: $rev"
-          cargo metadata --format-version 1 --config engine-forks/turso.toml | jq -e --arg rev "$rev" '
+          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' engine-forks/turso.toml)"
+          test -n "$url"
+          # A git source reads git+URL?rev=REQUESTED#RESOLVED. Require both
+          # to be the pinned commit, so the full 40-character hash is needed.
+          test "${#rev}" = 40
+          cargo metadata --format-version 1 --config engine-forks/turso.toml | jq -e --arg rev "$rev" --arg url "$url" '
             ["turso", "turso_core", "turso_parser"] as $required
             | [.packages[]
                | select(.name == "turso" or (.name | startswith("turso_")))
                | {name, version, source}] as $matched
             | if ((($required - [$matched[].name]) | length) == 0)
-                 and all($matched[];
-                   ((.source // "") | contains("github.com/defai-digital/turso"))
-                   and ((.source // "") | contains($rev))
-                   and (((.source // "") | contains("crates.io")) | not))
+                 and all($matched[]; .source == "git+\($url)?rev=\($rev)#\($rev)")
               then $matched
               else error("Turso packages do not all resolve from the pinned fork")
               end
