@@ -38,7 +38,7 @@ jobs:
         with:
           components: clippy
           targets: x86_64-pc-windows-msvc
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           architecture: x64
