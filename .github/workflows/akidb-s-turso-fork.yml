@@ -8,7 +8,8 @@ on:
   push:
     branches: [main]
     paths:
-      - 'products/akidb-s/engine-forks/**'
+      - 'products/akidb-s/Cargo.toml'
+      - 'products/akidb-s/Cargo.lock'
       - '.github/workflows/akidb-s-turso-fork.yml'
 
 env:
@@ -24,9 +25,11 @@ concurrency:
 
 jobs:
   qualify:
-    # This job qualifies only the Turso fork source, so it deliberately does not
-    # repeat the SQLite engine checks, cargo fmt, the script unit tests, or the
-    # SQLite-only feature profile with its dependency-isolation check from
+    # AkiDB-S depends on the Turso fork at the commit pinned in Cargo.toml.
+    # This job proves every Turso crate resolves from that commit and runs the
+    # Turso checks and platform release checks on each OS. It deliberately does
+    # not repeat the SQLite engine checks, cargo fmt, the script unit tests, or
+    # the SQLite-only feature profile with its dependency-isolation check from
     # ci.yml: those do not depend on which Turso source is used and stay in the
     # embedded-sql job of ci.yml.
     name: Turso fork (${{ matrix.os }})
@@ -55,13 +58,6 @@ jobs:
         with:
           components: clippy
           targets: x86_64-pc-windows-msvc
-
-      # The fork's repository holds test snapshots whose paths exceed the
-      # 260-character Windows limit once Cargo checks them out.
-      - name: Allow long paths in Cargo's git checkouts (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: git config --global core.longpaths true
 
       - name: Install native dependencies
         if: runner.os == 'Linux'
@@ -92,17 +88,17 @@ jobs:
           out="target/fork-qualification"
           rm -rf "$out"
           mkdir -p "$out"
-          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
-          parser_rev="$(sed -nE 's/^turso_parser = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
+          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
+          parser_rev="$(sed -nE 's/^turso_parser = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
           test -n "$rev"
           test "$rev" = "$parser_rev"
           echo "Pinned fork rev: $rev"
-          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' engine-forks/turso.toml)"
+          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' Cargo.toml)"
           test -n "$url"
           # A git source reads git+URL?rev=REQUESTED#RESOLVED. Require both
           # to be the pinned commit, so the full 40-character hash is needed.
           test "${#rev}" = 40
-          cargo metadata --format-version 1 --config engine-forks/turso.toml | jq -e --arg rev "$rev" --arg url "$url" '
+          cargo metadata --locked --format-version 1 | jq -e --arg rev "$rev" --arg url "$url" '
             ["turso", "turso_core", "turso_parser"] as $required
             | [.packages[]
                | select(.name == "turso" or (.name | startswith("turso_")))
@@ -114,35 +110,18 @@ jobs:
               end
           ' | tee "$out/turso-packages.json"
 
-      # Copy the fork patch into the job's own checkout so plain `cargo`
-      # commands, including the release checks that pass --locked, resolve
-      # Turso from the fork. This changes only the job's checkout; nothing is
-      # pushed back. The first metadata call lets the job's Cargo.lock record
-      # the fork sources, and the second verifies that --locked commands now
-      # accept it.
-      - name: Apply the fork to plain Cargo commands
-        run: |
-          if [[ -e .cargo/config.toml ]]; then
-            echo ".cargo/config.toml already exists; refusing to overwrite it" >&2
-            exit 1
-          fi
-          mkdir -p .cargo
-          cp engine-forks/turso.toml .cargo/config.toml
-          cargo metadata --format-version 1 > /dev/null
-          cargo metadata --locked --format-version 1 > /dev/null
-
       - name: Run clippy
-        run: cargo clippy --all-targets --all-features --config engine-forks/turso.toml -- -D warnings
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
 
       - name: Run tests
-        run: cargo test --all-features --config engine-forks/turso.toml
+        run: cargo test --all-features --locked
 
       - name: Build the qualification example
-        run: cargo build --example qualification --config engine-forks/turso.toml
+        run: cargo build --example qualification --locked
 
       - name: Exercise the Turso transaction workloads
         run: |
-          cargo build --example managed_hotpath --config engine-forks/turso.toml
+          cargo build --example managed_hotpath --locked
           runner="${CARGO_TARGET_DIR:-target}/debug/examples/managed_hotpath"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             runner="$runner.exe"
@@ -226,8 +205,8 @@ jobs:
           RUNNER_ARCH_NAME: ${{ runner.arch }}
         run: |
           out="target/fork-qualification"
-          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
-          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' engine-forks/turso.toml)"
+          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
+          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' Cargo.toml)"
           test -n "$rev"
           test -n "$url"
           receipt="target/akidb-s-turso-fork-receipt.json"
@@ -280,8 +259,8 @@ jobs:
 
       - name: Check the release receipts name the pinned fork source
         run: |
-          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' engine-forks/turso.toml)"
-          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' engine-forks/turso.toml)"
+          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
+          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' Cargo.toml)"
           test -n "$rev"
           test -n "$url"
           expected="git+${url}?rev=${rev}#${rev}"

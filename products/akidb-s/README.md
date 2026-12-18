@@ -199,6 +199,13 @@ applications. Omit `bundled` to link the platform SQLite library. Add
 substantially increase commit latency. The default keeps the engines'
 normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
+`mvcc` builds Turso from AkiDB's maintained fork,
+[`defai-digital/turso`](https://github.com/defai-digital/turso), at the
+commit pinned in `Cargo.toml`. The fork is Turso 0.8.4 with tested upstream
+fixes added; its `FORK.md` lists them. It keeps the 0.8.4 file format, so
+existing MVCC databases open unchanged. Cargo fetches the fork from GitHub
+when it first builds the `mvcc` feature. SQLite-only builds do not fetch it.
+
 ### Node.js binding (preview)
 
 A preview N-API binding explicitly selects the managed MVCC `Database` API

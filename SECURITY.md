@@ -48,4 +48,8 @@ Never include tokens, private documents, production logs or database dumps.
 ## Dependency policy
 
 `cargo audit` runs in CI for both Cargo workspaces, and `deny.toml` records the
-reviewed advisory and license exceptions.
+reviewed advisory and license exceptions. AkiDB-S builds Turso from AkiDB's
+fork through a Git source, which `cargo audit` skips, so CI also audits the
+crates.io Turso release the fork is based on. The fork takes upstream
+security fixes as they are published, as
+[ADR-0004](docs/adr/0004-maintained-engine-forks.md) requires.
