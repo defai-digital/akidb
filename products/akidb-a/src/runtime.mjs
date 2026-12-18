@@ -33,7 +33,7 @@ function dataField(object, key) {
 // V8 may encode equal strings differently depending on their backing store.
 // Identity and retirement must depend only on the typed values. Array index
 // names and length preserve order and distinguish holes from undefined.
-function canonical(value) {
+export function canonical(value) {
   if (value === null) return ['null'];
   const type = typeof value;
   if (type === 'object') {

@@ -4,6 +4,7 @@ export { createAnalyticsRuntime } from './src/runtime.mjs';
 export { registerDataset } from './src/catalog.mjs';
 export { analyze, profileDataset } from './src/analysis.mjs';
 export { getAnalysisEvidence, replayAnalysis, startAnalysis } from './src/analysis-session.mjs';
+export { exportAnalysisReceipt, importAnalysisReceipt } from './src/analysis-replay.mjs';
 export { importSemanticModel } from './src/import.mjs';
 export { buildRollup } from './src/rollup.mjs';
 export { adviseRollups } from './src/rollup-advisor.mjs';

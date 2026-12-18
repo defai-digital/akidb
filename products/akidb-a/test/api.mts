@@ -2,8 +2,8 @@
 
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
-  analyzeRunsWithEvidence, getAnalysisEvidence, replayAnalysis, startAnalysis,
-  type EvidenceRequest, type RunEvidenceHost,
+  analyzeRunsWithEvidence, exportAnalysisReceipt, getAnalysisEvidence, importAnalysisReceipt, replayAnalysis,
+  startAnalysis, type AnalysisReceiptRecord, type EvidenceRequest, type RunEvidenceHost,
   type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
 } from 'akidb-a';
@@ -89,8 +89,21 @@ if (terminal.status === 'completed' || terminal.status === 'partial') {
   }
   const replay = await replayAnalysis(sales, terminal, { ...salesHost, retain_for_replay: true });
   replay.cancel();
-  void fingerprint;
-  void id;
+  const receiptKey = new Uint8Array(32);
+  const saved: AnalysisReceiptRecord = exportAnalysisReceipt(sales, terminal, { key: receiptKey });
+  const savedFormat: 'akidb-a-analysis-receipt' = saved.format;
+  const savedVersion: 1 = saved.version;
+  const savedId: string = saved.session_id;
+  const savedMac: string = saved.mac;
+  const savedRetained: boolean = saved.receipt.retained;
+  const imported = importAnalysisReceipt(sales, saved, { key: receiptKey });
+  const importedReplay = await replayAnalysis(sales, imported, { ...salesHost, retain_for_replay: true });
+  importedReplay.cancel();
+  void [savedFormat, savedVersion, savedId, savedMac, savedRetained, fingerprint, id];
+  // @ts-expect-error Receipt keys must be bytes.
+  exportAnalysisReceipt(sales, terminal, { key: 'secret' });
+  // @ts-expect-error A session is not a receipt record.
+  importAnalysisReceipt(sales, terminal, { key: receiptKey });
   // @ts-expect-error Replay retention is a host option.
   await startAnalysis(sales, { ...diagnosis, retain_for_replay: true }, salesHost);
   // @ts-expect-error Replay requires a session, not a serialized identifier.

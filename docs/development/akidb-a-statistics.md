@@ -508,13 +508,34 @@ export async function inspectEvidence(model, session, host) {
 }
 ```
 
-The SDK keeps an in-memory receipt keyed by the original frozen session.
-It records approved plans, including drill-down filters, and private scope
-digests. A JSON copy, a client-created object or a session from a different
-process cannot stand in for this receipt. Evidence lookup requires fresh
-authorization of the original goal and the requested query. It returns the
-published metadata without reading rows, even when replay retention is off.
-Unknown evidence fails with `UNKNOWN_EVIDENCE`.
+The SDK keeps in-memory receipts keyed by the original frozen session.
+Each receipt records approved plans, including drill-down filters, and
+private scope digests. Evidence lookup requires fresh authorization of the
+original goal and the requested query. It returns the published metadata
+without reading rows, even when replay retention is off. Unknown evidence
+fails with `UNKNOWN_EVIDENCE`.
+
+To carry a receipt across processes, call
+`exportAnalysisReceipt(model, session, { key })` on a session this process
+published. It returns a plain JSON record with the session, the receipt and
+an HMAC-SHA256 `mac` over the other fields. It holds no host callbacks,
+database handles or raw rows. The key must be a `Uint8Array` or Buffer of
+at least 32 bytes; otherwise the call fails with `INVALID_REQUEST`. Export a
+non-retained session as well; its record keeps `retained: false`. An unknown
+session fails with `UNKNOWN_EVIDENCE`. The host owns the store and the key;
+the SDK does not persist or send either.
+
+Call `importAnalysisReceipt(model, record, { key })` to check the format,
+version, key, MAC and model digest, then rebuild and freeze the session and
+register its receipt. A wrong key, a changed field or a malformed record
+fails with `INVALID_RESULT`. A model digest mismatch fails with
+`INVALID_SOURCE`. Evidence lookup on the imported session reauthorizes the
+original goal and the cited query, then returns the stored metadata without
+reading rows. Replay reauthorizes every approved query and rereads the
+snapshot, and still refuses a record with `retained: false`. Importing the same record twice
+returns distinct sessions. A plain JSON copy of the report or a
+client-created object cannot stand in for the receipt; only a published
+session or one rebuilt by `importAnalysisReceipt` is accepted.
 
 Replay is opt-in. Keep the snapshot available, set `retain_for_replay: true`
 on the host and supply a complete [reuse scope](akidb-a-runtime.md) with a

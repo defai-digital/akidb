@@ -194,8 +194,16 @@ snapshot, set `retain_for_replay: true` and include a complete `reuse` scope
 in its grants. A replay receives a new handle, rereads the measured facts
 and checks the result fingerprint before publication. To revisit a branch
 that ran out of capacity, start a new analysis.
-The SDK keeps its receipts in process memory. Saving the JSON report
-does not preserve the ability to replay it.
+The SDK keeps its receipts in process memory. To keep a receipt across
+processes, call `exportAnalysisReceipt(model, session, { key })` and store
+the returned JSON record in a host-owned database. The key is a `Uint8Array`
+or Buffer of at least 32 bytes, and the record carries an HMAC-SHA256 over
+its fields. Call `importAnalysisReceipt(model, record, { key })` in another
+process to rebuild the session and register its receipt for
+`replayAnalysis` and `getAnalysisEvidence`. The host owns the store and the
+key. Replay still reauthorizes and rereads the snapshot. A non-retained
+session can be exported for evidence lookup, while replay still refuses it.
+Saving only the JSON report does not preserve replay.
 [Evidence and replay contract](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#trace-and-replay-a-published-analysis)
 
 ## New in 1.1.0-rc.1

@@ -1,3 +1,8 @@
+import type { RegisteredDataset } from './catalog.mjs';
+import type {
+  AnalysisSession, AnomalyDiscoveryRequest, ComparisonGoalRequest, DiagnosisRequest, QualityProfileRequest,
+} from './analysis-session.mjs';
+
 export * from './runtime.mjs';
 export * from './catalog.mjs';
 export * from './import.mjs';
@@ -5,6 +10,51 @@ export * from './evidence.mjs';
 export * from './statistics.mjs';
 export * from './refresh.mjs';
 export * from './analysis-session.mjs';
+
+export interface AnalysisReceiptKeyOptions {
+  /** At least 32 bytes of host-held key material. */
+  readonly key: Uint8Array;
+}
+
+export interface AnalysisReceiptPin {
+  readonly policy: string;
+  readonly source: string;
+}
+
+export interface AnalysisReceiptStep {
+  readonly plan: Readonly<Record<string, unknown>>;
+  readonly operation: 'analyze' | 'profile';
+  readonly pin: AnalysisReceiptPin;
+  readonly fallback: boolean;
+  readonly limit: null | 'budget' | 'capacity';
+  readonly id?: string;
+  readonly input?: string;
+}
+
+export interface AnalysisReceipt {
+  readonly input: DiagnosisRequest | AnomalyDiscoveryRequest | QualityProfileRequest | ComparisonGoalRequest;
+  readonly retained: boolean;
+  readonly initial: AnalysisReceiptPin;
+  readonly steps: readonly AnalysisReceiptStep[];
+}
+
+export interface AnalysisReceiptRecord {
+  readonly format: 'akidb-a-analysis-receipt';
+  readonly version: 1;
+  readonly session_id: string;
+  readonly model_digest: string;
+  readonly session: AnalysisSession;
+  readonly receipt: AnalysisReceipt;
+  readonly mac: string;
+}
+
+/** Export a published session's receipt as a keyed, JSON-serializable record. */
+export function exportAnalysisReceipt(model: RegisteredDataset, session: AnalysisSession,
+  options: AnalysisReceiptKeyOptions): AnalysisReceiptRecord;
+
+/** Validate a keyed receipt record and register its rebuilt session in this process. */
+export function importAnalysisReceipt(model: RegisteredDataset, record: AnalysisReceiptRecord,
+  options: AnalysisReceiptKeyOptions): AnalysisSession;
 
 export interface CountRollupOptions {
   /** Trusted, authorized SELECT without a statement terminator. */
