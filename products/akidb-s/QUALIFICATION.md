@@ -268,6 +268,154 @@ generic journal mode `delete`, so the harness separately checks its
 informational. Small-fixture results vary with the machine, storage
 latency and scheduling. They do not set a release throughput threshold.
 
+### Application-path engine comparison
+
+The [engine selection decision](../../docs/adr/0005-akidb-s-engine-selection.md)
+recommends SQLite WAL for general application state and explicit MVCC
+selection where the application benefits from concurrent writes. The native
+connection comparison above bypasses managed session checks and the
+`write_batch` convenience API. These first application-path measurements
+are short workload samples. A longer comparison with host-side SQLite
+writer admission follows.
+
+The [application transaction benchmark](examples/managed_hotpath.rs) now
+compares the same counter update and audit insertion in one transaction
+through the public APIs. `sqlite` uses a reusable SQLite connection per
+worker, `BEGIN IMMEDIATE` and cached statements. `automatic` and `immediate`
+use managed MVCC `Database::write_batch`, which opens a session per attempt
+and coordinates conflicting batches. `automatic-session` and
+`immediate-session` use a reusable managed MVCC session per worker and
+cached statements inside transaction guards. The session modes retry
+contention with the same bounded backoff outside the batch admission
+queue. They reconnect when a retryable conflict discards the session.
+
+The `-fk` suffix retains the original empty-reference fixture that forces
+writer reservation. `-audit-fk` declares an indexed foreign key from the
+growing audit table to the counter, exercising actual reference validation.
+Each run reopens its database and checks acknowledged per-key counter and
+audit totals, integrity and foreign keys. MVCC additionally checks native
+rows and integrity before exporting to stock SQLite for verification.
+
+On 2026-12-18, the release benchmark ran on an Apple M5 Max, macOS 27.3,
+local APFS, Rust 1.100.1, bundled SQLite and Turso 0.8.4, using the development
+source based on commit `f8dcf90` with the extended benchmark and the default
+build (`synchronous=FULL`, five-second busy timeout, without the optional
+`macos-fullfsync` feature). Each profile used 20 additional attempts per
+logical transaction, with 400 transactions for one writer, 100 per writer
+for eight writers without foreign keys, and 50 per writer otherwise. The
+five profiles rotated their execution order over three rounds per workload
+(90 runs total). The following are median successful commits per second.
+
+| Workload | Writers | SQLite WAL | MVCC automatic batch | MVCC automatic session | MVCC immediate batch | MVCC immediate session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Disjoint | 1 | 18,598 | 1,561 | 20,065 | 1,475 | 19,821 |
+| Disjoint | 8 | 4,465 | 4,762 | 40,235 | 803 | 5,790 |
+| Disjoint | 32 | 2,342 | 2,450 | 30,776 | 553 | 3,834 |
+| Hot | 32 | 2,804 | 1,075 | 12,164 | 1,168 | 4,795 |
+| Mixed | 32 | 2,463 | 1,418 | 17,295 | 924 | 6,452 |
+| Disjoint with audit FK | 8 | 3,144 | 760 | 2,759 | 903 | 2,566 |
+
+The following are median per-run p99 successful transaction latencies in ms.
+
+| Workload | Writers | SQLite WAL | MVCC automatic batch | MVCC automatic session | MVCC immediate batch | MVCC immediate session |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Disjoint | 1 | 0.08 | 0.97 | 0.11 | 1.03 | 0.08 |
+| Disjoint | 8 | 3.37 | 4.62 | 0.30 | 20.77 | 3.56 |
+| Disjoint | 32 | 195.77 | 24.42 | 12.13 | 107.02 | 55.69 |
+| Hot | 32 | 116.47 | 61.62 | 41.94 | 40.51 | 58.73 |
+| Mixed | 32 | 98.63 | 79.44 | 16.91 | 67.69 | 92.93 |
+| Disjoint with audit FK | 8 | 37.64 | 19.23 | 33.55 | 15.28 | 35.06 |
+
+All 90 runs passed the reopen and integrity checks. The automatic-session
+profile exhausted one of 4,800 hot-key requests across three rounds and
+reopened sessions 101 times. It reopened 182 sessions in the mixed workload
+with zero exhausted requests. Other profiles reported zero exhausted
+requests. Throughput includes worker connection setup. Individual transaction
+latencies include retries and reconnects and exclude initial worker setup.
+The workload uses a growing two-operation audit transaction and small tables.
+Host activity varied across rounds, including a materially slower third run.
+These measurements cover application APIs on one machine. Additional
+platforms and real application workloads require separate measurements.
+
+```sh
+cargo build --locked --release --example managed_hotpath
+for policies in \
+  'sqlite automatic automatic-session immediate immediate-session' \
+  'automatic automatic-session immediate immediate-session sqlite' \
+  'automatic-session immediate immediate-session sqlite automatic'; do
+  for workload in 'disjoint 1 400' 'disjoint 8 100' 'disjoint 32 50' \
+    'hot 32 50' 'mixed 32 50' 'disjoint-audit-fk 8 50'; do
+    set -- $workload
+    for policy in $policies; do
+      target/release/examples/managed_hotpath "$policy" "$@" 20
+    done
+  done
+done
+```
+
+The independent-row throughput of the persistent MVCC session supports
+retaining the optional engine. Session reuse and the batch convenience API
+have different contention and setup costs. Use one session per worker where
+the application can manage complete transaction retries. Choose `write_batch`
+when its bounded automatic retries and admission queue fit the workload.
+Measure both on the actual schema, including tail latency, reference
+validation and the cost of reconnecting discarded sessions.
+
+#### Longer comparison with SQLite writer admission
+
+The short workloads include connection startup and lock acquisition overhead.
+For a more representative SQLite application baseline, `sqlite-queued` uses
+the same reusable connections and transactions with a host-side mutex around
+each write transaction. Its latency includes waiting for the mutex. The
+mutex is in-process and has no FIFO admission guarantee.
+
+On the same machine and build configuration, three rotated rounds compared
+the SQLite modes with automatic managed sessions using 3,000 transactions
+per worker for disjoint rows, 1,000 for hot and mixed rows, and 200 for the
+indexed audit FK workload. This raises the transaction count per disjoint
+run from 1,600 to 96,000. The managed session benchmark now uses the typed
+`Session::is_discarded` API for reconnection. The following are medians of
+the three runs, with exhausted requests summed across rounds.
+
+| Workload | Writers | SQLite tx/s | Queued SQLite tx/s | MVCC session tx/s | SQLite p99 ms | Queued SQLite p99 ms | MVCC p99 ms | MVCC exhausted |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Disjoint | 32 | 13,272 | 16,406 | 76,353 | 0.13 | 0.11 | 0.76 | 0 / 288,000 |
+| Hot | 32 | 9,412 | 16,694 | 4,466 | 0.31 | 0.15 | 87.28 | 692 / 96,000 |
+| Mixed | 32 | 11,584 | 18,455 | 10,609 | 0.08 | 0.16 | 37.94 | 125 / 96,000 |
+| Disjoint with audit FK | 8 | 7,620 | 19,275 | 1,641 | 0.15 | 0.14 | 1.51 | 0 / 4,800 |
+
+Both SQLite profiles exhausted zero requests. MVCC reopened sessions
+10,644 times for hot rows and 5,335 times for mixed rows across the three
+rounds. All 36 runs verified acknowledged state after reopening. The
+median disjoint run durations were 7.23 seconds for SQLite, 5.85 seconds for
+queued SQLite and 1.26 seconds for MVCC. The other runs were shorter and
+the FK fixture still contains a small number of rows. Queue scheduling,
+checkpoint cadence, application work and storage can substantially affect
+these numbers. These are local throughput and latency samples with the
+configured synchronous setting. See [durability and portability](#durability-and-portability)
+for recovery qualification.
+
+```sh
+for policies in 'sqlite sqlite-queued automatic-session' \
+  'sqlite-queued automatic-session sqlite' 'automatic-session sqlite sqlite-queued'; do
+  for workload in 'disjoint 32 3000' 'hot 32 1000' 'mixed 32 1000' \
+    'disjoint-audit-fk 8 200'; do
+    set -- $workload
+    for policy in $policies; do
+      target/release/examples/managed_hotpath "$policy" "$@" 20
+    done
+  done
+done
+```
+
+The larger disjoint workload confirms the concurrency benefit of reusable
+MVCC sessions even with host-side SQLite writer admission. SQLite writer
+admission achieved higher throughput on hot and mixed rows and on this FK
+fixture. Choose the engine and writer policy using the expected contention,
+retry tolerance and actual constraints. The benchmark checks the configured
+journal mode, synchronous setting and foreign-key enforcement flag on
+its initial connections in addition to validating the final rows.
+
 ### Managed immediate batches
 
 On an Apple M5 Max with macOS 27.3, local APFS and Rust 1.100.1,

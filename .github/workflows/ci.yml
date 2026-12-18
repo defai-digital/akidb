@@ -199,6 +199,24 @@ jobs:
       - run: cargo clippy --locked --all-targets --no-default-features --features bundled -- -D warnings
       - run: cargo test --locked --all-features
       - run: cargo test --locked --no-default-features --features bundled,interfaces
+      - name: Check SQLite-only dependency isolation
+        shell: bash
+        run: |
+          cargo tree --locked --no-default-features --features bundled,interfaces --edges normal,build --prefix none > "$RUNNER_TEMP/sqlite-deps.txt"
+          if grep -Eq '^turso([_ -]|$)' "$RUNNER_TEMP/sqlite-deps.txt"; then
+            echo "SQLite-only profile unexpectedly depends on Turso"
+            exit 1
+          fi
+      - name: Exercise the comparable application transaction workloads
+        shell: bash
+        run: |
+          cargo build --locked --example managed_hotpath
+          runner="${CARGO_TARGET_DIR:-target}/debug/examples/managed_hotpath"
+          for policy in sqlite sqlite-queued automatic immediate automatic-session immediate-session; do
+            "$runner" "$policy" disjoint 4 10 20
+            "$runner" "$policy" hot 4 10 20
+            "$runner" "$policy" disjoint-audit-fk 4 10 20
+          done
       - name: Qualify Apple Silicon release builds and recovery
         if: runner.os == 'macOS'
         run: |

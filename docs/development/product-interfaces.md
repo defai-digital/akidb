@@ -50,15 +50,16 @@ configuration.
 
 ## AkiDB-S
 
-Build the command with both storage engines and the optional adapters.
+Build the command with SQLite and the optional adapters for inspecting
+SQLite snapshots and backups.
 
 ```sh
 cd products/akidb-s
-cargo build --locked --features interfaces --bin akidb-s
+cargo build --locked --no-default-features --features bundled,interfaces --bin akidb-s
 ```
 
-Use `--no-default-features --features bundled,interfaces` for SQLite
-only. The Rust embedded API and the Node binding build independently.
+Add `mvcc` to the feature list to verify or restore native Turso backups.
+The Rust embedded API and the Node binding build independently.
 
 Create a standalone SQLite copy with the
 [backup or export API](../../products/akidb-s/README.md#migration-and-recovery).

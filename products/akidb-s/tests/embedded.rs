@@ -159,18 +159,90 @@ fn competing_backups_can_publish_only_one_file() -> Result<()> {
 #[test]
 fn opening_a_stock_sqlite_file_as_mvcc_preserves_its_format() -> Result<()> {
     let directory = tempfile::tempdir()?;
-    let path = directory.path().join("existing.db");
-    rusqlite::Connection::open(&path)?.execute_batch(
-        "CREATE TABLE legacy (id INTEGER PRIMARY KEY); INSERT INTO legacy VALUES (42)",
+    for mode in ["delete", "wal"] {
+        let path = directory.path().join(format!("{mode}.db"));
+        let stock = rusqlite::Connection::open(&path)?;
+        stock.pragma_update(None, "journal_mode", mode)?;
+        stock.execute_batch(
+            "CREATE TABLE legacy (id INTEGER PRIMARY KEY); INSERT INTO legacy VALUES (42)",
+        )?;
+        drop(stock);
+        let before = std::fs::read(&path)?;
+        assert!(futures_executor::block_on(akidb_s::Database::open(&path)).is_err());
+        assert_eq!(std::fs::read(&path)?, before);
+        assert!(futures_executor::block_on(akidb_s::Database::open_existing(&path)).is_err());
+        assert_eq!(std::fs::read(&path)?, before);
+        assert!(!directory.path().join(format!("{mode}.db-log")).exists());
+        // The original is still readable by its own engine.
+        let stock = rusqlite::Connection::open(&path)?;
+        assert_eq!(
+            stock.query_row("SELECT id FROM legacy", [], |r| r.get::<_, i64>(0))?,
+            42
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn sqlite_task_claim_commits_one_revision_and_audit_record() -> Result<()> {
+    use std::{sync::Barrier, thread};
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("tasks.sqlite");
+    open(&path)?.execute_batch(
+        "CREATE TABLE task(id INTEGER PRIMARY KEY, revision INTEGER NOT NULL, owner INTEGER);
+         CREATE TABLE audit(task_id INTEGER REFERENCES task(id), revision INTEGER, owner INTEGER,
+                            UNIQUE(task_id, revision));
+         INSERT INTO task VALUES(1, 0, NULL);",
     )?;
-    let before = std::fs::read(&path)?;
-    let result = futures_executor::block_on(akidb_s::Database::open(&path));
-    assert!(
-        result.is_err(),
-        "opening a SQLite file must require explicit import"
+    let start = Barrier::new(8);
+    let owners = thread::scope(|scope| -> Result<Vec<i64>> {
+        let workers: Vec<_> = (1..=8_i64)
+            .map(|owner| {
+                let (path, start) = (&path, &start);
+                scope.spawn(move || -> Result<Option<i64>> {
+                    start.wait();
+                    let mut connection = akidb_s::open_existing(path)?;
+                    let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+                    let claimed = tx.execute(
+                        "UPDATE task SET owner=?1, revision=revision+1 WHERE id=1 AND revision=0 AND owner IS NULL",
+                        [owner],
+                    )?;
+                    if claimed == 1 {
+                        tx.execute("INSERT INTO audit VALUES(1, 1, ?1)", [owner])?;
+                    }
+                    tx.commit()?;
+                    Ok((claimed == 1).then_some(owner))
+                })
+            })
+            .collect();
+        let claims = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("claim worker panicked"))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(claims.into_iter().flatten().collect())
+    })?;
+    assert_eq!(owners.len(), 1);
+    let store = akidb_s::open_existing(path)?;
+    assert_eq!(
+        store.query_row("SELECT revision, owner FROM task WHERE id=1", [], |r| Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?
+        )))?,
+        (1, owners[0])
     );
-    assert_eq!(std::fs::read(&path)?, before);
-    assert!(!directory.path().join("existing.db-log").exists());
+    assert_eq!(
+        store.query_row(
+            "SELECT count(*) FROM audit WHERE task_id=1 AND revision=1 AND owner=?1",
+            [owners[0]],
+            |r| r.get::<_, i64>(0)
+        )?,
+        1
+    );
+    assert_eq!(
+        store.query_row("SELECT count(*) FROM audit", [], |r| r.get::<_, i64>(0))?,
+        1
+    );
     Ok(())
 }
 

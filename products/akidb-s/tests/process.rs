@@ -152,6 +152,31 @@ fn mvcc_owner_exit_releases_lock_and_discards_pending_managed_writes() -> Result
     killed?;
     ensure!(!status.success());
 
+    // An operator selecting the wrong engine must not consume the journals
+    // required to recover committed state after an interrupted transaction.
+    let capture = || -> Result<std::collections::BTreeMap<_, _>> {
+        let mut files = std::collections::BTreeMap::new();
+        for entry in dir.path().read_dir()? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with("owner.db") {
+                files.insert(entry.file_name(), fs::read(entry.path())?);
+            }
+        }
+        Ok(files)
+    };
+    let before = capture()?;
+    ensure!(before.len() > 1, "expected recovery journals");
+    ensure!(akidb_s::open(&path).is_err());
+    ensure!(
+        capture()? == before,
+        "SQLite open changed MVCC recovery files"
+    );
+    ensure!(akidb_s::open_existing(&path).is_err());
+    ensure!(
+        capture()? == before,
+        "SQLite reopen changed MVCC recovery files"
+    );
+
     block_on(async {
         let db = Database::open_existing(&path).await?;
         let session = db.connect().await?;

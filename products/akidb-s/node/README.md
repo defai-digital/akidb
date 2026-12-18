@@ -2,8 +2,11 @@
 
 Status: **preview**. This N-API binding exposes the managed Turso MVCC
 `Database` API of AkiDB-S to Node.js 22+ (including Electron). It is outside
-the qualified AkiDB-S 1.0 profile. Like the Rust library, use one process per
-database file and do not mix it with other writers.
+the qualified AkiDB-S 1.0 profile. The native dependency enables `mvcc`
+explicitly. Like the Rust library, use one process per
+database file and do not mix it with other writers. For cross-row rules,
+open the database with `writePolicy: 'immediate'` on every participating
+writer. See the [engine selection decision](../../../docs/adr/0005-akidb-s-engine-selection.md).
 
 ## Build
 

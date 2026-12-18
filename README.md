@@ -13,7 +13,7 @@ them and controls what data each one can see.
 
 | Start with | What you can do today | How it runs |
 | --- | --- | --- |
-| [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Choose SQLite WAL or Turso MVCC. The 1.1.0 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
+| [AkiDB-S · Transactions](products/akidb-s/README.md) | Store task state and audit rows together in your own SQL schema. Start with SQLite WAL, or explicitly select Turso MVCC for measured independent-row concurrency. The 1.1.0 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
 | [AkiDB-R · Knowledge](products/akidb-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
 | [AkiDB-A · Analytics](products/akidb-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. The 1.1.0-rc.2 candidate diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK, a local CLI, and loopback gRPC. |
 
@@ -92,15 +92,17 @@ the MCP `pack` tool.
 ## Try AkiDB-S
 
 **Embed SQL in a Rust app.** Use `products/akidb-s/` as a Cargo path
-dependency to evaluate 1.1.0. The [Rust guide](products/akidb-s/README.md#install-and-run)
-has examples for both engines. The [1.x support scope](products/akidb-s/GA.md)
+dependency to evaluate 1.1.0. Start with the SQLite-only dependency in the
+[Rust guide](products/akidb-s/README.md#direct-sqlite-access). Enable the
+[MVCC option](products/akidb-s/README.md#concurrent-writes-with-turso) explicitly when the workload requires it. The [1.x support scope](products/akidb-s/GA.md)
 covers one application process with multiple connections on local storage.
 
 **Move an existing database.** [Rehearse the upgrade](products/akidb-s/README.md#upgrading-from-030)
 on copies. Use `open_existing` for routine startup and `restore` to verify
 and restore a backup to a new path. Managed schema changes exclude active
-operations. For decisions that depend on several rows, configure the shared
-handle with `WritePolicy::Immediate`. Foreign keys serialize managed writers.
+operations. For decisions that depend on several rows, use an immediate
+SQLite transaction or configure the shared MVCC handle with
+`WritePolicy::Immediate`. Foreign keys serialize managed MVCC writers.
 Applications using 0.2.1 should also review the [managed session changes](products/akidb-s/README.md#upgrading-from-021).
 
 **Download the SQL package.** AkiDB v2.6.1 provides the
