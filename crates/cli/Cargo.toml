@@ -38,5 +38,5 @@ tempfile.workspace = true
 libc = "0.2"
 tokio.workspace = true
 tonic.workspace = true
-toml = "0.8"
+toml = "1.2"
 url.workspace = true
