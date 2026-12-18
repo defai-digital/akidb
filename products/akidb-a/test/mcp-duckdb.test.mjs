@@ -488,26 +488,61 @@ test('closed input, a signal and a lost reader end the process without a stack t
   });
 });
 
+/* Read one complete newline-delimited response from the stream. */
+function firstResponse(stream) {
+  return new Promise((resolve, reject) => {
+    let buffered = Buffer.alloc(0);
+    const onError = reject;
+    const onData = chunk => {
+      buffered = Buffer.concat([buffered, chunk]);
+      const end = buffered.indexOf(10);
+      if (end < 0) return;
+      stream.off('data', onData);
+      stream.off('error', onError);
+      resolve({ line: buffered.subarray(0, end).toString('utf8'), bytes: end + 1 });
+    };
+    stream.on('data', onData);
+    stream.on('error', onError);
+  });
+}
+
+const policyFile = (database, name) => {
+  const path = join(dirname(database), name);
+  return writeFile(path, JSON.stringify({ ...policy, model: definition,
+    metrics: Object.keys(definition.metrics), dimensions: Object.keys(definition.dimensions) })).then(() => path);
+};
+
+const listRequests = (from, count) => {
+  let requests = '';
+  for (let id = from; id < from + count; id++) {
+    requests += JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list' }) + '\n';
+  }
+  return requests;
+};
+
 test('one signal ends MCP while a stalled stdout pipe holds the server on drain', { timeout: 20_000 }, async () => {
   if (process.platform === 'win32') return;
   await withFixture(engine, seed, async database => {
-    const path = join(dirname(database), 'stalled policy.json');
-    await writeFile(path, JSON.stringify({ ...policy, model: definition,
-      metrics: Object.keys(definition.metrics), dimensions: Object.keys(definition.dimensions) }));
-    // Leave stdout paused and open: the server fills the pipe and blocks on drain.
+    const path = await policyFile(database, 'stalled policy.json');
     const child = spawn(process.execPath, [executable, 'mcp', '--database', database, '--policy', path]);
     const stderr = [];
     child.stderr.on('data', chunk => stderr.push(chunk));
     const closed = new Promise(resolve => child.once('close', (status, signal) => resolve({ status, signal })));
     let timer;
     try {
-      // Each tools/list response is several kilobytes, so 100 responses far
-      // exceed the stdout pipe buffer and leave the server waiting for drain.
-      for (let id = 1; id <= 100; id++) {
-        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/list' }) + '\n');
-      }
-      // A fixed delay lets the server fill the pipe and reach the drain wait.
-      // Reading stdout here would drain it and hide the stalled pipe.
+      // The first response proves the server is serving and that its signal
+      // handlers are registered before any signal is sent.
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n');
+      const first = await firstResponse(child.stdout);
+      // Leave stdout paused and open: the server fills the pipe and blocks on drain.
+      child.stdout.pause();
+      // Size the burst from the measured response. At least 4 MiB exceeds the
+      // pipe buffers and the parent's readable stream buffer, even when that
+      // buffer is empty, so the child must hit stdout backpressure.
+      const burst = Math.ceil((4 * 1024 * 1024) / first.bytes);
+      child.stdin.write(listRequests(2, burst));
+      // This delay only lets the server fill the pipe and reach the drain
+      // wait; readiness no longer depends on it because the first response arrived.
       await sleep(1000);
       child.kill('SIGTERM');
       const timeout = new Promise((_, reject) => {
@@ -517,6 +552,78 @@ test('one signal ends MCP while a stalled stdout pipe holds the server on drain'
       assert.equal(end.signal, null);
       assert.equal(end.status, 0);
       assert.doesNotMatch(Buffer.concat(stderr).toString('utf8'), /\n\s+at /);
+    } finally {
+      clearTimeout(timer);
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      await closed;
+    }
+  });
+});
+
+test('a slow reader receives every response accepted before a signal', { timeout: 20_000 }, async () => {
+  if (process.platform === 'win32') return;
+  await withFixture(engine, seed, async database => {
+    const path = await policyFile(database, 'slow policy.json');
+    const child = spawn(process.execPath, [executable, 'mcp', '--database', database, '--policy', path]);
+    const stderr = [];
+    child.stderr.on('data', chunk => stderr.push(chunk));
+    const closed = new Promise(resolve => child.once('close', (status, signal) => resolve({ status, signal })));
+    let timer;
+    try {
+      // Wait for one response before sending the signal, so the server is known
+      // to be serving and its signal handlers are registered.
+      child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n');
+      const first = await firstResponse(child.stdout);
+      child.stdout.pause();
+      // 1 MiB of responses exceeds the buffers between the two processes, so
+      // the server is waiting for drain when the signal arrives.
+      const burst = Math.ceil((1024 * 1024) / first.bytes);
+      // The marker request proves the child consumed the whole burst before the
+      // signal: a signal destroys stdin, so its response can only arrive if the
+      // child had already read the entire batch. The test asserts that every
+      // received line is complete JSON and that the line count equals the number
+      // of requests sent, because tools/list answers requests handled from the
+      // already-read buffer and a cancelled request's error response still counts
+      // as a line.
+      const markerId = 1234567;
+      const marker = JSON.stringify({ jsonrpc: '2.0', id: markerId, method: 'ping' }) + '\n';
+      await new Promise((resolve, reject) => {
+        child.stdin.write(listRequests(2, burst) + marker, error => error ? reject(error) : resolve());
+      });
+      // The request batch is small, so the child reads it at once; this wait
+      // lets that happen, and the marker check below verifies it.
+      await sleep(1000);
+      child.kill('SIGTERM');
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('server did not exit within 10 seconds of one SIGTERM')), 10_000);
+      });
+      // Read slowly but keep reading. Responses already queued when the signal
+      // arrives must still flush through each drain wait.
+      const lines = [];
+      let partial = '';
+      const readAll = (async () => {
+        for await (const chunk of child.stdout) {
+          partial += chunk.toString('utf8');
+          let end;
+          while ((end = partial.indexOf('\n')) >= 0) {
+            lines.push(partial.slice(0, end));
+            partial = partial.slice(end + 1);
+          }
+          await sleep(10);
+        }
+      })();
+      const end = await Promise.race([readAll.then(() => closed), timeout]);
+      assert.equal(end.signal, null);
+      assert.equal(end.status, 0);
+      assert.equal(partial, '');
+      assert.doesNotMatch(Buffer.concat(stderr).toString('utf8'), /\n\s+at /);
+      const responses = lines.map(line => JSON.parse(line));
+      assert.ok(responses.some(message => message.id === markerId),
+        'the child did not consume the whole burst before the signal');
+      assert.equal(lines.length, burst + 1);
     } finally {
       clearTimeout(timer);
       child.stdin.destroy();

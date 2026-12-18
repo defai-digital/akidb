@@ -409,8 +409,9 @@ async function* lines(input) {
 }
 
 /**
- * Exchange newline-delimited messages until the input ends and every accepted request settles,
- * or until the optional signal aborts.
+ * Exchange newline-delimited messages until the input ends and every accepted request settles.
+ * The optional signal only abandons a wait for stdout drain when a client has stopped reading.
+ * Once it aborts, no further output is written and the function returns when the input ends.
  */
 export async function serveStdio(session, input, output, signal) {
   const pending = new Set();

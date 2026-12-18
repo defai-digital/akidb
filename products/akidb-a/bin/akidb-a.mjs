@@ -30,6 +30,7 @@ Install @duckdb/node-api@${metadata.peerDependencies['@duckdb/node-api']} to use
 // Wait for a stalled stdout reader to drain after a signal before forcing exit.
 const exitDelay = 2_000;
 let signalReceived = false;
+let signalAt = 0;
 
 async function json(stream, limit, code) {
   try {
@@ -119,17 +120,23 @@ async function convert({ input, context, 'allow-partial': partial }) {
 // when the input closes and are cancelled by a signal.
 async function serve(options, signal) {
   const session = createMcpSession(options);
+  // Stop accepting requests when the command's signal aborts, but keep
+  // flushing responses already queued to a client that is still reading.
+  const drain = new AbortController();
+  let timer;
   const stop = () => {
     session.close();
     process.stdin.destroy();
+    timer = setTimeout(() => drain.abort(), exitDelay);
   };
   signal.addEventListener('abort', stop, { once: true });
   try {
     signal.throwIfAborted();
-    await serveStdio(session, process.stdin, process.stdout, signal);
+    await serveStdio(session, process.stdin, process.stdout, drain.signal);
   } catch (error) {
     if (!signal.aborted) throw error;
   } finally {
+    clearTimeout(timer);
     signal.removeEventListener('abort', stop);
     await session.close();
   }
@@ -166,6 +173,10 @@ async function main(args) {
   const controller = new AbortController();
   const cancel = () => {
     signalReceived = true;
+    signalAt = performance.now();
+    // The process is ending. A client that closes its end of stdout from here
+    // on must not turn the exit into an unhandled stream error.
+    process.stdout.on('error', () => {});
     controller.abort();
   };
   process.once('SIGINT', cancel);
@@ -202,6 +213,7 @@ try {
   process.exitCode = 1;
 } finally {
   if (signalReceived && process.stdout.writableLength > 0) {
-    setTimeout(() => process.exit(process.exitCode ?? 0), exitDelay).unref();
+    const remaining = Math.max(0, exitDelay - (performance.now() - signalAt));
+    setTimeout(() => process.exit(process.exitCode ?? 0), remaining).unref();
   }
 }
