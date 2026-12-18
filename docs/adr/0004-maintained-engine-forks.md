@@ -4,7 +4,7 @@
 storage and query engines it embeds: SQLite, Turso, RocksDB and DuckDB. A
 defect or a measured weakness in an engine will be fixed in the fork and
 shipped on AkiDB's schedule, without waiting for an upstream release. Fork
-branches exist for three of the engines and no product builds from one yet.
+branches exist for all four engines and no product builds from one yet.
 The [adoption gates](#adoption-gates) below decide when a product switches
 from the pinned upstream release to the fork.
 
@@ -32,8 +32,8 @@ work has started outside the product builds.
 | --- | --- | --- | --- |
 | Turso | [`defai-digital/turso`](https://github.com/defai-digital/turso), branch `akidb-s/perf` | `v0.8.4`, the commit the crates.io release was built from | Upstream fixes and hot-path changes adapted to 0.8.4, each with a test or a measurement |
 | SQLite | [`defai-digital/sqlite`](https://github.com/defai-digital/sqlite), branch `akidb-s/perf` | 3.55.0 | Correctness fixes and hot-path changes |
-| DuckDB | Local experimental build, measured in the [M4 recovery checks](../quality/akidb-a-agentic-m4.md) | v2.0.0 | Window operator changes for partitioned run histories |
-| RocksDB | None | | |
+| DuckDB | `defai-digital/duckdb` (private), branch `perf/catalog-duplicate-check` | v2.0.0 | Window operator and string scan changes for partitioned run histories, measured in the [M4 recovery checks](../quality/akidb-a-agentic-m4.md) |
+| RocksDB | `defai-digital/rocksdb` (private), branch `akidb-r/main` | `v11.8.1`, the release the `rocksdb` 0.25 crate bundles | Fork notes only; no patches yet |
 
 None of these is a product dependency. AkiDB-S, AkiDB-R and AkiDB-A still
 resolve the registry releases in the first table.
