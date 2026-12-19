@@ -51,6 +51,7 @@
     "bench:rollup-workload": "node bench/rollup-workload.mjs",
     "bench:seasonal": "node bench/seasonal-robustness.mjs",
     "bench:noise": "node bench/noise-evaluation.mjs",
+    "bench:noise-bound": "node bench/noise-oracle-bound.mjs",
     "bench:controls": "node bench/verified-controls.mjs",
     "bench:tpch": "node bench/tpch.mjs",
     "check:upgrade": "node bench/upgrade.mjs",

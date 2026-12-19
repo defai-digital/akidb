@@ -264,3 +264,18 @@ test('the CLI runs --smoke under 20 seconds with documented JSON keys', async ()
   assert.equal(report.targets.precision, 0.85);
   assert.equal(report.targets.recall, 0.8);
 });
+
+test('an oracle with the true level and noise cannot reach 80% recall at 85% precision', async () => {
+  const { oracleBound } = await import('../bench/noise-oracle-bound.mjs');
+  const { noiseEvaluationDesign } = await import('../bench/noise-evaluation.mjs');
+  const bound = oracleBound();
+  assert.equal(bound.recall_target_reachable, false);
+  assert.ok(bound.shared_cutoff.precision >= 0.85);
+  assert.ok(Math.abs(bound.shared_cutoff.recall - 0.6618) < 0.001);
+  const [low, medium, high] = bound.per_level;
+  assert.ok(low.best_recall_at_precision > 0.99 && medium.best_recall_at_precision > 0.85);
+  assert.ok(high.best_recall_at_precision < 0.05);
+  // Without the 2-sigma level the same target is reachable.
+  const easier = { ...noiseEvaluationDesign, noise_levels: noiseEvaluationDesign.noise_levels.slice(0, 2) };
+  assert.equal(oracleBound(easier).recall_target_reachable, true);
+});

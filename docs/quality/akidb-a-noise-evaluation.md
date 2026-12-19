@@ -118,3 +118,32 @@ exact was 66.90% and onset within one slot was 72.98% on holdout.
 
 This report is a synthetic measurement. It does not alter the release sales or
 meter fixtures, their labels, the detector, its defaults, or the release gates.
+
+## Upper bound for any detector
+
+Run `npm run bench:noise-bound` in `products/akidb-a`. It computes the best
+result an oracle could reach on this design. The oracle knows each series'
+true level and noise. It flags a point when the absolute difference from the
+level, divided by the noise standard deviation, exceeds a cutoff. A detector
+that estimates the level and the noise from history cannot do better.
+
+The 800-cent spike is 10, 4 or 2 noise standard deviations at the low, medium
+and high levels. Each pair of null and spike series contributes 2 labeled
+spikes and 94 negative slots.
+
+| Oracle | Precision | Recall |
+| --- | ---: | ---: |
+| One cutoff for all levels (3.03) | 85.20% | 66.18% |
+| Best cutoff at the low level alone | ≥85% | ≈100% |
+| Best cutoff at the medium level alone | ≥85% | 85.31% |
+| Best cutoff at the high level alone | ≥85% | 3.29% |
+
+With a separate oracle cutoff for each level, the pooled recall at 85%
+precision is still about 68%. No method can meet 80% recall at 85% precision
+on this design. The limit comes from the 2-sigma spikes: a single point that
+deviates by two noise standard deviations cannot be told apart from ordinary
+noise often enough. Without the high-noise level, the oracle meets both
+targets. Meeting the meter target therefore needs a decision on the target,
+not a better threshold. Options are a minimum effect size relative to the
+noise, separate targets by noise level, or a recall target set from this
+bound.
