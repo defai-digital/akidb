@@ -86,9 +86,9 @@ Set `max_bytes` on the policy budget.
 | Group, rank, roll up, build a cube or inspect a distribution | `analyze`, `profileDataset` |
 | Resolve run histories before counting outcomes | `agentRuns`, `analyzeRuns`, `profileRuns` |
 | Check current permissions and the bytes behind citations | `verifyRunEvidence` |
-| [Compare periods, detect anomalies, reconcile changes and test associations](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md) | `comparePeriods`, `detectAnomalies`, `explainChange`, `correlate`, `compareGroups` |
+| [Compare periods, detect anomalies, reconcile changes, test associations and backtest forecast baselines](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md) | `comparePeriods`, `detectAnomalies`, `explainChange`, `correlate`, `compareGroups`, `backtestForecast` |
 | [Limit concurrency and opt into scoped reuse](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md) | `createAnalyticsRuntime` |
-| [Persist, refresh and rebuild a run chart](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-refresh.md) | `openRunMaterialization` |
+| [Persist, refresh and rebuild a run chart or an additive registered metric](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-refresh.md) | `openRunMaterialization`, `openMetricMaterialization` |
 
 Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
@@ -135,6 +135,10 @@ The first-level groups and total are shared. Each deeper breakdown has its
 own query evidence and reconciles to its own parent. Work stops at the first
 uncompleted branch if a query limit or an unavailable dimension leaves the
 analysis partial. An explicit `max_branches: 1` uses the default path.
+The development checkout also accepts `dimension_order: 'adaptive'` on a
+single path. At each level it reads every remaining authorized dimension and
+follows the one whose leading group contributes most. The result carries
+`ADAPTIVE_SELECTION`, because the path was chosen from the data.
 [Drill-down semantics and stopping rules](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#follow-an-ordered-change-drill-down)
 
 Set `allow_ratio_contributions: true` on the trusted host to diagnose a
@@ -194,8 +198,16 @@ snapshot, set `retain_for_replay: true` and include a complete `reuse` scope
 in its grants. A replay receives a new handle, rereads the measured facts
 and checks the result fingerprint before publication. To revisit a branch
 that ran out of capacity, start a new analysis.
-The SDK keeps its receipts in process memory. Saving the JSON report
-does not preserve the ability to replay it.
+The SDK keeps its receipts in process memory. To keep a receipt across
+processes, call `exportAnalysisReceipt(model, session, { key })` and store
+the returned JSON record in a host-owned database. The key is a `Uint8Array`
+or Buffer of at least 32 bytes, and the record carries an HMAC-SHA256 over
+its fields. Call `importAnalysisReceipt(model, record, { key })` in another
+process to rebuild the session and register its receipt for
+`replayAnalysis` and `getAnalysisEvidence`. The host owns the store and the
+key. Replay still reauthorizes and rereads the snapshot. A non-retained
+session can be exported for evidence lookup, while replay still refuses it.
+Saving only the JSON report does not preserve replay.
 [Evidence and replay contract](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#trace-and-replay-a-published-analysis)
 
 ## New in 1.1.0-rc.1
@@ -261,6 +273,76 @@ The [three-component example](https://github.com/defai-digital/akidb/blob/main/d
 shows host-managed snapshots and citation checks. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
 and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
 for the remaining work.
+
+## Stage an AkiDB-S snapshot
+
+`stageAkidbSSnapshot` reads only an offline AkiDB-S SQLite backup or export:
+a standalone rollback-journal file with no `-wal`, `-shm`, `-journal` or
+`-log` sidecar. It never opens a live AkiDB-S file. The adapter reads the
+file through one descriptor into a private copy and checks that the
+source did not change during the copy. The digest, SQLite and every row
+then come from those bytes. The host registers the read-only marker and
+table SELECTs, and the adapter binds `?1` to `workspace_id`. It stages
+every table in one DuckDB transaction with bound values and returns a
+snapshot descriptor for `grant.snapshot`.
+
+```js
+import { stageAkidbSSnapshot } from 'akidb-a';
+
+const staged = await stageAkidbSSnapshot({
+  file: '/path/to/akidb-s-export.sqlite',
+  connection, // host-owned DuckDB connection
+  workspace_id: 'cedar',
+  marker: {
+    sql: `SELECT cutoff_revision, coverage_start, coverage_end_exclusive, observed_ms
+          FROM report_marker WHERE workspace = ?1`,
+  },
+  tables: {
+    agent_runs: {
+      sql: `SELECT workspace_id, run_id, revision, agent_id, model_id, completed_at, outcome
+            FROM runs WHERE workspace = ?1 ORDER BY run_id, revision`,
+      columns: [
+        { name: 'workspace_id', type: 'VARCHAR' },
+        { name: 'run_id', type: 'VARCHAR' },
+        { name: 'revision', type: 'BIGINT' },
+        { name: 'agent_id', type: 'VARCHAR' },
+        { name: 'model_id', type: 'VARCHAR' },
+        { name: 'completed_at', type: 'TIMESTAMP' },
+        { name: 'outcome', type: 'VARCHAR' },
+      ],
+    },
+  },
+});
+```
+
+The snapshot ID is `akidb-s/sha256:<hex>`, the SHA-256 digest of the bytes
+the adapter copied and read. Pass `staged.snapshot` directly as `grant.snapshot`;
+`staged.tables` gives each table's row count as a BigInt. Any failed check
+throws `AnalysisError` and rolls back the DuckDB transaction.
+
+Each registered statement must be a single `SELECT` or `WITH` query that
+selects rows by `?1`. Binding alone filters nothing. The adapter ignores
+string literals, quoted names and comments when it checks for a second
+statement, a write keyword or `?1`. It refuses a query such as
+`WITH … DELETE` before SQLite runs it. Values must already
+have the declared type in SQLite:
+
+- `BIGINT`: an integer.
+- `BOOLEAN`: the integer `0` or `1`, or the text `'true'` or `'false'`.
+- `DECIMAL(p, s)`: text or an integer that fits the precision and scale.
+- `DATE`: `YYYY-MM-DD`.
+- `TIMESTAMP`: a UTC date, optionally followed by a time.
+
+The adapter rejects any other value instead of letting the cast convert
+it. It reads at most 1,000,000 rows and 256 MiB by default; set
+`limits.max_rows` and `limits.max_bytes` to change these limits. Errors:
+
+| Code | Cause |
+| --- | --- |
+| `INVALID_REQUEST` | Options or registered SQL are invalid, or a staged table already exists. |
+| `INVALID_SOURCE` | The file is live, linked or written while it is copied, fails its integrity or foreign key checks, or holds a value of the wrong type. |
+| `INCOMPLETE_SOURCE` | The marker is missing, repeated or out of range. |
+| `LIMIT_EXCEEDED` | The rows exceed a limit. |
 
 ## Installation
 

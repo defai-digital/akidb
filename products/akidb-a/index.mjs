@@ -4,14 +4,18 @@ export { createAnalyticsRuntime } from './src/runtime.mjs';
 export { registerDataset } from './src/catalog.mjs';
 export { analyze, profileDataset } from './src/analysis.mjs';
 export { getAnalysisEvidence, replayAnalysis, startAnalysis } from './src/analysis-session.mjs';
+export { exportAnalysisReceipt, importAnalysisReceipt } from './src/analysis-replay.mjs';
 export { importSemanticModel } from './src/import.mjs';
 export { buildRollup } from './src/rollup.mjs';
 export { adviseRollups } from './src/rollup-advisor.mjs';
 export { verifyRunEvidence } from './src/evidence.mjs';
 export { comparePeriods, detectAnomalies, explainChange, correlate, compareGroups } from './src/statistics.mjs';
+export { backtestForecast } from './src/forecast.mjs';
 export { openRunMaterialization } from './src/refresh.mjs';
+export { openMetricMaterialization } from './src/metric-refresh.mjs';
 export { agentRuns, AnalysisError } from './src/contract.mjs';
 export { analyzeRuns, analyzeRunsWithEvidence, profileRuns } from './src/runs.mjs';
+export { stageAkidbSSnapshot } from './src/source-akidb-s.mjs';
 
 function quoteIdentifier(name) {
   if (typeof name !== 'string' || !name.length || name.includes('\0')) {

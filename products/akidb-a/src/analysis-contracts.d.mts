@@ -28,6 +28,8 @@ export interface AnalysisGoalRequest {
   readonly drill_down?: boolean;
   /** With drill_down enabled, follow up to two root paths, each through its strongest visible descendants. */
   readonly max_branches?: 1 | 2;
+  /** With single-path drill_down, follow supplied order or choose each next dimension from the data. */
+  readonly dimension_order?: 'supplied' | 'adaptive';
   readonly budget?: Readonly<Partial<SessionBudget>>;
   readonly include_document_evidence?: boolean;
 }
@@ -145,6 +147,7 @@ export interface SessionManifest {
     ranking?: Readonly<{
       order: 'absolute_contribution_desc'; tie_break: 'utf16_asc_nulls_last'; prefer_visible: boolean;
       max_branches?: 2;
+      dimension_order?: 'adaptive';
     }>;
   }>;
   /** SHA-256 of the plan fingerprint input. */
@@ -169,7 +172,9 @@ export interface ClaimNode {
 export type Evidence = Readonly<{ evidence_id: string; manifest_ref: string }> & (
   | Readonly<{ kind: 'metric'; query_id: string; query_fingerprint: string;
       window?: 'baseline' | 'assessment'; dimension?: string | null;
-      operator: string; operator_version: number }>
+      operator: string; operator_version: number;
+      /** Marks a candidate pair evaluated but not chosen by an adaptive drill-down. */
+      candidate?: true }>
   | Readonly<{ kind: 'document'; reference: EvidenceReference }>
 );
 
@@ -188,6 +193,14 @@ export interface Claim {
   readonly evidence_ids: readonly string[];
   readonly verification: 'reconciled';
   readonly causal_claim: false;
+  /** Present on adaptive drill-down level claims; absent on supplied-order claims. */
+  readonly dimension_selection?: Readonly<{
+    readonly order: 'adaptive';
+    readonly candidates: readonly Readonly<{
+      readonly dimension: string;
+      readonly leading_contribution: string;
+    }>[];
+  }>;
 }
 
 /** One aggregate of the omitted cells for each ranked breakdown. */

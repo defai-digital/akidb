@@ -39,7 +39,7 @@ function validateRows(raw, limit) {
   return count === 0n ? [] : raw;
 }
 
-function metricColumn(model, name) {
+export function metricColumn(model, name) {
   const { aggregation, version, unit } = model.metrics[name];
   const { fraction, counter, shifted, leaves } = compiledMetric(model, name);
   // A prior bucket such as 29 February may not exist, even for a count.
@@ -56,7 +56,7 @@ function pair(text) {
   return [BigInt(integer + digits), 10n ** BigInt(digits.length)];
 }
 
-function decimal8([n, d]) {
+export function decimal8([n, d]) {
   const scaled = (n < 0n ? -n : n) * 100_000_000n;
   let units = scaled / d;
   const twice = (scaled % d) * 2n;

@@ -40,7 +40,9 @@ const analysisBudget = object({ max_queries: count(40), timeout_ms: count(120_00
   top_k: count(10), max_candidate_dimensions: count(5) });
 const analysisPeriod = object({ ...period.properties, timezone: { const: 'UTC' } }, period.required);
 const drillDown = { drill_down: { type: 'boolean' },
-  max_branches: { ...count(2), description: 'Only with drill_down: true. Defaults to one leading path.' } };
+  max_branches: { ...count(2), description: 'Only with drill_down: true. Defaults to one leading path.' },
+  dimension_order: { enum: ['supplied', 'adaptive'],
+    description: 'Only with drill_down: true and max_branches omitted or 1. Defaults to supplied.' } };
 const goalInputs = Object.fromEntries([
   ['diagnose_change', { allowed_dimensions: named(0, 5) },
     { include_document_evidence: { const: false }, ...drillDown }],
@@ -76,6 +78,7 @@ const tools = freeze([
   tool('diagnose_change', 'Verify the exact change in a count or sum and rank contributions independently ' +
     'for each approved dimension. Set drill_down to follow the strongest group in order. ' +
     'Set max_branches to 2 with drill_down to follow up to two displayed root groups. ' +
+    'Set dimension_order to adaptive with a single path to choose each next dimension from the data. ' +
     'An opted-in ratio of sums uses symmetric attribution. ' +
     'Requires known snapshot coverage for both periods.', {
     metric: text, allowed_dimensions: named(0, 5), current: period, previous: period, ...drillDown,
@@ -245,12 +248,14 @@ function operations({ policy, read }, runtime) {
         warnings: [...warnings, ...explained.warnings] };
     },
     async diagnose_change(args, signal) {
-      fields(args, ['metric', 'allowed_dimensions', 'current', 'previous'], ['budget', 'drill_down', 'max_branches']);
+      fields(args, ['metric', 'allowed_dimensions', 'current', 'previous'],
+        ['budget', 'drill_down', 'max_branches', 'dimension_order']);
       const [metric] = allowed.metrics([args.metric]);
       const dimensions = acrossPeriods(args.allowed_dimensions);
       const handle = await begin({
         goal: 'diagnose_change', dataset: model.dataset, metric, allowed_dimensions: dimensions,
-        period: args.current, baseline_period: args.previous, ...pick(args, ['budget', 'drill_down', 'max_branches']),
+        period: args.current, baseline_period: args.previous,
+        ...pick(args, ['budget', 'drill_down', 'max_branches', 'dimension_order']),
       }, signal);
       return handle.result;
     },

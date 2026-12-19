@@ -1,10 +1,62 @@
+import type { RegisteredDataset } from './catalog.mjs';
+import type {
+  AnalysisSession, AnomalyDiscoveryRequest, ComparisonGoalRequest, DiagnosisRequest, QualityProfileRequest,
+} from './analysis-session.mjs';
+
 export * from './runtime.mjs';
 export * from './catalog.mjs';
 export * from './import.mjs';
 export * from './evidence.mjs';
 export * from './statistics.mjs';
+export * from './forecast.mjs';
 export * from './refresh.mjs';
+export * from './metric-refresh.mjs';
 export * from './analysis-session.mjs';
+
+export interface AnalysisReceiptKeyOptions {
+  /** At least 32 bytes of host-held key material. */
+  readonly key: Uint8Array;
+}
+
+export interface AnalysisReceiptPin {
+  readonly policy: string;
+  readonly source: string;
+}
+
+export interface AnalysisReceiptStep {
+  readonly plan: Readonly<Record<string, unknown>>;
+  readonly operation: 'analyze' | 'profile';
+  readonly pin: AnalysisReceiptPin;
+  readonly fallback: boolean;
+  readonly limit: null | 'budget' | 'capacity';
+  readonly id?: string;
+  readonly input?: string;
+}
+
+export interface AnalysisReceipt {
+  readonly input: DiagnosisRequest | AnomalyDiscoveryRequest | QualityProfileRequest | ComparisonGoalRequest;
+  readonly retained: boolean;
+  readonly initial: AnalysisReceiptPin;
+  readonly steps: readonly AnalysisReceiptStep[];
+}
+
+export interface AnalysisReceiptRecord {
+  readonly format: 'akidb-a-analysis-receipt';
+  readonly version: 1;
+  readonly session_id: string;
+  readonly model_digest: string;
+  readonly session: AnalysisSession;
+  readonly receipt: AnalysisReceipt;
+  readonly mac: string;
+}
+
+/** Export a published session's receipt as a keyed, JSON-serializable record. */
+export function exportAnalysisReceipt(model: RegisteredDataset, session: AnalysisSession,
+  options: AnalysisReceiptKeyOptions): AnalysisReceiptRecord;
+
+/** Validate a keyed receipt record and register its rebuilt session in this process. */
+export function importAnalysisReceipt(model: RegisteredDataset, record: AnalysisReceiptRecord,
+  options: AnalysisReceiptKeyOptions): AnalysisSession;
 
 export interface CountRollupOptions {
   /** Trusted, authorized SELECT without a statement terminator. */
@@ -109,6 +161,65 @@ export interface RunRow {
   readonly run_count?: string;
   readonly success_rate?: string | null;
 }
+
+export type AkidbSTableColumnType =
+  | 'VARCHAR' | 'BIGINT' | 'TIMESTAMP' | 'DATE' | 'BOOLEAN'
+  | `DECIMAL(${number},${number})`;
+
+export interface AkidbSTableColumn {
+  readonly name: string;
+  readonly type: AkidbSTableColumnType;
+}
+
+export interface AkidbSTableSource {
+  /** Trusted SELECT without a statement terminator. Positional ?1 is bound to workspace_id. */
+  readonly sql: string;
+  readonly columns: readonly AkidbSTableColumn[];
+}
+
+export interface DuckDBResultLike {
+  getRowObjects(): Promise<readonly Record<string, unknown>[]>;
+  closeSync(): void;
+}
+
+export interface DuckDBPreparedStatementLike {
+  bind(values: readonly unknown[]): void;
+  run(): Promise<{ closeSync(): void }>;
+  destroySync(): void;
+}
+
+export interface DuckDBConnectionLike {
+  run(sql: string, bindings?: readonly unknown[]): Promise<DuckDBResultLike>;
+  prepare(sql: string): Promise<DuckDBPreparedStatementLike>;
+}
+
+export interface AkidbSSnapshotOptions {
+  /** Offline AkiDB-S SQLite backup or export. */
+  readonly file: string;
+  /** Host-owned DuckDB connection. */
+  readonly connection: DuckDBConnectionLike;
+  readonly workspace_id: string;
+  readonly marker: Readonly<{ sql: string }>;
+  readonly tables: Readonly<Record<string, AkidbSTableSource>>;
+  readonly limits?: Readonly<{ max_rows?: number; max_bytes?: number }>;
+}
+
+export interface AkidbSSnapshotDescriptor {
+  readonly id: string;
+  readonly observed_at: string;
+  readonly cutoff_revision: bigint;
+  readonly complete: true;
+  readonly coverage: Readonly<{ start: string; end_exclusive: string; timezone: 'UTC' }>;
+}
+
+export interface StagedAkidbSSnapshot {
+  readonly snapshot: AkidbSSnapshotDescriptor;
+  readonly tables: Record<string, bigint>;
+  readonly source_sha256: string;
+}
+
+/** Stage an offline AkiDB-S SQLite snapshot into a host-owned DuckDB connection. */
+export function stageAkidbSSnapshot(options: AkidbSSnapshotOptions): Promise<StagedAkidbSSnapshot>;
 
 export interface RunResult {
   readonly query_id: string;

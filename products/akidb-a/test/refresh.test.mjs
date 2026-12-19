@@ -50,7 +50,7 @@ function source() {
     grant.snapshot = { ...snapshot, id: 'v' + events.length, position: BigInt(events.length) };
   }
   append(event);
-  return { append, grant, loads, events };
+  return { append, batch, grant, loads, events };
 }
 
 async function setup(t) {
@@ -605,4 +605,190 @@ test('process exit before commit and lost acknowledgement after commit both reco
   assert.deepEqual(replay.rows, second);
   assert.deepEqual(loads, { full: 1, changes: 0 });
   assert.equal(grant.snapshot.id, replay.source.snapshot_id);
+});
+
+test('verification is off by default and incremental refreshes never read the snapshot', async t => {
+  const { append, loads, open } = await setup(t);
+  const chart = await open();
+  const initial = await chart.refresh();
+  assert.equal(initial.method, 'snapshot');
+  assert.equal(Object.hasOwn(initial, 'verified'), false);
+  assert.equal(loads.full, 1);
+  append(corrected);
+  let report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, 1);
+  assert.deepEqual(report.rows, second);
+  append({ ...event, revision: 4n, outcome: 'running', completed_at: null });
+  report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, 1);
+  assert.deepEqual(report.rows, []);
+});
+
+test('verify_every 1 checks a consistent incremental refresh against a full rebuild', async t => {
+  const { append, filename, loads, open } = await setup(t);
+  const verified = await open({ verify_every: 1 });
+  const plain = await open({ filename: filename + '.plain' });
+  await verified.refresh();
+  await plain.refresh();
+  assert.equal(loads.full, 2);
+  append(corrected);
+  const before = loads.full;
+  const unverified = await plain.refresh();
+  assert.equal(loads.full, before);
+  assert.equal(unverified.method, 'incremental');
+  assert.equal(Object.hasOwn(unverified, 'verified'), false);
+  assert.deepEqual(unverified.rows, second);
+  const report = await verified.refresh();
+  assert.equal(loads.full, before + 1);
+  assert.equal(report.method, 'incremental');
+  assert.equal(report.verified, true);
+  assert.deepEqual(report.rows, unverified.rows);
+  assert.deepEqual(report.rows, second);
+});
+
+test('verification detects a silent omission that the incremental feed accepts', async t => {
+  const { append, batch, grant, filename, loads, open } = await setup(t);
+  const plain = await open({ verify_every: 0 });
+  const verified = await open({ filename: filename + '.verified', verify_every: 1 });
+  await plain.refresh();
+  const initial = await verified.refresh();
+  const previous = grant.snapshot;
+  append(corrected);
+  const target = grant.snapshot;
+  const honest = grant.readChanges;
+  // The feed declares one contiguous position and a consistent count, but
+  // repeats the already stored revision so the correction's effect is lost.
+  grant.readChanges = from => ({
+    ...batch([{ ...event, position: from.position + 1n }]),
+    after: from.position, from_snapshot_id: from.id,
+  });
+  const omitted = await plain.refresh();
+  assert.equal(omitted.method, 'incremental');
+  assert.equal(Object.hasOwn(omitted, 'verified'), false);
+  assert.deepEqual(omitted.rows, first);
+  assert.equal(loads.full, 2);
+  // The rebuild raises INVALID_RESULT: both results describe the same target
+  // and the snapshot includes every ingested revision, but their counts differ.
+  await rejects(verified.refresh(), 'INVALID_RESULT');
+  assert.equal(loads.full, 3);
+  await rejects(verified.read(), 'INCOMPLETE_SOURCE');
+  grant.snapshot = previous;
+  assert.deepEqual(await verified.read(), { ...initial, method: 'current' });
+  grant.snapshot = target;
+  grant.readChanges = honest;
+  const recovered = await verified.refresh();
+  assert.equal(recovered.method, 'incremental');
+  assert.equal(recovered.verified, true);
+  assert.deepEqual(recovered.rows, second);
+});
+
+test('verification rejects a snapshot for a different target and keeps the previous publication', async t => {
+  const { append, grant, open } = await setup(t);
+  const chart = await open({ verify_every: 1 });
+  await chart.refresh();
+  const previous = grant.snapshot;
+  append(corrected);
+  const target = grant.snapshot;
+  const load = grant.readSnapshot;
+  for (const patch of [
+    { snapshot_id: 'other' }, { position: 1n }, { cutoff_revision: 9n },
+    { source_id: 'other' }, { workspace_id: 'other' },
+  ]) {
+    grant.readSnapshot = () => ({ ...load(), ...patch });
+    await rejects(chart.refresh(), 'INCOMPLETE_SOURCE');
+    grant.snapshot = previous;
+    assert.deepEqual((await chart.read()).rows, first);
+    grant.snapshot = target;
+  }
+  grant.readSnapshot = load;
+  const report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(report.verified, true);
+  assert.deepEqual(report.rows, second);
+});
+
+test('verify_every 3 verifies only the third incremental publication and resets after a snapshot', async t => {
+  const { append, grant, loads, open } = await setup(t);
+  const chart = await open({ verify_every: 3 });
+  const honest = grant.readChanges;
+  const initial = await chart.refresh();
+  assert.equal(initial.method, 'snapshot');
+  assert.equal(Object.hasOwn(initial, 'verified'), false);
+  assert.equal(loads.full, 1);
+
+  append(corrected);
+  let report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, 1);
+  assert.deepEqual(report.rows, second);
+
+  append({ ...event, revision: 2n });
+  report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, 1);
+  assert.deepEqual(report.rows, second);
+
+  append({ ...event, revision: 4n, outcome: 'running', completed_at: null });
+  report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(report.verified, true);
+  assert.equal(loads.full, 2);
+  assert.deepEqual(report.rows, []);
+
+  grant.readChanges = () => null;
+  append({ ...event, revision: 5n });
+  report = await chart.refresh();
+  assert.equal(report.method, 'snapshot');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, 3);
+  assert.deepEqual(report.rows, first);
+  grant.readChanges = honest;
+
+  append({ ...event, revision: 6n, model_id: 'B', outcome: 'failed' });
+  report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, 3);
+  assert.deepEqual(report.rows, second);
+
+  append({ ...event, revision: 7n, completed_at: '2026-12-01T00:00:00Z' });
+  report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, 3);
+  assert.deepEqual(report.rows, []);
+
+  append({ ...event, revision: 8n, model_id: 'B', outcome: 'failed' });
+  report = await chart.refresh();
+  assert.equal(report.method, 'incremental');
+  assert.equal(report.verified, true);
+  assert.equal(loads.full, 4);
+  assert.deepEqual(report.rows, second);
+});
+
+test('verify_every does not rebuild twice when the feed falls back to a snapshot', async t => {
+  const { append, grant, loads, open } = await setup(t);
+  const chart = await open({ verify_every: 1 });
+  await chart.refresh();
+  const before = loads.full;
+  grant.readChanges = () => null;
+  append(corrected);
+  const report = await chart.refresh();
+  assert.equal(report.method, 'snapshot');
+  assert.equal(Object.hasOwn(report, 'verified'), false);
+  assert.equal(loads.full, before + 1);
+  assert.deepEqual(report.rows, second);
+});
+
+test('reject invalid verify_every values', async t => {
+  const { open } = await setup(t);
+  for (const value of [-1, 1.5, '1', NaN, 2 ** 53]) {
+    await rejects(open({ verify_every: value }), 'INVALID_REQUEST');
+  }
 });

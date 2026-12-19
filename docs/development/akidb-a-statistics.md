@@ -359,6 +359,100 @@ breakdown has its own evidence pair and reconciles separately, including its mat
 remainder when groups are omitted. Ratios use the original full-period
 weights across both paths.
 
+### Choose the next dimension from the data
+
+Set `dimension_order: 'adaptive'` with `drill_down: true` and an omitted or
+explicit `max_branches: 1` to choose each level's dimension instead of
+following the supplied order. Other combinations return `INVALID_REQUEST`.
+The root level is also chosen adaptively among all allowed dimensions. At
+each level, for the current parent, the planner evaluates every remaining
+allowed dimension by running the same authorized query pair the ordered path
+would run for that dimension under the same ancestor filters. It chooses the
+dimension whose leading displayed group has the largest absolute unrounded
+contribution, breaking ties by the supplied order. The chosen dimension's
+breakdown becomes that level's claims exactly as in the ordered path, and
+deeper levels retain the selected ancestor filters.
+
+Every candidate pair is authorized by the host and its evidence is published,
+so readers can see what was compared. Evidence entries for candidates that
+were not chosen carry `candidate: true`; the chosen pair remains unmarked and
+is referenced by the level's claims. Each adaptive level's claims include
+`dimension_selection: { order: 'adaptive', candidates: [{ dimension,
+leading_contribution }] }`, using the same exact decimal-string format as
+`delta`. Supplied-order claims carry no such field.
+
+Each candidate pair costs two reads, one for each period, so a level with `k`
+remaining allowed dimensions costs `2 × k` queries. Every candidate read
+counts against `max_queries`. If the candidates for a level do not fit in the
+remaining budget, the planner stops at the last completed level with a partial
+result, as the ordered path does. `max_depth` and the other session limits
+apply unchanged. The host still limits the candidate set through
+`allowed_dimensions`; an unauthorized dimension is never read.
+
+Adaptive results include the warning `ADAPTIVE_SELECTION`. It tells readers
+that the path was selected from the data, so its contributions are
+exploratory rather than a prespecified test. `dimension_order` is part of the
+goal and plan identity, so supplied and adaptive sessions never share plan or
+result fingerprints. Replaying an adaptive session reproduces the same
+choices and passes the same fingerprint checks.
+
+## Backtest a forecast against baselines (preview)
+
+```js
+import { backtestForecast } from 'akidb-a';
+
+const values = [2, 5, 8, 11, 14, 17, 20, 23, 26, 29];
+const report = backtestForecast({ values, horizon: 1, season_length: 1 });
+console.log(report.best); // { name: 'drift', mean_mase: 0 }
+```
+
+Compare four deterministic baselines: `naive` repeats the last non-null
+training value; `seasonal_naive` uses the value one season before the target
+step, stepping back whole seasons over gaps; `drift` extends the line
+through the first and last non-null training values, measured by position,
+to the target position, so a gap neither steepens nor shortens it; and
+`seasonal_mean` averages training values in the target phase. `seasonal_naive`
+and `seasonal_mean` require `season_length` of at least two. Default methods
+omit them with a warning when the season is one; explicitly requesting them
+is rejected.
+
+`values` holds 8–3660 equally spaced finite numbers or `null` gaps. `horizon`
+and `season_length` are integers from 1 to 366. `min_train` defaults to
+`max(2 * season_length, 8)` and must be at least two. The request is rejected
+with `INVALID_REQUEST` when the series has fewer than `min_train + horizon`
+positions; the contract defines no `INSUFFICIENT_DATA` code. `interval.coverage`
+is 0.8, 0.9 or 0.95 and defaults to 0.9.
+
+For every rolling origin `t` from `min_train` to `values.length - horizon`,
+the baselines fit only `values[0..t)` and forecast steps 1 to `horizon`.
+Non-null targets are scored per method and step with the count, MAE, RMSE and
+MASE; `mean_mase` averages the step MASE values and `origins` counts the
+rolling origins. MASE divides each absolute error by the in-sample MAE of the
+one-step seasonal naive baseline (naive when `season_length` is one) computed
+on that origin's training window alone. A zero scale is skipped, reported with
+`ZERO_MASE_SCALE`, and leaves MASE null. `best` selects the lowest `mean_mase`;
+ties follow method order. When no method has a defined mean MASE, ranking falls
+back to mean absolute error.
+
+Prediction intervals use nearest-rank empirical quantiles of absolute backtest
+errors at each step. For the final forecast at origin `values.length`, `q` is
+the requested coverage quantile over backtest errors from origins strictly
+before the final origin, and the reported interval is `point ± q`. A second
+pass repeats this per origin, building each interval only from errors whose
+targets were known before that origin, and reports the observed fraction
+inside as `interval_coverage`. An origin with fewer than ten earlier errors
+is not checked. Fewer than ten backtest errors leave the final interval null,
+and a step with no checked origin has null coverage. Either adds
+`INSUFFICIENT_INTERVAL_ERRORS`.
+
+Each origin receives a private copy of its training prefix, so later values
+cannot enter a forecast. A runtime self-check also recomputes forecasts with
+later positions replaced by `NaN` sentinels and reports
+`leakage_check: 'passed'`. Results always include `FORECAST_NOT_CAUSAL`:
+backtests extrapolate past patterns and make no causal or scenario claim.
+Outputs use plain JavaScript numbers without internal rounding. This is a P2
+preview outside the 1.1 release contract.
+
 ## Describe associations and compare independent means
 
 ```js
@@ -508,13 +602,34 @@ export async function inspectEvidence(model, session, host) {
 }
 ```
 
-The SDK keeps an in-memory receipt keyed by the original frozen session.
-It records approved plans, including drill-down filters, and private scope
-digests. A JSON copy, a client-created object or a session from a different
-process cannot stand in for this receipt. Evidence lookup requires fresh
-authorization of the original goal and the requested query. It returns the
-published metadata without reading rows, even when replay retention is off.
-Unknown evidence fails with `UNKNOWN_EVIDENCE`.
+The SDK keeps in-memory receipts keyed by the original frozen session.
+Each receipt records approved plans, including drill-down filters, and
+private scope digests. Evidence lookup requires fresh authorization of the
+original goal and the requested query. It returns the published metadata
+without reading rows, even when replay retention is off. Unknown evidence
+fails with `UNKNOWN_EVIDENCE`.
+
+To carry a receipt across processes, call
+`exportAnalysisReceipt(model, session, { key })` on a session this process
+published. It returns a plain JSON record with the session, the receipt and
+an HMAC-SHA256 `mac` over the other fields. It holds no host callbacks,
+database handles or raw rows. The key must be a `Uint8Array` or Buffer of
+at least 32 bytes; otherwise the call fails with `INVALID_REQUEST`. Export a
+non-retained session as well; its record keeps `retained: false`. An unknown
+session fails with `UNKNOWN_EVIDENCE`. The host owns the store and the key;
+the SDK does not persist or send either.
+
+Call `importAnalysisReceipt(model, record, { key })` to check the format,
+version, key, MAC and model digest, then rebuild and freeze the session and
+register its receipt. A wrong key, a changed field or a malformed record
+fails with `INVALID_RESULT`. A model digest mismatch fails with
+`INVALID_SOURCE`. Evidence lookup on the imported session reauthorizes the
+original goal and the cited query, then returns the stored metadata without
+reading rows. Replay reauthorizes every approved query and rereads the
+snapshot, and still refuses a record with `retained: false`. Importing the same record twice
+returns distinct sessions. A plain JSON copy of the report or a
+client-created object cannot stand in for the receipt; only a published
+session or one rebuilt by `importAnalysisReceipt` is accepted.
 
 Replay is opt-in. Keep the snapshot available, set `retain_for_replay: true`
 on the host and supply a complete [reuse scope](akidb-a-runtime.md) with a

@@ -1,9 +1,10 @@
 // Licensed under the Apache License, Version 2.0.
 
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { copyAnalysisGoal } from './analysis-contracts.mjs';
 import { authorizeDataset } from './catalog.mjs';
-import { check, fields, freeze, identifier } from './contract.mjs';
-import { digest, modelDigest } from './runtime.mjs';
+import { AnalysisError, check, fields, freeze, identifier } from './contract.mjs';
+import { canonical, digest, modelDigest } from './runtime.mjs';
 
 // Only a published SDK object can address a receipt. Keep approved catalog
 // paths, never a database, a host callback, raw rows or owner predicates.
@@ -128,4 +129,225 @@ export function createAnalysisHistory(model, input, access, grant, retain, prior
       receipts.set(session, { model: modelDigest(model), input: freeze(input), retained, initial, steps });
     },
   };
+}
+
+const receiptFormat = 'akidb-a-analysis-receipt';
+const receiptVersion = 1;
+const bigintTag = '$akidb_bigint';
+const escapedTag = '$akidb_object';
+const receiptRecordFields = ['format', 'version', 'session_id', 'model_digest', 'session', 'receipt', 'mac'];
+const receiptPayloadFields = ['input', 'retained', 'initial', 'steps'];
+const pinFields = ['policy', 'source'];
+const stepFields = ['plan', 'operation', 'pin', 'fallback', 'limit'];
+const stepOptionals = ['id', 'input'];
+const sessionFields = ['schema_version', 'session_id', 'request', 'status', 'budget_usage', 'result'];
+const resultFields = ['outcome', 'manifest', 'claims', 'evidence', 'warnings'];
+const resultOptionals = ['claim_graph', 'series', 'quality', 'comparison', 'remainders', 'population'];
+const hexDigest = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+
+function plainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value));
+}
+
+function exactFields(value, required, optional = []) {
+  if (!plainRecord(value)) return false;
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || (!required.includes(key) && !optional.includes(key))) return false;
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !Object.hasOwn(descriptor, 'value') || !descriptor.enumerable) return false;
+  }
+  return required.every(key => Object.hasOwn(value, key));
+}
+
+function storedReceipt(session) {
+  return ((typeof session === 'object' && session !== null) || typeof session === 'function')
+    ? receipts.get(session) : undefined;
+}
+
+function exportKey(options) {
+  check(plainRecord(options) && options.key instanceof Uint8Array && options.key.byteLength >= 32,
+    'INVALID_REQUEST');
+  return options.key;
+}
+
+// Plain JSON cannot carry BigInt. Tag it only when present so ordinary records
+// keep the published shape, and escape objects that happen to use our tags.
+function encodeValue(value) {
+  if (typeof value === 'bigint') return { [bigintTag]: value.toString() };
+  if (Array.isArray(value)) return value.map(encodeValue);
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value);
+    if (Object.hasOwn(value, bigintTag) || Object.hasOwn(value, escapedTag)) {
+      return { [escapedTag]: keys.map(key => [key, encodeValue(value[key])]) };
+    }
+    const copy = {};
+    for (const key of keys) copy[key] = encodeValue(value[key]);
+    return copy;
+  }
+  return value;
+}
+
+function decodeValue(value) {
+  if (Array.isArray(value)) return value.map(decodeValue);
+  if (value !== null && typeof value === 'object') {
+    check(plainRecord(value), 'INVALID_RESULT');
+    const keys = Object.keys(value);
+    if (Object.hasOwn(value, escapedTag)) {
+      check(keys.length === 1 && Array.isArray(value[escapedTag]), 'INVALID_RESULT');
+      const copy = {};
+      for (const entry of value[escapedTag]) {
+        check(Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' &&
+          !Object.hasOwn(copy, entry[0]), 'INVALID_RESULT');
+        Object.defineProperty(copy, entry[0], {
+          value: decodeValue(entry[1]), enumerable: true, writable: true, configurable: true,
+        });
+      }
+      return copy;
+    }
+    if (Object.hasOwn(value, bigintTag)) {
+      const text = value[bigintTag];
+      check(keys.length === 1 && typeof text === 'string' && /^(0|-?[1-9][0-9]*)$/.test(text), 'INVALID_RESULT');
+      return BigInt(text);
+    }
+    const copy = {};
+    for (const key of keys) {
+      Object.defineProperty(copy, key, {
+        value: decodeValue(value[key]), enumerable: true, writable: true, configurable: true,
+      });
+    }
+    return copy;
+  }
+  return value;
+}
+
+function macPayload(record) {
+  const { format, version, session_id, model_digest, session, receipt } = record;
+  return { format, version, session_id, model_digest, session, receipt };
+}
+
+function receiptMac(payload, key) {
+  return createHmac('sha256', key).update(JSON.stringify(canonical(payload))).digest();
+}
+
+/** Export a published session's receipt as a keyed, JSON-serializable record. */
+export function exportAnalysisReceipt(model, session, options) {
+  const key = exportKey(options);
+  const receipt = storedReceipt(session);
+  check(receipt, 'UNKNOWN_EVIDENCE');
+  const model_digest = modelDigest(model);
+  check(receipt.model === model_digest, 'INVALID_SOURCE');
+  const record = {
+    format: receiptFormat,
+    version: receiptVersion,
+    session_id: session.session_id,
+    model_digest,
+    // Normalize through JSON before signing so that undefined members and
+    // negative zero cannot make a stored copy fail its own MAC.
+    session: JSON.parse(JSON.stringify(encodeValue(session))),
+    receipt: JSON.parse(JSON.stringify(encodeValue({
+      input: receipt.input,
+      retained: receipt.retained,
+      initial: receipt.initial,
+      steps: receipt.steps,
+    }))),
+  };
+  record.mac = receiptMac(macPayload(record), key).toString('hex');
+  return record;
+}
+
+function validatePin(pin) {
+  check(exactFields(pin, pinFields) && hexDigest(pin.policy) && hexDigest(pin.source), 'INVALID_RESULT');
+}
+
+function validateReceipt(receipt) {
+  check(exactFields(receipt, receiptPayloadFields), 'INVALID_RESULT');
+  check(plainRecord(receipt.input) && typeof receipt.retained === 'boolean', 'INVALID_RESULT');
+  validatePin(receipt.initial);
+  check(Array.isArray(receipt.steps), 'INVALID_RESULT');
+  for (const step of receipt.steps) {
+    check(exactFields(step, stepFields, stepOptionals), 'INVALID_RESULT');
+    check(plainRecord(step.plan) && (step.operation === 'analyze' || step.operation === 'profile'), 'INVALID_RESULT');
+    validatePin(step.pin);
+    check(typeof step.fallback === 'boolean' &&
+      (step.limit === null || step.limit === 'budget' || step.limit === 'capacity'), 'INVALID_RESULT');
+    if (Object.hasOwn(step, 'id')) check(identifier(step.id), 'INVALID_RESULT');
+    if (Object.hasOwn(step, 'input')) check(typeof step.input === 'string', 'INVALID_RESULT');
+    if (receipt.retained) {
+      check(validStep(step), 'INVALID_RESULT');
+      // observe() stores a SHA-256 digest of each completed read.
+      if (step.limit === null) check(hexDigest(step.input), 'INVALID_RESULT');
+    }
+  }
+  let input;
+  try {
+    input = copyAnalysisGoal(receipt.input);
+  } catch {
+    throw new AnalysisError('INVALID_RESULT');
+  }
+  return { input, retained: receipt.retained, initial: receipt.initial, steps: receipt.steps };
+}
+
+function validateSession(session, sessionId) {
+  check(exactFields(session, sessionFields), 'INVALID_RESULT');
+  check(session.schema_version === 1 && identifier(session.session_id) &&
+    session.session_id === sessionId, 'INVALID_RESULT');
+  check(plainRecord(session.request) && plainRecord(session.budget_usage), 'INVALID_RESULT');
+  check(session.status === 'completed' || session.status === 'partial', 'INVALID_RESULT');
+  check(exactFields(session.result, resultFields, resultOptionals), 'INVALID_RESULT');
+  check(typeof session.result.outcome === 'string' && plainRecord(session.result.manifest) &&
+    Array.isArray(session.result.claims) && Array.isArray(session.result.evidence) &&
+    Array.isArray(session.result.warnings), 'INVALID_RESULT');
+}
+
+/** Validate a keyed receipt record and register its rebuilt session object. */
+export function importAnalysisReceipt(model, record, options) {
+  const key = exportKey(options);
+  try {
+    // A record is JSON by contract. Copy it once so that the MAC, decoding
+    // and registration all read the same values, even from a proxy or getter.
+    try {
+      record = JSON.parse(JSON.stringify(record));
+    } catch {
+      throw new AnalysisError('INVALID_RESULT');
+    }
+    check(exactFields(record, receiptRecordFields), 'INVALID_RESULT');
+    check(record.format === receiptFormat && record.version === receiptVersion, 'INVALID_RESULT');
+    check(identifier(record.session_id) && hexDigest(record.model_digest) && hexDigest(record.mac), 'INVALID_RESULT');
+    check(plainRecord(record.session) && plainRecord(record.receipt), 'INVALID_RESULT');
+    let expected;
+    try {
+      expected = receiptMac(macPayload(record), key);
+    } catch {
+      throw new AnalysisError('INVALID_RESULT');
+    }
+    const actual = Buffer.from(record.mac, 'hex');
+    check(actual.length === expected.length && timingSafeEqual(actual, expected), 'INVALID_RESULT');
+    let actualModel = null;
+    try {
+      actualModel = modelDigest(model);
+    } catch {
+      actualModel = null;
+    }
+    check(actualModel !== null && record.model_digest === actualModel, 'INVALID_SOURCE');
+    const session = decodeValue(record.session);
+    const receipt = decodeValue(record.receipt);
+    validateSession(session, record.session_id);
+    const validated = validateReceipt(receipt);
+    // publish() requires every evidence entry to name a recorded step.
+    const ids = new Set(validated.steps.map(step => step.id));
+    check(session.result.evidence.every(entry => ids.has(entry?.evidence_id)), 'INVALID_RESULT');
+    freeze(session);
+    receipts.set(session, {
+      model: record.model_digest,
+      input: freeze(validated.input),
+      retained: validated.retained,
+      initial: freeze(validated.initial),
+      steps: freeze(validated.steps),
+    });
+    return session;
+  } catch (error) {
+    if (error instanceof AnalysisError) throw error;
+    throw new AnalysisError('INVALID_RESULT');
+  }
 }

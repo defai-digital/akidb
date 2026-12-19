@@ -2,10 +2,12 @@
 
 import {
   agentRuns, analyzeRuns, compileCountRollup, profileRuns, type AnalysisErrorCode, type CountRollupOptions,
-  analyzeRunsWithEvidence, getAnalysisEvidence, replayAnalysis, startAnalysis,
-  type EvidenceRequest, type RunEvidenceHost,
+  analyzeRunsWithEvidence, exportAnalysisReceipt, getAnalysisEvidence, importAnalysisReceipt, replayAnalysis,
+  startAnalysis, type AnalysisReceiptRecord, type EvidenceRequest, type RunEvidenceHost,
   type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
+  stageAkidbSSnapshot, type AkidbSSnapshotOptions, type DuckDBConnectionLike, type StagedAkidbSSnapshot,
+  backtestForecast, type ForecastBacktestResult, type ForecastMethod,
 } from 'akidb-a';
 
 const plan = {
@@ -61,6 +63,47 @@ await profileRuns({ dataset, period, budget, mode, field: 'run_id' }, host);
 const rate: string | null | undefined = result.rows[0].success_rate;
 // @ts-expect-error workspace is selected by the host
 await analyzeRuns({ ...request, workspace_id: 'foreign' }, host);
+
+const snapshotConnection: DuckDBConnectionLike = {
+  async run(sql, bindings) {
+    return { async getRowObjects() { return []; }, closeSync() {} };
+  },
+  async prepare(sql) {
+    return { bind(values) {}, async run() { return { closeSync() {} }; }, destroySync() {} };
+  },
+};
+const snapshotOptions = {
+  file: '/path/to/akidb-s.sqlite',
+  connection: snapshotConnection,
+  workspace_id: 'cedar',
+  marker: { sql: 'SELECT cutoff_revision, coverage_start, coverage_end_exclusive, observed_ms FROM marker WHERE workspace = ?1' },
+  tables: {
+    agent_runs: {
+      sql: 'SELECT workspace_id, run_id, revision FROM runs WHERE workspace = ?1',
+      columns: [
+        { name: 'workspace_id', type: 'VARCHAR' },
+        { name: 'run_id', type: 'VARCHAR' },
+        { name: 'revision', type: 'BIGINT' },
+      ],
+    },
+  },
+  limits: { max_rows: 100, max_bytes: 65536 },
+} as const satisfies AkidbSSnapshotOptions;
+const stagedSnapshot: StagedAkidbSSnapshot = await stageAkidbSSnapshot(snapshotOptions);
+const stagedCutoff: bigint = stagedSnapshot.snapshot.cutoff_revision;
+const stagedRows: bigint = stagedSnapshot.tables.agent_runs ?? 0n;
+const stagedCoverage: string = stagedSnapshot.snapshot.coverage?.start ?? '';
+void [stagedCutoff, stagedRows, stagedCoverage];
+await stageAkidbSSnapshot({
+  ...snapshotOptions,
+  tables: {
+    runs: {
+      sql: 'SELECT 1',
+      // @ts-expect-error Only the declared column types are accepted.
+      columns: [{ name: 'x', type: 'FLOAT' }],
+    },
+  },
+});
 // @ts-expect-error raw SQL is not a dimension
 await analyzeRuns({ ...request, group_by: ['model_id; SELECT 1'] }, host);
 // @ts-expect-error only catalog metrics are supported
@@ -89,8 +132,21 @@ if (terminal.status === 'completed' || terminal.status === 'partial') {
   }
   const replay = await replayAnalysis(sales, terminal, { ...salesHost, retain_for_replay: true });
   replay.cancel();
-  void fingerprint;
-  void id;
+  const receiptKey = new Uint8Array(32);
+  const saved: AnalysisReceiptRecord = exportAnalysisReceipt(sales, terminal, { key: receiptKey });
+  const savedFormat: 'akidb-a-analysis-receipt' = saved.format;
+  const savedVersion: 1 = saved.version;
+  const savedId: string = saved.session_id;
+  const savedMac: string = saved.mac;
+  const savedRetained: boolean = saved.receipt.retained;
+  const imported = importAnalysisReceipt(sales, saved, { key: receiptKey });
+  const importedReplay = await replayAnalysis(sales, imported, { ...salesHost, retain_for_replay: true });
+  importedReplay.cancel();
+  void [savedFormat, savedVersion, savedId, savedMac, savedRetained, fingerprint, id];
+  // @ts-expect-error Receipt keys must be bytes.
+  exportAnalysisReceipt(sales, terminal, { key: 'secret' });
+  // @ts-expect-error A session is not a receipt record.
+  importAnalysisReceipt(sales, terminal, { key: receiptKey });
   // @ts-expect-error Replay retention is a host option.
   await startAnalysis(sales, { ...diagnosis, retain_for_replay: true }, salesHost);
   // @ts-expect-error Replay requires a session, not a serialized identifier.
@@ -161,3 +217,19 @@ if (comparison.status === 'completed' && comparison.result.comparison) {
 }
 // @ts-expect-error A caller cannot attest independence.
 await startAnalysis(sales, { ...compare, design: 'independent' }, salesHost);
+
+const forecastRequest = {
+  values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], horizon: 2, season_length: 1,
+  methods: ['naive', 'drift'], interval: { coverage: 0.8 },
+} as const;
+const forecast: ForecastBacktestResult = backtestForecast(forecastRequest);
+const forecastMethod: ForecastMethod = forecast.methods[0]?.name ?? 'naive';
+const forecastStep: number | null | undefined = forecast.methods[0]?.steps[0]?.mase;
+const forecastBest: number | null = forecast.best?.mean_mase ?? null;
+const forecastLeak: 'passed' = forecast.leakage_check;
+const forecastOrigins: number = forecast.origins;
+void [forecastMethod, forecastStep, forecastBest, forecastLeak, forecastOrigins];
+// @ts-expect-error Coverage is limited to 0.8, 0.9 or 0.95.
+backtestForecast({ ...forecastRequest, interval: { coverage: 0.85 } });
+// @ts-expect-error Only the baseline forecast methods are supported.
+backtestForecast({ ...forecastRequest, methods: ['arima'] });

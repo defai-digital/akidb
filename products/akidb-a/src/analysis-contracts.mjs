@@ -76,10 +76,15 @@ function goalFields(input) {
   } else {
     check(goal === 'diagnose_change');
     fields(input, [...common, 'allowed_dimensions'],
-      ['baseline_period', 'budget', 'include_document_evidence', 'drill_down', 'max_branches']);
+      ['baseline_period', 'budget', 'include_document_evidence', 'drill_down', 'max_branches', 'dimension_order']);
     if (has(input, 'drill_down')) check(typeof input.drill_down === 'boolean');
     if (has(input, 'max_branches')) {
       check(has(input, 'drill_down') && input.drill_down === true && [1, 2].includes(input.max_branches));
+    }
+    if (has(input, 'dimension_order')) {
+      check(input.dimension_order === 'supplied' || input.dimension_order === 'adaptive');
+      check(has(input, 'drill_down') && input.drill_down === true);
+      check(!has(input, 'max_branches') || input.max_branches === 1);
     }
   }
   check(identifier(input.dataset) && identifier(input.metric));
@@ -171,6 +176,8 @@ export function validateAnalysisRequest(input, grant) {
     ...((anomaly || quality) && calendarScope(model, input, assessment, baseline)),
     ...(input.goal === 'diagnose_change' && input.drill_down === true && { drill_down: true }),
     ...(input.goal === 'diagnose_change' && has(input, 'max_branches') && input.max_branches === 2 && { max_branches: 2 }),
+    ...(input.goal === 'diagnose_change' && input.drill_down === true &&
+      input.dimension_order === 'adaptive' && { dimension_order: 'adaptive' }),
     allowed_dimensions: allowed, budget, include_document_evidence: wantsDocuments,
     allow_ratio_contributions: input.goal === 'diagnose_change' && aggregation === 'ratio_of_sums' &&
       grant.allow_ratio_contributions === true,
@@ -255,15 +262,18 @@ function evidenceOf(input, request, manifest, operators) {
   const query = ['query_id', 'query_fingerprint', 'operator', 'operator_version'];
   const scoped = manifest.planner_version >= 4;
   if (scoped) query.push('window', 'dimension');
-  fields(input, common, ['reference', ...query]);
+  const adaptive = request.dimension_order === 'adaptive';
+  fields(input, common, ['reference', ...query, ...(adaptive ? ['candidate'] : [])]);
   const documents = input.kind === 'document';
-  fields(input, [...common, ...(documents ? ['reference'] : query)]);
+  if (documents) fields(input, [...common, 'reference']);
+  else fields(input, [...common, ...query], adaptive ? ['candidate'] : []);
   check(identifier(input.evidence_id) && input.manifest_ref === manifest.manifest_id);
   if (documents) {
     check(request.include_document_evidence);
     return { ...recordCopy(input), reference: documentReference(input.reference) };
   }
   check(input.kind === 'metric' && identifier(input.query_id) && sha256(input.query_fingerprint));
+  if (has(input, 'candidate')) check(adaptive && input.candidate === true);
   if (scoped) {
     check(input.window === 'baseline' || input.window === 'assessment');
     if (input.operator === 'catalog_population') {
@@ -284,10 +294,28 @@ function checkPair(ids, evidence, dimension, operator = 'catalog_aggregate') {
     item.dimension === dimension));
 }
 
+function dimensionSelectionOf(input, request) {
+  fields(input, ['order', 'candidates']);
+  check(input.order === 'adaptive');
+  const candidates = items(input.candidates, request.allowed_dimensions.length);
+  check(candidates.length > 0);
+  const seen = new Set();
+  return { order: 'adaptive', candidates: candidates.map(candidate => {
+    fields(candidate, ['dimension', 'leading_contribution']);
+    const { dimension, leading_contribution } = candidate;
+    check(identifier(dimension) && request.allowed_dimensions.includes(dimension) && !seen.has(dimension));
+    seen.add(dimension);
+    check(decimal(leading_contribution));
+    return { dimension, leading_contribution };
+  }) };
+}
+
 function claimOf(input, request, evidence, remainder = false) {
   const scope = remainder ? ['dimension', 'omitted_groups'] : ['group'];
+  const adaptive = request.dimension_order === 'adaptive';
   fields(input, ['claim_id', 'type', ...scope, 'delta', 'total_delta', 'contribution_share', 'unit',
-    'evidence_ids', 'verification', 'causal_claim'], request.drill_down ? ['parent_claim_id'] : []);
+    'evidence_ids', 'verification', 'causal_claim'],
+  [...(request.drill_down ? ['parent_claim_id'] : []), ...(adaptive ? ['dimension_selection'] : [])]);
   if (has(input, 'parent_claim_id')) check(identifier(input.parent_claim_id));
   const additive = request.aggregation === 'count' || request.aggregation === 'sum';
   check(identifier(input.claim_id) && input.verification === 'reconciled' && input.causal_claim === false);
@@ -297,10 +325,15 @@ function claimOf(input, request, evidence, remainder = false) {
   check(input.contribution_share === null || Number.isFinite(input.contribution_share));
   const evidence_ids = names(input.evidence_ids, [...evidence.keys()]);
   check(evidence_ids.some(id => evidence.get(id).kind === 'metric'));
+  const selection = has(input, 'dimension_selection')
+    ? dimensionSelectionOf(input.dimension_selection, request) : undefined;
   if (remainder) {
     check(request.allowed_dimensions.includes(input.dimension) && positive(input.omitted_groups) &&
       input.omitted_groups + request.budget.top_k <= 10_000);
-    return { ...recordCopy(input), evidence_ids };
+    if (adaptive) check(selection !== undefined);
+    const copy = { ...recordCopy(input), evidence_ids };
+    if (selection !== undefined) copy.dimension_selection = selection;
+    return copy;
   }
   fields(input.group, [], request.allowed_dimensions);
   const group = Object.fromEntries(Object.getOwnPropertyNames(input.group).map(key => {
@@ -308,7 +341,13 @@ function claimOf(input, request, evidence, remainder = false) {
     check(value === null || value === '' || identifier(value));
     return [key, value];
   }));
-  return { ...recordCopy(input), group, evidence_ids };
+  if (adaptive) {
+    if (Object.keys(group).length === 0) check(selection === undefined);
+    else check(selection !== undefined);
+  }
+  const copy = { ...recordCopy(input), group, evidence_ids };
+  if (selection !== undefined) copy.dimension_selection = selection;
+  return copy;
 }
 
 function checkContributionCells(cells, omitted, dimension, parent, nested, topK, units, ratio, evidence) {
@@ -436,6 +475,147 @@ function checkBranchedBreakdowns(total, groups, remainders, request, evidence, d
   } else check(depth === observedDepth);
 }
 
+// Reconstruct the adaptive schedule from published levels and candidate
+// evidence. Each completed level publishes one pair per remaining dimension.
+function checkAdaptiveBreakdowns(total, groups, remainders, request, evidence, depth, outcome, warnings, units, ratio) {
+  check(warnings.includes('ADAPTIVE_SELECTION'));
+  check(!warnings.includes('INDEPENDENT_DIMENSION_BREAKDOWNS'));
+  const limits = ['DEPTH_LIMIT', 'QUERY_BUDGET_LIMIT', 'DIMENSION_CELL_LIMIT',
+    'MISSING_DIMENSION_VALUES', 'UNDEFINED_RATIO_DIMENSION'];
+  const partial = outcome === 'partial';
+  check(partial === limits.some(code => warnings.includes(code)));
+  const metrics = [...evidence.values()].filter(item => item.operator === 'catalog_aggregate');
+  check(metrics.length >= 2 && metrics.length % 2 === 0);
+  check(total.evidence_ids.every((id, index) => id === metrics[index].evidence_id));
+  const dimensions = request.allowed_dimensions;
+  const { max_depth, top_k } = request.budget;
+  const levels = [];
+  for (let offset = 0; offset < groups.length;) {
+    const first = offset;
+    const level = Object.keys(groups[offset].group).length;
+    check(level === levels.length + 1 && level <= max_depth);
+    const parentId = level === 1 ? undefined : levels[level - 2][0].claim_id;
+    while (offset < groups.length && Object.keys(groups[offset].group).length === level) {
+      check(groups[offset].parent_claim_id === parentId);
+      offset++;
+    }
+    levels.push(groups.slice(first, offset));
+  }
+  check(levels.length <= dimensions.length);
+  const magnitudeOf = text => {
+    const value = units(text);
+    return value < 0n ? -value : value;
+  };
+  let metricOffset = 2;
+  let remainderOffset = 0;
+  let observedDepth = request.population_gate ? 1 : 0;
+  const path = [];
+  for (const [level, cells] of levels.entries()) {
+    const remaining = dimensions.filter(dimension => !path.includes(dimension));
+    check(remaining.length > 0 && cells.length <= top_k);
+    const selection = cells[0].dimension_selection;
+    check(selection !== undefined);
+    const selectionDigest = digest(selection);
+    check(cells.every(cell => cell.dimension_selection !== undefined &&
+      digest(cell.dimension_selection) === selectionDigest));
+    const newKeys = Object.keys(cells[0].group).filter(key => !path.includes(key));
+    check(newKeys.length === 1);
+    const dimension = newKeys[0];
+    check(remaining.includes(dimension));
+    for (const cell of cells) {
+      check(Object.keys(cell.group).length === level + 1 && Object.hasOwn(cell.group, dimension) &&
+        path.every(key => Object.hasOwn(cell.group, key)));
+    }
+    check(selection.candidates.length === remaining.length);
+    const byDimension = new Map(selection.candidates.map(candidate => [candidate.dimension, candidate]));
+    check(byDimension.size === selection.candidates.length &&
+      remaining.every(name => byDimension.has(name)));
+    const chosen = byDimension.get(dimension);
+    check(chosen.leading_contribution === cells[0].delta);
+    let maximum = 0n;
+    for (const name of remaining) maximum = maximum > magnitudeOf(byDimension.get(name).leading_contribution)
+      ? maximum : magnitudeOf(byDimension.get(name).leading_contribution);
+    if (ratio) {
+      // Display balancing can move the rounded leader by up to one quantum.
+      check(magnitudeOf(chosen.leading_contribution) + 4n >= maximum);
+    } else {
+      let expected;
+      let best = -1n;
+      for (const name of remaining) {
+        const value = magnitudeOf(byDimension.get(name).leading_contribution);
+        if (value > best) { best = value; expected = name; }
+      }
+      check(expected === dimension);
+    }
+    let chosenPair;
+    for (const candidate of remaining) {
+      check(metricOffset + 2 <= metrics.length);
+      const entries = metrics.slice(metricOffset, metricOffset + 2);
+      check(entries.every(entry => entry.dimension === candidate));
+      checkPair(entries.map(entry => entry.evidence_id), evidence, candidate);
+      if (candidate === dimension) {
+        check(entries.every(entry => !has(entry, 'candidate')));
+        chosenPair = entries.map(entry => entry.evidence_id);
+      } else check(entries.every(entry => entry.candidate === true));
+      metricOffset += 2;
+    }
+    observedDepth = Math.max(observedDepth, level + 1);
+    const parent = level === 0 ? total : levels[level - 1][0];
+    const parentId = level === 0 ? undefined : parent.claim_id;
+    check(level === 0 || units(parent.delta) !== 0n);
+    const firstRemainder = remainders[remainderOffset];
+    let omitted;
+    if (firstRemainder && firstRemainder.parent_claim_id === parentId) {
+      check(firstRemainder.dimension === dimension && digest(firstRemainder.dimension_selection) === selectionDigest);
+      omitted = firstRemainder;
+      remainderOffset++;
+    }
+    const ids = checkContributionCells(cells, omitted, dimension, parent, level > 0,
+      top_k, units, ratio, evidence);
+    check(ids.length === parent.evidence_ids.length + 2 &&
+      chosenPair.every((id, index) => id === ids[parent.evidence_ids.length + index]));
+    path.push(dimension);
+  }
+  const remainingAfter = dimensions.filter(dimension => !path.includes(dimension));
+  const trailing = metrics.slice(metricOffset);
+  check(trailing.length % 2 === 0);
+  const trailingPairs = trailing.length / 2;
+  if (trailingPairs) {
+    check(path.length < dimensions.length && remainingAfter.length > 0 && trailingPairs <= remainingAfter.length);
+    if (!partial) check(trailingPairs === remainingAfter.length);
+    for (let i = 0; i < trailingPairs; i++) {
+      const entries = trailing.slice(2 * i, 2 * i + 2);
+      const dimension = remainingAfter[i];
+      check(entries.every(entry => entry.dimension === dimension));
+      checkPair(entries.map(entry => entry.evidence_id), evidence, dimension);
+      const marked = entries.every(entry => entry.candidate === true);
+      const plain = entries.every(entry => !has(entry, 'candidate'));
+      if (partial) check(marked);
+      else check(i === 0 ? plain : marked);
+    }
+    observedDepth = Math.max(observedDepth, path.length + 1);
+  }
+  check(remainderOffset === remainders.length);
+  const tiny = warnings.includes('LEADER_BELOW_DISPLAY_PRECISION');
+  if (tiny) check(ratio && path.length > 0 && !warnings.includes('NO_DISPLAYED_CONTRIBUTION'));
+  const stopped = tiny || warnings.includes('NO_DISPLAYED_CONTRIBUTION');
+  check(!(partial && stopped));
+  if (!partial) {
+    check(depth === observedDepth);
+    check(stopped === (path.length < dimensions.length));
+    if (stopped) {
+      if (path.length) check(units(levels[path.length - 1][0].delta) === 0n);
+      else check(units(total.delta) === 0n);
+    } else {
+      check(path.length === dimensions.length && trailingPairs === 0);
+    }
+  } else {
+    check(path.length < dimensions.length);
+    check(depth >= observedDepth && depth <= Math.max(observedDepth, Math.min(path.length + 1, max_depth)));
+    if (warnings.includes('DEPTH_LIMIT')) check(path.length === max_depth);
+  }
+}
+
 // Every level adds back to its published parent at display precision.
 // A real NULL or a category named "Other" remains a normal key.
 function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, warnings) {
@@ -450,6 +630,10 @@ function checkBreakdowns(claims, remainders, request, evidence, depth, outcome, 
   const ratio = request.aggregation === 'ratio_of_sums';
   check(total.contribution_share === 1 || (total.contribution_share === null && units(total.delta) === 0n));
   if (!ratio && units(total.delta) === 0n) check(total.contribution_share === null);
+  if (request.dimension_order === 'adaptive') {
+    return checkAdaptiveBreakdowns(total, groups, remainders, request, evidence, depth, outcome, warnings, units, ratio);
+  }
+  check(!warnings.includes('ADAPTIVE_SELECTION'));
   if (has(request, 'max_branches') && request.max_branches === 2) {
     return checkBranchedBreakdowns(total, groups, remainders, request, evidence, depth, outcome, warnings, units, ratio);
   }

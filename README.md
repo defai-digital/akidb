@@ -60,6 +60,17 @@ workflow follows a task through interruption and recovery, keeps a reference
 to the evidence used and counts the outcome once across retries. A shared
 SDK, automatic delivery between components and coordinated restore are
 planned work. Each component has its own commit and recovery boundary.
+Three building blocks are in preview:
+
+- `akidb_s::tasks` commits fenced task transitions with audit events and
+  pending deliveries, on SQLite WAL or managed MVCC, and dispatches them
+  with a local recovery fence.
+- `stageAkidbSSnapshot` loads an offline AkiDB-S backup into the DuckDB
+  connection the host provides.
+- AkiDB-A exports signed replay receipts that the host can store and
+  import later.
+
+See the [priorities after v2.6.3](docs/product/agentic-data-platform.md#priorities-after-v263).
 
 Read the [product requirements](docs/product/agentic-data-platform.md) and
 [architecture decision](docs/adr/0001-agentic-data-platform.md) for the

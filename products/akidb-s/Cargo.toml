@@ -31,6 +31,10 @@ required-features = ["mvcc"]
 name = "managed"
 required-features = ["mvcc"]
 
+[[test]]
+name = "tasks_mvcc"
+required-features = ["mvcc"]
+
 [[example]]
 name = "managed_fk_cost"
 required-features = ["mvcc"]
