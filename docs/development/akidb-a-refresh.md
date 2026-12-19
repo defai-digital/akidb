@@ -265,7 +265,10 @@ stored delivery state.
 
 `head()` returns the current `position`, the highest `cutoff_revision` and
 the `snapshot_id` `task-feed-<nonce>-<position>`. The nonce is fixed when the
-file is created, so a rebuilt file never reuses an earlier snapshot ID. `readSnapshot()` and
+file is created, so a rebuilt file never reuses an earlier snapshot ID. A
+materialization reading a rebuilt file therefore rebuilds from a full
+snapshot. That rebuild must still contain every event it published before;
+if the new file lost one, refresh fails with `INCOMPLETE_SOURCE`. `readSnapshot()` and
 `readChanges(from)` return the feed objects the run and metric
 materializations accept, read in one transaction. Rows are decoded events
 with a `position`. A change feed starts `after` `from.position` and carries

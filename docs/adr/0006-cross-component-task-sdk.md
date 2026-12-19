@@ -1,9 +1,9 @@
 # ADR-0006 — Cross-component task SDK and recovery manifest
 
-**Accepted** on 19 December 2026 · Implementation is in progress. The
+**Accepted** on 19 December 2026 · Implemented as previews; see
+[Implementation status](#implementation-status). The
 [envelope contract](../development/task-envelope.md) and its test vectors
-are fixed. Each part of the SDK is a preview until its acceptance tests
-below pass. It extends the
+are fixed. It extends the
 proposed protocol in [ADR-0001](0001-agentic-data-platform.md) and keeps
 the boundaries in [ADR-0002](0002-agentic-analytics.md) and
 [ADR-0003](0003-product-interfaces.md).
@@ -124,6 +124,14 @@ Any missing entry or disagreement blocks step 6.
 | Recovery manifest v1 | `manifest` in `crates/task-delivery`, [recovery-manifest.md](../development/recovery-manifest.md); per-destination counts and `resolve_blocked_delivery` in `akidb_s::tasks` | Done |
 
 ## Acceptance tests
+
+Each item below has a test: the crash-per-step and restore tests in
+`products/akidb-s/tests/tasks.rs`, the replay and conflict tests in
+`products/akidb-a/test/task-feed.test.mjs` and `crates/task-delivery`, the
+rebuilt-feed and revoked-grant test in `task-feed.test.mjs`, and the
+manifest tests in `crates/task-delivery/tests/manifest.rs`. The
+`finish_recovery` gate on the manifest is the host's call order; AkiDB-S
+itself also refuses to finish while a delivery is blocked.
 
 - A crash injected after each recovery step leaves delivery paused and the
   manifest unchanged or rebuildable.

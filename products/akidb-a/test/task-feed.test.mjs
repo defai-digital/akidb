@@ -347,3 +347,47 @@ test('a materialization consumes delivered task events idempotently and incremen
       average: '0.30000000', per_unit: '0.10000000' },
   ]);
 });
+
+test('a rebuilt feed forces a full rebuild and a revoked grant stops refresh', async t => {
+  const { directory, filename, openFeed, charts } = await setup(t);
+  let feed = await openFeed();
+  feed.deliver(envelopeFor('op-1', paid));
+  let fromFeed = feedGrant(feed);
+  let permitted = true;
+  const chart = await openMetricMaterialization({
+    model, request, filename: join(directory, 'chart.sqlite'),
+    authorize: () => permitted ? fromFeed.grant : null,
+  });
+  charts.push(chart);
+  assert.equal((await chart.refresh()).method, 'snapshot');
+
+  // A rebuilt feed file that lost a published event fails closed.
+  feed.close();
+  await rm(filename);
+  feed = await openFeed();
+  feed.deliver(envelopeFor('op-other', voided));
+  fromFeed = feedGrant(feed);
+  await assert.rejects(chart.refresh(), { name: 'AnalysisError', code: 'INCOMPLETE_SOURCE' });
+
+  // A rebuilt file that redelivered the same events has a new nonce, so the
+  // stored offset is unknown and refresh rebuilds from a full snapshot.
+  feed.close();
+  await rm(filename);
+  feed = await openFeed();
+  feed.deliver(envelopeFor('op-1', paid));
+  feed.deliver(envelopeFor('op-other', voided));
+  fromFeed = feedGrant(feed);
+  const rebuilt = await chart.refresh();
+  assert.equal(rebuilt.method, 'snapshot');
+  assert.deepEqual(rebuilt.rows.map(row => row.status), ['paid', 'void']);
+
+  // Revoking the grant stops the materialization at its authorization
+  // boundary; deliveries to the feed are unaffected.
+  permitted = false;
+  await assert.rejects(chart.refresh(), { name: 'AnalysisError', code: 'ACCESS_DENIED' });
+  await assert.rejects(chart.read(), { name: 'AnalysisError', code: 'ACCESS_DENIED' });
+  assert.equal(feed.deliver(envelopeFor('op-3', extra)).outcome, 'delivered');
+  permitted = true;
+  fromFeed.sync();
+  assert.equal((await chart.refresh()).method, 'incremental');
+});
