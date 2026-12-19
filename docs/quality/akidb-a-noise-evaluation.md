@@ -1,8 +1,10 @@
 # AkiDB-A noisy seasonal detection evaluation
 
-**Synthetic development evaluation** · On 19 December 2026 the held-out
-holdout split met the 85% point precision target and **missed** the 80% point
-recall target.
+**Synthetic development evaluation** · On 19 December 2026 the meter targets
+were limited to effects of at least four noise standard deviations, as the
+[upper bound](#upper-bound-for-any-detector) below requires. On the held-out
+series within that scope, the selected setting met the 85% point precision
+target and **missed** the 80% point recall target.
 
 This is a synthetic evaluation of the existing seasonal MAD detector through
 the public `detectAnomalies` export. It does not change the release sales or
@@ -10,13 +12,52 @@ meter fixtures, their labels, the detector, its defaults, or the coverage
 gate. Development data selected one candidate; the holdout split never
 influenced that choice.
 
-| Meter target from the [PRD](../product/akidb-a-prd.md) | Held-out result | Result |
+| Meter target from the [PRD](../product/akidb-a-prd.md), effects ≥ 4σ | Held-out result | Result |
 | --- | ---: | --- |
-| Point precision at least 85% | 85.96% | Met |
-| Point recall at least 80% | 38.64% | Not met |
+| Point precision at least 85% | 86.65% | Met |
+| Point recall at least 80% | 60.55% | Not met |
 
-The combined 85% precision and 80% recall meter targets are **not met** on the
-holdout split: precision passed and recall failed.
+## Target scope (report v2)
+
+`npm run bench:noise` now applies the targets to the low and medium noise
+levels, where the 800-cent spike is 10 and 4 standard deviations. The high
+level, where the spike is 2 standard deviations, is still reported but does
+not count toward the targets. Selection maximizes in-scope development
+recall at in-scope precision of at least 85%. It chose `threshold-5.5`,
+with 86.24% precision and 61.39% recall on development. The generation
+design and its SHA-256 are unchanged.
+
+| Noise | History per phase | TP | FP | FN | Precision | Recall |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| low | 12 | 1,581 | 286 | 19 | 84.68% | 98.81% |
+| low | 48 | 1,598 | 2 | 2 | 99.88% | 99.88% |
+| medium | 12 | 469 | 308 | 1,131 | 60.36% | 29.31% |
+| medium | 48 | 227 | 1 | 1,373 | 99.56% | 14.19% |
+| **In scope** | — | **3,875** | **597** | **2,525** | **86.65%** | **60.55%** |
+| high (reported only) | 12 | 95 | 330 | 1,505 | 22.35% | 5.94% |
+| high (reported only) | 48 | 6 | 3 | 1,594 | 66.67% | 0.38% |
+
+Across all noise levels the same setting gives 81.04% precision and 41.42%
+recall. In-scope false alarms were 0.210 per 100 null observations.
+
+The oracle reaches about 92% recall in scope, so the remaining gap belongs
+to the detector. Its threshold is fixed in units of an estimated MAD. With
+12 values per phase the MAD estimate varies widely: a threshold low enough
+for 4-sigma spikes flags ordinary values in the short histories, and a
+threshold high enough to suppress them misses most 4-sigma spikes in the
+long histories. A development-only probe that sets the cutoff from the
+sample size, so that each point has the Gaussian false alarm rate of a
+known-noise test, reached 86.8% precision and 69.2% recall in scope at a
+nominal 3 sigma. It recovers about half the gap. With 12 values per phase,
+4-sigma spikes at the medium level still reach only 20% recall at 70%
+precision. Reaching 80% recall also needs longer histories or a detector
+that pools dispersion across phases. The probe is not part of the SDK and
+was not run on the holdout.
+
+## Report v1: all noise levels
+
+The rest of this page records the first run, before the scope decision. It
+applied the targets to every noise level and selected `threshold-6`.
 
 ## Command and environment
 

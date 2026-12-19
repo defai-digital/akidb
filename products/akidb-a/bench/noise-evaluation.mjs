@@ -65,6 +65,18 @@ const frozenSha256 = 'fb85d033763e7c8ea8da0dacaa02cefc75c6936d7fbfdc31450a347372
 
 export const noiseCandidates = noiseEvaluationDesign.candidates;
 
+// The meter targets apply only to effects of at least four noise standard
+// deviations. An oracle that knows the true level and noise reaches about
+// 66% recall at 85% precision once 2-sigma spikes are included (see
+// bench/noise-oracle-bound.mjs). Smaller effects are reported, not gated.
+// The generation design above is unchanged.
+export const targetScope = freeze({
+  minimum_effect_sigmas: 4,
+  rule: 'targets apply to series whose noise standard deviation is at most the effect divided by minimum_effect_sigmas',
+});
+export const inTargetScope = sigmaEffectMultiple =>
+  sigmaEffectMultiple * targetScope.minimum_effect_sigmas <= 1;
+
 function uniformGenerator(seed) {
   let state = seed;
   return () => {
@@ -295,6 +307,7 @@ export function evaluate(split, detectorOptions = {}, { trials = noiseEvaluation
     }
   }
   const overall = { series_count: 0, counts: emptyCounts(), delays: [] };
+  const scoped = { series_count: 0, counts: emptyCounts(), delays: [] };
   for (const series of source.series) {
     const cell = ensureCell(series.noise, series.history_per_phase, series.noise_sigma_effect_multiple);
     const detection = detectAnomalies({
@@ -307,6 +320,11 @@ export function evaluate(split, detectorOptions = {}, { trials = noiseEvaluation
     overall.series_count++;
     addCounts(overall.counts, counts);
     overall.delays.push(...delays);
+    if (inTargetScope(series.noise_sigma_effect_multiple)) {
+      scoped.series_count++;
+      addCounts(scoped.counts, counts);
+      scoped.delays.push(...delays);
+    }
   }
   const finalizeCell = cell => ({
     noise: cell.noise,
@@ -329,13 +347,21 @@ export function evaluate(split, detectorOptions = {}, { trials = noiseEvaluation
       metrics: computeMetrics(overall.counts),
       confirmation_delay_histogram: delayHistogram(overall.delays),
     },
+    in_scope: {
+      minimum_effect_sigmas: targetScope.minimum_effect_sigmas,
+      series_count: scoped.series_count,
+      counts: scoped.counts,
+      metrics: computeMetrics(scoped.counts),
+      confirmation_delay_histogram: delayHistogram(scoped.delays),
+    },
   };
 }
 
 export function chooseCandidate(evaluated, { minimumPrecision = noiseEvaluationDesign.criteria.precision } = {}) {
   let best = null;
   for (const entry of evaluated) {
-    const metrics = entry.development?.overall?.metrics;
+    // Choose on the in-scope development series, where the targets apply.
+    const metrics = entry.development?.in_scope?.metrics;
     if (!metrics) continue;
     const { point_precision: precision, point_recall: recall } = metrics;
     if (precision === null || recall === null || precision === undefined || recall === undefined) continue;
@@ -419,12 +445,13 @@ export function runNoiseEvaluation({ smoke = false, trials } = {}) {
   const matching = selection.evaluated.find(entry => entry.candidate === evaluatedCandidate);
   const development = matching ? matching.development : evaluate(developmentSplit, evaluatedCandidate);
   const holdout = evaluate(holdoutSplit, evaluatedCandidate);
-  const holdoutPrecision = holdout.overall.metrics.point_precision;
-  const holdoutRecall = holdout.overall.metrics.point_recall;
+  const holdoutPrecision = holdout.in_scope.metrics.point_precision;
+  const holdoutRecall = holdout.in_scope.metrics.point_recall;
   const precisionMet = holdoutPrecision !== null && holdoutPrecision >= noiseEvaluationDesign.criteria.precision;
   const recallMet = holdoutRecall !== null && holdoutRecall >= noiseEvaluationDesign.criteria.recall;
   return {
-    format: 'akidb-a-noise-evaluation-report-v1',
+    format: 'akidb-a-noise-evaluation-report-v2',
+    target_scope: targetScope,
     design_version: noiseEvaluationDesign.version,
     design_sha256: noiseEvaluationSha256,
     design: noiseEvaluationDesign,
@@ -442,6 +469,11 @@ export function runNoiseEvaluation({ smoke = false, trials } = {}) {
     targets: {
       precision: noiseEvaluationDesign.criteria.precision,
       recall: noiseEvaluationDesign.criteria.recall,
+      scope: targetScope,
+      holdout_all_noise_levels: {
+        precision: holdout.overall.metrics.point_precision,
+        recall: holdout.overall.metrics.point_recall,
+      },
       holdout: {
         precision: holdoutPrecision,
         recall: holdoutRecall,

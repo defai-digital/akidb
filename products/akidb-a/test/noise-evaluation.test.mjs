@@ -142,7 +142,7 @@ test('count point TP, FP and FN on a tiny hand-built case', () => {
 test('selection maximizes development recall subject to the precision floor', () => {
   const entry = (name, point_precision, point_recall) => ({
     candidate: { name },
-    development: { overall: { metrics: { point_precision, point_recall } } },
+    development: { in_scope: { metrics: { point_precision, point_recall } } },
   });
   const evaluated = [
     entry('below-floor', 0.84, 0.99),
@@ -196,8 +196,12 @@ test('the harness evaluates the selected choice on holdout after development sel
     Object.fromEntries(['threshold', 'shift_threshold', 'change_window', 'minimum_deviation']
       .filter(key => report.evaluated_candidate[key] !== undefined)
       .map(key => [key, report.evaluated_candidate[key]])));
-  assert.equal(report.targets.holdout.precision, report.holdout.overall.metrics.point_precision);
-  assert.equal(report.targets.holdout.recall, report.holdout.overall.metrics.point_recall);
+  // The targets apply to the in-scope series; all noise levels are reported too.
+  assert.equal(report.targets.holdout.precision, report.holdout.in_scope.metrics.point_precision);
+  assert.equal(report.targets.holdout.recall, report.holdout.in_scope.metrics.point_recall);
+  assert.equal(report.targets.holdout_all_noise_levels.recall, report.holdout.overall.metrics.point_recall);
+  assert.equal(report.targets.scope.minimum_effect_sigmas, 4);
+  assert.ok(report.holdout.in_scope.series_count < report.holdout.series_count);
 });
 
 test('the CLI runs --smoke under 20 seconds with documented JSON keys', async () => {
@@ -209,7 +213,7 @@ test('the CLI runs --smoke under 20 seconds with documented JSON keys', async ()
   assert.equal(stderr, '');
   assert.ok(elapsed < 20000, `smoke run took ${elapsed}ms`);
   const report = JSON.parse(stdout);
-  assert.equal(report.format, 'akidb-a-noise-evaluation-report-v1');
+  assert.equal(report.format, 'akidb-a-noise-evaluation-report-v2');
   assert.equal(report.design_version, noiseEvaluationDesign.version);
   assert.equal(report.design_sha256, frozenSha256);
   assert.equal(report.mode, 'smoke');
