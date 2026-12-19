@@ -63,7 +63,8 @@ planned work. Each component has its own commit and recovery boundary.
 Three building blocks are in preview:
 
 - `akidb_s::tasks` commits fenced task transitions with audit events and
-  pending deliveries.
+  pending deliveries, on SQLite WAL or managed MVCC, and dispatches them
+  with a local recovery fence.
 - `stageAkidbSSnapshot` loads an offline AkiDB-S backup into the DuckDB
   connection the host provides.
 - AkiDB-A exports signed replay receipts that the host can store and

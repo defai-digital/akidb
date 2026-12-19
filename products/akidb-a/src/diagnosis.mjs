@@ -69,8 +69,8 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
   const queryOptions = ratio ? { ratioComponents: true } : undefined;
   const isMissing = value => ratio ? value.numerator === null || value.denominator === null : value === null;
   const zero = ratio ? { numerator: '0', denominator: '0' } : '0';
-  async function pair(groupBy, path) {
-    const options = path ? { ...queryOptions, path } : queryOptions;
+  async function pair(groupBy, path, ancestors) {
+    const options = path ? { ...queryOptions, path, ...(ancestors && { ancestors }) } : queryOptions;
     const before = await execute(request.baseline_period, groupBy, options);
     const after = await execute(request.period, groupBy, options);
     for (const entry of [before, after]) {
@@ -106,11 +106,12 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
   const { difference: totalDelta } = change;
   const unchanged = ratio ? change.unchanged : change.before_total === change.after_total;
 
-  function claim(scope, delta, evidence_ids, share, parent) {
+  function claim(scope, delta, evidence_ids, share, parent, selection) {
     return { claim_id: 'c' + (claims.length + remainders.length + 1),
       type: ratio ? 'ratio_contribution' : 'additive_contribution', ...scope, delta,
       ...(parent && { parent_claim_id: parent.claim_id }),
       total_delta: parent?.delta ?? totalDelta, contribution_share: share,
+      ...(selection && { dimension_selection: selection }),
       unit: request.unit, evidence_ids, verification: 'reconciled', causal_claim: false };
   }
   claims.push(claim({ group: {} }, totalDelta, total.ids, unchanged ? null : 1));
@@ -118,6 +119,130 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
 
   let partial = false;
   let rankedDimensions = 0;
+  if (request.dimension_order === 'adaptive') {
+    warnings.add('ADAPTIVE_SELECTION');
+    let branch;
+    const chosen = [];
+    for (let level = 0; level < request.allowed_dimensions.length; level++) {
+      const remaining = request.allowed_dimensions.filter(dimension => !chosen.includes(dimension));
+      if (!remaining.length) break;
+      if (level >= max_depth) {
+        partial = true;
+        warnings.add('DEPTH_LIMIT');
+        break;
+      }
+      if ((remainingQueries?.() ?? max_queries - evidence.length) < 2 * remaining.length) {
+        partial = true;
+        warnings.add('QUERY_BUDGET_LIMIT');
+        break;
+      }
+      const parent = branch?.claim;
+      const path = parent?.group;
+      const ancestors = chosen.slice();
+      const levelEvidence = evidence.length;
+      const candidates = [];
+      let failed = false;
+      for (const dimension of remaining) {
+        const evidenceStart = evidence.length;
+        let grouped;
+        try {
+          grouped = await pair([dimension], path, level ? ancestors : undefined);
+        } catch (error) {
+          if (!(error instanceof AnalysisError) || error.code !== 'LIMIT_EXCEEDED') throw error;
+          partial = true;
+          const exhausted = remainingQueries?.() === 0;
+          warnings.add(exhausted ? 'QUERY_BUDGET_LIMIT' : 'DIMENSION_CELL_LIMIT');
+          failed = true;
+          break;
+        }
+        if (warnings.has('OUTSIDE_COVERAGE') || warnings.has('COVERAGE_UNKNOWN')) {
+          claims.length = 0;
+          const reason = warnings.has('OUTSIDE_COVERAGE') ? 'OUTSIDE_COVERAGE' : 'COVERAGE_UNKNOWN';
+          warnings.clear();
+          warnings.add(reason);
+          return finish('insufficient_data');
+        }
+        const rows = unionCells(grouped.before, grouped.after, dimension, zero);
+        if (rows.some(row => isMissing(row.before) || isMissing(row.after))) {
+          partial = true;
+          warnings.add('MISSING_DIMENSION_VALUES');
+          failed = true;
+          break;
+        }
+        let result;
+        try {
+          result = ratio ? decomposeRatioChange({ ...ratioTotals, rows }, top_k,
+            branch && { before: branch.before, after: branch.after, delta: parent.delta }, request.drill_down, true) :
+            additiveChange({ ...context, before_total: branch?.before ?? before_total,
+              after_total: branch?.after ?? after_total, dimensions: [dimension], rows }, top_k, true);
+          invalidResult(result.difference === (parent?.delta ?? totalDelta));
+          invalidResult(!result.contributions.length || result.leading_magnitude !== undefined);
+        } catch (error) {
+          if (!(error instanceof AnalysisError) || !['LIMIT_EXCEEDED', 'UNDEFINED_RATIO'].includes(error.code)) throw error;
+          partial = true;
+          warnings.add(error.code === 'LIMIT_EXCEEDED' ? 'DIMENSION_CELL_LIMIT' : 'UNDEFINED_RATIO_DIMENSION');
+          failed = true;
+          break;
+        }
+        const leading = result.contributions[0];
+        candidates.push({ dimension, grouped, rows, result,
+          evidenceStart, evidenceEnd: evidence.length,
+          leading_contribution: leading ? leading.difference : result.difference,
+          magnitude: leading ? result.leading_magnitude : { numerator: 0n, denominator: 1n } });
+      }
+      if (failed) {
+        for (let index = levelEvidence; index < evidence.length; index++) {
+          evidence[index] = { ...evidence[index], candidate: true };
+        }
+        break;
+      }
+      let selected = candidates[0];
+      for (const candidate of candidates.slice(1)) {
+        if (candidate.magnitude.numerator * selected.magnitude.denominator >
+          selected.magnitude.numerator * candidate.magnitude.denominator) selected = candidate;
+      }
+      for (const candidate of candidates) {
+        if (candidate === selected) continue;
+        for (let index = candidate.evidenceStart; index < candidate.evidenceEnd; index++) {
+          evidence[index] = { ...evidence[index], candidate: true };
+        }
+      }
+      const dimension = selected.dimension;
+      const { grouped, rows, result } = selected;
+      for (const warning of result.warnings ?? []) warnings.add(warning);
+      if (result.contributions.length) rankedDimensions++;
+      const ids = [...(parent?.evidence_ids ?? total.ids), ...grouped.ids];
+      const first = claims.length;
+      const dimension_selection = { order: 'adaptive',
+        candidates: candidates.map(candidate => ({ dimension: candidate.dimension,
+          leading_contribution: candidate.leading_contribution })) };
+      for (const { key: [key], difference, share } of result.contributions) {
+        claims.push(claim({ group: { ...parent?.group, [dimension]: key } }, difference, ids, share, parent,
+          dimension_selection));
+      }
+      if (result.remainder) {
+        warnings.add('TOP_K_TRUNCATED');
+        const { omitted_groups, difference, share } = result.remainder;
+        remainders.push(claim({ dimension, omitted_groups }, difference, ids, share, parent, dimension_selection));
+      }
+      chosen.push(dimension);
+      // A level without displayed groups ends the path, even at the last
+      // dimension, so the published levels match the stop reason.
+      if (claims.length === first) {
+        warnings.add(result.leaderBelowPrecision ? 'LEADER_BELOW_DISPLAY_PRECISION' : 'NO_DISPLAYED_CONTRIBUTION');
+        break;
+      }
+      if (level + 1 < request.allowed_dimensions.length) {
+        const leaders = claims.slice(first, first + 1);
+        if (!leaders.length || !/[1-9]/.test(leaders[0].delta)) {
+          warnings.add(result.leaderBelowPrecision ? 'LEADER_BELOW_DISPLAY_PRECISION' : 'NO_DISPLAYED_CONTRIBUTION');
+          break;
+        }
+        const { before, after } = rows.find(row => row.key[0] === leaders[0].group[dimension]);
+        branch = { claim: leaders[0], before, after };
+      } else branch = undefined;
+    }
+  } else {
   const twoBranches = request.drill_down && Object.hasOwn(request, 'max_branches') && request.max_branches === 2;
   let frontier = [undefined];
   dimensions: for (const [level, dimension] of request.allowed_dimensions.entries()) {
@@ -214,6 +339,7 @@ export async function runDiagnosis(model, request, execute, { coverageWarning, r
       }
       frontier = nextFrontier;
     }
+  }
   }
   if (!request.drill_down && rankedDimensions > 1) warnings.add('INDEPENDENT_DIMENSION_BREAKDOWNS');
   return finish(partial ? 'partial' : 'verified');

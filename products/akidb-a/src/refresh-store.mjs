@@ -46,7 +46,7 @@ export function sanitized(error) {
 
 const staging = (filename, nonce) => join(dirname(filename), `.akidb-a-${nonce}.init`);
 
-function initialize(DatabaseSync, filename) {
+function initialize(DatabaseSync, filename, storeSchema) {
   // Publish only a committed database. A hard link, unlike rename on POSIX,
   // cannot overwrite a concurrently created store or an unrelated file.
   const nonce = randomUUID();
@@ -55,7 +55,7 @@ function initialize(DatabaseSync, filename) {
   try {
     const db = new DatabaseSync(temporary);
     try {
-      db.exec(`PRAGMA synchronous=FULL; BEGIN IMMEDIATE; ${schema}`);
+      db.exec(`PRAGMA synchronous=FULL; BEGIN IMMEDIATE; ${storeSchema}`);
       db.prepare('INSERT INTO origin VALUES (?)').run(nonce);
       db.exec('COMMIT');
     } finally {
@@ -86,14 +86,14 @@ function finishPublication(filename, nonce) {
   check(lstatSync(filename).nlink === 1, 'INVALID_SOURCE');
 }
 
-export async function openStore(filename, maxBytes) {
+export async function openDatabase(filename, maxBytes, { applicationId, formatVersion, storeSchema, build }) {
   check(typeof filename === 'string' && isAbsolute(filename) && !filename.includes('\0'));
   check(Number.isSafeInteger(maxBytes) && maxBytes >= 65_536);
   let database;
   try {
     // Load the built-in driver only when the host opts into materialization.
     const { DatabaseSync } = await import('node:sqlite');
-    if (!lstatSync(filename, { throwIfNoEntry: false })) initialize(DatabaseSync, filename);
+    if (!lstatSync(filename, { throwIfNoEntry: false })) initialize(DatabaseSync, filename, storeSchema);
     const stat = lstatSync(filename);
     check(stat.isFile() && stat.size > 0, 'INVALID_SOURCE');
     check(stat.size <= maxBytes, 'LIMIT_EXCEEDED');
@@ -101,7 +101,7 @@ export async function openStore(filename, maxBytes) {
     function open() {
       database = new DatabaseSync(filename);
       database.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA temp_store=MEMORY');
-      check(pragma('application_id') === application && pragma('user_version') === format, 'INVALID_SOURCE');
+      check(pragma('application_id') === applicationId && pragma('user_version') === formatVersion, 'INVALID_SOURCE');
     }
     open();
     if (stat.nlink !== 1) {
@@ -117,11 +117,17 @@ export async function openStore(filename, maxBytes) {
     database.exec(`PRAGMA max_page_count=${pages}`);
     check(pragma('max_page_count') <= pages, 'LIMIT_EXCEEDED');
     check(pragma('quick_check') === 'ok', 'INVALID_RESULT');
-    return statements(database);
+    return build(database);
   } catch (error) {
     database?.close();
     throw sanitized(error);
   }
+}
+
+export function openStore(filename, maxBytes) {
+  return openDatabase(filename, maxBytes, {
+    applicationId: application, formatVersion: format, storeSchema: schema, build: statements,
+  });
 }
 
 function statements(db) {

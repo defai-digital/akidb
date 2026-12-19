@@ -8,7 +8,9 @@ export * from './catalog.mjs';
 export * from './import.mjs';
 export * from './evidence.mjs';
 export * from './statistics.mjs';
+export * from './forecast.mjs';
 export * from './refresh.mjs';
+export * from './metric-refresh.mjs';
 export * from './analysis-session.mjs';
 
 export interface AnalysisReceiptKeyOptions {

@@ -7,6 +7,7 @@ import {
   type AnomalyDiscoveryRequest, type DiagnosisHost, type DiagnosisRequest, type RegisteredDataset,
   type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
   stageAkidbSSnapshot, type AkidbSSnapshotOptions, type DuckDBConnectionLike, type StagedAkidbSSnapshot,
+  backtestForecast, type ForecastBacktestResult, type ForecastMethod,
 } from 'akidb-a';
 
 const plan = {
@@ -216,3 +217,19 @@ if (comparison.status === 'completed' && comparison.result.comparison) {
 }
 // @ts-expect-error A caller cannot attest independence.
 await startAnalysis(sales, { ...compare, design: 'independent' }, salesHost);
+
+const forecastRequest = {
+  values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], horizon: 2, season_length: 1,
+  methods: ['naive', 'drift'], interval: { coverage: 0.8 },
+} as const;
+const forecast: ForecastBacktestResult = backtestForecast(forecastRequest);
+const forecastMethod: ForecastMethod = forecast.methods[0]?.name ?? 'naive';
+const forecastStep: number | null | undefined = forecast.methods[0]?.steps[0]?.mase;
+const forecastBest: number | null = forecast.best?.mean_mase ?? null;
+const forecastLeak: 'passed' = forecast.leakage_check;
+const forecastOrigins: number = forecast.origins;
+void [forecastMethod, forecastStep, forecastBest, forecastLeak, forecastOrigins];
+// @ts-expect-error Coverage is limited to 0.8, 0.9 or 0.95.
+backtestForecast({ ...forecastRequest, interval: { coverage: 0.85 } });
+// @ts-expect-error Only the baseline forecast methods are supported.
+backtestForecast({ ...forecastRequest, methods: ['arima'] });

@@ -589,3 +589,76 @@ test('offsetting root changes still drill into a nonzero parent with a meaningfu
     assert.deepEqual([remainders[0].delta, remainders[0].contribution_share], ['-9.45', null]);
   }, direct, withDirect, offset);
 });
+
+test('adaptive dimension order chooses the stronger channel over the supplied region order', async () => {
+  const sql = seed + `
+    DELETE FROM sales;
+    INSERT INTO sales VALUES
+      ('cedar', 1, '2026-01-01', 'North', 'web',   'n1', '', 100.00, 1, true),
+      ('cedar', 2, '2026-01-04', 'North', 'web',   'n1', '', 160.00, 1, true),
+      ('cedar', 3, '2026-01-01', 'North', 'store', 'n2', '',  50.00, 1, true),
+      ('cedar', 4, '2026-01-04', 'North', 'store', 'n2', '',  40.00, 1, true),
+      ('cedar', 5, '2026-01-01', 'South', 'web',   's1', '',  10.00, 1, true),
+      ('cedar', 6, '2026-01-04', 'South', 'web',   's1', '',  50.00, 1, true),
+      ('cedar', 7, '2026-01-01', 'South', 'store', 's2', '',  60.00, 1, true),
+      ('cedar', 8, '2026-01-04', 'South', 'store', 's2', '',  10.00, 1, true);
+  `;
+  await withSales(async read => {
+    const request = { ...goal, metric: 'revenue', allowed_dimensions: ['region', 'channel'],
+      dimension_order: 'adaptive', budget: { top_k: 10 } };
+    const plans = [];
+    const session = await run(request, owner(read, plans));
+    assert.equal(session.status, 'completed', session.error);
+    const { claims, warnings, evidence, outcome } = session.result;
+    assert.equal(outcome, 'verified');
+    assert.ok(warnings.includes('ADAPTIVE_SELECTION'));
+    assert.ok(!warnings.includes('TOP_K_TRUNCATED'));
+    assert.deepEqual(claims.map(({ group, delta }) => [group, delta]), [
+      [{}, '40.00'],
+      [{ channel: 'web' }, '100.00'],
+      [{ channel: 'store' }, '-60.00'],
+      [{ channel: 'web', region: 'North' }, '60.00'],
+      [{ channel: 'web', region: 'South' }, '40.00'],
+    ]);
+    assert.deepEqual(claims[1].dimension_selection, {
+      order: 'adaptive',
+      candidates: [
+        { dimension: 'region', leading_contribution: '50.00' },
+        { dimension: 'channel', leading_contribution: '100.00' },
+      ],
+    });
+    assert.equal(claims[3].parent_claim_id, claims[1].claim_id);
+    assert.equal(claims[4].parent_claim_id, claims[1].claim_id);
+    assert.equal(claims[1].parent_claim_id, undefined);
+    assert.equal(units(claims[1].delta) + units(claims[2].delta), units(claims[0].delta));
+    assert.equal(units(claims[3].delta) + units(claims[4].delta), units(claims[1].delta));
+    assert.deepEqual(claims[3].dimension_selection, {
+      order: 'adaptive', candidates: [{ dimension: 'region', leading_contribution: '60.00' }],
+    });
+    assert.deepEqual(evidence.map(entry => [entry.dimension, entry.candidate === true]), [
+      [null, false], [null, false],
+      ['region', true], ['region', true],
+      ['channel', false], ['channel', false],
+      ['region', false], ['region', false],
+    ]);
+    assert.equal(session.budget_usage.queries, 8);
+    assert.equal(session.budget_usage.depth, 2);
+    assert.deepEqual(plans, [
+      [[], []], [[], []],
+      [['region'], []], [['region'], []],
+      [['channel'], []], [['channel'], []],
+      [['region'], [{ dimension: 'channel', op: 'eq', value: 'web' }]],
+      [['region'], [{ dimension: 'channel', op: 'eq', value: 'web' }]],
+    ]);
+
+    const suppliedPlans = [];
+    const supplied = await run({ ...request, dimension_order: 'supplied' }, owner(read, suppliedPlans));
+    assert.equal(supplied.status, 'completed', supplied.error);
+    assert.deepEqual(supplied.result.claims[1].group, { region: 'North' });
+    assert.ok(!supplied.result.warnings.includes('ADAPTIVE_SELECTION'));
+    assert.ok(supplied.result.claims.every(claim => !Object.hasOwn(claim, 'dimension_selection')));
+    assert.equal(supplied.budget_usage.queries, 6);
+    assert.notEqual(supplied.result.manifest.plan_fingerprint, session.result.manifest.plan_fingerprint);
+    assert.notEqual(supplied.result.manifest.result_fingerprint, session.result.manifest.result_fingerprint);
+  }, direct, withDirect, sql);
+});

@@ -206,6 +206,41 @@ before rebuilding from the authoritative source.
   Size the store for retention and rebuilds. Never discard tombstones or
   conflict history to force a refresh under the limit.
 
+## Registered additive metrics
+
+`openMetricMaterialization` applies the same refresh contract to one exact
+`analyze` request over a registered dataset. The host supplies `model`,
+`request`, and `authorize(plan, signal, operation)`. The grant matches run
+refresh plus the dataset policy: `dataset`, `workspace_id`, `principal_id`,
+`policy_version`, `source_id`, `metrics`, `dimensions`, `constraints`,
+`budget`, `snapshot`, and `readSnapshot`/`readChanges`.
+
+Supported metrics are `count`, `sum` with an optional fixed `filter`, `avg`
+and `ratio_of_sums`, because their values decompose into additive integer
+counts and sums. Supported grouping dimensions are only those on fact
+columns, including `day` and `month` buckets. Request `filters`, `rollup`
+and `cube` grouping and row `constraints` are applied before a fact
+contributes. Other cases return `INVALID_REQUEST`: `count_distinct`, `min`,
+`max`, `ratio`, `derived`, `cumulative` and `prior_period` are not additive,
+and relationship dimensions depend on changes in another table. Dimensions
+bucketed by `week`, `quarter` or `year` are also refused.
+
+An event carries every grain column, `revision` as a nonnegative `bigint`,
+and either every fact column the request needs (including constraint
+columns) or only the grain columns, `revision` and `deleted: true`. Values
+follow the declared column types: exact text for decimals and timestamps,
+and bigint, exact integer text or safe integers for integer columns. Feeds
+use the model `version`. The highest revision wins, a late lower revision is
+ignored, a repeated revision must have the same normalized payload or fails
+`CONFLICTING_REVISION`, and tombstones remain in history. Changing
+`source_id` or `policy_version` rotates scope and requires a full snapshot.
+
+A fact that fails any row constraint in the grant contributes nothing,
+matching the catalog query's row filter. A higher revision can restore it.
+Results carry the same `rows`, `schema`, `source` and `groups_evaluated` as
+`analyze` for the same request, plus the refresh `method`, `position` and
+`metric_versions`.
+
 ## Verification
 
 From a checkout with the locked development dependencies installed, run

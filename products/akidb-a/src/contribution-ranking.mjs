@@ -50,7 +50,7 @@ function selectTop(parts, limit, compare) {
   return selected;
 }
 
-export function rankContributions(parts, total, target, format, limit, preferVisible = false) {
+export function rankContributions(parts, total, target, format, limit, preferVisible = false, leadingMagnitude) {
   const truncated = limit !== undefined && limit < parts.length;
   const compare = preferVisible ? (a, b) => compareParts(a, b, true) : compareParts;
   const ranked = truncated ? selectTop(parts, limit, compare) : parts.toSorted(compare);
@@ -73,6 +73,7 @@ export function rankContributions(parts, total, target, format, limit, preferVis
   }
 
   const result = { contributions };
+  if (leadingMagnitude && ranked.length) result.leading_magnitude = leadingMagnitude(ranked[0]);
   if (preferVisible && ranked[0]?.rounded === 0n && ranked[0].contribution !== 0n) {
     result.leaderBelowPrecision = true;
   }

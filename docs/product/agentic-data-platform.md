@@ -77,13 +77,13 @@ replace them with a shared query layer.
 
 | Priority | Work | Status |
 | --- | --- | --- |
-| P0 | Promote AkiDB-A 1.1 to stable. Collect three native 24-hour reports and meet the noisy seasonal detection targets. | Open. See the [qualification plan](akidb-a-prd.md#next-qualification-work). |
-| P0 | Ship the shared task protocol from ADR-0001. | The SQLite WAL slice is in preview as `akidb_s::tasks`. MVCC policies, the cross-component SDK and coordinated recovery remain open. |
+| P0 | Promote AkiDB-A 1.1 to stable. Collect three native 24-hour reports and meet the noisy seasonal detection targets. | Open. The soak runner passes its smoke check, but the 24-hour reports need macOS, Ubuntu and Windows machines. A [synthetic noise evaluation](../quality/akidb-a-noise-evaluation.md) meets 85% precision on held-out series but reaches only 38.64% recall against the 80% target. See the [qualification plan](akidb-a-prd.md#next-qualification-work). |
+| P0 | Ship the shared task protocol from ADR-0001. | In preview as `akidb_s::tasks`, with a local delivery dispatcher, pause control and a recovery fence on SQLite WAL, and `akidb_s::tasks::mvcc` for managed Turso MVCC. The cross-component SDK and a recovery manifest spanning AkiDB-R and AkiDB-A remain open. |
 | P0 | Keep AkiDB-A evidence and replay receipts in a host-owned store such as AkiDB-S. | AkiDB-A can export a signed receipt, and a later process can import it for replay or evidence lookup. |
 | P1 | Add an AkiDB-S snapshot source adapter for AkiDB-A. AkiDB-A reads verified snapshots, never live files. | `stageAkidbSSnapshot` stages registered SELECTs from an offline AkiDB-S backup or export into the host's DuckDB connection. It refuses live WAL files. |
-| P1 | Add incremental refresh (A14), comparing each result to a full rebuild. | Run metrics only, through `openRunMaterialization`. Set `verify_every` to compare incremental refreshes with a full rebuild at run time. Registered metrics remain open. |
-| P1 | Let diagnosis choose adaptively among the dimensions the host authorizes. | Open. Requires the detection targets first. |
-| P2 | Forecasting and scenario analysis. | Open. Results remain associations unless a validated causal design supports a stronger claim. |
+| P1 | Add incremental refresh (A14), comparing each result to a full rebuild. | `openRunMaterialization` covers run metrics and `openMetricMaterialization` covers registered count, sum, average and ratio-of-sums metrics on fact-table dimensions. Set `verify_every` to compare incremental refreshes with a full rebuild at run time. Distinct counts, extremes, window metrics and relationship dimensions are not incremental. |
+| P1 | Let diagnosis choose adaptively among the dimensions the host authorizes. | `dimension_order: 'adaptive'` chooses each level from the authorized dimensions by the largest leading contribution. Results carry `ADAPTIVE_SELECTION` because the path was chosen from the data. |
+| P2 | Forecasting and scenario analysis. | `backtestForecast` previews A16: rolling-origin backtests of naive, seasonal and drift baselines with empirical prediction intervals and a leakage check. Model-based forecasts and scenario analysis remain open. Results remain associations unless a validated causal design supports a stronger claim. |
 
 These require a new ADR before any work: a connector that reads live
 AkiDB-S or AkiDB-R files, a router that chooses between transactional and

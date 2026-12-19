@@ -8,11 +8,11 @@ import { finalize } from './runs.mjs';
 
 const invalid = 'INVALID_SOURCE';
 const incomplete = 'INCOMPLETE_SOURCE';
-const uint = n => typeof n === 'bigint' && n >= 0n && n <= 9223372036854775807n;
+export const uint = n => typeof n === 'bigint' && n >= 0n && n <= 9223372036854775807n;
 const text = s => typeof s === 'string' && s.length <= 65_536 && s.isWellFormed();
 
 // Normalize SQL and ISO UTC spellings to DuckDB TIMESTAMP precision.
-function timestamp(s) {
+export function timestamp(s) {
   if (s === null) return null;
   check(typeof s === 'string' && s.length <= 27, invalid);
   const match = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?Z?$/.exec(s);
@@ -90,12 +90,13 @@ function grantFor(plan, grant) {
 const equal = (a, b) => a.id === b.id && a.position === b.position &&
   a.cutoff_revision === b.cutoff_revision && a.observed_at === b.observed_at;
 
-// A contiguous change position is independent of a run's revision. A late
+// A contiguous change position is independent of a row's revision. A late
 // delivery can be the next position yet carry an older revision.
-async function ingest(store, plan, access, feed, from, limit, control) {
-  const target = access.snapshot;
-  if (feed?.complete !== true || feed.source_id !== access.sourceId || feed.workspace_id !== access.workspace ||
-      feed.version !== agentRuns.version || feed.cutoff_revision !== target.cutoff_revision ||
+export async function ingestFeed({
+  feed, target, sourceId, workspace, version, from, limit, control, apply,
+}) {
+  if (feed?.complete !== true || feed.source_id !== sourceId || feed.workspace_id !== workspace ||
+      feed.version !== version || feed.cutoff_revision !== target.cutoff_revision ||
       feed.snapshot_id !== target.id || feed.position !== target.position || !uint(feed.row_count)) return false;
   if (from && (feed.after !== from.position || feed.from_snapshot_id !== from.id ||
       feed.row_count !== target.position - from.position)) return false;
@@ -107,7 +108,7 @@ async function ingest(store, plan, access, feed, from, limit, control) {
     if (!Array.isArray(rows) || count + rows.length > expected) return false;
     for (const event of rows) {
       if (from && event?.position !== from.position + BigInt(count + 1)) return false;
-      apply(store, plan, access, event);
+      apply(event);
       if (++count % 256 === 0) await setImmediate();
       control.active();
     }
@@ -135,7 +136,7 @@ async function ingest(store, plan, access, feed, from, limit, control) {
   }
 }
 
-function deadline(signal, timeout) {
+export function deadline(signal, timeout) {
   check(!signal?.aborted, 'CANCELLED');
   const controller = new AbortController();
   const expires = performance.now() + timeout;
@@ -195,8 +196,16 @@ function report(plan, access, groups, method, verified = false) {
   return result;
 }
 
-async function execute(store, plan, authorize, operation, maxEvents, verifyEvery, verifyCount, control) {
-  const grant = async () => grantFor(plan, await control.wait(
+const ingestRun = (store, plan, access, feed, from, limit, control) => ingestFeed({
+  feed, target: access.snapshot, sourceId: access.sourceId, workspace: access.workspace,
+  version: agentRuns.version, from, limit, control,
+  apply: event => apply(store, plan, access, event),
+});
+
+export async function executeMaterialization(
+  store, plan, authorize, operation, maxEvents, verifyEvery, verifyCount, control, hooks,
+) {
+  const grant = async () => hooks.grant(plan, await control.wait(
     () => authorize(plan, control.signal, operation), 'ACCESS_DENIED'));
   const access = await grant();
   const { scope, snapshot } = access;
@@ -210,9 +219,9 @@ async function execute(store, plan, authorize, operation, maxEvents, verifyEvery
       cutoff_revision: head.cutoff_revision, position: head.position,
     });
     const current = equal(from, snapshot);
-    const { groups, proof } = store.groups(plan, scope, from, current ? access.maxBytes : undefined);
+    const { groups, proof } = store.groups(plan, scope, from, current ? access.maxBytes : undefined, access);
     check(proof === head.proof, 'INVALID_RESULT');
-    if (current) return { result: report(plan, access, groups, 'current'), publication: null };
+    if (current) return { result: hooks.report(plan, access, groups, 'current'), publication: null };
     check(snapshot.id !== from.id && snapshot.position >= from.position &&
       snapshot.cutoff_revision >= from.cutoff_revision, invalid);
   }
@@ -222,14 +231,14 @@ async function execute(store, plan, authorize, operation, maxEvents, verifyEvery
   if (from && snapshot.position > from.position && access.readChanges) {
     const changes = await control.wait(() => access.readChanges(from, control.signal));
     store.stageChanges();
-    incremental = await ingest(store, plan, access, changes, from, maxEvents, control);
+    incremental = await hooks.ingest(store, plan, access, changes, from, maxEvents, control);
     if (!incremental) store.discardChanges();
   }
   let groups;
   let proof;
   let verified = false;
   if (incremental) {
-    ({ groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes));
+    ({ groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes, access));
     if (verifyEvery > 0 && verifyCount + 1 >= verifyEvery) {
       // Compare the incremental result with a full rebuild from the
       // authoritative snapshot inside the same transaction.
@@ -239,11 +248,11 @@ async function execute(store, plan, authorize, operation, maxEvents, verifyEvery
         full.position === snapshot.position, incomplete);
       if (from) store.preserveHistory();
       store.clear();
-      check(await ingest(store, plan, access, full, null, maxEvents, control), incomplete);
+      check(await hooks.ingest(store, plan, access, full, null, maxEvents, control), incomplete);
       if (from) store.verifyHistory();
-      const rebuilt = store.groups(plan, scope, snapshot, access.maxBytes);
-      const expected = JSON.stringify(finalized(plan, groups));
-      const actual = JSON.stringify(finalized(plan, rebuilt.groups));
+      const rebuilt = store.groups(plan, scope, snapshot, access.maxBytes, access);
+      const expected = JSON.stringify(hooks.finalized(plan, groups));
+      const actual = JSON.stringify(hooks.finalized(plan, rebuilt.groups));
       check(proof === rebuilt.proof && expected === actual, 'INVALID_RESULT');
       ({ groups, proof } = rebuilt);
       verified = true;
@@ -254,11 +263,11 @@ async function execute(store, plan, authorize, operation, maxEvents, verifyEvery
     const full = await control.wait(() => access.readSnapshot(control.signal));
     if (from) store.preserveHistory();
     store.clear();
-    check(await ingest(store, plan, access, full, null, maxEvents, control), incomplete);
+    check(await hooks.ingest(store, plan, access, full, null, maxEvents, control), incomplete);
     if (from) store.verifyHistory();
-    ({ groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes));
+    ({ groups, proof } = store.groups(plan, scope, snapshot, access.maxBytes, access));
   }
-  const result = report(plan, access, groups, incremental ? 'incremental' : 'snapshot', verified);
+  const result = hooks.report(plan, access, groups, incremental ? 'incremental' : 'snapshot', verified);
   const confirmed = await grant();
   check(confirmed.scope === scope, 'ACCESS_DENIED');
   check(equal(confirmed.snapshot, snapshot), incomplete);
@@ -270,16 +279,7 @@ async function execute(store, plan, authorize, operation, maxEvents, verifyEvery
   };
 }
 
-/** Open private derived state for one authorized agent_runs chart at a time. */
-export async function openRunMaterialization({
-  filename, request, authorize, max_storage_bytes = 64 * 1024 * 1024, max_events = 1_000_000,
-  verify_every = 0,
-}) {
-  const plan = validate(request);
-  check(typeof authorize === 'function', 'ACCESS_DENIED');
-  check(Number.isSafeInteger(max_events) && max_events > 0);
-  check(Number.isSafeInteger(verify_every) && verify_every >= 0);
-  const store = await openStore(filename, max_storage_bytes);
+export function createMaterializationHandle({ store, plan, authorize, maxEvents, verifyEvery, execute }) {
   let active = false;
   let closed = false;
   let incrementalSinceCheck = 0;
@@ -293,7 +293,7 @@ export async function openRunMaterialization({
     active = true;
     try {
       const { result, publication } = await execute(store, plan, authorize, operation,
-        max_events, verify_every, incrementalSinceCheck, control);
+        maxEvents, verifyEvery, incrementalSinceCheck, control);
       control.active();
       store.commit();
       if (publication === 'verified' || publication === 'snapshot') incrementalSinceCheck = 0;
@@ -328,5 +328,24 @@ export async function openRunMaterialization({
       store.close();
       closed = true;
     },
+  });
+}
+
+const runHooks = { grant: grantFor, ingest: ingestRun, finalized, report };
+
+/** Open private derived state for one authorized agent_runs chart at a time. */
+export async function openRunMaterialization({
+  filename, request, authorize, max_storage_bytes = 64 * 1024 * 1024, max_events = 1_000_000,
+  verify_every = 0,
+}) {
+  const plan = validate(request);
+  check(typeof authorize === 'function', 'ACCESS_DENIED');
+  check(Number.isSafeInteger(max_events) && max_events > 0);
+  check(Number.isSafeInteger(verify_every) && verify_every >= 0);
+  const store = await openStore(filename, max_storage_bytes);
+  return createMaterializationHandle({
+    store, plan, authorize, maxEvents: max_events, verifyEvery: verify_every,
+    execute: (s, p, a, operation, me, ve, vc, control) =>
+      executeMaterialization(s, p, a, operation, me, ve, vc, control, runHooks),
   });
 }

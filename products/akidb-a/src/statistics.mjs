@@ -30,7 +30,7 @@ export function explainChange(input) {
 
 // The diagnosis planner needs only the largest reconciled cells. Keep
 // integer units through ranking so omitted amounts never need formatting.
-export function additiveChange(input, limit) {
+export function additiveChange(input, limit, selectLeading = false) {
   fields(input, ['aggregation', 'dimensions', 'rows', 'before_total', 'after_total'], ['scale']);
   const { aggregation, scale = 0 } = { ...input };
   check(aggregation === 'count' || aggregation === 'sum');
@@ -64,7 +64,9 @@ export function additiveChange(input, limit) {
   });
   check(left === before && right === after, 'INCOMPLETE_SOURCE');
   const ranked = limit === undefined ? { contributions }
-    : rankContributions(contributions, after - before, after - before, render, limit);
+    : rankContributions(contributions, after - before, after - before, render, limit, false,
+      selectLeading ? part => ({ numerator: part.contribution < 0n ? -part.contribution : part.contribution,
+        denominator: 1n }) : undefined);
   return { version: 1, method: 'additive_difference', interpretation: 'association', aggregation, scale,
     dimensions, before_total: render(before), after_total: render(after), difference: render(after - before),
     n: contributions.length, ...ranked, warnings: contributions.length ? [] : ['NO_CELLS'] };

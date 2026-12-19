@@ -10,6 +10,7 @@ export const plannerVersion = 9;
 export function planDetails(model, request, coverage) {
   const { goal, dataset, dataset_version, metric, metric_version, snapshot } = request;
   const branched = Object.hasOwn(request, 'max_branches') && request.max_branches === 2;
+  const adaptive = request.dimension_order === 'adaptive';
   const selected = new Set(request.allowed_dimensions);
   if (request.time_dimension) selected.add(request.time_dimension);
   if (request.population_gate) selected.add(request.population_gate.time_dimension);
@@ -27,6 +28,7 @@ export function planDetails(model, request, coverage) {
       order: 'absolute_contribution_desc', tie_break: 'utf16_asc_nulls_last',
       prefer_visible: !!request.drill_down && request.allow_ratio_contributions,
       ...(branched && { max_branches: 2 }),
+      ...(adaptive && { dimension_order: 'adaptive' }),
     } }),
   };
   const operators = goal === 'compare_groups' ? ['welch_t'] : goal === 'profile_quality' ?

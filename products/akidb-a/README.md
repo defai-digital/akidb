@@ -86,9 +86,9 @@ Set `max_bytes` on the policy budget.
 | Group, rank, roll up, build a cube or inspect a distribution | `analyze`, `profileDataset` |
 | Resolve run histories before counting outcomes | `agentRuns`, `analyzeRuns`, `profileRuns` |
 | Check current permissions and the bytes behind citations | `verifyRunEvidence` |
-| [Compare periods, detect anomalies, reconcile changes and test associations](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md) | `comparePeriods`, `detectAnomalies`, `explainChange`, `correlate`, `compareGroups` |
+| [Compare periods, detect anomalies, reconcile changes, test associations and backtest forecast baselines](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md) | `comparePeriods`, `detectAnomalies`, `explainChange`, `correlate`, `compareGroups`, `backtestForecast` |
 | [Limit concurrency and opt into scoped reuse](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md) | `createAnalyticsRuntime` |
-| [Persist, refresh and rebuild a run chart](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-refresh.md) | `openRunMaterialization` |
+| [Persist, refresh and rebuild a run chart or an additive registered metric](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-refresh.md) | `openRunMaterialization`, `openMetricMaterialization` |
 
 Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
@@ -135,6 +135,10 @@ The first-level groups and total are shared. Each deeper breakdown has its
 own query evidence and reconciles to its own parent. Work stops at the first
 uncompleted branch if a query limit or an unavailable dimension leaves the
 analysis partial. An explicit `max_branches: 1` uses the default path.
+The development checkout also accepts `dimension_order: 'adaptive'` on a
+single path. At each level it reads every remaining authorized dimension and
+follows the one whose leading group contributes most. The result carries
+`ADAPTIVE_SELECTION`, because the path was chosen from the data.
 [Drill-down semantics and stopping rules](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#follow-an-ordered-change-drill-down)
 
 Set `allow_ratio_contributions: true` on the trusted host to diagnose a

@@ -73,16 +73,26 @@ export function createDiagnosisExecution(model, request, host, manifestId, signa
     let filters;
     if (options.path !== undefined) {
       check(!population && request.goal === 'diagnose_change' && request.drill_down && group_by.length === 1, 'ACCESS_DENIED');
-      const level = request.allowed_dimensions.indexOf(group_by[0]);
-      check(level > 0 && level < request.budget.max_depth, 'LIMIT_EXCEEDED');
-      const ancestors = request.allowed_dimensions.slice(0, level);
+      let ancestors;
+      if (request.dimension_order === 'adaptive') {
+        const provided = options.ancestors !== undefined ? options.ancestors : Object.keys(options.path);
+        ancestors = names(provided, request.allowed_dimensions, 'INVALID_REQUEST');
+        check(ancestors.length > 0 && ancestors.length < request.budget.max_depth, 'LIMIT_EXCEEDED');
+        check(!ancestors.includes(group_by[0]), 'INVALID_REQUEST');
+      } else {
+        const level = request.allowed_dimensions.indexOf(group_by[0]);
+        check(level > 0 && level < request.budget.max_depth, 'LIMIT_EXCEEDED');
+        ancestors = request.allowed_dimensions.slice(0, level);
+      }
       fields(options.path, ancestors);
       filters = ancestors.map(dimension => {
         const value = options.path[dimension];
         return value === null ? { dimension, op: 'is_null' } : { dimension, op: 'eq', value };
       });
     } else if (!population && request.drill_down && group_by.length) {
-      check(group_by[0] === request.allowed_dimensions[0], 'ACCESS_DENIED');
+      if (request.dimension_order !== 'adaptive') {
+        check(group_by[0] === request.allowed_dimensions[0], 'ACCESS_DENIED');
+      }
     }
     const queryDepth = group_by.length + (filters?.length ?? 0);
     if (request.goal === 'compare_groups') {
