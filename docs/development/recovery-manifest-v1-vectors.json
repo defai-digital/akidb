@@ -1,0 +1,64 @@
+{
+  "hmac_sha256": "7ecb8dd1e0726bacea6a43d244bb834d50aa6d535c99f19c882738f9cc430b16",
+  "key": "0123456789abcdef0123456789abcdef",
+  "manifest": {
+    "components": [
+      {
+        "name": "akidb-a",
+        "position": "17",
+        "schema_version": "1",
+        "snapshot": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "version": "2.6.3"
+      },
+      {
+        "name": "akidb-r",
+        "position": "5",
+        "schema_version": "1",
+        "snapshot": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "version": "2.6.3"
+      },
+      {
+        "name": "akidb-s",
+        "position": "9007199254740993",
+        "schema_version": "1",
+        "snapshot": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "version": "2.6.3"
+      }
+    ],
+    "destinations": [
+      {
+        "destination": "analytics",
+        "destination_delivered": 12,
+        "task_blocked": 0,
+        "task_delivered": 12,
+        "task_pending": 0
+      },
+      {
+        "destination": "retrieval",
+        "destination_delivered": 3,
+        "task_blocked": 0,
+        "task_delivered": 3,
+        "task_pending": 0
+      }
+    ],
+    "policy_version": "2026-12-19",
+    "recovery_generation": 2,
+    "schema": "akidb.recovery-manifest.v1",
+    "task_summary": {
+      "blocked_deliveries": 0,
+      "database_epoch": 12,
+      "delivered_deliveries": 15,
+      "events": 41,
+      "external_generation": 2,
+      "max_revision": 19,
+      "observed_epoch": 11,
+      "operations": 15,
+      "pending_deliveries": 0,
+      "recovery_generation": 2,
+      "tasks": 4
+    },
+    "workspace_id": "cedar"
+  },
+  "schema": "akidb.recovery-manifest.v1",
+  "sealed_json": "{\"hmac_sha256\":\"7ecb8dd1e0726bacea6a43d244bb834d50aa6d535c99f19c882738f9cc430b16\",\"manifest\":{\"components\":[{\"name\":\"akidb-a\",\"position\":\"17\",\"schema_version\":\"1\",\"snapshot\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"version\":\"2.6.3\"},{\"name\":\"akidb-r\",\"position\":\"5\",\"schema_version\":\"1\",\"snapshot\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"version\":\"2.6.3\"},{\"name\":\"akidb-s\",\"position\":\"9007199254740993\",\"schema_version\":\"1\",\"snapshot\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"version\":\"2.6.3\"}],\"destinations\":[{\"destination\":\"analytics\",\"destination_delivered\":12,\"task_blocked\":0,\"task_delivered\":12,\"task_pending\":0},{\"destination\":\"retrieval\",\"destination_delivered\":3,\"task_blocked\":0,\"task_delivered\":3,\"task_pending\":0}],\"policy_version\":\"2026-12-19\",\"recovery_generation\":2,\"schema\":\"akidb.recovery-manifest.v1\",\"task_summary\":{\"blocked_deliveries\":0,\"database_epoch\":12,\"delivered_deliveries\":15,\"events\":41,\"external_generation\":2,\"max_revision\":19,\"observed_epoch\":11,\"operations\":15,\"pending_deliveries\":0,\"recovery_generation\":2,\"tasks\":4},\"workspace_id\":\"cedar\"}}"
+}

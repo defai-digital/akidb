@@ -93,11 +93,16 @@ receipts. It records:
 Recovery runs in this order:
 
 1. `begin_recovery`
-2. collect every component's manifest entry
-3. verify that the positions agree
-4. reconcile each blocked or uncertain delivery with `lookup`
+2. reconcile each blocked or uncertain delivery, and each pending one, with
+   `lookup`
+3. collect every component's manifest entry
+4. verify that the positions agree
 5. rebuild derived views and compare counts at the recorded cutoffs
 6. `finish_recovery` with the generation from step 1
+
+Reconciliation comes before the manifest, because verification refuses
+blocked deliveries and compares delivered counts. Dispatch stays paused, so
+pending deliveries are allowed and are sent after step 6.
 
 Any missing entry or disagreement blocks step 6.
 
@@ -116,7 +121,7 @@ Any missing entry or disagreement blocks step 6.
 | External recovery generation | `RecoveryControl` in `akidb_s::tasks` (SQLite WAL API) | Done. The control also records the task write epoch before each send, so a restore that loses state a destination has seen stays paused without a recovery. The MVCC preview still keeps the generation in the database. |
 | AkiDB-A feed adapter | `openTaskFeed` in `akidb-a` | Done |
 | AkiDB-R adapter | `crates/task-delivery` | Done |
-| Recovery manifest v1 | | Not started |
+| Recovery manifest v1 | `manifest` in `crates/task-delivery`, [recovery-manifest.md](../development/recovery-manifest.md); per-destination counts and `resolve_blocked_delivery` in `akidb_s::tasks` | Done |
 
 ## Acceptance tests
 
