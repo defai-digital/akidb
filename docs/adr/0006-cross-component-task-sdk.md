@@ -108,7 +108,17 @@ Any missing entry or disagreement blocks step 6.
 - reading live AkiDB-S or AkiDB-R files from another component
 - automatic compensation: a correction stays a new event, as in ADR-0001
 
-## Acceptance before this ADR is accepted
+## Implementation status
+
+| Part | Where | Status |
+| --- | --- | --- |
+| Envelope v1 and test vectors | [task-envelope.md](../development/task-envelope.md) | Done |
+| External recovery generation | `RecoveryControl` in `akidb_s::tasks` (SQLite WAL API) | Done. The control also records the task write epoch before each send, so a restore that loses state a destination has seen stays paused without a recovery. The MVCC preview still keeps the generation in the database. |
+| AkiDB-A feed adapter | `openTaskFeed` in `akidb-a` | Done |
+| AkiDB-R adapter | `crates/task-delivery` | Done |
+| Recovery manifest v1 | | Not started |
+
+## Acceptance tests
 
 - A crash injected after each recovery step leaves delivery paused and the
   manifest unchanged or rebuildable.

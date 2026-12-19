@@ -18,6 +18,8 @@ wire contract. Every implementation must reproduce the
 | `payload` | text | The delivery payload exactly as committed. |
 
 All text is UTF-8. Implementations must not normalize Unicode or whitespace.
+`workspace_id`, `task_id`, `operation_id`, `event_id` and `destination`
+must be nonempty. `run_id`, `attempt_id` and `payload` may be empty.
 
 ## Digests
 
