@@ -1,0 +1,85 @@
+{
+  "schema": "akidb.task-envelope.v1",
+  "vectors": [
+    {
+      "envelope": {
+        "workspace_id": "ws",
+        "task_id": "task-1",
+        "run_id": "run-1",
+        "attempt_id": "attempt-1",
+        "operation_id": "op-1",
+        "event_id": "evt-1",
+        "sequence": "1",
+        "destination": "retrieval",
+        "payload": "{}"
+      },
+      "payload_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "envelope_sha256": "11556edea6d7035b8afce43c3fbbdc96bdbde139759258f3b9f3f2ac78d3d7ca",
+      "document_id": "59fc63713aca3b639d33a1250d0230cd3a7e7af97a1b96a0d51ec6f14720e0a4"
+    },
+    {
+      "envelope": {
+        "workspace_id": "ws",
+        "task_id": "task-1",
+        "run_id": "run-1",
+        "attempt_id": "attempt-2",
+        "operation_id": "op-1",
+        "event_id": "evt-1",
+        "sequence": "1",
+        "destination": "retrieval",
+        "payload": "{}"
+      },
+      "payload_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+      "envelope_sha256": "11556edea6d7035b8afce43c3fbbdc96bdbde139759258f3b9f3f2ac78d3d7ca",
+      "document_id": "59fc63713aca3b639d33a1250d0230cd3a7e7af97a1b96a0d51ec6f14720e0a4"
+    },
+    {
+      "envelope": {
+        "workspace_id": "ws",
+        "task_id": "task-1",
+        "run_id": "run-1",
+        "attempt_id": "attempt-1",
+        "operation_id": "op-1",
+        "event_id": "evt-1",
+        "sequence": "1",
+        "destination": "retrieval",
+        "payload": "{\"changed\":true}"
+      },
+      "payload_sha256": "1bff1ce9494f80e149182ba3b174ede892b39b886812687bf4b5b98a801532db",
+      "envelope_sha256": "72d05b8a807b1f0a032cc8c370044086dd1646be81739fd73dc3e53c08fdedc1",
+      "document_id": "59fc63713aca3b639d33a1250d0230cd3a7e7af97a1b96a0d51ec6f14720e0a4"
+    },
+    {
+      "envelope": {
+        "workspace_id": "cedar",
+        "task_id": "t",
+        "run_id": "r",
+        "attempt_id": "a",
+        "operation_id": "op-é-🙂",
+        "event_id": "e",
+        "sequence": "9007199254740993",
+        "destination": "analytics",
+        "payload": ""
+      },
+      "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "envelope_sha256": "ff53cba84ada9888d2b5fa2aca7103e5a1614324534c4a8641d2268111b50d7d",
+      "document_id": "86f316a48a97c5a291c3ddb616f4ba0a12973060d57a6e7bc67d8c57b5341303"
+    },
+    {
+      "envelope": {
+        "workspace_id": "a",
+        "task_id": "bc",
+        "run_id": "",
+        "attempt_id": "",
+        "operation_id": "x",
+        "event_id": "y",
+        "sequence": "0",
+        "destination": "d",
+        "payload": "line1\nline2\u0000"
+      },
+      "payload_sha256": "17e995c0e0517a52ddf7ba76d9a153fe1cd30c66ef8225c8b037c5f0264620af",
+      "envelope_sha256": "6a81cb86a0e9f5066c3af56e7ccca6ae28454bd90179ef1190c843dc485fbbb0",
+      "document_id": "51a68fe21fdea286c04df2435d3cb31fc2d798da7da00bc45e613f6361457032"
+    }
+  ]
+}

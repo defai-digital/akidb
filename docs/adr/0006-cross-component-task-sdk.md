@@ -1,7 +1,9 @@
 # ADR-0006 — Cross-component task SDK and recovery manifest
 
-**Proposed** · This decision is under review. Nothing described here is
-implemented, except where it names an existing preview. It extends the
+**Accepted** on 19 December 2026 · Implementation is in progress. The
+[envelope contract](../development/task-envelope.md) and its test vectors
+are fixed. Each part of the SDK is a preview until its acceptance tests
+below pass. It extends the
 proposed protocol in [ADR-0001](0001-agentic-data-platform.md) and keeps
 the boundaries in [ADR-0002](0002-agentic-analytics.md) and
 [ADR-0003](0003-product-interfaces.md).
@@ -28,7 +30,7 @@ Three parts are still missing:
    tables, so restoring an older backup also restores an older generation.
    ADR-0001 requires that generation to live outside the restored state.
 
-## Decision (proposed)
+## Decision
 
 ### One envelope, owned by each destination
 
