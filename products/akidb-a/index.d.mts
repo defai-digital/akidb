@@ -11,6 +11,7 @@ export * from './statistics.mjs';
 export * from './forecast.mjs';
 export * from './refresh.mjs';
 export * from './metric-refresh.mjs';
+export * from './task-feed.mjs';
 export * from './analysis-session.mjs';
 
 export interface AnalysisReceiptKeyOptions {

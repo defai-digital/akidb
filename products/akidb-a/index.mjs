@@ -13,6 +13,7 @@ export { comparePeriods, detectAnomalies, explainChange, correlate, compareGroup
 export { backtestForecast } from './src/forecast.mjs';
 export { openRunMaterialization } from './src/refresh.mjs';
 export { openMetricMaterialization } from './src/metric-refresh.mjs';
+export { openTaskFeed } from './src/task-feed.mjs';
 export { agentRuns, AnalysisError } from './src/contract.mjs';
 export { analyzeRuns, analyzeRunsWithEvidence, profileRuns } from './src/runs.mjs';
 export { stageAkidbSSnapshot } from './src/source-akidb-s.mjs';
