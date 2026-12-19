@@ -335,6 +335,15 @@ pub struct RecoveryFence {
     pub fenced_tasks: u64,
 }
 
+/// Delivery counts for one destination in a workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DestinationCounts {
+    pub destination: String,
+    pub pending: i64,
+    pub blocked: i64,
+    pub delivered: i64,
+}
+
 /// Consistent summary of task protocol state for one workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryManifest {
@@ -364,6 +373,9 @@ pub struct RecoveryManifest {
     pub pending_deliveries: i64,
     pub blocked_deliveries: i64,
     pub delivered_deliveries: i64,
+    /// Delivery counts per destination, sorted by destination, with one entry
+    /// for each destination that has any delivery row in the workspace.
+    pub destinations: Vec<DestinationCounts>,
 }
 
 /// External recovery control store kept outside task database backups.
@@ -1013,6 +1025,50 @@ pub fn block_delivery(
     Ok(changed == 1)
 }
 
+/// How an operator resolves a blocked delivery after checking the
+/// destination with its `lookup`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockedResolution {
+    /// The destination holds this exact effect; mark the delivery delivered.
+    Delivered,
+    /// The destination does not hold it; return the delivery to pending so
+    /// dispatch sends it again.
+    Retry,
+}
+
+/// Resolve a blocked delivery, as recovery step 2 in ADR-0006 requires.
+///
+/// Call it only after the destination's `lookup` has answered: `Delivered`
+/// when it holds this exact effect, `Retry` when it holds nothing for the
+/// operation. A conflict stays blocked. Returns `true` when a blocked row
+/// changed and `false` otherwise, so a repeat is harmless.
+pub fn resolve_blocked_delivery(
+    conn: &mut Connection,
+    workspace_id: &str,
+    operation_id: &str,
+    destination: &str,
+    resolution: BlockedResolution,
+    now_ms: i64,
+) -> Result<bool> {
+    let status = match resolution {
+        BlockedResolution::Delivered => "delivered",
+        BlockedResolution::Retry => "pending",
+    };
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE akidb_task_deliveries
+            SET status = ?4,
+                updated_ms = ?5
+          WHERE workspace_id = ?1
+            AND operation_id = ?2
+            AND destination = ?3
+            AND status = 'blocked'",
+        params![workspace_id, operation_id, destination, status, now_ms],
+    )?;
+    tx.commit()?;
+    Ok(changed == 1)
+}
+
 #[derive(Clone, Copy)]
 struct DeliveryGate {
     paused: bool,
@@ -1334,9 +1390,13 @@ pub fn begin_recovery(
 /// between those two writes, a repeat call with the same generation completes
 /// the control write and returns `true`. Otherwise it returns `false` and
 /// changes nothing: the workspace has no control row, a newer recovery
-/// advanced the generation, the two generations differ, or this recovery
-/// already finished. Deliveries resume only if no operator pause is in
-/// effect.
+/// advanced the generation, the two generations differ, a delivery in the
+/// workspace is still blocked (resolve it with [`resolve_blocked_delivery`]),
+/// or this recovery already finished. Deliveries resume only if no operator
+/// pause is in effect.
+///
+/// Call it only with the generation of a recovery manifest that the
+/// `akidb-task-delivery` crate's `verify` accepted, as ADR-0006 requires.
 pub fn finish_recovery(
     conn: &mut Connection,
     control: &mut RecoveryControl,
@@ -1380,6 +1440,20 @@ pub fn finish_recovery(
         control_tx.rollback()?;
         return Ok(false);
     }
+    // ADR-0006 resolves every blocked delivery before the recovery manifest
+    // is verified, so a blocked one means the recovery is not done.
+    let blocked: i64 = tx.query_row(
+        "SELECT count(*)
+           FROM akidb_task_deliveries
+          WHERE workspace_id = ?1 AND status = 'blocked'",
+        params![workspace_id],
+        |row| row.get(0),
+    )?;
+    if blocked != 0 {
+        tx.rollback()?;
+        control_tx.rollback()?;
+        return Ok(false);
+    }
     let changed = tx.execute(
         "UPDATE akidb_task_control
             SET recovery_active = 0,
@@ -1414,7 +1488,9 @@ pub fn finish_recovery(
 /// tasks. `delivery_paused` includes the operator pause, the database
 /// recovery pause, the external active flag, a generation mismatch between
 /// the task database and `control`, and a database write epoch below the
-/// control's observed epoch.
+/// control's observed epoch. `destinations` holds one entry per destination
+/// with any delivery row in the workspace, sorted by destination, read in the
+/// same task database read transaction.
 pub fn recovery_manifest(
     conn: &Connection,
     control: &RecoveryControl,
@@ -1460,6 +1536,27 @@ pub fn recovery_manifest(
             params![workspace_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
+    let destinations = {
+        let mut stmt = tx.prepare(
+            "SELECT destination,
+                    COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END), 0)
+               FROM akidb_task_deliveries
+              WHERE workspace_id = ?1
+              GROUP BY destination
+              ORDER BY destination ASC",
+        )?;
+        let rows = stmt.query_map(params![workspace_id], |row| {
+            Ok(DestinationCounts {
+                destination: row.get(0)?,
+                pending: row.get(1)?,
+                blocked: row.get(2)?,
+                delivered: row.get(3)?,
+            })
+        })?;
+        rows.collect::<Result<Vec<_>>>()?
+    };
     let database_epoch = read_database_epoch(&tx, workspace_id)?;
     tx.commit()?;
     Ok(RecoveryManifest {
@@ -1484,6 +1581,7 @@ pub fn recovery_manifest(
         pending_deliveries,
         blocked_deliveries,
         delivered_deliveries,
+        destinations,
     })
 }
 

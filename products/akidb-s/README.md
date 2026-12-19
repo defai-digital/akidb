@@ -126,21 +126,25 @@ newest generation. If the task database write fails, the external control
 stays active so dispatch remains blocked. `resume_deliveries` cannot end a
 recovery. `finish_recovery` clears the database `recovery_active` and then
 the external active flag only when the external generation matches the
-expected generation and the task database records the same generation; it
-leaves any operator pause in place and is retry-safe if a crash happened
+expected generation, the task database records the same generation, and no
+delivery in the workspace is blocked; `resolve_blocked_delivery` resolves a
+blocked delivery as `Delivered` or `Retry` once its destination has
+answered. It leaves any operator pause in place and is retry-safe if a crash happened
 between those two writes. Dispatch stays paused while either pause is
 active, the external control is active, or the database is stale against the
 control; a stale database also sets `stale_generation` in the dispatch
 report, meaning the task database is older than the control (restored),
 because the generations differ or the database epoch is below the observed
 epoch. `recovery_manifest` reports both generations, the observed and
-database write epochs, the external active state, the pauses and the table
-counts for one workspace from a single task database read transaction. After
-restoring an older task database backup, dispatch stays paused and fenced
-workers cannot claim, renew or transition until a new `begin_recovery` and
-matching `finish_recovery` record the current external generation and clear
-epoch staleness in the restored database. This external generation store
-implements the restore rule from
+database write epochs, the external active state, the pauses, the table
+counts and the pending, blocked and delivered counts per destination for one
+workspace from a single task database read transaction; destinations are
+sorted by name, with one entry for each destination that has any delivery
+row in the workspace. After restoring an older task database backup, dispatch
+stays paused and fenced workers cannot claim, renew or transition until a new
+`begin_recovery` and matching `finish_recovery` record the current external
+generation and clear epoch staleness in the restored database. This external
+generation store implements the restore rule from
 [ADR-0006](../../docs/adr/0006-cross-component-task-sdk.md).
 
 This preview is outside the 1.0 support contract until it is qualified, and

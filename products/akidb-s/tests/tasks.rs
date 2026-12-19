@@ -2,8 +2,8 @@ use akidb_s::{
     backup, open, open_existing, restore,
     rusqlite::{self, Connection},
     tasks::{
-        self, Delivery, DeliveryAck, DispatchReport, Lease, RecoveryFence, RecoveryManifest,
-        SendOutcome, Transition, TransitionOutcome,
+        self, BlockedResolution, Delivery, DeliveryAck, DestinationCounts, DispatchReport, Lease,
+        RecoveryFence, RecoveryManifest, SendOutcome, Transition, TransitionOutcome,
     },
 };
 use anyhow::Result;
@@ -467,6 +467,58 @@ fn delivery_acknowledgements_are_idempotent_and_respect_blocked() -> Result<()> 
         tasks::mark_delivered(&mut conn, "ws", "op-1", "missing", 6_000)?,
         DeliveryAck::Unknown
     );
+
+    // Recovery resolves a blocked row once its destination has answered.
+    for (destination, resolution) in [
+        ("retrieval", BlockedResolution::Delivered),
+        ("retrieval", BlockedResolution::Retry),
+        ("missing", BlockedResolution::Delivered),
+    ] {
+        assert!(!tasks::resolve_blocked_delivery(
+            &mut conn,
+            "ws",
+            "op-1",
+            destination,
+            resolution,
+            8_000
+        )?);
+    }
+    assert_eq!(delivery_row(&conn, "ws", "op-1", "retrieval")?, after_first);
+    assert!(tasks::resolve_blocked_delivery(
+        &mut conn,
+        "ws",
+        "op-1",
+        "memory",
+        BlockedResolution::Retry,
+        8_000
+    )?);
+    assert_eq!(
+        delivery_row(&conn, "ws", "op-1", "memory")?,
+        ("pending".to_owned(), 1, 8_000)
+    );
+    assert!(tasks::block_delivery(
+        &mut conn, "ws", "op-1", "memory", 9_000
+    )?);
+    assert!(tasks::resolve_blocked_delivery(
+        &mut conn,
+        "ws",
+        "op-1",
+        "memory",
+        BlockedResolution::Delivered,
+        9_500
+    )?);
+    assert_eq!(
+        delivery_row(&conn, "ws", "op-1", "memory")?,
+        ("delivered".to_owned(), 1, 9_500)
+    );
+    assert!(!tasks::resolve_blocked_delivery(
+        &mut conn,
+        "ws",
+        "op-1",
+        "memory",
+        BlockedResolution::Delivered,
+        9_600
+    )?);
     Ok(())
 }
 
@@ -1420,7 +1472,7 @@ fn crash_between_begin_writes_keeps_dispatch_blocked() -> Result<()> {
 
 #[test]
 fn crash_between_finish_writes_is_retry_safe() -> Result<()> {
-    let (dir, _path, mut conn) = setup()?;
+    let (dir, path, mut conn) = setup()?;
     let mut control = open_control(&dir)?;
     setup_pending(&mut conn, &control, "ws", "task-1", "op-1", 2_000, &["a"])?;
 
@@ -1434,7 +1486,14 @@ fn crash_between_finish_writes_is_retry_safe() -> Result<()> {
         [],
     )?;
 
+    let before_crash = tasks::recovery_manifest(&conn, &control, "ws")?;
+    drop(conn);
+    drop(control);
+    let mut conn = open_existing(&path)?;
+    let mut control = open_control(&dir)?;
+
     let manifest = tasks::recovery_manifest(&conn, &control, "ws")?;
+    assert_eq!(manifest, before_crash);
     assert!(!manifest.recovery_active);
     assert!(manifest.external_active);
     assert_eq!(manifest.recovery_generation, fence.generation);
@@ -1473,6 +1532,227 @@ fn crash_between_finish_writes_is_retry_safe() -> Result<()> {
 }
 
 #[test]
+fn crash_after_each_recovery_step_keeps_delivery_paused_and_manifest_durable() -> Result<()> {
+    // ADR-0006 order: 1 begin, 2 reconcile deliveries, 3 collect the
+    // manifest, 4 verify it, 5 rebuild derived views, 6 finish. Steps 3 to 5
+    // only read. Step 6 crashes between its two writes, so delivery is still
+    // paused and the call can be repeated.
+    for crash_step in 1..=6 {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("tasks.db");
+        let mut conn = open(&path)?;
+        tasks::install(&conn)?;
+        let mut control = open_control(&dir)?;
+        setup_pending(
+            &mut conn,
+            &control,
+            "ws",
+            "task-1",
+            "op-1",
+            2_000,
+            &["b", "a"],
+        )?;
+        setup_pending(
+            &mut conn,
+            &control,
+            "ws",
+            "task-2",
+            "op-2",
+            2_100,
+            &["c", "a"],
+        )?;
+        // An uncertain send blocked op-2 for destination a before recovery.
+        assert!(tasks::block_delivery(&mut conn, "ws", "op-2", "a", 2_500)?);
+
+        let fence = tasks::begin_recovery(&mut conn, &mut control, "ws", 3_000)?;
+        assert_eq!(fence.generation, 1, "crash after step {crash_step}");
+        let generation = fence.generation;
+
+        if crash_step >= 2 {
+            // Lookup found op-1 at a and nothing for op-2 at a.
+            assert_eq!(
+                tasks::mark_delivered(&mut conn, "ws", "op-1", "a", 3_100)?,
+                DeliveryAck::Delivered
+            );
+            assert!(tasks::resolve_blocked_delivery(
+                &mut conn,
+                "ws",
+                "op-2",
+                "a",
+                BlockedResolution::Retry,
+                3_200
+            )?);
+        }
+        if crash_step >= 3 {
+            let collected = tasks::recovery_manifest(&conn, &control, "ws")?;
+            assert_eq!(collected.external_generation, generation);
+            assert_eq!(collected.recovery_generation, generation);
+            assert_eq!(
+                collected
+                    .destinations
+                    .iter()
+                    .map(|counts| counts.destination.as_str())
+                    .collect::<Vec<_>>(),
+                vec!["a", "b", "c"]
+            );
+        }
+        if crash_step >= 4 {
+            let verified = tasks::recovery_manifest(&conn, &control, "ws")?;
+            assert_eq!(verified.recovery_generation, verified.external_generation);
+            assert!(verified.external_active);
+            assert_eq!(verified.blocked_deliveries, 0);
+        }
+        if crash_step >= 5 {
+            let rebuilt = tasks::recovery_manifest(&conn, &control, "ws")?;
+            assert_eq!(rebuilt.pending_deliveries, 3);
+            assert_eq!(rebuilt.blocked_deliveries, 0);
+            assert_eq!(rebuilt.delivered_deliveries, 1);
+        }
+        if crash_step >= 6 {
+            // The task database write clears recovery_active before the
+            // external control write clears active.
+            conn.execute(
+                "UPDATE akidb_task_control
+                    SET recovery_active = 0
+                  WHERE workspace_id = 'ws'",
+                [],
+            )?;
+        }
+
+        let before_crash = tasks::recovery_manifest(&conn, &control, "ws")?;
+        drop(conn);
+        drop(control);
+
+        let mut conn = open_existing(&path)?;
+        let mut control = open_control(&dir)?;
+        let after_reopen = tasks::recovery_manifest(&conn, &control, "ws")?;
+        assert_eq!(after_reopen, before_crash, "crash after step {crash_step}");
+
+        let mut sends = 0;
+        let report = tasks::dispatch(&mut conn, &control, "ws", 4_000, 10, |_| {
+            sends += 1;
+            SendOutcome::Delivered
+        })?;
+        assert_eq!(sends, 0, "crash after step {crash_step}");
+        assert!(report.paused, "crash after step {crash_step}");
+        assert!(!report.stale_generation, "crash after step {crash_step}");
+        assert_eq!(report.delivered, 0);
+        assert_eq!(
+            tasks::recovery_manifest(&conn, &control, "ws")?,
+            before_crash,
+            "a paused dispatch changes nothing after step {crash_step}"
+        );
+
+        match crash_step {
+            1 => {
+                let newer = tasks::begin_recovery(&mut conn, &mut control, "ws", 4_100)?;
+                assert_eq!(newer.generation, generation + 1);
+                assert!(!tasks::finish_recovery(
+                    &mut conn,
+                    &mut control,
+                    "ws",
+                    generation,
+                    4_200
+                )?);
+                // A blocked delivery also withholds finish.
+                assert!(!tasks::finish_recovery(
+                    &mut conn,
+                    &mut control,
+                    "ws",
+                    newer.generation,
+                    4_250
+                )?);
+                assert!(tasks::recovery_manifest(&conn, &control, "ws")?.delivery_paused);
+                assert!(tasks::resolve_blocked_delivery(
+                    &mut conn,
+                    "ws",
+                    "op-2",
+                    "a",
+                    BlockedResolution::Retry,
+                    4_260
+                )?);
+                assert!(tasks::finish_recovery(
+                    &mut conn,
+                    &mut control,
+                    "ws",
+                    newer.generation,
+                    4_300
+                )?);
+            }
+            2 => {
+                assert_eq!(
+                    tasks::mark_delivered(&mut conn, "ws", "op-1", "a", 4_100)?,
+                    DeliveryAck::AlreadyDelivered
+                );
+                assert!(!tasks::resolve_blocked_delivery(
+                    &mut conn,
+                    "ws",
+                    "op-2",
+                    "a",
+                    BlockedResolution::Retry,
+                    4_200
+                )?);
+                assert_eq!(
+                    tasks::recovery_manifest(&conn, &control, "ws")?,
+                    before_crash
+                );
+                assert!(tasks::finish_recovery(
+                    &mut conn,
+                    &mut control,
+                    "ws",
+                    generation,
+                    4_300
+                )?);
+            }
+            3..=5 => {
+                assert_eq!(
+                    tasks::recovery_manifest(&conn, &control, "ws")?,
+                    before_crash,
+                    "repeating a read-only step is safe"
+                );
+                assert!(tasks::finish_recovery(
+                    &mut conn,
+                    &mut control,
+                    "ws",
+                    generation,
+                    4_100
+                )?);
+            }
+            6 => {
+                assert!(tasks::finish_recovery(
+                    &mut conn,
+                    &mut control,
+                    "ws",
+                    generation,
+                    4_100
+                )?);
+                let finished = tasks::recovery_manifest(&conn, &control, "ws")?;
+                assert!(!finished.delivery_paused);
+                assert!(!finished.external_active);
+                assert!(!finished.recovery_active);
+                assert!(!tasks::finish_recovery(
+                    &mut conn,
+                    &mut control,
+                    "ws",
+                    generation,
+                    4_200
+                )?);
+            }
+            _ => unreachable!(),
+        }
+
+        let finished = tasks::recovery_manifest(&conn, &control, "ws")?;
+        assert!(!finished.delivery_paused);
+        let report = tasks::dispatch(&mut conn, &control, "ws", 5_000, 10, |_| {
+            SendOutcome::Delivered
+        })?;
+        assert!(!report.paused);
+        assert_eq!(report.delivered, finished.pending_deliveries as u64);
+    }
+    Ok(())
+}
+
+#[test]
 fn recovery_control_refuses_the_task_database_file() -> Result<()> {
     let (_dir, path, _conn) = setup()?;
     let error = tasks::RecoveryControl::open(&path)
@@ -1506,6 +1786,7 @@ fn recovery_manifest_counts_match_table_contents_per_workspace() -> Result<()> {
             pending_deliveries: 0,
             blocked_deliveries: 0,
             delivered_deliveries: 0,
+            destinations: Vec::new(),
         }
     );
 
@@ -1604,6 +1885,38 @@ fn recovery_manifest_counts_match_table_contents_per_workspace() -> Result<()> {
             manifest_b.pending_deliveries,
         ),
         (pending_a, blocked_a, delivered_a, pending_b)
+    );
+    assert_eq!(
+        manifest_a.destinations,
+        vec![
+            DestinationCounts {
+                destination: "a".to_owned(),
+                pending: 0,
+                blocked: 0,
+                delivered: 1,
+            },
+            DestinationCounts {
+                destination: "b".to_owned(),
+                pending: 1,
+                blocked: 0,
+                delivered: 0,
+            },
+            DestinationCounts {
+                destination: "c".to_owned(),
+                pending: 0,
+                blocked: 1,
+                delivered: 0,
+            },
+        ]
+    );
+    assert_eq!(
+        manifest_b.destinations,
+        vec![DestinationCounts {
+            destination: "x".to_owned(),
+            pending: 1,
+            blocked: 0,
+            delivered: 0,
+        }]
     );
     assert_eq!(count(&conn, "akidb_tasks")?, 2);
     assert_eq!(count(&conn, "akidb_task_events")?, 3);
