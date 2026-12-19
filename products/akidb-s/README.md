@@ -68,10 +68,31 @@ The last three outcomes write nothing. `record_attempt` changes only
 pending deliveries. Lease durations must be positive, and a
 nonpositive delivery limit returns no rows.
 
+`dispatch` reads pending deliveries and calls a sender callback outside any
+transaction. Before each send it checks the pause state and counts the
+attempt in one transaction, so a pause committed earlier stops the send; a
+send already under way can still finish. `Delivered` marks a delivery
+delivered, `Retry` leaves it pending and `Uncertain` blocks it for review.
+The report counts what was recorded, so a delivery another connection
+blocked during its send counts as blocked. The destination must enforce the
+operation ID as an idempotency key, because a crash between sending and
+acknowledging sends again.
+
+Two separate pauses stop dispatch for one workspace. `pause_deliveries` and
+`resume_deliveries` set and clear the operator pause. `begin_recovery`
+starts a recovery pause, increments the recovery generation and fences
+every held lease by clearing its owner and expiry and incrementing its lease
+version. `resume_deliveries` cannot end a recovery. `finish_recovery` ends
+it only when that recovery is still active and its generation is current,
+and it leaves any operator pause in place. `recovery_manifest` reports the
+generation, both pauses and the table counts for one workspace from a
+single read transaction.
+
 This preview is outside the 1.0 support contract until it is qualified, and
-its API may change in 1.x minor releases. It covers the SQLite WAL slice
-only. MVCC policies, the cross-component SDK and coordinated recovery are not
-included yet.
+its API may change in 1.x minor releases. The delivery dispatcher, pause
+control and recovery fence are SQLite WAL only; `tasks::mvcc` covers the task
+transitions and delivery records. The cross-component SDK and a recovery
+manifest spanning AkiDB-R and AkiDB-A are not included yet.
 
 ```rust
 use akidb_s::tasks::{self, Delivery, Transition};
@@ -104,6 +125,55 @@ fn step(db: &str) -> tasks::Result<()> {
             },
             1_001,
         )?;
+    }
+    Ok(())
+}
+```
+
+With the `mvcc` feature, `akidb_s::tasks::mvcc` provides the same schema,
+outcomes and operations asynchronously over a managed `Database`. Every
+function that reads and then writes runs in `with_immediate_transaction`, so
+the MVCC functions reserve the writer on every decision path. A host rule that
+spans several tasks, such as one running task per workspace, must make its
+own read and write inside `with_immediate_transaction` as well. Contention
+errors are returned rather than retried, so the caller retries the whole
+decision with a fresh snapshot. The dispatcher, pause control and recovery
+fence below are SQLite WAL only.
+
+```rust
+use akidb_s::{
+    tasks::{mvcc, Delivery, Transition},
+    turso, Database,
+};
+
+async fn step(db: &Database) -> turso::Result<()> {
+    mvcc::install(db).await?;
+    mvcc::create_task(db, "workspace-1", "task-1", "run-1", "queued").await?;
+
+    if let Some(lease) =
+        mvcc::claim(db, "workspace-1", "task-1", "worker-1", 1_000, 30_000).await?
+    {
+        mvcc::transition(
+            db,
+            &lease,
+            &Transition {
+                attempt_id: "attempt-1".into(),
+                operation_id: "op-1".into(),
+                expected_revision: lease.revision,
+                new_state: "running".into(),
+                checkpoint: Some("step-1".into()),
+                event_id: "evt-1".into(),
+                sequence: 1,
+                kind: "started".into(),
+                payload: "{}".into(),
+                deliveries: vec![Delivery {
+                    destination: "retrieval".into(),
+                    payload: "{}".into(),
+                }],
+            },
+            1_001,
+        )
+        .await?;
     }
     Ok(())
 }

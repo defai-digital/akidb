@@ -8,8 +8,11 @@
 //! pending delivery records on a SQLite WAL connection opened by
 //! [`crate::open`] or [`crate::open_existing`].
 //!
-//! Scope: this covers the SQLite WAL slice of ADR-0001 only. MVCC policies,
-//! the cross-component SDK and coordinated recovery are not included yet.
+//! Scope: this module covers the SQLite WAL slice of ADR-0001, including a
+//! local delivery dispatcher and a local recovery fence. With the `mvcc`
+//! feature, [`mvcc`] provides the task transitions and delivery records over
+//! managed Turso MVCC. The cross-component SDK and coordinated recovery
+//! across components are not included yet.
 //!
 //! Every write uses a `BEGIN IMMEDIATE` transaction and every statement is
 //! scoped by `workspace_id`. Values are always bound parameters.
@@ -80,7 +83,7 @@ fn invalid_input(message: &'static str) -> Error {
     )))
 }
 
-const SCHEMA: &str = r#"
+pub(crate) const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS akidb_tasks (
     workspace_id TEXT NOT NULL,
     task_id TEXT NOT NULL,
@@ -141,6 +144,14 @@ CREATE TABLE IF NOT EXISTS akidb_task_deliveries (
     attempts INTEGER NOT NULL DEFAULT 0,
     updated_ms INTEGER NOT NULL,
     PRIMARY KEY(workspace_id, operation_id, destination)
+);
+
+CREATE TABLE IF NOT EXISTS akidb_task_control (
+    workspace_id TEXT NOT NULL PRIMARY KEY,
+    delivery_paused INTEGER NOT NULL DEFAULT 0 CHECK(delivery_paused IN (0,1)),
+    recovery_active INTEGER NOT NULL DEFAULT 0 CHECK(recovery_active IN (0,1)),
+    recovery_generation INTEGER NOT NULL DEFAULT 0,
+    updated_ms INTEGER NOT NULL
 );
 "#;
 
@@ -229,6 +240,55 @@ pub enum DeliveryAck {
     Blocked,
     /// No matching delivery exists in this workspace.
     Unknown,
+}
+
+/// Outcome reported by the sender callback for one pending delivery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendOutcome {
+    /// The destination accepted the delivery; the record is marked delivered.
+    Delivered,
+    /// The send failed or was not attempted; the record stays pending.
+    Retry,
+    /// The destination outcome is unknown; the record is blocked for review.
+    Uncertain,
+}
+
+/// Result of one dispatch pass over pending deliveries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DispatchReport {
+    pub delivered: u64,
+    pub retried: u64,
+    pub blocked: u64,
+    pub paused: bool,
+}
+
+/// Result of beginning recovery for one workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryFence {
+    pub workspace_id: String,
+    pub generation: i64,
+    pub fenced_tasks: u64,
+}
+
+/// Consistent summary of task protocol state for one workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryManifest {
+    pub workspace_id: String,
+    pub schema_version: i64,
+    pub recovery_generation: i64,
+    /// True when deliveries are paused for any reason.
+    pub delivery_paused: bool,
+    /// True when an operator paused deliveries with [`pause_deliveries`].
+    pub operator_paused: bool,
+    /// True between [`begin_recovery`] and a matching [`finish_recovery`].
+    pub recovery_active: bool,
+    pub tasks: i64,
+    pub max_revision: i64,
+    pub events: i64,
+    pub operations: i64,
+    pub pending_deliveries: i64,
+    pub blocked_deliveries: i64,
+    pub delivered_deliveries: i64,
 }
 
 /// Install the task protocol tables and triggers. Safe to call repeatedly.
@@ -692,3 +752,327 @@ pub fn block_delivery(
     tx.commit()?;
     Ok(changed == 1)
 }
+
+// Deliveries stop while an operator pause or a recovery is in effect.
+fn deliveries_paused(conn: &Connection, workspace_id: &str) -> Result<bool> {
+    let paused: Option<i64> = conn
+        .query_row(
+            "SELECT delivery_paused OR recovery_active
+               FROM akidb_task_control
+              WHERE workspace_id = ?1",
+            params![workspace_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(paused.unwrap_or(0) != 0)
+}
+
+enum Attempt {
+    Recorded,
+    NotPending,
+    Paused,
+}
+
+// Check the pause flags and count the attempt in one write transaction, so
+// a pause committed before the attempt always stops the send.
+fn start_attempt(
+    conn: &mut Connection,
+    workspace_id: &str,
+    operation_id: &str,
+    destination: &str,
+    now_ms: i64,
+) -> Result<Attempt> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if deliveries_paused(&tx, workspace_id)? {
+        tx.commit()?;
+        return Ok(Attempt::Paused);
+    }
+    let changed = tx.execute(
+        "UPDATE akidb_task_deliveries
+            SET attempts = attempts + 1,
+                updated_ms = ?4
+          WHERE workspace_id = ?1
+            AND operation_id = ?2
+            AND destination = ?3
+            AND status = 'pending'",
+        params![workspace_id, operation_id, destination, now_ms],
+    )?;
+    tx.commit()?;
+    Ok(if changed == 1 {
+        Attempt::Recorded
+    } else {
+        Attempt::NotPending
+    })
+}
+
+fn set_delivery_paused(
+    conn: &mut Connection,
+    workspace_id: &str,
+    paused: bool,
+    now_ms: i64,
+) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "INSERT INTO akidb_task_control
+            (workspace_id, delivery_paused, recovery_generation, updated_ms)
+         VALUES (?1, ?2, 0, ?3)
+         ON CONFLICT(workspace_id) DO UPDATE
+             SET delivery_paused = excluded.delivery_paused,
+                 updated_ms = excluded.updated_ms",
+        params![workspace_id, if paused { 1 } else { 0 }, now_ms],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Stop dispatching deliveries for one workspace.
+///
+/// This sets the operator pause. It is separate from the recovery pause, so
+/// [`finish_recovery`] leaves it in place. The control row is created if
+/// needed. Other workspaces are unaffected.
+pub fn pause_deliveries(conn: &mut Connection, workspace_id: &str, now_ms: i64) -> Result<()> {
+    set_delivery_paused(conn, workspace_id, true, now_ms)
+}
+
+/// Clear the operator pause for one workspace.
+///
+/// Deliveries stay paused while a recovery is active; only
+/// [`finish_recovery`] with the current generation ends it. The control row
+/// is created if needed. Other workspaces are unaffected.
+pub fn resume_deliveries(conn: &mut Connection, workspace_id: &str, now_ms: i64) -> Result<()> {
+    set_delivery_paused(conn, workspace_id, false, now_ms)
+}
+
+/// Dispatch up to `limit` pending deliveries for one workspace.
+///
+/// If deliveries are paused for the workspace, nothing is sent and the
+/// report has `paused: true`. Otherwise each pending delivery gets an
+/// attempt recorded and then the `send` callback runs with no transaction
+/// open, so it may perform network I/O or coordinate with another
+/// connection. The pause flag is rechecked before every send; a pause set
+/// by another connection stops the rest of the batch and sets `paused`.
+///
+/// [`SendOutcome::Delivered`] acknowledges the delivery,
+/// [`SendOutcome::Uncertain`] blocks it for review and [`SendOutcome::Retry`]
+/// leaves it pending. The destination must enforce the operation ID as an
+/// idempotency key, and a crash between `send` and `mark_delivered` sends the
+/// delivery again on the next dispatch. A send that has already started can
+/// finish after another connection pauses the workspace.
+///
+/// The report counts what was recorded: a delivery blocked by another
+/// connection during its send counts as blocked, not delivered.
+pub fn dispatch<F>(
+    conn: &mut Connection,
+    workspace_id: &str,
+    now_ms: i64,
+    limit: i64,
+    mut send: F,
+) -> Result<DispatchReport>
+where
+    F: FnMut(&PendingDelivery) -> SendOutcome,
+{
+    let mut report = DispatchReport {
+        delivered: 0,
+        retried: 0,
+        blocked: 0,
+        paused: false,
+    };
+    if deliveries_paused(conn, workspace_id)? {
+        report.paused = true;
+        return Ok(report);
+    }
+    let pending = pending_deliveries(conn, workspace_id, limit)?;
+    for item in &pending {
+        // Another connection may pause the workspace while a send runs.
+        match start_attempt(
+            conn,
+            workspace_id,
+            &item.operation_id,
+            &item.destination,
+            now_ms,
+        )? {
+            Attempt::Recorded => {}
+            Attempt::NotPending => continue,
+            Attempt::Paused => {
+                report.paused = true;
+                break;
+            }
+        }
+        // The callback runs outside any transaction.
+        let outcome = send(item);
+        // Count what the database recorded. Another connection can block or
+        // acknowledge the delivery while the callback runs.
+        match outcome {
+            SendOutcome::Delivered => {
+                match mark_delivered(
+                    conn,
+                    workspace_id,
+                    &item.operation_id,
+                    &item.destination,
+                    now_ms,
+                )? {
+                    DeliveryAck::Delivered => report.delivered += 1,
+                    DeliveryAck::Blocked => report.blocked += 1,
+                    DeliveryAck::AlreadyDelivered | DeliveryAck::Unknown => {}
+                }
+            }
+            SendOutcome::Retry => report.retried += 1,
+            SendOutcome::Uncertain => {
+                if block_delivery(
+                    conn,
+                    workspace_id,
+                    &item.operation_id,
+                    &item.destination,
+                    now_ms,
+                )? {
+                    report.blocked += 1;
+                }
+            }
+        }
+    }
+    Ok(report)
+}
+
+/// Start a recovery: pause deliveries, advance the recovery generation and
+/// fence every held lease in one immediate transaction.
+///
+/// The recovery pause is separate from the operator pause.
+/// [`resume_deliveries`] cannot end it; [`finish_recovery`] with the returned
+/// generation does.
+///
+/// Each task with an owner has its lease cleared and its lease version
+/// incremented, so any later transition with an earlier lease returns
+/// [`TransitionOutcome::Stale`]. A subsequent [`claim`] obtains a higher
+/// lease version.
+pub fn begin_recovery(
+    conn: &mut Connection,
+    workspace_id: &str,
+    now_ms: i64,
+) -> Result<RecoveryFence> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "INSERT INTO akidb_task_control
+            (workspace_id, delivery_paused, recovery_active, recovery_generation, updated_ms)
+         VALUES (?1, 0, 1, 1, ?2)
+         ON CONFLICT(workspace_id) DO UPDATE
+             SET recovery_active = 1,
+                 recovery_generation = recovery_generation + 1,
+                 updated_ms = excluded.updated_ms",
+        params![workspace_id, now_ms],
+    )?;
+    let generation: i64 = tx.query_row(
+        "SELECT recovery_generation
+           FROM akidb_task_control
+          WHERE workspace_id = ?1",
+        params![workspace_id],
+        |row| row.get(0),
+    )?;
+    let fenced_tasks = tx.execute(
+        "UPDATE akidb_tasks
+            SET lease_owner = NULL,
+                lease_expires_ms = NULL,
+                lease_version = lease_version + 1
+          WHERE workspace_id = ?1
+            AND lease_owner IS NOT NULL",
+        params![workspace_id],
+    )?;
+    tx.commit()?;
+    Ok(RecoveryFence {
+        workspace_id: workspace_id.to_owned(),
+        generation,
+        fenced_tasks: fenced_tasks as u64,
+    })
+}
+
+/// End the recovery started with `expected_generation`.
+///
+/// Returns `true` when that recovery was still active and is now finished.
+/// Returns `false`, and changes nothing, when the workspace has no control
+/// row, a newer recovery advanced the generation, or this recovery already
+/// finished. Deliveries resume only if no operator pause is in effect.
+pub fn finish_recovery(
+    conn: &mut Connection,
+    workspace_id: &str,
+    expected_generation: i64,
+    now_ms: i64,
+) -> Result<bool> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let changed = tx.execute(
+        "UPDATE akidb_task_control
+            SET recovery_active = 0,
+                updated_ms = ?3
+          WHERE workspace_id = ?1
+            AND recovery_generation = ?2
+            AND recovery_active = 1",
+        params![workspace_id, expected_generation, now_ms],
+    )?;
+    tx.commit()?;
+    Ok(changed == 1)
+}
+
+/// Read a consistent recovery summary for one workspace in one read
+/// transaction.
+///
+/// `schema_version` is `1`. `max_revision` is `0` when the workspace has no
+/// tasks.
+pub fn recovery_manifest(conn: &Connection, workspace_id: &str) -> Result<RecoveryManifest> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
+    let control: Option<(i64, i64, i64)> = tx
+        .query_row(
+            "SELECT delivery_paused, recovery_active, recovery_generation
+               FROM akidb_task_control
+              WHERE workspace_id = ?1",
+            params![workspace_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    let (operator_paused, recovery_active, recovery_generation) = control.unwrap_or((0, 0, 0));
+    let (tasks, max_revision): (i64, i64) = tx.query_row(
+        "SELECT COUNT(*), COALESCE(MAX(revision), 0)
+           FROM akidb_tasks
+          WHERE workspace_id = ?1",
+        params![workspace_id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let events: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM akidb_task_events WHERE workspace_id = ?1",
+        params![workspace_id],
+        |row| row.get(0),
+    )?;
+    let operations: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM akidb_task_operations WHERE workspace_id = ?1",
+        params![workspace_id],
+        |row| row.get(0),
+    )?;
+    let (pending_deliveries, blocked_deliveries, delivered_deliveries): (i64, i64, i64) = tx
+        .query_row(
+            "SELECT
+                 COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN status = 'blocked' THEN 1 ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN status = 'delivered' THEN 1 ELSE 0 END), 0)
+               FROM akidb_task_deliveries
+              WHERE workspace_id = ?1",
+            params![workspace_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+    tx.commit()?;
+    Ok(RecoveryManifest {
+        workspace_id: workspace_id.to_owned(),
+        schema_version: 1,
+        recovery_generation,
+        delivery_paused: operator_paused != 0 || recovery_active != 0,
+        operator_paused: operator_paused != 0,
+        recovery_active: recovery_active != 0,
+        tasks,
+        max_revision,
+        events,
+        operations,
+        pending_deliveries,
+        blocked_deliveries,
+        delivered_deliveries,
+    })
+}
+
+#[cfg(feature = "mvcc")]
+#[path = "tasks_mvcc.rs"]
+pub mod mvcc;
