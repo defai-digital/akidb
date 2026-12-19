@@ -54,7 +54,7 @@ leased claims, fenced transitions with operation deduplication, pending
 delivery lookup and idempotent delivery acknowledgements. All writes use an
 immediate transaction and are scoped by `workspace_id`.
 
-`transition` returns one of four outcomes:
+`transition` returns one of five outcomes:
 
 - `Committed`: the transition was written.
 - `Stale`: the conditional update matched no row, because the revision,
@@ -63,10 +63,14 @@ immediate transaction and are scoped by `workspace_id`.
   operation ID, event and deliveries were already recorded for this task.
 - `ConflictingOperation`: the operation ID is already recorded for another
   task, or with a different event or deliveries.
+- `RecoveryPending`: the task database and the external recovery control
+  record different generations, or the task database write epoch is below the
+  control's observed epoch, so nothing was written. Begin and finish a new
+  recovery before retrying.
 
-The last three outcomes write nothing. `record_attempt` changes only
-pending deliveries. Lease durations must be positive, and a
-nonpositive delivery limit returns no rows.
+Every outcome other than `Committed` writes nothing. `record_attempt` changes
+only pending deliveries. Lease durations must be positive, and a nonpositive
+delivery limit returns no rows.
 
 `dispatch` reads pending deliveries and calls a sender callback outside any
 transaction. Before each send it checks the pause state and counts the
@@ -79,17 +83,64 @@ operation ID as an idempotency key, because a crash between sending and
 acknowledging sends again.
 
 Two separate pauses stop dispatch for one workspace. `pause_deliveries` and
-`resume_deliveries` set and clear the operator pause. `begin_recovery`
-starts a recovery pause, increments the recovery generation and fences
-every held lease by clearing its owner and expiry and incrementing its lease
-version. `resume_deliveries` cannot end a recovery. `finish_recovery` ends
-it only when that recovery is still active and its generation is current,
-and it leaves any operator pause in place. `recovery_manifest` reports the
-generation, both pauses and the table counts for one workspace from a
-single read transaction. The generation is stored in the same database, so
-restoring an older backup also restores an older generation. Keep restored
-deliveries paused until every earlier worker is fenced; a generation kept
-outside the backup is proposed in
+`resume_deliveries` set and clear the operator pause. `RecoveryControl`
+wraps a separate SQLite file kept outside the task database and its backups;
+open it with `RecoveryControl::open`. The file must not sit inside a
+directory that is backed up or restored with the task database, and must not
+be the task database itself: `open` refuses a file that already contains
+the `akidb_tasks` table, and `install` refuses a database that already
+contains `akidb_recovery_control`, so the creation order does not matter.
+`claim`, `renew` and `transition` take the control store and check staleness
+inside their immediate transactions. If the task database and external
+generations differ, or the task database write epoch is below the control's
+observed epoch, as after restoring an older backup or while a recovery has
+advanced the control but not yet the task database, they write nothing:
+`claim` and `renew` return `None` and `transition` returns
+`RecoveryPending`. An operator pause or an active recovery whose generations
+and epochs match does not block them, because recovery has already fenced the
+old leases. This external generation fencing covers only the SQLite WAL API;
+`tasks::mvcc` keeps its recovery generation in the database.
+
+The task database keeps a per-workspace write epoch, incremented on every
+successful `claim` and every committed `transition`. Before each send,
+`dispatch` records the current database epoch in the control file as
+`observed_epoch` when it is larger than the recorded value, committing the
+control update before the attempt commits. A restore that loses state a
+destination has already been sent is therefore detected even when the recovery
+generations still match. The check is conservative: the recorded epoch covers
+every claim and transition committed before the send, including ones that no
+delivery carried, so restoring a backup that lacks any of them also needs a
+recovery. A restore that loses only writes made after the last send keeps its
+restored leases authoritative, as
+[ADR-0001](../../docs/adr/0001-agentic-data-platform.md) allows.
+
+`begin_recovery` first advances the external generation and marks recovery
+active in that file, then records that generation in the task database,
+starts the recovery pause, fences every held lease by clearing its owner and
+expiry and incrementing its lease version, and raises the database write
+epoch to at least the control's observed epoch. The task database write
+applies the generation only when it is strictly greater than the stored
+generation; overlapping begins that would store an older generation roll
+back without fencing and return an error, while the control file keeps the
+newest generation. If the task database write fails, the external control
+stays active so dispatch remains blocked. `resume_deliveries` cannot end a
+recovery. `finish_recovery` clears the database `recovery_active` and then
+the external active flag only when the external generation matches the
+expected generation and the task database records the same generation; it
+leaves any operator pause in place and is retry-safe if a crash happened
+between those two writes. Dispatch stays paused while either pause is
+active, the external control is active, or the database is stale against the
+control; a stale database also sets `stale_generation` in the dispatch
+report, meaning the task database is older than the control (restored),
+because the generations differ or the database epoch is below the observed
+epoch. `recovery_manifest` reports both generations, the observed and
+database write epochs, the external active state, the pauses and the table
+counts for one workspace from a single task database read transaction. After
+restoring an older task database backup, dispatch stays paused and fenced
+workers cannot claim, renew or transition until a new `begin_recovery` and
+matching `finish_recovery` record the current external generation and clear
+epoch staleness in the restored database. This external generation store
+implements the restore rule from
 [ADR-0006](../../docs/adr/0006-cross-component-task-sdk.md).
 
 This preview is outside the 1.0 support contract until it is qualified, and
@@ -104,13 +155,15 @@ use akidb_s::tasks::{self, Delivery, Transition};
 fn step(db: &str) -> tasks::Result<()> {
     let mut conn = akidb_s::open(db)?;
     tasks::install(&conn)?;
+    let control = tasks::RecoveryControl::open("recovery-control.db")?;
     tasks::create_task(&mut conn, "workspace-1", "task-1", "run-1", "queued")?;
 
     if let Some(lease) =
-        tasks::claim(&mut conn, "workspace-1", "task-1", "worker-1", 1_000, 30_000)?
+        tasks::claim(&mut conn, &control, "workspace-1", "task-1", "worker-1", 1_000, 30_000)?
     {
         tasks::transition(
             &mut conn,
+            &control,
             &lease,
             &Transition {
                 attempt_id: "attempt-1".into(),

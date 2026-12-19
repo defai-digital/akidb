@@ -9,10 +9,45 @@
 //! [`crate::open`] or [`crate::open_existing`].
 //!
 //! Scope: this module covers the SQLite WAL slice of ADR-0001, including a
-//! local delivery dispatcher and a local recovery fence. With the `mvcc`
-//! feature, [`mvcc`] provides the task transitions and delivery records over
-//! managed Turso MVCC. The cross-component SDK and coordinated recovery
-//! across components are not included yet.
+//! local delivery dispatcher, a local recovery fence and an external recovery
+//! control store. With the `mvcc` feature, [`mvcc`] provides the task
+//! transitions and delivery records over managed Turso MVCC. The
+//! cross-component SDK and coordinated recovery across components are not
+//! included yet.
+//!
+//! The recovery generation lives in a separate SQLite file opened with
+//! [`RecoveryControl::open`]. Keep that file outside any directory that is
+//! backed up or restored with the task database, and never point it at the
+//! task database itself. After restoring an older task database, dispatch
+//! stays blocked until a new [`begin_recovery`] and matching
+//! [`finish_recovery`] record the external generation in the restored
+//! database.
+//!
+//! The task database also keeps a per-workspace write epoch, incremented on
+//! every successful [`claim`] and committed [`transition`]. Before each send,
+//! [`dispatch`] records the current database epoch in the control file as
+//! `observed_epoch`. Dispatch, [`claim`], [`renew`] and [`transition`] treat
+//! the task database as stale when the recovery generations differ or the
+//! database epoch is below the control's `observed_epoch`. This detects a
+//! restore that loses state a destination has already been sent. The check is
+//! conservative: the recorded epoch covers every claim and transition
+//! committed before the send, so a restore that loses a later unsent claim
+//! also needs a recovery. A restore that loses only writes made after the last
+//! send keeps its restored leases authoritative, as ADR-0001 allows.
+//! [`begin_recovery`] raises the database epoch to at least
+//! the observed epoch, clearing epoch staleness.
+//!
+//! [`claim`], [`renew`] and [`transition`] also consult `control` inside
+//! their immediate transactions. When the task database generation differs
+//! from the external generation, or the task database epoch is below the
+//! control's observed epoch, as after restoring an older backup or while a
+//! recovery has advanced `control` but not yet updated the task database,
+//! they write nothing: `claim` and `renew` return `None`, and `transition`
+//! returns [`TransitionOutcome::RecoveryPending`]. An operator pause or an
+//! active recovery whose generations and epochs match does not block these
+//! calls. This external generation fencing covers only the SQLite WAL API in
+//! this module; the MVCC preview in [`mvcc`] keeps its recovery generation in
+//! the database.
 //!
 //! Every write uses a `BEGIN IMMEDIATE` transaction and every statement is
 //! scoped by `workspace_id`. Values are always bound parameters.
@@ -39,11 +74,15 @@
 //! # fn demo() -> tasks::Result<()> {
 //! let mut conn = akidb_s::open("tasks.db")?;
 //! tasks::install(&conn)?;
+//! let control = tasks::RecoveryControl::open("recovery-control.db")?;
 //! tasks::create_task(&mut conn, "workspace-1", "task-1", "run-1", "queued")?;
 //!
-//! if let Some(lease) = tasks::claim(&mut conn, "workspace-1", "task-1", "worker-1", 1_000, 30_000)? {
+//! if let Some(lease) =
+//!     tasks::claim(&mut conn, &control, "workspace-1", "task-1", "worker-1", 1_000, 30_000)?
+//! {
 //!     tasks::transition(
 //!         &mut conn,
+//!         &control,
 //!         &lease,
 //!         &Transition {
 //!             attempt_id: "attempt-1".into(),
@@ -68,6 +107,7 @@
 //! ```
 
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
+use std::{path::Path, time::Duration};
 
 /// SQLite error type returned by this module.
 pub use rusqlite::Error;
@@ -146,11 +186,26 @@ CREATE TABLE IF NOT EXISTS akidb_task_deliveries (
     PRIMARY KEY(workspace_id, operation_id, destination)
 );
 
+CREATE TABLE IF NOT EXISTS akidb_task_epoch (
+    workspace_id TEXT PRIMARY KEY,
+    epoch INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS akidb_task_control (
     workspace_id TEXT NOT NULL PRIMARY KEY,
     delivery_paused INTEGER NOT NULL DEFAULT 0 CHECK(delivery_paused IN (0,1)),
     recovery_active INTEGER NOT NULL DEFAULT 0 CHECK(recovery_active IN (0,1)),
     recovery_generation INTEGER NOT NULL DEFAULT 0,
+    updated_ms INTEGER NOT NULL
+);
+"#;
+
+const RECOVERY_CONTROL_SCHEMA: &str = r#"
+CREATE TABLE IF NOT EXISTS akidb_recovery_control (
+    workspace_id TEXT NOT NULL PRIMARY KEY,
+    generation INTEGER NOT NULL,
+    active INTEGER NOT NULL CHECK(active IN (0,1)),
+    observed_epoch INTEGER NOT NULL DEFAULT 0,
     updated_ms INTEGER NOT NULL
 );
 "#;
@@ -204,6 +259,12 @@ pub enum TransitionOutcome {
         current_revision: i64,
         current_lease_version: i64,
     },
+    /// The task database and external [`RecoveryControl`] record different
+    /// recovery generations, or the task database write epoch is below the
+    /// control's observed epoch, as after restoring an older backup or while
+    /// a recovery has advanced the control but not yet the task database.
+    /// Nothing was written; begin and finish a new recovery before retrying.
+    RecoveryPending,
 }
 
 /// A durable operation record.
@@ -260,6 +321,10 @@ pub struct DispatchReport {
     pub retried: u64,
     pub blocked: u64,
     pub paused: bool,
+    /// True when dispatch stopped because the task database is older than the
+    /// external recovery control (restored): the recovery generations differ
+    /// or the database write epoch is below the control's observed epoch.
+    pub stale_generation: bool,
 }
 
 /// Result of beginning recovery for one workspace.
@@ -275,7 +340,17 @@ pub struct RecoveryFence {
 pub struct RecoveryManifest {
     pub workspace_id: String,
     pub schema_version: i64,
+    /// Generation recorded in the workspace's task database control row.
     pub recovery_generation: i64,
+    /// Generation recorded in the external [`RecoveryControl`] file.
+    pub external_generation: i64,
+    /// Highest task-database write epoch recorded in the external
+    /// [`RecoveryControl`] file before a send.
+    pub observed_epoch: i64,
+    /// Current write epoch stored in the workspace's task database.
+    pub database_epoch: i64,
+    /// True while the external control file marks recovery active.
+    pub external_active: bool,
     /// True when deliveries are paused for any reason.
     pub delivery_paused: bool,
     /// True when an operator paused deliveries with [`pause_deliveries`].
@@ -291,11 +366,164 @@ pub struct RecoveryManifest {
     pub delivered_deliveries: i64,
 }
 
+/// External recovery control store kept outside task database backups.
+///
+/// The file records, for each workspace, the latest recovery generation,
+/// whether recovery is active and the highest task-database write epoch
+/// observed before a delivery send. Keep it outside any directory that is backed up
+/// or restored together with the task database, and never point it at the task
+/// database file itself.
+///
+/// The store uses SQLite WAL with `PRAGMA synchronous=FULL`. Every write runs
+/// in a `BEGIN IMMEDIATE` transaction.
+pub struct RecoveryControl {
+    conn: Connection,
+}
+
+impl RecoveryControl {
+    /// Open or create the external recovery control file.
+    ///
+    /// The file must not sit inside a directory that is backed up or restored
+    /// with the task database, and must not be the task database itself. A
+    /// file that already contains the `akidb_tasks` table is refused, and
+    /// [`install`] refuses a task database that already contains
+    /// `akidb_recovery_control`.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let mut conn = Connection::open(path)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        let has_tasks: i64 = conn.query_row(
+            "SELECT EXISTS(
+                 SELECT 1 FROM sqlite_master
+                  WHERE type = 'table' AND name = 'akidb_tasks'
+             )",
+            [],
+            |row| row.get(0),
+        )?;
+        if has_tasks != 0 {
+            return Err(invalid_input(
+                "recovery control file must not be the task database",
+            ));
+        }
+        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;")?;
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute_batch(RECOVERY_CONTROL_SCHEMA)?;
+        tx.commit()?;
+        Ok(Self { conn })
+    }
+
+    fn state(&self, workspace_id: &str) -> Result<(i64, bool, i64)> {
+        let row: Option<(i64, i64, i64)> = self
+            .conn
+            .query_row(
+                "SELECT generation, active, observed_epoch
+                   FROM akidb_recovery_control
+                  WHERE workspace_id = ?1",
+                params![workspace_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        Ok(match row {
+            Some((generation, active, observed_epoch)) => (generation, active != 0, observed_epoch),
+            None => (0, false, 0),
+        })
+    }
+
+    // Record the database write epoch before a delivery send. The update only
+    // applies when the value increases; a missing row starts from epoch 0.
+    fn observe_epoch(&self, workspace_id: &str, epoch: i64, now_ms: i64) -> Result<bool> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
+        let changed = tx.execute(
+            "INSERT INTO akidb_recovery_control
+                (workspace_id, generation, active, observed_epoch, updated_ms)
+             VALUES (?1, 0, 0, ?2, ?3)
+             ON CONFLICT(workspace_id) DO UPDATE
+                 SET observed_epoch = excluded.observed_epoch,
+                     updated_ms = excluded.updated_ms
+               WHERE excluded.observed_epoch
+                     > akidb_recovery_control.observed_epoch",
+            params![workspace_id, epoch, now_ms],
+        )?;
+        tx.commit()?;
+        Ok(changed == 1)
+    }
+
+    fn advance(&mut self, workspace_id: &str, now_ms: i64) -> Result<i64> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT INTO akidb_recovery_control
+                (workspace_id, generation, active, updated_ms)
+             VALUES (?1, 1, 1, ?2)
+             ON CONFLICT(workspace_id) DO UPDATE
+                 SET generation = generation + 1,
+                     active = 1,
+                     updated_ms = excluded.updated_ms",
+            params![workspace_id, now_ms],
+        )?;
+        let generation: i64 = tx.query_row(
+            "SELECT generation
+               FROM akidb_recovery_control
+              WHERE workspace_id = ?1",
+            params![workspace_id],
+            |row| row.get(0),
+        )?;
+        tx.commit()?;
+        Ok(generation)
+    }
+}
+
 /// Install the task protocol tables and triggers. Safe to call repeatedly.
+///
+/// A database that already contains `akidb_recovery_control` is refused, so
+/// the task database and the external recovery control file cannot be the
+/// same file in either creation order.
 pub fn install(conn: &Connection) -> Result<()> {
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let has_control: i64 = tx.query_row(
+        "SELECT EXISTS(
+             SELECT 1 FROM sqlite_master
+              WHERE type = 'table' AND name = 'akidb_recovery_control'
+         )",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_control != 0 {
+        tx.rollback()?;
+        return Err(invalid_input(
+            "task database must not be the recovery control file",
+        ));
+    }
     tx.execute_batch(SCHEMA)?;
     tx.commit()
+}
+
+// Read the workspace's current task-database write epoch; an absent row means
+// zero writes.
+fn read_database_epoch(conn: &Connection, workspace_id: &str) -> Result<i64> {
+    let epoch: Option<i64> = conn
+        .query_row(
+            "SELECT epoch
+               FROM akidb_task_epoch
+              WHERE workspace_id = ?1",
+            params![workspace_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(epoch.unwrap_or(0))
+}
+
+// Advance the workspace write epoch in the same transaction as the claim or
+// committed transition that changed task state.
+fn increment_database_epoch(conn: &Connection, workspace_id: &str) -> Result<()> {
+    conn.execute(
+        "INSERT INTO akidb_task_epoch (workspace_id, epoch)
+         VALUES (?1, 1)
+         ON CONFLICT(workspace_id) DO UPDATE
+             SET epoch = epoch + 1",
+        params![workspace_id],
+    )?;
+    Ok(())
 }
 
 /// Create a task at revision 1. Returns `false` if it already exists.
@@ -319,9 +547,14 @@ pub fn create_task(
 
 /// Claim a task when it has no owner or its lease has expired.
 ///
-/// Returns `None` when another live lease holds the task.
+/// Returns `None` when another live lease holds the task, or when the task
+/// database is stale against `control`: its recovery generation differs or
+/// its write epoch is below the control's observed epoch. In the latter cases
+/// nothing is written. An operator pause or an active recovery whose
+/// generations and epochs match does not prevent a claim.
 pub fn claim(
     conn: &mut Connection,
+    control: &RecoveryControl,
     workspace_id: &str,
     task_id: &str,
     worker: &str,
@@ -333,6 +566,10 @@ pub fn claim(
     }
     let expires_ms = now_ms.saturating_add(lease_ms);
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if delivery_gate(&tx, control, workspace_id)?.stale_generation {
+        tx.rollback()?;
+        return Ok(None);
+    }
     let changed = tx.execute(
         "UPDATE akidb_tasks
             SET lease_owner = ?3,
@@ -364,14 +601,21 @@ pub fn claim(
             })
         },
     )?;
+    increment_database_epoch(&tx, workspace_id)?;
     tx.commit()?;
     Ok(Some(lease))
 }
 
 /// Renew a lease. Only the current owner with the same lease version and an
 /// unexpired lease can renew; otherwise returns `None`.
+///
+/// Returns `None` without writing when the task database is stale against
+/// `control`: its recovery generation differs or its write epoch is below the
+/// control's observed epoch. An operator pause or an active recovery whose
+/// generations and epochs match does not prevent renewal.
 pub fn renew(
     conn: &mut Connection,
+    control: &RecoveryControl,
     lease: &Lease,
     now_ms: i64,
     lease_ms: i64,
@@ -381,6 +625,10 @@ pub fn renew(
     }
     let expires_ms = now_ms.saturating_add(lease_ms);
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if delivery_gate(&tx, control, &lease.workspace_id)?.stale_generation {
+        tx.rollback()?;
+        return Ok(None);
+    }
     let changed = tx.execute(
         "UPDATE akidb_tasks
             SET lease_expires_ms = ?5
@@ -418,6 +666,12 @@ pub fn renew(
 
 /// Commit a fenced task transition in one immediate transaction.
 ///
+/// If the task database is stale against `control` because recovery
+/// generations differ or the database write epoch is below the control's
+/// observed epoch, writes nothing and returns
+/// [`TransitionOutcome::RecoveryPending`]. An operator pause or an active
+/// recovery whose generations and epochs match does not prevent a transition.
+///
 /// If the operation is already recorded for this task, returns
 /// [`TransitionOutcome::AlreadyCommitted`] without writing anything. If it is
 /// recorded for another task in the workspace, returns
@@ -426,11 +680,16 @@ pub fn renew(
 /// deliveries commit together or not at all.
 pub fn transition(
     conn: &mut Connection,
+    control: &RecoveryControl,
     lease: &Lease,
     transition: &Transition,
     now_ms: i64,
 ) -> Result<TransitionOutcome> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if delivery_gate(&tx, control, &lease.workspace_id)?.stale_generation {
+        tx.rollback()?;
+        return Ok(TransitionOutcome::RecoveryPending);
+    }
     let existing: Option<(i64, String)> = tx
         .query_row(
             "SELECT revision, task_id
@@ -546,6 +805,7 @@ pub fn transition(
             ],
         )?;
     }
+    increment_database_epoch(&tx, &lease.workspace_id)?;
     tx.commit()?;
     Ok(TransitionOutcome::Committed {
         revision: new_revision,
@@ -753,39 +1013,65 @@ pub fn block_delivery(
     Ok(changed == 1)
 }
 
-// Deliveries stop while an operator pause or a recovery is in effect.
-fn deliveries_paused(conn: &Connection, workspace_id: &str) -> Result<bool> {
-    let paused: Option<i64> = conn
+#[derive(Clone, Copy)]
+struct DeliveryGate {
+    paused: bool,
+    stale_generation: bool,
+}
+
+// Deliveries stop while an operator pause, a database recovery pause, an
+// active external recovery, a generation mismatch or a database write epoch
+// below the control's observed epoch is in effect.
+fn delivery_gate(
+    conn: &Connection,
+    control: &RecoveryControl,
+    workspace_id: &str,
+) -> Result<DeliveryGate> {
+    let database_row: Option<(i64, i64, i64)> = conn
         .query_row(
-            "SELECT delivery_paused OR recovery_active
+            "SELECT delivery_paused, recovery_active, recovery_generation
                FROM akidb_task_control
               WHERE workspace_id = ?1",
             params![workspace_id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?;
-    Ok(paused.unwrap_or(0) != 0)
+    let (operator_paused, recovery_active, database_generation) = database_row.unwrap_or((0, 0, 0));
+    let (external_generation, external_active, observed_epoch) = control.state(workspace_id)?;
+    let database_epoch = read_database_epoch(conn, workspace_id)?;
+    let stale_generation =
+        database_generation != external_generation || database_epoch < observed_epoch;
+    let paused =
+        operator_paused != 0 || recovery_active != 0 || external_active || stale_generation;
+    Ok(DeliveryGate {
+        paused,
+        stale_generation,
+    })
 }
 
 enum Attempt {
     Recorded,
     NotPending,
-    Paused,
+    Blocked { stale_generation: bool },
 }
 
 // Check the pause flags and count the attempt in one write transaction, so
 // a pause committed before the attempt always stops the send.
 fn start_attempt(
     conn: &mut Connection,
+    control: &RecoveryControl,
     workspace_id: &str,
     operation_id: &str,
     destination: &str,
     now_ms: i64,
 ) -> Result<Attempt> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if deliveries_paused(&tx, workspace_id)? {
+    let gate = delivery_gate(&tx, control, workspace_id)?;
+    if gate.paused {
         tx.commit()?;
-        return Ok(Attempt::Paused);
+        return Ok(Attempt::Blocked {
+            stale_generation: gate.stale_generation,
+        });
     }
     let changed = tx.execute(
         "UPDATE akidb_task_deliveries
@@ -797,12 +1083,24 @@ fn start_attempt(
             AND status = 'pending'",
         params![workspace_id, operation_id, destination, now_ms],
     )?;
+    if changed != 1 {
+        tx.commit()?;
+        return Ok(Attempt::NotPending);
+    }
+    // The attempt is counted in this transaction, so read the database epoch
+    // it will leave behind. Record a higher epoch in the external control and
+    // commit that first, before this attempt commits and permits the send. A
+    // crash before the control commit rolls back the attempt and sends
+    // nothing; a crash after it leaves a counted but unsent attempt, which is
+    // conservative. The reverse order could send with the control still
+    // behind the task database epoch.
+    let database_epoch = read_database_epoch(&tx, workspace_id)?;
+    let (_, _, observed_epoch) = control.state(workspace_id)?;
+    if database_epoch > observed_epoch {
+        control.observe_epoch(workspace_id, database_epoch, now_ms)?;
+    }
     tx.commit()?;
-    Ok(if changed == 1 {
-        Attempt::Recorded
-    } else {
-        Attempt::NotPending
-    })
+    Ok(Attempt::Recorded)
 }
 
 fn set_delivery_paused(
@@ -846,11 +1144,20 @@ pub fn resume_deliveries(conn: &mut Connection, workspace_id: &str, now_ms: i64)
 /// Dispatch up to `limit` pending deliveries for one workspace.
 ///
 /// If deliveries are paused for the workspace, nothing is sent and the
-/// report has `paused: true`. Otherwise each pending delivery gets an
+/// report has `paused: true`. Dispatch is paused by the operator pause, the
+/// database recovery pause, an active external recovery in `control`, or a
+/// stale database: recovery generations differ, or the database write epoch
+/// is below the control's observed epoch. When the database is stale, the
+/// report also has `stale_generation: true`, meaning the task database is
+/// older than the control (restored). Otherwise each pending delivery gets an
 /// attempt recorded and then the `send` callback runs with no transaction
-/// open, so it may perform network I/O or coordinate with another
-/// connection. The pause flag is rechecked before every send; a pause set
-/// by another connection stops the rest of the batch and sets `paused`.
+/// open, so it may perform network I/O or coordinate with another connection.
+/// Before the attempt commits, the current database write epoch is raised in
+/// `control` when it is larger than the observed epoch, so a later restore of
+/// state a destination has already been sent is detected. The pause state,
+/// external generation and observed epoch are rechecked before every send; a
+/// pause set by another connection stops the rest of the batch and sets
+/// `paused`.
 ///
 /// [`SendOutcome::Delivered`] acknowledges the delivery,
 /// [`SendOutcome::Uncertain`] blocks it for review and [`SendOutcome::Retry`]
@@ -863,6 +1170,7 @@ pub fn resume_deliveries(conn: &mut Connection, workspace_id: &str, now_ms: i64)
 /// connection during its send counts as blocked, not delivered.
 pub fn dispatch<F>(
     conn: &mut Connection,
+    control: &RecoveryControl,
     workspace_id: &str,
     now_ms: i64,
     limit: i64,
@@ -876,9 +1184,12 @@ where
         retried: 0,
         blocked: 0,
         paused: false,
+        stale_generation: false,
     };
-    if deliveries_paused(conn, workspace_id)? {
+    let gate = delivery_gate(conn, control, workspace_id)?;
+    if gate.paused {
         report.paused = true;
+        report.stale_generation = gate.stale_generation;
         return Ok(report);
     }
     let pending = pending_deliveries(conn, workspace_id, limit)?;
@@ -886,6 +1197,7 @@ where
         // Another connection may pause the workspace while a send runs.
         match start_attempt(
             conn,
+            control,
             workspace_id,
             &item.operation_id,
             &item.destination,
@@ -893,8 +1205,9 @@ where
         )? {
             Attempt::Recorded => {}
             Attempt::NotPending => continue,
-            Attempt::Paused => {
+            Attempt::Blocked { stale_generation } => {
                 report.paused = true;
+                report.stale_generation |= stale_generation;
                 break;
             }
         }
@@ -933,8 +1246,15 @@ where
     Ok(report)
 }
 
-/// Start a recovery: pause deliveries, advance the recovery generation and
-/// fence every held lease in one immediate transaction.
+/// Start a recovery: advance the external control generation, then pause
+/// deliveries, record that generation and fence every held lease in one
+/// task database transaction.
+///
+/// `control` must live outside task database backups; see
+/// [`RecoveryControl`]. The control file first increments the generation and
+/// sets `active = 1` in its own immediate transaction. If the following task
+/// database transaction fails, the control stays active, so dispatch stays
+/// blocked.
 ///
 /// The recovery pause is separate from the operator pause.
 /// [`resume_deliveries`] cannot end it; [`finish_recovery`] with the returned
@@ -943,30 +1263,40 @@ where
 /// Each task with an owner has its lease cleared and its lease version
 /// incremented, so any later transition with an earlier lease returns
 /// [`TransitionOutcome::Stale`]. A subsequent [`claim`] obtains a higher
-/// lease version.
+/// lease version. The same task database transaction raises the workspace
+/// write epoch to at least the control's observed epoch, clearing epoch
+/// staleness.
+///
+/// If the task database already records the same or a newer generation (for
+/// example because two overlapping calls applied their task database writes
+/// in the reverse order), this call rolls back without fencing and returns
+/// an invalid-input error saying that a newer recovery superseded it. The
+/// control file keeps the newest generation, so dispatch stays blocked until
+/// the newest recovery finishes.
 pub fn begin_recovery(
     conn: &mut Connection,
+    control: &mut RecoveryControl,
     workspace_id: &str,
     now_ms: i64,
 ) -> Result<RecoveryFence> {
+    let generation = control.advance(workspace_id, now_ms)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    tx.execute(
+    let changed = tx.execute(
         "INSERT INTO akidb_task_control
             (workspace_id, delivery_paused, recovery_active, recovery_generation, updated_ms)
-         VALUES (?1, 0, 1, 1, ?2)
+         VALUES (?1, 0, 1, ?2, ?3)
          ON CONFLICT(workspace_id) DO UPDATE
              SET recovery_active = 1,
-                 recovery_generation = recovery_generation + 1,
-                 updated_ms = excluded.updated_ms",
-        params![workspace_id, now_ms],
+                 recovery_generation = excluded.recovery_generation,
+                 updated_ms = excluded.updated_ms
+           WHERE excluded.recovery_generation
+                 > akidb_task_control.recovery_generation",
+        params![workspace_id, generation, now_ms],
     )?;
-    let generation: i64 = tx.query_row(
-        "SELECT recovery_generation
-           FROM akidb_task_control
-          WHERE workspace_id = ?1",
-        params![workspace_id],
-        |row| row.get(0),
-    )?;
+    if changed != 1 {
+        tx.rollback()?;
+        return Err(invalid_input("a newer recovery superseded this one"));
+    }
     let fenced_tasks = tx.execute(
         "UPDATE akidb_tasks
             SET lease_owner = NULL,
@@ -976,6 +1306,17 @@ pub fn begin_recovery(
             AND lease_owner IS NOT NULL",
         params![workspace_id],
     )?;
+    let (_, _, observed_epoch) = control.state(workspace_id)?;
+    if observed_epoch > 0 {
+        tx.execute(
+            "INSERT INTO akidb_task_epoch (workspace_id, epoch)
+             VALUES (?1, ?2)
+             ON CONFLICT(workspace_id) DO UPDATE
+                 SET epoch = excluded.epoch
+               WHERE excluded.epoch > akidb_task_epoch.epoch",
+            params![workspace_id, observed_epoch],
+        )?;
+    }
     tx.commit()?;
     Ok(RecoveryFence {
         workspace_id: workspace_id.to_owned(),
@@ -986,36 +1327,100 @@ pub fn begin_recovery(
 
 /// End the recovery started with `expected_generation`.
 ///
-/// Returns `true` when that recovery was still active and is now finished.
-/// Returns `false`, and changes nothing, when the workspace has no control
-/// row, a newer recovery advanced the generation, or this recovery already
-/// finished. Deliveries resume only if no operator pause is in effect.
+/// Returns `true` when the external control is active at that generation
+/// and the task database records the same generation, and the recovery is
+/// now finished. It clears `recovery_active` in the task database first and
+/// then clears `active` in `control`. It is retry-safe: if a crash happened
+/// between those two writes, a repeat call with the same generation completes
+/// the control write and returns `true`. Otherwise it returns `false` and
+/// changes nothing: the workspace has no control row, a newer recovery
+/// advanced the generation, the two generations differ, or this recovery
+/// already finished. Deliveries resume only if no operator pause is in
+/// effect.
 pub fn finish_recovery(
     conn: &mut Connection,
+    control: &mut RecoveryControl,
     workspace_id: &str,
     expected_generation: i64,
     now_ms: i64,
 ) -> Result<bool> {
+    let control_tx = control
+        .conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let control_row: Option<(i64, i64)> = control_tx
+        .query_row(
+            "SELECT generation, active
+               FROM akidb_recovery_control
+              WHERE workspace_id = ?1",
+            params![workspace_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((generation, active)) = control_row else {
+        control_tx.rollback()?;
+        return Ok(false);
+    };
+    if generation != expected_generation || active == 0 {
+        control_tx.rollback()?;
+        return Ok(false);
+    }
+
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let database_generation: Option<i64> = tx
+        .query_row(
+            "SELECT recovery_generation
+               FROM akidb_task_control
+              WHERE workspace_id = ?1",
+            params![workspace_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if database_generation != Some(expected_generation) {
+        tx.rollback()?;
+        control_tx.rollback()?;
+        return Ok(false);
+    }
     let changed = tx.execute(
         "UPDATE akidb_task_control
             SET recovery_active = 0,
                 updated_ms = ?3
           WHERE workspace_id = ?1
-            AND recovery_generation = ?2
-            AND recovery_active = 1",
+            AND recovery_generation = ?2",
         params![workspace_id, expected_generation, now_ms],
     )?;
+    if changed != 1 {
+        tx.rollback()?;
+        control_tx.rollback()?;
+        return Ok(false);
+    }
     tx.commit()?;
-    Ok(changed == 1)
+    control_tx.execute(
+        "UPDATE akidb_recovery_control
+            SET active = 0,
+                updated_ms = ?3
+          WHERE workspace_id = ?1
+            AND generation = ?2
+            AND active = 1",
+        params![workspace_id, expected_generation, now_ms],
+    )?;
+    control_tx.commit()?;
+    Ok(true)
 }
 
-/// Read a consistent recovery summary for one workspace in one read
-/// transaction.
+/// Read a consistent recovery summary for one workspace in one task
+/// database read transaction, together with the external control state.
 ///
 /// `schema_version` is `1`. `max_revision` is `0` when the workspace has no
-/// tasks.
-pub fn recovery_manifest(conn: &Connection, workspace_id: &str) -> Result<RecoveryManifest> {
+/// tasks. `delivery_paused` includes the operator pause, the database
+/// recovery pause, the external active flag, a generation mismatch between
+/// the task database and `control`, and a database write epoch below the
+/// control's observed epoch.
+pub fn recovery_manifest(
+    conn: &Connection,
+    control: &RecoveryControl,
+    workspace_id: &str,
+) -> Result<RecoveryManifest> {
+    let (external_generation, external_active, observed_epoch) = control.state(workspace_id)?;
     let tx = Transaction::new_unchecked(conn, TransactionBehavior::Deferred)?;
     let control: Option<(i64, i64, i64)> = tx
         .query_row(
@@ -1055,12 +1460,21 @@ pub fn recovery_manifest(conn: &Connection, workspace_id: &str) -> Result<Recove
             params![workspace_id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
+    let database_epoch = read_database_epoch(&tx, workspace_id)?;
     tx.commit()?;
     Ok(RecoveryManifest {
         workspace_id: workspace_id.to_owned(),
         schema_version: 1,
         recovery_generation,
-        delivery_paused: operator_paused != 0 || recovery_active != 0,
+        external_generation,
+        observed_epoch,
+        database_epoch,
+        external_active,
+        delivery_paused: operator_paused != 0
+            || recovery_active != 0
+            || external_active
+            || recovery_generation != external_generation
+            || database_epoch < observed_epoch,
         operator_paused: operator_paused != 0,
         recovery_active: recovery_active != 0,
         tasks,
