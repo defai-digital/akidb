@@ -241,6 +241,42 @@ Results carry the same `rows`, `schema`, `source` and `groups_evaluated` as
 `analyze` for the same request, plus the refresh `method`, `position` and
 `metric_versions`.
 
+## Feed a materialization from task deliveries
+
+`openTaskFeed` keeps the AkiDB-A side of an
+[ADR-0006](../adr/0006-cross-component-task-sdk.md) task delivery. It opens
+a private node:sqlite file with the same safety checks as a materialization
+store. The file is bound for life to the workspace, destination and
+`source_id` it was created with; opening it with others fails with
+`INVALID_REQUEST`. The host supplies
+`decode(payload)`, which turns a stored payload into one materialization
+event with a `bigint` `revision`.
+
+`envelopeDigests(envelope)` computes `payload_sha256`, `envelope_sha256` and
+`document_id` from the [envelope v1](task-envelope.md) fields.
+`deliver(envelope)` validates every field and the feed scope (`task_id`,
+`operation_id` and `event_id` must be nonempty), then appends
+the payload at the next contiguous position under `operation_id`. A repeat
+with the same envelope digest returns `delivered` with the original position
+and appends nothing; a repeat with a different digest returns `conflict` and
+appends nothing. A payload that fails `decode`, or decodes to an event for another
+workspace, returns `INVALID_SOURCE` and stores nothing. `lookup(operation_id, envelope_sha256?)` answers from the
+stored delivery state.
+
+`head()` returns the current `position`, the highest `cutoff_revision` and
+the `snapshot_id` `task-feed-<nonce>-<position>`. The nonce is fixed when the
+file is created, so a rebuilt file never reuses an earlier snapshot ID. A
+materialization reading a rebuilt file therefore rebuilds from a full
+snapshot. That rebuild must still contain every event it published before;
+if the new file lost one, refresh fails with `INCOMPLETE_SOURCE`. `readSnapshot()` and
+`readChanges(from)` return the feed objects the run and metric
+materializations accept, read in one transaction. Rows are decoded events
+with a `position`. A change feed starts `after` `from.position` and carries
+`from_snapshot_id`; an offset that this feed did not publish returns `null`,
+so the materialization falls back to a full snapshot. Use the feed's
+`head()` as the grant `snapshot` and its `readSnapshot` and `readChanges` as
+the grant callbacks.
+
 ## Verification
 
 From a checkout with the locked development dependencies installed, run

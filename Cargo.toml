@@ -18,6 +18,7 @@ members = [
     "crates/cli",
     "crates/benchmark",
     "crates/ingestion-orchestrator",
+    "crates/task-delivery",
     "crates/tui",
 ]
 

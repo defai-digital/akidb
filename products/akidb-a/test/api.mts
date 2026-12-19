@@ -8,6 +8,9 @@ import {
   type ComparisonGoalRequest, type QualityProfileRequest, type RunHost, type RunRequest, type RunResult,
   stageAkidbSSnapshot, type AkidbSSnapshotOptions, type DuckDBConnectionLike, type StagedAkidbSSnapshot,
   backtestForecast, type ForecastBacktestResult, type ForecastMethod,
+  openTaskFeed, type TaskDeliveryResult, type TaskEnvelope, type TaskEnvelopeDigests, type TaskFeed,
+  type TaskFeedBatch, type TaskFeedDelta, type TaskFeedEvent, type TaskFeedHead, type TaskFeedLookupResult,
+  type TaskFeedOptions, type TaskFeedPosition, type MetricRefreshBatch,
 } from 'akidb-a';
 
 const plan = {
@@ -233,3 +236,46 @@ void [forecastMethod, forecastStep, forecastBest, forecastLeak, forecastOrigins]
 backtestForecast({ ...forecastRequest, interval: { coverage: 0.85 } });
 // @ts-expect-error Only the baseline forecast methods are supported.
 backtestForecast({ ...forecastRequest, methods: ['arima'] });
+
+const taskEnvelope = {
+  workspace_id: 'cedar', task_id: 'task-1', run_id: 'run-1', attempt_id: 'attempt-1',
+  operation_id: 'op-1', event_id: 'evt-1', sequence: '1', destination: 'analytics', payload: '{}',
+} as const satisfies TaskEnvelope;
+const taskFeedOptions = {
+  filename: '/private/tasks.sqlite', workspace_id: 'cedar', destination: 'analytics',
+  source_id: 'task-feed-v1', version: 7,
+  decode(payload: string): TaskFeedEvent {
+    return { workspace_id: 'cedar', revision: 1n, payload };
+  },
+} as const satisfies TaskFeedOptions;
+const taskFeed: TaskFeed = await openTaskFeed(taskFeedOptions);
+const taskDigests: TaskEnvelopeDigests = taskFeed.envelopeDigests(taskEnvelope);
+const taskPayloadDigest: string = taskDigests.payload_sha256;
+const taskEnvelopeDigest: string = taskDigests.envelope_sha256;
+const taskDocumentId: string = taskDigests.document_id;
+const delivered: TaskDeliveryResult = taskFeed.deliver(taskEnvelope);
+const deliveryOutcome: 'delivered' | 'conflict' = delivered.outcome;
+const deliveryPosition: bigint = delivered.position;
+const found: TaskFeedLookupResult = taskFeed.lookup(taskEnvelope.operation_id, taskEnvelopeDigest);
+const lookupStatus: 'delivered' | 'absent' | 'conflict' = found.status;
+const foundPosition: bigint | undefined = found.status === 'absent' ? undefined : found.position;
+const taskHead: TaskFeedHead = taskFeed.head();
+const taskSnapshot: TaskFeedBatch = taskFeed.readSnapshot();
+const metricBatch: MetricRefreshBatch = taskSnapshot;
+const taskRows: bigint = taskSnapshot.row_count;
+const taskRowPosition: bigint | undefined = taskSnapshot.rows[0]?.position;
+const taskFrom: TaskFeedPosition = {
+  id: taskHead.snapshot_id, position: taskHead.position,
+  cutoff_revision: taskHead.cutoff_revision, observed_at: '2026-12-01T00:00:00Z', complete: true,
+};
+const taskDelta: TaskFeedDelta | null = taskFeed.readChanges(taskFrom);
+taskFeed.close();
+void [taskPayloadDigest, deliveryOutcome, deliveryPosition, lookupStatus, foundPosition, metricBatch,
+  taskRows, taskRowPosition, taskDelta];
+// @ts-expect-error Sequence is canonical decimal text, not a number.
+const badTaskEnvelope: TaskEnvelope = { ...taskEnvelope, sequence: 1 };
+// @ts-expect-error Positions preserve BIGINT precision.
+const lossyTaskFrom: TaskFeedPosition = { id: taskHead.snapshot_id, position: 1 };
+// @ts-expect-error Only one event decoder is supplied by the host.
+await openTaskFeed({ ...taskFeedOptions, decode: undefined });
+void [badTaskEnvelope, lossyTaskFrom];

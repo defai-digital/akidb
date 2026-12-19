@@ -104,7 +104,8 @@ try {
   assert.equal(packed.version, metadata.version);
   const paths = packed.files.map(file => file.path).sort();
   assert.deepEqual(paths, [
-    'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'import.d.mts', 'refresh.d.mts', 'metric-refresh.d.mts', 'forecast.d.mts',
+    'index.mjs', 'index.d.mts', 'catalog.d.mts', 'evidence.d.mts', 'import.d.mts', 'refresh.d.mts', 'metric-refresh.d.mts',
+    'task-feed.d.mts', 'forecast.d.mts',
     'runtime.d.mts', 'statistics.d.mts', 'analysis-session.d.mts', 'bin/akidb-a.mjs', 'package.json', 'README.md', 'LICENSE',
     'src/analysis-contracts.d.mts', 'src/proto/analytics.proto',
     ...['analysis', 'analysis-calendar', 'analysis-contracts', 'analysis-fingerprint', 'analysis-manifest',
@@ -115,7 +116,7 @@ try {
       'local-analytics',
       'mcp', 'mcp-sessions', 'metric-refresh', 'metrics', 'observations', 'population-gate', 'ratio-change', 'refresh',
       'refresh-store', 'rollup', 'rollup-advisor', 'run-query', 'runs',
-      'runtime', 'series', 'session-comparison', 'source-akidb-s', 'statistics', 'trend']
+      'runtime', 'series', 'session-comparison', 'source-akidb-s', 'statistics', 'task-feed', 'trend']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
   const [second] = JSON.parse(npm(root, 'pack', '--json', '--pack-destination', scratch));
@@ -145,7 +146,8 @@ try {
     'comparePeriods', 'compileCountRollup', 'correlate', 'createAnalyticsRuntime', 'detectAnomalies',
     'explainChange', 'importSemanticModel', 'openRunMaterialization', 'profileDataset', 'profileRuns', 'registerDataset',
     'getAnalysisEvidence', 'replayAnalysis', 'startAnalysis', 'verifyRunEvidence', 'backtestForecast',
-    'exportAnalysisReceipt', 'importAnalysisReceipt', 'openMetricMaterialization', 'stageAkidbSSnapshot'].sort());
+    'exportAnalysisReceipt', 'importAnalysisReceipt', 'openMetricMaterialization', 'openTaskFeed',
+    'stageAkidbSSnapshot'].sort());
   const declarations = (await readdir(join(root, 'test'))).filter(file => file.endsWith('.mts'));
   for (const file of declarations) await copyFile(join(root, 'test', file), join(consumer, file));
   node(join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit', '--strict',

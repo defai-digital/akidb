@@ -1,7 +1,9 @@
 # ADR-0006 — Cross-component task SDK and recovery manifest
 
-**Proposed** · This decision is under review. Nothing described here is
-implemented, except where it names an existing preview. It extends the
+**Accepted** on 19 December 2026 · Implemented as previews; see
+[Implementation status](#implementation-status). The
+[envelope contract](../development/task-envelope.md) and its test vectors
+are fixed. It extends the
 proposed protocol in [ADR-0001](0001-agentic-data-platform.md) and keeps
 the boundaries in [ADR-0002](0002-agentic-analytics.md) and
 [ADR-0003](0003-product-interfaces.md).
@@ -28,7 +30,7 @@ Three parts are still missing:
    tables, so restoring an older backup also restores an older generation.
    ADR-0001 requires that generation to live outside the restored state.
 
-## Decision (proposed)
+## Decision
 
 ### One envelope, owned by each destination
 
@@ -91,11 +93,16 @@ receipts. It records:
 Recovery runs in this order:
 
 1. `begin_recovery`
-2. collect every component's manifest entry
-3. verify that the positions agree
-4. reconcile each blocked or uncertain delivery with `lookup`
+2. reconcile each blocked or uncertain delivery, and each pending one, with
+   `lookup`
+3. collect every component's manifest entry
+4. verify that the positions agree
 5. rebuild derived views and compare counts at the recorded cutoffs
 6. `finish_recovery` with the generation from step 1
+
+Reconciliation comes before the manifest, because verification refuses
+blocked deliveries and compares delivered counts. Dispatch stays paused, so
+pending deliveries are allowed and are sent after step 6.
 
 Any missing entry or disagreement blocks step 6.
 
@@ -106,7 +113,25 @@ Any missing entry or disagreement blocks step 6.
 - reading live AkiDB-S or AkiDB-R files from another component
 - automatic compensation: a correction stays a new event, as in ADR-0001
 
-## Acceptance before this ADR is accepted
+## Implementation status
+
+| Part | Where | Status |
+| --- | --- | --- |
+| Envelope v1 and test vectors | [task-envelope.md](../development/task-envelope.md) | Done |
+| External recovery generation | `RecoveryControl` in `akidb_s::tasks` (SQLite WAL API) | Done. The control also records the task write epoch before each send, so a restore that loses state a destination has seen stays paused without a recovery. The MVCC preview still keeps the generation in the database. |
+| AkiDB-A feed adapter | `openTaskFeed` in `akidb-a` | Done |
+| AkiDB-R adapter | `crates/task-delivery` | Done |
+| Recovery manifest v1 | `manifest` in `crates/task-delivery`, [recovery-manifest.md](../development/recovery-manifest.md); per-destination counts and `resolve_blocked_delivery` in `akidb_s::tasks` | Done |
+
+## Acceptance tests
+
+Each item below has a test: the crash-per-step and restore tests in
+`products/akidb-s/tests/tasks.rs`, the replay and conflict tests in
+`products/akidb-a/test/task-feed.test.mjs` and `crates/task-delivery`, the
+rebuilt-feed and revoked-grant test in `task-feed.test.mjs`, and the
+manifest tests in `crates/task-delivery/tests/manifest.rs`. The
+`finish_recovery` gate on the manifest is the host's call order; AkiDB-S
+itself also refuses to finish while a delivery is blocked.
 
 - A crash injected after each recovery step leaves delivery paused and the
   manifest unchanged or rebuildable.
