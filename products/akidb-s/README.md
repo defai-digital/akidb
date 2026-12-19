@@ -86,7 +86,11 @@ version. `resume_deliveries` cannot end a recovery. `finish_recovery` ends
 it only when that recovery is still active and its generation is current,
 and it leaves any operator pause in place. `recovery_manifest` reports the
 generation, both pauses and the table counts for one workspace from a
-single read transaction.
+single read transaction. The generation is stored in the same database, so
+restoring an older backup also restores an older generation. Keep restored
+deliveries paused until every earlier worker is fenced; a generation kept
+outside the backup is proposed in
+[ADR-0006](../../docs/adr/0006-cross-component-task-sdk.md).
 
 This preview is outside the 1.0 support contract until it is qualified, and
 its API may change in 1.x minor releases. The delivery dispatcher, pause
