@@ -136,7 +136,9 @@ function metricStatements(db) {
       for (const { bucket, row_count: rows, data } of allCells.iterate()) {
         proof.update(JSON.stringify([bucket, String(rows), String(data)]));
         if (maxBytes === undefined) continue;
-        bytes += Buffer.byteLength(bucket) + Buffer.byteLength(String(data));
+        // With top_k, analyze() limits only the returned rows by bytes, so
+        // the stored cells count against the group limit alone.
+        if (!plan.top_k) bytes += Buffer.byteLength(bucket) + Buffer.byteLength(String(data));
         check(groups.size < limit && bytes <= maxBytes, 'LIMIT_EXCEEDED');
         const record = JSON.parse(bucket);
         const level = plan.grouping !== 'detail' ? Number(record.grouping_id) : 0;

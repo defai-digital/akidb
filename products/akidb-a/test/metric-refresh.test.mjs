@@ -337,3 +337,20 @@ test('unsupported metrics, dimensions and buckets fail before authorization', as
   assert.equal(calls, 0);
   await assert.rejects(stat(filename), { code: 'ENOENT' });
 });
+
+test('top_k limits returned bytes, not stored groups, as analyze does', async t => {
+  // Eighty statuses with long names; only the leading one is returned.
+  const events = Array.from({ length: 80 }, (_, i) => ({
+    ...fact, order_id: BigInt(i + 1), status: 'status-' + 'x'.repeat(40) + String(i).padStart(2, '0'),
+    amount: i === 7 ? '9.00' : '0.10',
+  }));
+  const { grant, open } = await setup(t, events);
+  grant.budget = { ...grant.budget, max_bytes: 4096 };
+  const chart = await open({
+    request: { ...common, metrics: ['sales'], group_by: ['status'], top_k: { metric: 'sales', limit: 1 } },
+  });
+  const result = await chart.refresh();
+  assert.equal(result.rows.length, 1);
+  assert.equal(result.rows[0].sales, '9.00');
+  assert.equal(result.groups_evaluated, 80);
+});
