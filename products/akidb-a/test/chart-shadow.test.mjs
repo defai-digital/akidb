@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import { registerDataset } from 'akidb-a';
 import { createChartShadow } from '../examples/chart-shadow.mjs';
 
@@ -163,6 +164,47 @@ test('kill immediately, keep the owner slot until interrupted work drains, and l
   assert.equal(shadow.status().skip_reasons.cancelled, 1);
   assert.equal(shadow.status().skip_reasons.disabled, 1);
   assert.equal(shadow.status().skip_reasons.busy, 1);
+});
+
+test('drain waits for cancelled authorization to finish before reusing the shadow owner', async () => {
+  const entered = Promise.withResolvers();
+  const stopped = Promise.withResolvers();
+  const authorization = Promise.withResolvers();
+  const { shadow, run, counts } = prepare({ authorize(_plan, signal) {
+    signal.addEventListener('abort', () => stopped.resolve(), { once: true });
+    entered.resolve();
+    return authorization.promise;
+  } });
+  shadow.setEnabled(true);
+  try {
+    assert.equal(await run(), answer);
+    await entered.promise;
+    shadow.setEnabled(false);
+    await stopped.promise;
+    let drained = false;
+    const draining = shadow.drain().then(() => { drained = true; });
+    await setImmediate();
+    assert.equal(drained, false);
+    assert.equal(shadow.status().active, true);
+
+    shadow.setEnabled(true);
+    assert.equal(await run(), answer);
+    assert.deepEqual(counts(), [2, 1, 0]);
+    assert.equal(shadow.status().skip_reasons.busy, 1);
+
+    let lateReads = 0;
+    authorization.resolve({
+      dataset: model, dimensions: ['region'], metrics: ['orders'], ...scope,
+      budget: { ...budget, max_bytes: 65_536 }, read() { lateReads++; return raw(); },
+    });
+    await draining;
+    assert.equal(lateReads, 0);
+    assert.equal(shadow.status().active, false);
+    assert.equal(shadow.status().skip_reasons.cancelled, 1);
+  } finally {
+    authorization.resolve(null);
+    await shadow.drain();
+  }
 });
 
 test('re-enabling after a kill cannot publish a candidate for an earlier live read', async () => {
