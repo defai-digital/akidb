@@ -234,8 +234,9 @@ await shadow.drain();
 
 Disable before closing the candidate owner. This cancels active work and
 prevents pending baselines from scheduling a new comparison. Draining
-waits for interrupted native reads to settle. A reader must honor its abort
-signal to make shutdown timely. Run `node --test test/chart-shadow.test.mjs`
+waits for the candidate owner's authorization and native reads to settle.
+Both operations should honor their abort signal so the owner can shut down
+promptly. Run `node --test test/chart-shadow.test.mjs`
 for the lifecycle and parity tests. The compiled local integration also
 exercises two isolated owners using copies of the same committed fixture.
 It served six baseline requests and matched two sampled results, including

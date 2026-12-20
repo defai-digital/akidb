@@ -91,7 +91,14 @@ export function createChartShadow({ model, candidateHost, budget, sample_rate_bp
     const signal = AbortSignal.any(signals);
     let scopeChanged = false;
     let expired = false;
-    const pendingReads = new Set();
+    const pendingOwnerWork = new Set();
+    function track(result) {
+      const pending = Promise.resolve(result);
+      pendingOwnerWork.add(pending);
+      const release = () => pendingOwnerWork.delete(pending);
+      pending.then(release, release);
+      return pending;
+    }
     const timer = setTimeout(() => { expired = true; controller.abort(); }, plan.budget.timeout_ms);
     timer.unref();
     try {
@@ -100,8 +107,9 @@ export function createChartShadow({ model, candidateHost, budget, sample_rate_bp
       counters.attempted++;
       const wrapped = inheritRuntimeHost(candidateHost, {
         signal,
-        async authorize(...args) {
-          const grant = await candidateHost.authorize(...args);
+        async authorize(plan, operationSignal, operation) {
+          const grant = await track(candidateHost.authorize(plan, operationSignal, operation));
+          operationSignal.throwIfAborted();
           if (!grant) return grant;
           const { read, snapshot, constraints, ...rest } = grant;
           const captured = { ...rest, snapshot: structuredClone(snapshot), constraints: structuredClone(constraints) };
@@ -110,13 +118,7 @@ export function createChartShadow({ model, candidateHost, budget, sample_rate_bp
             return null;
           }
           if (typeof read === 'function') {
-            captured.read = (...readArgs) => {
-              const pending = Promise.resolve(read.call(grant, ...readArgs));
-              pendingReads.add(pending);
-              const release = () => pendingReads.delete(pending);
-              pending.then(release, release);
-              return pending;
-            };
+            captured.read = (...readArgs) => track(read.call(grant, ...readArgs));
           }
           return captured;
         },
@@ -139,9 +141,9 @@ export function createChartShadow({ model, candidateHost, budget, sample_rate_bp
       else skips.owner_error++;
     } finally {
       clearTimeout(timer);
-      // An interrupted SDK workflow can settle before the native read unwinds.
-      // Keep the shadow slot occupied until the dedicated owner drains it.
-      await Promise.allSettled(pendingReads);
+      // Cancellation can settle the SDK call before the owner has finished.
+      // Keep the shadow slot occupied until authorization and reads settle.
+      await Promise.allSettled(pendingOwnerWork);
     }
   }
 
