@@ -494,12 +494,21 @@ export function runNoiseEvaluation({ smoke = false, trials } = {}) {
 }
 
 if (isEntry(import.meta)) {
-  const { values } = parseArgs({ options: { smoke: { type: 'boolean' }, help: { type: 'boolean', short: 'h' } } });
+  const { values } = parseArgs({ options: {
+    smoke: { type: 'boolean' }, 'require-targets': { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
+  } });
   if (values.help) {
-    console.log('Usage: node bench/noise-evaluation.mjs [--smoke]\n\nEvaluate noisy seasonal detection on disjoint development and holdout splits.');
+    console.log('Usage: node bench/noise-evaluation.mjs [--smoke | --require-targets]\n\nEvaluate noisy seasonal detection on disjoint development and holdout splits.\nUse --require-targets to fail unless the full evaluation meets both holdout targets.');
+  } else if (values.smoke && values['require-targets']) {
+    console.error('--require-targets needs the full evaluation');
+    process.exitCode = 2;
   } else {
     const start = performance.now();
     const report = runNoiseEvaluation({ smoke: values.smoke === true });
     console.log(JSON.stringify({ ...report, node: process.version, elapsed_ms: performance.now() - start }, null, 2));
+    if (values['require-targets'] && (report.mode !== 'full' || !report.targets.holdout.met)) {
+      console.error('AkiDB-A holdout targets missed', JSON.stringify(report.targets.holdout));
+      process.exitCode = 1;
+    }
   }
 }

@@ -288,8 +288,10 @@ The [release check](../../products/akidb-a/scripts/release-durations.mjs)
 compares the matrix SDK digest with the installed package, checks each
 filename against the reported platform and records the SHA-256 of each
 original report under `native_duration_sha256` in the package receipt.
-Prerelease SDKs skip this gate and omit the field. Ordinary development
-packing without `--release` continues to work without duration reports.
+Prerelease SDKs skip this package check and omit the field. Ordinary
+development packing without `--release` continues to work without duration
+reports. The [platform tag workflow](../runbooks/release-soak.md) separately
+requires the complete eight-report matrix, including these three originals.
 
 ## Rehearse upgrades on the same candidate
 

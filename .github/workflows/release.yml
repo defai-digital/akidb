@@ -58,6 +58,12 @@ jobs:
       - name: Reject sensitive or local-only files
         run: python3 scripts/check-sensitive-files.py
 
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Require 24-hour native reports for AkiDB-A, AkiDB-S and AkiDB-R
+        run: python3 -B scripts/release_soak.py verify
+
   embedded-sql:
     needs: [validate]
     permissions:
@@ -100,6 +106,9 @@ jobs:
           npm run test:duckdb
           npm run test:reference
           npm run check:upgrade
+          if [[ "$VERSION" != *-* ]]; then
+            node bench/noise-evaluation.mjs --require-targets > "$RUNNER_TEMP/analytics-noise.json"
+          fi
           npm run test:pack -- --release --output dist
           cd dist
           stem="akidb-a-${VERSION}"
@@ -349,6 +358,7 @@ jobs:
               "sql-upgrade-${name}-${GITHUB_SHA}/upgrade-results.json"
             jq -e --arg sha "$GITHUB_SHA" --arg v "$SQL_VERSION" \
               '.commit == $sha and .build.version == $v and .workload.version == $v
+               and .continuous == true and .workload.requested_seconds == 30
                and (.workload.profiles | length == 4)
                and all(.workload.profiles[]; .integrity == "ok" and
                  .validated_live_restores > 0 and .commits == (.reopened | add))' \

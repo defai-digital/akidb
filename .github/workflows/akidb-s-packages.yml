@@ -64,7 +64,10 @@ jobs:
           path: upgrade-results.json
           if-no-files-found: error
       - name: Exercise managed writers, readers and live restores
-        run: python -B products/akidb-s/scripts/qualify-soak.py --seconds 30 --pause-ms 20 --output soak-results.json
+        shell: bash
+        run: |
+          python -B scripts/release_soak.py run akidb-s --seconds 30 --output qa-results/sql-smoke
+          cp qa-results/sql-smoke/akidb-s/*/*.json soak-results.json
       - uses: actions/upload-artifact@v7
         with:
           name: sql-soak-${{ matrix.target }}-${{ github.sha }}

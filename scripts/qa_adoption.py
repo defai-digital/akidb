@@ -57,6 +57,15 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+def isolated_environment() -> dict[str, str]:
+    """Keep operator overrides, tokens and embedding credentials out of local QA."""
+    return {
+        key: value for key, value in os.environ.items()
+        if not key.startswith(("AKIDB_", "AX_ENGINE_", "SEAWEEDFS_"))
+        and key not in ("OPENAI_API_KEY", "OPENAI_BASE_URL")
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=ROOT / "target/debug/akidb")
@@ -69,10 +78,7 @@ def main() -> None:
     binary = args.binary.resolve(strict=True)
     # Crash qualification is intentional; never leave large core files behind.
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    # Do not inherit operator overrides, tokens, or embedding credentials.
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("AKIDB_", "AX_ENGINE_", "SEAWEEDFS_"))}
-    for key in ("OPENAI_API_KEY", "OPENAI_BASE_URL"):
-        env.pop(key, None)
+    env = isolated_environment()
     with tempfile.TemporaryDirectory(prefix="akidb-adoption-") as tmp:
         work = Path(tmp).resolve()
         corpus = work / "corpus"

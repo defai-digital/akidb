@@ -1,0 +1,188 @@
+"""Check the release gate using in-memory fixtures and temporary directories."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from argparse import Namespace
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import release_soak as soak  # noqa: E402
+
+OS = {"macos-arm64": "26.2", "linux-amd64": "ubuntu 24.04", "windows-x64": "10.0.26100"}
+
+
+def example(product, target):
+    version = soak.versions()[product]
+    system, machine, rust_os, rust_arch = soak.HOSTS[target]
+    lock = (soak.SQL if product == "akidb-s" else soak.ROOT) / "Cargo.lock"
+    result = {
+        "schema": product + ".soak.v1", "mode": "candidate-24h", "verified": True,
+        "completed_24h": True, "requested_seconds": 86400, "elapsed_seconds": 86400.25,
+        "system": system, "architecture": machine, "os_version": OS[target], "commit": "a" * 40,
+        "started_utc": "2026-01-01T00:00:00+00:00", "finished_utc": "2026-01-02T00:00:00.25+00:00",
+        "build": {"version": version, "lock_sha256": soak.sha256(lock),
+                  "executable_sha256": "b" * 64},
+    }
+    if product == "akidb-r":
+        if target == "macos-arm64":
+            result["cpu"] = "Apple M2 Pro"
+        result.update(
+            waves=288000, probes=1440, upserts=2880, deletes=1440,
+            isolation_checks=576000, vector_searches=576000, bm25_packs=288000,
+            graph_packs=288000, peak_rss_kib=64000, peak_data_bytes=40960, reopened=True,
+            max_clock_drift_seconds=0.01, max_wave_gap_seconds=0.5,
+            wave_ms={"p50": 3, "p95": 10, "p99": 15, "max": 20},
+        )
+    else:
+        result["continuous"] = True
+        result["build"]["turso_sources"] = soak.turso_sources(lock)
+        result["source_sha256"] = soak.source_hash(soak.SQL / "scripts/qualify-soak.py")
+        result["workload"] = {
+            "platform": rust_os, "architecture": rust_arch, "version": version,
+            "requested_seconds": 86400, "pause_ms": 20, "continuous": True,
+            "profiles": [
+                {"profile": name, "seconds": 86400.1, "wall_seconds": 86400.1,
+                 "writers": 4, "commits": 400000, "reopened": [100000] * 4,
+                 "reads": 100000, "validated_live_restores": 40000, "integrity": "ok",
+                 "rollbacks": 20000, "immediate_rejections": 20000, "begin_retries": 0,
+                 "deferred_rejections": 20000 if name in ("sqlite", "mvcc-foreign-keys") else 0,
+                 "busy_backups": 0, "max_clock_drift_seconds": 0.01,
+                 "max_commit_gaps_seconds": [1] * 4, "max_read_gap_seconds": 1,
+                 "max_restore_gap_seconds": 3}
+                for name in ("sqlite", "mvcc-concurrent", "mvcc-immediate", "mvcc-foreign-keys")
+            ],
+        }
+    return result
+
+
+class ReleaseSoak(unittest.TestCase):
+    def test_needs_all_eight_reports_and_full_analytics_verifier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with self.assertRaisesRegex(RuntimeError, "missing 24-hour evidence") as error:
+                soak.verify(root)
+            self.assertEqual(str(error.exception).count(".json"), 8)
+            analytics = []
+            for product, version in soak.versions().items():
+                folder = root / product / version
+                folder.mkdir(parents=True)
+                for target in soak.TARGETS[product]:
+                    path = folder / (target + ".json")
+                    if product == "akidb-a":
+                        path.write_bytes(target.encode())
+                        analytics.append({"platform": target, "sha256": soak.sha256(path)})
+                    else:
+                        path.write_text(json.dumps(example(product, target)), encoding="utf-8")
+            # The Node suite independently exercises the native DuckDB verifier.
+            result = {"platform_durations_verified": True, "reports": analytics}
+            with patch.object(soak, "git", return_value=""), patch.object(
+                subprocess, "check_output", return_value=json.dumps(result)
+            ) as node:
+                summary = soak.verify(root)
+                self.assertEqual(len(summary["report_sha256"]), 8)
+                self.assertEqual(summary["duration_seconds"], 86400)
+                command = node.call_args.args[0]
+                self.assertEqual(command[1].name, "qualify-soak.mjs")
+                self.assertEqual([p.stem for p in command[2:]], list(soak.TARGETS["akidb-a"]))
+                analytics.reverse()
+                node.return_value = json.dumps(result)
+                with self.assertRaisesRegex(RuntimeError, "misnamed"):
+                    soak.verify(root)
+                result["platform_durations_verified"] = False
+                node.return_value = json.dumps(result)
+                with self.assertRaisesRegex(RuntimeError, "analytics qualification failed"):
+                    soak.verify(root)
+                (root / "akidb-r" / soak.versions()["akidb-r"] / "linux-amd64.json").unlink()
+                with self.assertRaisesRegex(RuntimeError, "linux-amd64.json"):
+                    soak.verify(root)
+
+    def test_retrieval_rejects_partial_inconsistent_or_interrupted_runs(self):
+        report = example("akidb-r", "macos-arm64")
+        version = report["build"]["version"]
+        for field, value in [
+            ("mode", "trial"), ("verified", False), ("completed_24h", 1),
+            ("requested_seconds", 3600), ("elapsed_seconds", 86399.99),
+            ("finished_utc", "2026-01-01T23:59:59+00:00"), ("max_wave_gap_seconds", 30),
+            ("max_clock_drift_seconds", 5), ("max_wave_gap_seconds", 0.1),
+            ("reopened", 1), ("waves", True), ("probes", 1439), ("graph_packs", 0),
+            ("isolation_checks", 1), ("bm25_packs", 1), ("deletes", 1441),
+            ("wave_ms", {"p50": 2, "p95": 10, "p99": 4, "max": 13}),
+            ("system", "Linux"), ("os_version", "27.1"), ("cpu", "Apple M1"), ("commit", "short"),
+            ("build", {**report["build"], "lock_sha256": "a" * 64}),
+        ]:
+            with self.subTest(field=field), patch.object(soak, "git", return_value=""):
+                with self.assertRaises(RuntimeError):
+                    soak.check_native({**report, field: value}, "akidb-r", "macos-arm64", version, 86400)
+
+    def test_sql_rejects_mismatched_workload_or_build(self):
+        report = example("akidb-s", "linux-amd64")
+        version = report["build"]["version"]
+        for field, value in [
+            ("continuous", False), ("source_sha256", "a" * 64),
+            ("build", {**report["build"], "turso_sources": []}),
+            ("build", {**report["build"], "version": "0.0.0"}),
+            ("workload", {**report["workload"], "architecture": "aarch64"}),
+            ("workload", {**report["workload"], "requested_seconds": 30}),
+            ("workload", {**report["workload"], "pause_ms": 40}),
+            ("workload", {**report["workload"], "profiles": []}),
+        ]:
+            with self.subTest(field=field), patch.object(soak, "git", return_value=""):
+                with self.assertRaises(RuntimeError):
+                    soak.check_native({**report, field: value}, "akidb-s", "linux-amd64", version, 86400)
+
+    def test_only_unchanged_inputs_from_an_ancestor_can_be_promoted(self):
+        commit = "a" * 40
+        with patch.object(soak, "git", return_value="") as git:
+            soak.check_source("akidb-r", commit)
+            self.assertEqual(git.call_args_list[0].args, ("merge-base", "--is-ancestor", commit, "HEAD"))
+            self.assertIn("crates", git.call_args_list[1].args)
+            self.assertIn("scripts/qa_retrieval_soak.py", git.call_args_list[1].args)
+            self.assertIn("scripts/release_soak.py", git.call_args_list[2].args)
+        for responses in [("", "changed"), ("", "", "local changes")]:
+            with patch.object(soak, "git", side_effect=responses), self.assertRaises(RuntimeError):
+                soak.check_source("akidb-s", commit)
+
+    def test_native_platforms(self):
+        with patch("platform.system", return_value="Windows"), patch(
+            "platform.machine", return_value="AMD64"
+        ):
+            self.assertEqual(soak.host_target("akidb-a"), "win32-x64")
+            self.assertEqual(soak.host_target("akidb-s"), "windows-x64")
+            with self.assertRaises(RuntimeError):
+                soak.host_target("akidb-r")
+        soak.check_platform("akidb-s", "macos-arm64", "27.1")
+        soak.check_platform("akidb-r", "linux-amd64", "ubuntu 26.04")
+        for product, version in [("akidb-s", "ubuntu 26.04"), ("akidb-r", "ubuntu 22.04"),
+                                 ("akidb-r", "debian 13")]:
+            with self.assertRaises(RuntimeError):
+                soak.check_platform(product, "linux-amd64", version)
+
+    def test_cli_refuses_fake_day_and_untrusted_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for args in (["--hours", "25"], ["--seconds", "86400"], ["--seconds", "0"],
+                         ["--hours", "24", "--binary", "other"], ["--hours", "1", "--seconds", "2"]):
+                result = subprocess.run(
+                    [sys.executable, "-B", soak.__file__, "run", "akidb-r", "--output", directory, *args],
+                    capture_output=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertFalse(list(Path(directory).iterdir()))
+
+    def test_failed_attempt_cannot_be_resumed_or_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            soak, "host_target", return_value="linux-amd64"
+        ), patch.object(soak, "git", return_value="a" * 40), patch.object(
+            soak, "run_soak", side_effect=RuntimeError("interrupted")
+        ) as runner, patch("sys.stderr"):
+            args = Namespace(product="akidb-s", output=Path(directory), hours=23, seconds=None)
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                soak.run(args)
+            self.assertEqual(runner.call_args.args[:3], (82800, 20, True))
+            self.assertFalse(list(args.output.rglob("*.json")))
+            with self.assertRaisesRegex(RuntimeError, "fresh output"):
+                soak.run(args)
+            runner.assert_called_once()

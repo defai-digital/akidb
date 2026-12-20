@@ -1,9 +1,16 @@
 # Preserve checksum-bound qualification logs byte-for-byte.
 docs/quality/evidence/**/*.log binary
 docs/quality/evidence/akidb-a/*/*.json -text
+docs/quality/evidence/akidb-s/*/*.json -text
+docs/quality/evidence/akidb-r/*/*.json -text
 
 # Use identical SDK and soak driver bytes on each runner.
 products/akidb-a/** text eol=lf
+products/akidb-s/**/*.rs text eol=lf
+products/akidb-s/scripts/*.py text eol=lf
+products/akidb-s/Cargo.toml text eol=lf
+products/akidb-s/Cargo.lock text eol=lf
+/Cargo.lock text eol=lf
 
 # RocksDB reads these fixture files byte for byte.
 crates/storage/tests/fixtures/** binary

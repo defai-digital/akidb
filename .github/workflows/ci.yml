@@ -124,9 +124,9 @@ jobs:
         run: |
           node bench/upgrade.mjs > dist/upgrade.json
           cat dist/upgrade.json
-          node bench/soak.mjs --seconds 15 > dist/smoke.json
+          python -B ../../scripts/release_soak.py run akidb-a --seconds 15 --output dist/soak
+          cp dist/soak/akidb-a/*/*.json dist/smoke.json
           cat dist/smoke.json
-          node scripts/qualify-soak.mjs --inspect dist/smoke.json
           node <<'JS'
           const assert = require('node:assert/strict');
           const upgrade = require('./dist/upgrade.json');
@@ -318,6 +318,15 @@ jobs:
         run: |
           cargo build --locked -p akidb-cli
           python3 scripts/qa_adoption.py
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Smoke test the standalone retrieval soak and reopen
+        run: |
+          python -m pip install ./sdks/python
+          python -B scripts/release_soak.py run akidb-r --seconds 15 \
+            --binary target/debug/akidb --output "$RUNNER_TEMP/retrieval-smoke"
 
       - uses: actions/setup-node@v7
         if: runner.os == 'Linux'
@@ -553,7 +562,7 @@ jobs:
       - name: Four-Mac evidence pipeline smoke
         run: ./scripts/smoke-four-mac-validation.sh
 
-      - name: Knowledge gateway load-driver tests
+      - name: QA scripts and release evidence checks
         run: python3 -m unittest discover -s scripts/tests -p 'test_*.py' -v
 
       - name: Knowledge qualification playbook syntax

@@ -140,6 +140,11 @@ The upgrade runner also accepted the source from the 0.1.0 and 0.2.1 tags.
 
 ## Sustained load
 
+For a platform release, collect [24 continuous hours per native target](../../docs/runbooks/release-soak.md)
+using the repository runner. It requires progress from every writer, observer
+and restore path. The standalone commands below also support active-time
+measurements. Add `--continuous` to enforce the same gap and clock checks.
+
 The [macOS 1.0.0 workload](MACOS.md#four-hours-of-active-load) completed
 four hours of active testing across a host sleep and wake. Every reopened
 writer counter matched its acknowledged commits. The table in that report

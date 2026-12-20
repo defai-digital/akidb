@@ -10,7 +10,7 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicBool, Ordering},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const WRITERS: usize = 4;
@@ -244,18 +244,45 @@ struct Counts {
     immediate: i64,
     deferred: i64,
     retries: i64,
+    commit_progress: Progress,
+}
+
+// Include startup and the final delay. A late success must not hide a stall.
+#[derive(Default)]
+struct Progress {
+    last: Duration,
+    longest: Duration,
+}
+
+impl Progress {
+    fn record(&mut self, elapsed: Duration) {
+        self.longest = self.max_gap(elapsed);
+        self.last = elapsed;
+    }
+
+    fn max_gap(&self, elapsed: Duration) -> Duration {
+        self.longest.max(elapsed - self.last)
+    }
 }
 
 struct Run {
-    start: Instant,
     duration: Duration,
     pause: Duration,
+    continuous: bool,
     stop: AtomicBool,
 }
 
+#[derive(Clone, Copy)]
+struct Clock {
+    start: Instant,
+    wall: SystemTime,
+}
+
 impl Run {
-    fn active(&self) -> bool {
-        !self.stop.load(Ordering::Relaxed) && self.start.elapsed() < self.duration
+    fn active(&self, clock: Clock) -> bool {
+        !self.stop.load(Ordering::Relaxed)
+            && (clock.start.elapsed() < self.duration
+                || clock.wall.elapsed().is_ok_and(|wall| wall < self.duration))
     }
 
     fn watch<T>(&self, work: impl FnOnce() -> Result<T>) -> Result<T> {
@@ -279,12 +306,12 @@ impl Run {
         result
     }
 
-    fn writer(&self, store: &Store, profile: Profile, id: i64) -> Result<Counts> {
+    fn writer(&self, store: &Store, profile: Profile, id: i64, clock: Clock) -> Result<Counts> {
         let mut client = store.connect()?;
         let mut totals = Counts::default();
         let mut step = 0_u64;
         let mut last = Instant::now();
-        while self.active() {
+        while self.active(clock) {
             let outcome = match step % 20 {
                 1 => Outcome::Rollback,
                 2 => Outcome::RejectNow,
@@ -302,7 +329,15 @@ impl Run {
             }
             last = Instant::now();
             match outcome {
-                Outcome::Commit => totals.commits += 1,
+                Outcome::Commit => {
+                    totals.commits += 1;
+                    totals.commit_progress.record(clock.start.elapsed());
+                    ensure!(
+                        !self.continuous
+                            || totals.commit_progress.longest < Duration::from_secs(30),
+                        "writer {id} stopped committing"
+                    );
+                }
                 Outcome::Rollback => totals.rollbacks += 1,
                 Outcome::RejectNow => totals.immediate += 1,
                 Outcome::RejectAtCommit => totals.deferred += 1,
@@ -320,32 +355,56 @@ fn exercise(profile: Profile, run: &Run) -> Result<Value> {
     let store = Store::create(profile, &path)?;
     let mut previous = [0; WRITERS];
     let (mut reads, mut backups, mut busy) = (0_u64, 0_u64, 0_u64);
+    let mut read_progress = Progress::default();
+    let mut restore_progress = Progress::default();
+    let mut max_clock_drift = Duration::ZERO;
+    let clock = Clock {
+        wall: SystemTime::now(),
+        start: Instant::now(),
+    };
     let writers = thread::scope(|scope| -> Result<Vec<Counts>> {
         let handles = (1..=WRITERS)
             .map(|id| {
                 let store = &store;
                 scope.spawn(move || {
-                    run.watch(|| run.writer(store, profile, id as i64))
+                    run.watch(|| run.writer(store, profile, id as i64, clock))
                         .with_context(|| format!("writer {id}"))
                 })
             })
             .collect::<Vec<_>>();
         let observer = run.watch(|| -> Result<()> {
             let client = store.connect()?;
-            let mut last = None;
             let mut next_report = 60;
-            while run.active() {
+            while run.active(clock) {
                 client.audit(&mut previous)?;
                 reads += 1;
-                if last.is_none_or(|at: Instant| at.elapsed() >= Duration::from_secs(2)) {
+                let elapsed = clock.start.elapsed();
+                read_progress.record(elapsed);
+                if backups == 0 || elapsed - restore_progress.last >= Duration::from_secs(2) {
                     if store.snapshot(&client, &mut previous)? {
                         backups += 1;
-                        last = Some(Instant::now());
+                        restore_progress.record(clock.start.elapsed());
                     } else {
                         busy += 1;
                     }
                 }
-                let elapsed = run.start.elapsed().as_secs();
+                let elapsed = clock.start.elapsed();
+                max_clock_drift = max_clock_drift.max(elapsed.abs_diff(clock.wall.elapsed()?));
+                if run.continuous {
+                    ensure!(
+                        max_clock_drift < Duration::from_secs(5),
+                        "wall and monotonic clocks diverged"
+                    );
+                    ensure!(
+                        read_progress.max_gap(elapsed) < Duration::from_secs(30),
+                        "interrupted observer reads"
+                    );
+                    ensure!(
+                        restore_progress.max_gap(elapsed) < Duration::from_secs(30),
+                        "interrupted live restores"
+                    );
+                }
+                let elapsed = elapsed.as_secs();
                 if elapsed >= next_report {
                     eprintln!(
                         "{} {elapsed}s  {reads} reads  {backups} restores  {previous:?}",
@@ -367,7 +426,9 @@ fn exercise(profile: Profile, run: &Run) -> Result<Value> {
     if run.stop.load(Ordering::Relaxed) {
         bail!("another participant failed");
     }
-    let elapsed = run.start.elapsed().as_secs_f64();
+    let elapsed = clock.start.elapsed();
+    let wall = clock.wall.elapsed()?;
+    max_clock_drift = max_clock_drift.max(elapsed.abs_diff(wall));
     ensure!(
         reads > 0 && backups > 0,
         "no read or successful live backup"
@@ -401,7 +462,12 @@ fn exercise(profile: Profile, run: &Run) -> Result<Value> {
     );
     let sum = |f: fn(&Counts) -> i64| writers.iter().map(f).sum::<i64>();
     Ok(json!({
-        "profile":profile.name(), "seconds":elapsed, "writers":WRITERS, "reads":reads,
+        "profile":profile.name(), "seconds":elapsed.as_secs_f64(), "writers":WRITERS, "reads":reads,
+        "wall_seconds":wall.as_secs_f64(), "max_clock_drift_seconds":max_clock_drift.as_secs_f64(),
+        "max_read_gap_seconds":read_progress.max_gap(elapsed).as_secs_f64(),
+        "max_restore_gap_seconds":restore_progress.max_gap(elapsed).as_secs_f64(),
+        "max_commit_gaps_seconds":writers.iter().map(|w|
+            w.commit_progress.max_gap(elapsed).as_secs_f64()).collect::<Vec<_>>(),
         "validated_live_restores":backups, "busy_backups":busy,
         "commits":sum(|w| w.commits), "begin_retries":sum(|w| w.retries),
         "rollbacks":sum(|w| w.rollbacks), "immediate_rejections":sum(|w| w.immediate),
@@ -411,18 +477,25 @@ fn exercise(profile: Profile, run: &Run) -> Result<Value> {
 
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
-    let duration = args.next().context("usage: soak SECONDS [PAUSE_MS]")?;
+    let duration = args
+        .next()
+        .context("usage: soak SECONDS [PAUSE_MS [--continuous]]")?;
     if duration == "--version" && args.len() == 0 {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return Ok(());
     }
     let seconds: u64 = duration.parse()?;
     let pause: u64 = args.next().unwrap_or_else(|| "20".into()).parse()?;
+    let continuous = match args.next().as_deref() {
+        Some("--continuous") => true,
+        None => false,
+        Some(other) => bail!("unknown option {other}"),
+    };
     ensure!(seconds > 0 && pause <= 1000 && args.next().is_none());
     let run = Run {
-        start: Instant::now(),
         duration: Duration::from_secs(seconds),
         pause: Duration::from_millis(pause),
+        continuous,
         stop: AtomicBool::new(false),
     };
     let profiles = thread::scope(|scope| {
@@ -456,6 +529,7 @@ fn main() -> Result<()> {
         "{}",
         json!({"version":env!("CARGO_PKG_VERSION"),"platform":std::env::consts::OS,
         "architecture":std::env::consts::ARCH,"requested_seconds":seconds,"pause_ms":pause,
+        "continuous":continuous,
         "profiles":profiles})
     );
     Ok(())

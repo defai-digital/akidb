@@ -1,10 +1,15 @@
 """Common acceptance checks for the native AkiDB-S qualification runners."""
 
+import datetime as dt
 import hashlib
 import json
+import math
 import os
+import platform
 import shutil
 import subprocess
+import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +86,93 @@ def build_example(source, work, example):
     return probe, {"version": version, "executable_sha256": sha256(probe),
                    "lock_sha256": sha256(source / "Cargo.lock"),
                    "turso_sources": turso_sources(source / "Cargo.lock")}
+
+
+PROFILES = {"sqlite", "mvcc-concurrent", "mvcc-immediate", "mvcc-foreign-keys"}
+
+
+def run_soak(seconds, pause_ms, continuous, commit, log=None):
+    """Build a private copy of the locked workload and measure only its execution."""
+    runner = ROOT / "scripts/qualify-soak.py"
+    report = {"system": platform.system(), "architecture": platform.machine(),
+              "commit": commit, "source_sha256": source_hash(runner)}
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp).resolve()
+        binary, report["build"] = build_example(ROOT, work, "soak")
+        data = work / "data"
+        data.mkdir()
+        env = dict(os.environ, TMPDIR=str(data), TEMP=str(data), TMP=str(data))
+        command = [binary, str(seconds), str(pause_ms)]
+        if continuous:
+            command.append("--continuous")
+        report["started_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        start = time.monotonic()
+        output = subprocess.check_output(
+            command, env=env, cwd=work, stderr=log, timeout=seconds + 180,
+        )
+        elapsed = time.monotonic() - start
+        report["finished_utc"] = dt.datetime.now(dt.timezone.utc).isoformat()
+        result = json.loads(output)
+        validate_soak(result, report["build"]["version"], seconds, pause_ms, elapsed,
+                      continuous=continuous)
+        report["continuous"] = continuous
+        require(sha256(binary) == report["build"]["executable_sha256"], "binary changed")
+        require(not any(data.iterdir()), "temporary data left after run")
+        report["workload"] = result
+        report["elapsed_seconds"] = elapsed
+    require(report["source_sha256"] == source_hash(runner), "source changed during qualification")
+    return report
+
+
+def validate_soak(result, version, seconds, pause_ms, elapsed, *, continuous=False):
+    require(result["version"] == version, "version mismatch")
+    require(result["continuous"] is continuous, "wrong continuity mode")
+    require(type(elapsed) in (int, float) and math.isfinite(elapsed) and elapsed >= seconds,
+            "invalid elapsed time")
+    require(type(result["requested_seconds"]) is int and type(result["pause_ms"]) is int,
+            "invalid workload parameters")
+    require(result["requested_seconds"] == seconds and result["pause_ms"] == pause_ms,
+            "workload parameters do not match")
+    rows = result["profiles"]
+    require(isinstance(rows, list) and len(rows) == len(PROFILES)
+            and {r["profile"] for r in rows} == PROFILES,
+            "missing or repeated workload")
+    for row in rows:
+        require(type(row["seconds"]) in (int, float) and seconds <= row["seconds"] <= elapsed,
+                f"unexpected elapsed time in {row}")
+        require(row["integrity"] == "ok" and type(row["writers"]) is int and row["writers"] == 4, row)
+        for counter in ("reads", "validated_live_restores", "rollbacks", "immediate_rejections"):
+            require(type(row[counter]) is int and row[counter] > 0, row)
+        for counter in ("deferred_rejections", "begin_retries", "busy_backups"):
+            require(type(row[counter]) is int and row[counter] >= 0, row)
+        fk = row["profile"] in ("sqlite", "mvcc-foreign-keys")
+        require((row["deferred_rejections"] > 0) == fk, row)
+        counts = row["reopened"]
+        require(isinstance(counts, list) and len(counts) == row["writers"]
+                and all(type(n) is int and n > 0 for n in counts), row)
+        require(type(row["commits"]) is int and sum(counts) == row["commits"],
+                f"durable total mismatch in {row}")
+        if continuous:
+            validate_progress(row, seconds)
+
+
+def validate_progress(row, seconds):
+    """Check every worker, including the gaps before first and after last progress."""
+    wall = row["wall_seconds"]
+    drift = row["max_clock_drift_seconds"]
+    require(type(wall) in (int, float) and math.isfinite(wall) and wall >= seconds, row)
+    require(type(drift) in (int, float) and 0 <= drift < 5, row)
+    require(abs(wall - row["seconds"]) <= drift + 0.000001, "clock drift understated")
+    gaps = row["max_commit_gaps_seconds"]
+    require(isinstance(gaps, list) and len(gaps) == row["writers"], "missing writer progress")
+    checks = list(zip(gaps, row["reopened"]))
+    checks.append((row["max_read_gap_seconds"], row["reads"]))
+    checks.append((row["max_restore_gap_seconds"], row["validated_live_restores"]))
+    for gap, count in checks:
+        require(type(gap) in (int, float) and 0 < gap < 30 and gap <= row["seconds"],
+                f"interrupted {row['profile']} workload")
+        require((count + 1) * gap + 0.000001 >= row["seconds"], "insufficient progress")
+    require(row["validated_live_restores"] <= row["reads"], "impossible restore count")
 
 
 def verify_engine(engine, invoke, expected, cycles):

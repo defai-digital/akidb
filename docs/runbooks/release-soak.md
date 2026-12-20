@@ -1,0 +1,117 @@
+# Run the AkiDB 24-hour release checks
+
+The [platform release workflow](../../.github/workflows/release.yml) checks
+eight original JSON reports before building a release. Each report covers one
+uninterrupted 86,400-second workload on one native host. Build time, setup,
+recovery checks and separate runs do not count towards the duration.
+
+| Product | Apple Silicon | Ubuntu AMD64 | Windows x64 |
+| --- | --- | --- | --- |
+| AkiDB-A | `darwin-arm64.json` | `linux-x64.json` | `win32-x64.json` |
+| AkiDB-S | `macos-arm64.json` | `linux-amd64.json` | `windows-x64.json` |
+| AkiDB-R | `macos-arm64.json` | `linux-amd64.json` | Outside the release matrix |
+
+Use macOS 26 on M2 or newer and Ubuntu 24.04 AMD64 for a common baseline.
+The [support matrix](../platform/SUPPORT.md) also permits later macOS
+versions for A and S, and later Ubuntu versions for R. Keep each host on
+power with sleep and scheduled restarts disabled for the run. Use a private
+local temporary volume with space for builds, data and live restores.
+
+## Prepare the candidate
+
+Use a clean Git checkout with full history. Freeze each component version,
+source and lockfile before collecting reports. Run the commands below from
+the repository root with Python 3.12 or later in an isolated environment.
+Install only the dependencies for the product under test.
+
+- A needs Node.js 24 or later and the pinned native DuckDB peer.
+  Run `npm --prefix products/akidb-a ci --ignore-scripts --include=dev --include=optional`.
+- S and R use the pinned Rust toolchain and locked release builds. Follow
+  the [SQL build instructions](../../products/akidb-s/README.md#platform-coverage)
+  or [retrieval prerequisites](../platform/SUPPORT.md).
+- R also needs `/bin/ps` and the Python SDK dependencies.
+  Run `python -m pip install ./sdks/python`.
+
+Check the host and installation with a short run first. Select the applicable
+commands on each host.
+
+```sh
+python -B scripts/release_soak.py run akidb-a --seconds 15 --output qa-results/smoke-01
+python -B scripts/release_soak.py run akidb-s --seconds 30 --output qa-results/smoke-01
+python -B scripts/release_soak.py run akidb-r --seconds 15 --output qa-results/smoke-01
+```
+
+`--seconds` accepts 1–3600 for smoke checks. R accepts `--binary PATH` only
+in this mode. Use `--hours 1` through `--hours 23` for longer rehearsals.
+Smoke and trial reports always have `completed_24h` set to `false`.
+
+## Measure each native target
+
+Run each applicable command once on a trusted host. On macOS, prefix the
+command with `caffeinate -i` to prevent idle sleep. Keep the checkout and
+executables unchanged. Allow additional time for building and reopening.
+
+```sh
+python -B scripts/release_soak.py run akidb-a --hours 24 --output qa-results/candidate-01
+python -B scripts/release_soak.py run akidb-s --hours 24 --output qa-results/candidate-01
+python -B scripts/release_soak.py run akidb-r --hours 24 --output qa-results/candidate-01
+```
+
+The [runner](../../scripts/release_soak.py) reserves
+`<output>/<product>/<version>/<target>.run/` for each attempt. Check
+`soak.log` for progress. A successful run writes the adjacent
+`<target>.json`. The version comes from the A package manifest, S crate
+manifest or R workspace manifest. Preserve the attempt directory, host
+details, Git revision and console output privately. After a failure or
+interruption, investigate the first error and restart from zero under a
+fresh output root. Never splice reports or reuse a failed attempt.
+
+All three workloads reject a progress gap of 30 seconds or more or a
+divergence of at least five seconds between wall and monotonic time.
+
+- **A** uses the [embedded mixed workload](../development/akidb-a-soak.md)
+  and its SDK, workload and native engine digests. The runner preserves the
+  original v4 report byte for byte.
+- **S** runs [four SQL profiles](../../products/akidb-s/GA.md#sustained-load)
+  concurrently with a 20 ms writer pause. Each writer must keep committing.
+  Each observer must keep reading and completing live restores. Reopened
+  counters must match every acknowledged commit. The separate 72-hour
+  exercise remains available.
+- **R** runs one isolated loopback server with synthetic eight-dimensional
+  vectors. It updates two workspaces and probes deletion every minute.
+  Each wave checks readiness, isolation, current metadata and vector results.
+  Alternating lexical and graph queries verify expansion, context budgets,
+  source text and citations. The runner samples memory and data size, records
+  wave latency, then reopens the same store and checks retrieval and deletion.
+  This covers mutable standalone retrieval. Cluster, capacity, embedding
+  quality and experimental memory require separate evidence.
+
+## Verify and review
+
+Collect the eight unchanged JSON files under one root, preserving each
+`<product>/<version>/<target>.json` path. Verification needs Git, Python
+and Node.js. It reads the checkout and reports offline.
+
+```sh
+python -B scripts/release_soak.py verify --evidence qa-results/candidate-01
+```
+
+Check the printed SHA-256 digests against the trusted originals. The
+verifier reruns A's native matrix verifier. For S and R the measured
+revision must be the checkout or an ancestor with identical product and
+qualification inputs. This permits a later commit containing the reviewed
+reports. A version or input change requires fresh evidence for the affected
+product. A file passing consistency checks still needs independent review
+of its origin, native execution and suitability for public distribution.
+
+Commit only the reviewed JSON reports under `docs/quality/evidence/` with
+the same relative paths. From the proposed release checkout, run
+`python -B scripts/release_soak.py verify` again. The platform tag workflow
+uses this command even when the analytics package is a prerelease.
+
+Duration is one release condition. Before promoting A to stable, run
+`node products/akidb-a/bench/noise-evaluation.mjs --require-targets`.
+The release job requires the full [held-out evaluation](../quality/akidb-a-noise-evaluation.md)
+to reach 85% precision and 80% recall for effects of at least four noise
+standard deviations. Also check platform CI, recovery, upgrade and rollback,
+package installation, provenance and outstanding severe issues before release.

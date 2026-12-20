@@ -204,6 +204,13 @@ test('the harness evaluates the selected choice on holdout after development sel
   assert.ok(report.holdout.in_scope.series_count < report.holdout.series_count);
 });
 
+test('the release check refuses the smoke split', async () => {
+  const cwd = fileURLToPath(new URL('../', import.meta.url));
+  await assert.rejects(promisify(execFile)(process.execPath,
+    ['bench/noise-evaluation.mjs', '--smoke', '--require-targets'], { cwd, timeout: 20000 }),
+  { code: 2, stderr: /needs the full evaluation/ });
+});
+
 test('the CLI runs --smoke under 20 seconds with documented JSON keys', async () => {
   const cwd = fileURLToPath(new URL('../', import.meta.url));
   const start = performance.now();

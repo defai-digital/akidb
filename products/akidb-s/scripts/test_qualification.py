@@ -1,6 +1,5 @@
 """Exercise the receipt checks without waiting for a long workload."""
 
-import importlib.util
 import sys
 import tempfile
 import unittest
@@ -9,16 +8,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import qualification  # noqa: E402
 
-spec = importlib.util.spec_from_file_location("soak", Path(__file__).with_name("qualify-soak.py"))
-soak = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(soak)
-
 
 class SoakReceipt(unittest.TestCase):
     @staticmethod
     def workload():
         return {
-            "version": "1.0.0", "requested_seconds": 120, "pause_ms": 20,
+            "version": "1.0.0", "requested_seconds": 120, "pause_ms": 20, "continuous": False,
             "profiles": [
                 {"profile": profile, "seconds": 120.1, "writers": 4, "integrity": "ok",
                  "commits": 10, "reopened": [1, 2, 3, 4], "reads": 60, "rollbacks": 4,
@@ -31,7 +26,7 @@ class SoakReceipt(unittest.TestCase):
 
     @staticmethod
     def validate(result):
-        soak.validate(result, "1.0.0", 120, 20, 121)
+        qualification.validate_soak(result, "1.0.0", 120, 20, 121)
 
     def test_complete_workload(self):
         self.validate(self.workload())
@@ -61,6 +56,36 @@ class SoakReceipt(unittest.TestCase):
                 result = self.workload()
                 result["profiles"][0][field] = value
                 self.validate(result)
+
+    def test_continuity_covers_each_writer_reader_and_successful_restore(self):
+        result = self.workload()
+        result["continuous"] = True
+        for row in result["profiles"]:
+            row.update(wall_seconds=120.1, max_clock_drift_seconds=0.01,
+                       max_read_gap_seconds=2.1, max_restore_gap_seconds=25,
+                       max_commit_gaps_seconds=[5] * 4, reopened=[25] * 4, commits=100)
+
+        def check():
+            qualification.validate_soak(result, "1.0.0", 120, 20, 121, continuous=True)
+
+        check()
+        for key, value in [
+            ("max_commit_gaps_seconds", [5, 5, 5, 30]),
+            ("max_commit_gaps_seconds", [5, 5, 5]),
+            ("max_commit_gaps_seconds", [1, 5, 5, 5]),
+            ("max_read_gap_seconds", 30), ("max_restore_gap_seconds", 30),
+            ("max_restore_gap_seconds", 0), ("validated_live_restores", 61),
+            ("max_clock_drift_seconds", 5), ("wall_seconds", 119.99),
+            ("wall_seconds", 121), ("reads", True),
+        ]:
+            with self.subTest(field=key, value=value), self.assertRaises(RuntimeError):
+                row = result["profiles"][2]
+                original = row[key]
+                row[key] = value
+                try:
+                    check()
+                finally:
+                    row[key] = original
 
 
 class TursoSources(unittest.TestCase):
