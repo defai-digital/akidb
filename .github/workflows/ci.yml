@@ -322,11 +322,14 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-      - name: Smoke test the standalone retrieval soak and reopen
+      - name: Check the standalone soak, reopen and invalid retrieval results
+        env:
+          AKIDB_RETRIEVAL_TEST_BINARY: target/debug/akidb
         run: |
           python -m pip install ./sdks/python
+          python -B -m unittest discover -s scripts/tests -p 'test_qa_retrieval_soak.py' -v
           python -B scripts/release_soak.py run akidb-r --seconds 15 \
-            --binary target/debug/akidb --output "$RUNNER_TEMP/retrieval-smoke"
+            --binary "$AKIDB_RETRIEVAL_TEST_BINARY" --output "$RUNNER_TEMP/retrieval-smoke"
 
       - uses: actions/setup-node@v7
         if: runner.os == 'Linux'
