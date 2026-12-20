@@ -184,18 +184,23 @@ fn claim_race_has_exactly_one_winner() -> Result<()> {
             )?);
         }
 
-        let start = Barrier::new(8);
+        // A failed open in a worker would strand every other worker at the
+        // barrier. Prepare all sessions before starting the claim race.
+        let mut sessions = Vec::with_capacity(8);
+        for _ in 0..8 {
+            let conn = open_existing(&path)?;
+            conn.busy_timeout(Duration::from_secs(10))?;
+            sessions.push((conn, tasks::RecoveryControl::open(&control_path)?));
+        }
+        let start = Barrier::new(sessions.len());
         let results = thread::scope(|scope| -> Result<Vec<Option<Lease>>> {
-            let handles: Vec<_> = (0..8)
-                .map(|worker| {
-                    let path = &path;
+            let handles: Vec<_> = sessions
+                .into_iter()
+                .enumerate()
+                .map(|(worker, (mut conn, control))| {
                     let start = &start;
                     let task_id = &task_id;
-                    let control_path = &control_path;
                     scope.spawn(move || -> Result<Option<Lease>> {
-                        let mut conn = open_existing(path)?;
-                        conn.busy_timeout(Duration::from_secs(10))?;
-                        let control = tasks::RecoveryControl::open(control_path)?;
                         start.wait();
                         let owner = format!("worker-{worker}");
                         Ok(tasks::claim(
