@@ -45,6 +45,29 @@ python -B scripts/release_soak.py run akidb-r --seconds 15 --output qa-results/s
 in this mode. Use `--hours 1` through `--hours 23` for longer rehearsals.
 Smoke and trial reports always have `completed_24h` set to `false`.
 
+## Check memory and disk use
+
+During a rehearsal, sample the workload process and temporary volume at
+regular intervals. Record the time, free space, cumulative bytes written
+and memory use privately. Inspect the Node.js worker for A, the native
+`soak` executable for S and the `akidb server` process for R. The Python
+launcher alone misses those costs.
+
+S repeatedly commits and restores small databases. Free space can remain
+stable while cumulative writes grow. On the intended local volume, measure
+the change in the workload's bytes written over a representative interval.
+Multiply that change by `86400 / interval_seconds` to estimate daily writes.
+Compare this estimate with the storage budget before the full run. Use the
+host's disk activity view or the process's `write_bytes` in
+`/proc/<pid>/io` on Linux. Keep the same storage and durability settings
+for qualification.
+
+Compare A's peak resident set size (RSS) with its heap and the host's
+memory pressure. DuckDB's 128 MiB setting applies to the engine. The
+process also includes Node.js and native allocations. Investigate sustained
+growth before promotion. Use a separate run for profiling that can pause
+the worker.
+
 ## Measure each native target
 
 Run each applicable command once on a trusted host. On macOS, prefix the
@@ -59,7 +82,8 @@ python -B scripts/release_soak.py run akidb-r --hours 24 --output qa-results/can
 
 The [runner](../../scripts/release_soak.py) reserves
 `<output>/<product>/<version>/<target>.run/` for each attempt. Check
-`soak.log` for progress. A successful run writes the adjacent
+`soak.log` for progress roughly once per minute. Check that all four
+profiles advance for S. A successful run writes the adjacent
 `<target>.json`. The version comes from the A package manifest, S crate
 manifest or R workspace manifest. Preserve the attempt directory, host
 details, Git revision and console output privately. After a failure or
