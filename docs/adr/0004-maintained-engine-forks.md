@@ -22,7 +22,7 @@ Each product depends on an engine it does not control.
 | Product | Engine | How it is built today |
 | --- | --- | --- |
 | AkiDB-S | SQLite | crates.io `rusqlite` 0.44 with the bundled amalgamation |
-| AkiDB-S | Turso MVCC | The Turso fork, `turso` and `turso_parser` 0.8.4 pinned to fork commit `ef77698ad70ff0938a156f874d95458049529bb0` |
+| AkiDB-S | Turso MVCC | The Turso fork, `turso` and `turso_parser` 0.8.4 pinned to fork commit `a1bb0ecbdd140488e40008cc5b84430ee407763a` |
 | AkiDB-R | RocksDB | crates.io `rocksdb` 0.25, which builds RocksDB 11.8.1; new tables keep format version 5 so RocksDB 8.10 builds can still read them |
 | AkiDB-A | DuckDB | npm `@duckdb/node-api` 2.0.0-r.1 and its platform packages |
 

@@ -396,10 +396,14 @@ normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
 `mvcc` builds Turso from AkiDB's maintained fork,
 [`defai-digital/turso`](https://github.com/defai-digital/turso), at the
-commit pinned in `Cargo.toml`. The fork is Turso 0.8.4 with tested upstream
-fixes added; its `FORK.md` lists them. It keeps the 0.8.4 file format, so
-existing MVCC databases open unchanged. Cargo fetches the fork from GitHub
-when it first builds the `mvcc` feature. SQLite-only builds do not fetch it.
+commit pinned in `Cargo.toml`. The fork keeps the Turso 0.8.4 file format,
+so existing MVCC databases open unchanged. The
+[patch list](https://github.com/defai-digital/turso/blob/a1bb0ecbdd140488e40008cc5b84430ee407763a/FORK.md)
+includes cleanup of expired database handles when an application opens
+many distinct files. The [fork checks](https://github.com/defai-digital/akidb/actions/runs/50913190387)
+verified this revision on Ubuntu 24.04, macOS 26 and Windows Server 2025,
+including backup, restore and four crash recovery phases.
+Cargo fetches the fork from GitHub to build the `mvcc` feature.
 
 ### Node.js binding (preview)
 
