@@ -97,6 +97,41 @@ confirm a run. A gap breaks it. Indexes start at zero in `values`.
 Calibration depends on noise and seasonality. This rule supplies alerts
 and an estimated start, without a probability or an exact change date.
 
+### Pooled seasonal prediction
+
+For independent readings with approximately Gaussian noise of the same
+variance in every phase, opt into `seasonal_pooled_t`. Use only clean,
+representative history. A changing noise level, strong serial dependence
+or historical spikes can invalidate the calibration. Keep the default
+`seasonal_mad` for separate robust phase scales. The `discover_anomaly`
+session continues to use MAD.
+
+```js
+const prediction = detectAnomalies({
+  method: 'seasonal_pooled_t', season_length: 2,
+  baseline: [1, 100, 2, 102, 3, 104, 4, 106, 5, 108],
+  values: [18, 104, null, 88], point_alpha: 0.0027,
+});
+console.log(prediction.anomalies.map(point => point.index)); // [0, 3]
+```
+
+The pooled method subtracts each eligible phase's own mean. It divides the
+sum of squared residuals by `degrees_of_freedom` (the sum of `n - 1` over
+eligible phases) and takes the square root to obtain `pooled_sd`. A new
+reading is scored by dividing its signed difference from the phase mean
+by `prediction_scale = pooled_sd * sqrt(1 + 1/n)`. The two-sided Student t
+cutoff is returned as `threshold`. Set `point_alpha` between 0.0001 and 0.5
+(default 0.0027) to control the nominal false alarm probability per reading.
+The rate applies to one reading and excludes any correction for testing
+multiple readings. Supplying a manual point threshold for this method is
+an error. The shift rule and the strict absolute floor still apply.
+
+A phase with fewer than five readings contributes no residuals. With no
+eligible phase the scale and threshold are null. If all eligible phases
+are constant, `ZERO_POOLED_VARIANCE` signals that only the absolute floor
+can be used and scores are null. See the [held-out evaluation](../quality/akidb-a-noise-evaluation.md)
+for measured precision, recall and shift timing.
+
 ### Profile and assess an authorized series
 
 ![Analysis session. The host authorizes one snapshot. A population gate can withhold findings when a calendar bucket is missing or undersized. diagnose_change reconciles an additive or allowed ratio change. discover_anomaly scores a UTC series with seasonal MAD. series.trend is a bounded Theil–Sen slope. The claim graph cites the authorized queries. Replay reads the retained snapshot again.](../images/analysis-workflow.svg)

@@ -63,7 +63,15 @@ export const noiseEvaluationSha256 = createHash('sha256')
   .update(JSON.stringify(noiseEvaluationDesign)).digest('hex');
 const frozenSha256 = 'fb85d033763e7c8ea8da0dacaa02cefc75c6936d7fbfdc31450a3473726d5c37';
 
-export const noiseCandidates = noiseEvaluationDesign.candidates;
+// Freeze the extended candidate list separately. The original design, MAD
+// controls, labels, split seeds, scoring and effect scope stay reproducible.
+export const noiseCandidates = freeze([
+  ...noiseEvaluationDesign.candidates,
+  { name: 'pooled-t', method: 'seasonal_pooled_t', point_alpha: 0.0027, shift_threshold: 2,
+    change_window: 3, minimum_deviation: 0 },
+]);
+const candidateSha256 = createHash('sha256').update(JSON.stringify(noiseCandidates)).digest('hex');
+const frozenCandidates = 'de54a3ce3d17747bc9d41a5150be2e5bb64343b9c0c5b26d8e19f515e01f91c9';
 
 // The meter targets apply only to effects of at least four noise standard
 // deviations. An oracle that knows the true level and noise reaches about
@@ -267,7 +275,7 @@ export function computeMetrics(counts) {
   };
 }
 
-const detectorOptionKeys = ['threshold', 'shift_threshold', 'change_window', 'minimum_deviation'];
+const detectorOptionKeys = ['method', 'point_alpha', 'threshold', 'shift_threshold', 'change_window', 'minimum_deviation'];
 
 export function normalizeDetectorOptions(options = {}) {
   if (options === null || typeof options !== 'object') throw new TypeError('Detector options must be an object');
@@ -387,7 +395,9 @@ function resolveDevelopment(source) {
     return resolveDevelopment(source.development);
   }
   if (source && typeof source === 'object' && Array.isArray(source.series)) {
-    if (source.split === 'holdout') throw new RangeError('Selection uses development data only');
+    if (source.split !== 'development' || source.series.some(series => series.split !== 'development')) {
+      throw new RangeError('Selection uses development data only');
+    }
     return source;
   }
   throw new TypeError('select requires a development split or { development }');
@@ -417,6 +427,7 @@ export function select(candidates, source) {
 }
 
 function verifyDesign() {
+  if (candidateSha256 !== frozenCandidates) throw new Error('The noise evaluation candidates have changed');
   if (noiseEvaluationSha256 !== frozenSha256) throw new Error('The noise evaluation design has changed');
   const defaults = detectAnomalies({ baseline: [], values: [] });
   if (Object.entries(noiseEvaluationDesign.detector_defaults).some(([key, value]) => defaults[key] !== value)) {
@@ -436,9 +447,9 @@ export function runNoiseEvaluation({ smoke = false, trials } = {}) {
   verifyDesign();
   const start = performance.now();
   const developmentSplit = generateSplit('development', { trials: trialCount });
+  const selection = select(noiseCandidates, developmentSplit);
   const holdoutSplit = generateSplit('holdout', { trials: trialCount });
   const disjoint = checkDisjointSplits(developmentSplit, holdoutSplit);
-  const selection = select(noiseCandidates, developmentSplit);
   const selected = selection.selected;
   const evaluatedCandidate = selected ?? noiseCandidates[0];
   const fallbackUsed = selected === null;
@@ -450,7 +461,9 @@ export function runNoiseEvaluation({ smoke = false, trials } = {}) {
   const precisionMet = holdoutPrecision !== null && holdoutPrecision >= noiseEvaluationDesign.criteria.precision;
   const recallMet = holdoutRecall !== null && holdoutRecall >= noiseEvaluationDesign.criteria.recall;
   return {
-    format: 'akidb-a-noise-evaluation-report-v2',
+    format: 'akidb-a-noise-evaluation-report-v3',
+    candidates: noiseCandidates,
+    candidates_sha256: candidateSha256,
     target_scope: targetScope,
     design_version: noiseEvaluationDesign.version,
     design_sha256: noiseEvaluationSha256,
@@ -479,7 +492,7 @@ export function runNoiseEvaluation({ smoke = false, trials } = {}) {
         recall: holdoutRecall,
         precision_met: precisionMet,
         recall_met: recallMet,
-        met: precisionMet && recallMet,
+        met: !fallbackUsed && precisionMet && recallMet,
       },
     },
     resource_bounds: {

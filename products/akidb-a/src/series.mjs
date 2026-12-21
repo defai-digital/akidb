@@ -2,6 +2,7 @@
 
 import { seasonalMad } from './anomaly-method.mjs';
 import { check, date, fields, items, positive } from './contract.mjs';
+import { criticalValue, studentTail } from './student.mjs';
 
 // The operators consume small, authorized results, never arbitrary relations.
 // Reject sparse arrays and accessors even when called directly from JS.
@@ -280,13 +281,70 @@ function seasonalMedian(sample) {
   return { center, remainder, mad: odd ? current : midpoint(previous, current).center };
 }
 
+// Estimate a separate level for each eligible phase. Only residual variation
+// within those phases contributes to the common noise estimate. Predicting
+// one new reading also includes the uncertainty of its historical mean.
+function pooledPrediction(samples, point_alpha, warnings) {
+  const residuals = [];
+  const remainders = [];
+  let degrees_of_freedom = 0;
+  const phases = samples.map((sample, phase) => {
+    const n = sample.length;
+    if (n < seasonalMad.minimum_samples) {
+      warnings.add('INSUFFICIENT_BASELINE');
+      return { phase, n, mean: null, prediction_scale: null };
+    }
+    const { mean, remainder } = meanParts(sample);
+    remainders[phase] = remainder;
+    for (const x of sample) residuals.push(x - mean - remainder);
+    degrees_of_freedom += n - 1;
+    return { phase, n, mean, prediction_scale: null };
+  });
+  let pooled_sd = null;
+  let threshold = null;
+  if (degrees_of_freedom) {
+    pooled_sd = finite(Math.hypot(...residuals) / Math.sqrt(degrees_of_freedom));
+    if (!pooled_sd) {
+      check(residuals.every(x => x === 0), 'INVALID_RESULT');
+      warnings.add('ZERO_POOLED_VARIANCE');
+    }
+    threshold = criticalValue(studentTail(degrees_of_freedom), point_alpha);
+    for (const phase of phases) {
+      if (phase.mean !== null) phase.prediction_scale = pooled_sd * Math.sqrt(1 + 1 / phase.n);
+    }
+  }
+  return { phases, remainders, settings: { point_alpha, degrees_of_freedom, pooled_sd, threshold } };
+}
+
+function madPrediction(samples, threshold, warnings) {
+  const remainders = [];
+  const phases = samples.map((sample, phase) => {
+    const n = sample.length;
+    if (n < seasonalMad.minimum_samples) {
+      warnings.add('INSUFFICIENT_BASELINE');
+      return { phase, n, median: null, mad: null };
+    }
+    const { center, remainder, mad } = seasonalMedian(sample);
+    remainders[phase] = remainder;
+    if (!mad) warnings.add('ZERO_MAD');
+    return { phase, n, median: center, mad };
+  });
+  return { phases, remainders, settings: { threshold } };
+}
+
 /** Compare a series with disjoint, fixed seasonal reference observations. */
 export function detectAnomalies(input) {
   fields(input, ['baseline', 'values'], [
-    'season_length', 'threshold', 'shift_threshold', 'change_window', 'minimum_deviation',
+    'method', 'season_length', 'threshold', 'point_alpha', 'shift_threshold', 'change_window', 'minimum_deviation',
   ]);
-  const { season_length = 1, threshold = seasonalMad.threshold, shift_threshold = seasonalMad.shift_threshold,
-    change_window = seasonalMad.change_window, minimum_deviation = seasonalMad.minimum_deviation } = { ...input };
+  const { method = seasonalMad.name, season_length = 1, threshold = seasonalMad.threshold,
+    point_alpha = 0.0027, shift_threshold = seasonalMad.shift_threshold,
+    change_window = seasonalMad.change_window, minimum_deviation = seasonalMad.minimum_deviation } =
+    Object.fromEntries(Object.getOwnPropertyNames(input).map(key => [key, input[key]]));
+  const pooled = method === 'seasonal_pooled_t';
+  check(pooled || method === seasonalMad.name);
+  check(!Object.hasOwn(input, pooled ? 'threshold' : 'point_alpha'));
+  check(Number.isFinite(point_alpha) && point_alpha >= 0.0001 && point_alpha <= 0.5);
   check(positive(season_length) && season_length <= 366);
   check(positive(change_window) && change_window >= 2 && change_window <= 366);
   check(Number.isFinite(threshold) && threshold > 0 && Number.isFinite(shift_threshold) && shift_threshold > 0);
@@ -302,18 +360,8 @@ export function detectAnomalies(input) {
   const values = list(input.values);
   values.forEach(numeric);
   const warnings = new Set();
-  const remainders = [];
-  const phases = samples.map((sample, phase) => {
-    const n = sample.length;
-    if (n < seasonalMad.minimum_samples) {
-      warnings.add('INSUFFICIENT_BASELINE');
-      return { phase, n, median: null, mad: null };
-    }
-    const { center, remainder, mad } = seasonalMedian(sample);
-    remainders[phase] = remainder;
-    if (!mad) warnings.add('ZERO_MAD');
-    return { phase, n, median: center, mad };
-  });
+  const { phases, remainders, settings } = pooled
+    ? pooledPrediction(samples, point_alpha, warnings) : madPrediction(samples, threshold, warnings);
   const anomalies = [];
   const changes = [];
   let run = 0;
@@ -322,27 +370,30 @@ export function detectAnomalies(input) {
   let missing = 0;
   for (let index = 0; index < values.length; index++) {
     const value = values[index];
-    const { phase, median, mad } = phases[(baseline.length + index) % season_length];
+    const phase = (baseline.length + index) % season_length;
+    const reference = phases[phase];
+    const center = pooled ? reference.mean : reference.median;
+    const scale = pooled ? reference.prediction_scale : reference.mad;
     if (value === null) missing++;
-    if (value === null || median === null) {
+    if (value === null || center === null) {
       run = 0;
       continue;
     }
     assessed++;
-    const delta = value - median - remainders[phase];
+    const delta = value - center - remainders[phase];
     const direction = delta > 0 ? 'up' : 'down';
-    const factor = 0.6744897501960817;
-    const score = mad ? finite(Math.abs(delta) < 2 ** -1022
-      ? delta / mad * factor : factor * delta / mad) : null;
+    const factor = pooled ? 1 : 0.6744897501960817;
+    const score = scale ? finite(Math.abs(delta) < 2 ** -1022
+      ? delta / scale * factor : factor * delta / scale) : null;
     const eligible = Math.abs(delta) > minimum_deviation;
-    if (eligible && (!mad || Math.abs(score) > threshold)) anomalies.push({ index, phase, direction, score });
-    run = eligible && (!mad || Math.abs(score) > shift_threshold) ? (side === direction ? run + 1 : 1) : 0;
+    if (eligible && (!scale || Math.abs(score) > settings.threshold)) anomalies.push({ index, phase, direction, score });
+    run = eligible && (!scale || Math.abs(score) > shift_threshold) ? (side === direction ? run + 1 : 1) : 0;
     side = direction;
     if (run === change_window) changes.push({ start: index - run + 1, confirmed_at: index, direction });
   }
   if (missing || baseline_missing) warnings.add('MISSING_OBSERVATIONS');
   if (!assessed) warnings.add('NO_ASSESSABLE_OBSERVATIONS');
-  return { version: seasonalMad.version, method: seasonalMad.name, season_length, threshold, shift_threshold, change_window,
+  return { version: pooled ? 1 : seasonalMad.version, method, season_length, ...settings, shift_threshold, change_window,
     minimum_deviation, phases, baseline_missing, missing, n: values.length - missing,
     assessed, anomalies, changes, warnings: [...warnings] };
 }

@@ -116,7 +116,7 @@ try {
       'local-analytics',
       'mcp', 'mcp-sessions', 'metric-refresh', 'metrics', 'observations', 'population-gate', 'ratio-change', 'refresh',
       'refresh-store', 'rollup', 'rollup-advisor', 'run-query', 'runs',
-      'runtime', 'series', 'session-comparison', 'source-akidb-s', 'statistics', 'task-feed', 'trend']
+      'runtime', 'series', 'session-comparison', 'source-akidb-s', 'statistics', 'student', 'task-feed', 'trend']
       .map(key => 'src/' + key + '.mjs'),
   ].sort());
   const [second] = JSON.parse(npm(root, 'pack', '--json', '--pack-destination', scratch));
@@ -148,6 +148,14 @@ try {
     'getAnalysisEvidence', 'replayAnalysis', 'startAnalysis', 'verifyRunEvidence', 'backtestForecast',
     'exportAnalysisReceipt', 'importAnalysisReceipt', 'openMetricMaterialization', 'openTaskFeed',
     'stageAkidbSSnapshot'].sort());
+  node('--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import { detectAnomalies } from 'akidb-a';
+    const result = detectAnomalies({ method: 'seasonal_pooled_t', point_alpha: 0.05,
+      baseline: [1, 2, 3, 4, 5], values: [7, 8] });
+    assert.equal(result.degrees_of_freedom, 4);
+    assert.deepEqual(result.anomalies.map(point => point.index), [1]);
+  `);
   const declarations = (await readdir(join(root, 'test'))).filter(file => file.endsWith('.mts'));
   for (const file of declarations) await copyFile(join(root, 'test', file), join(consumer, file));
   node(join(root, 'node_modules', 'typescript', 'bin', 'tsc'), '--noEmit', '--strict',

@@ -1,5 +1,68 @@
 # AkiDB-A noisy seasonal detection evaluation
 
+## Fixed-history prediction on the held-out series (report v3)
+
+On 21 December 2026 the opt-in `seasonal_pooled_t` method reached
+**87.83% precision and 86.23% recall** across the low and medium noise
+conditions. The [meter requirements](../product/akidb-a-prd.md) apply to
+the combined set of effects at least four noise standard deviations above
+or below the baseline. Individual conditions still vary. In particular,
+medium noise with 12 historical values per phase reached 64.38% recall.
+
+Run `node bench/noise-evaluation.mjs --require-targets` in
+`products/akidb-a`. The command checks both targets and rejects a smoke
+run. The report uses the public [SDK method](../development/akidb-a-statistics.md#pooled-seasonal-prediction)
+with a two-sided point risk of 0.0027, a shift cutoff of 2, a three-slot
+confirmation window and a zero absolute floor. The method estimates one
+mean per phase and a shared standard deviation from historical residuals.
+A Student t prediction interval accounts for uncertainty in both estimates.
+Each reading is tested against that fixed history. Assessment values, event
+labels and the injected noise scale never enter the estimates.
+
+The original design SHA-256 remains
+`fb85d033763e7c8ea8da0dacaa02cefc75c6936d7fbfdc31450a3473726d5c37`.
+Report v3 identifies the six unchanged MAD controls plus the new candidate
+separately by SHA-256
+`de54a3ce3d17747bc9d41a5150be2e5bb64343b9c0c5b26d8e19f515e01f91c9`.
+Only the development split was used for method selection. The existing
+rule selected the new candidate at 87.03% precision and 86.52% recall.
+The holdout was evaluated once for that choice. On Node.js 24.18.0 there
+were 400 trials per condition and 14,400 series per split, with 28,800
+distinct hashes. The sales and meter fixtures, coverage checks and default
+MAD behavior in analysis sessions are unchanged.
+
+| Noise | History per phase | TP | FP | FN | Precision | Recall | False alarms per 100 null slots |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low | 12 | 1,600 | 169 | 0 | 90.45% | 100% | 0.216 |
+| Low | 48 | 1,600 | 184 | 0 | 89.69% | 100% | 0.255 |
+| Medium | 12 | 1,030 | 178 | 570 | 85.26% | 64.38% | 0.253 |
+| Medium | 48 | 1,289 | 234 | 311 | 84.64% | 80.56% | 0.320 |
+| **In scope** | — | **5,519** | **765** | **881** | **87.83%** | **86.23%** | **0.261** |
+| High, reported only | 12 | 177 | 234 | 1,423 | 43.07% | 11.06% | 0.331 |
+| High, reported only | 48 | 257 | 213 | 1,343 | 54.68% | 16.06% | 0.240 |
+
+Across all three noise levels precision was 83.08% and recall was 62.01%.
+The separate shift evaluation uses 800 labeled shifts per row. Onset rates
+include all trials. Delay is the average number of slots between the true
+onset and confirmation among matched trials.
+
+| Noise | History per phase | Matched | Exact onset | Within one slot | Mean delay |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Low | 12 | 799 | 96.00% | 99.50% | 1.96 |
+| Low | 48 | 800 | 98.50% | 99.75% | 1.98 |
+| Medium | 12 | 787 | 86.63% | 91.88% | 2.17 |
+| Medium | 48 | 797 | 89.38% | 93.75% | 2.15 |
+| High | 12 | 293 | 15.75% | 23.13% | 3.02 |
+| High | 48 | 242 | 11.50% | 18.75% | 3.19 |
+
+This synthetic evaluation assumes independent, approximately Gaussian noise
+of constant variance. Changes in variance, outliers in history, quantization
+or a different event prevalence can alter performance. See the earlier
+[unequal-noise experiment](akidb-a-agentic-m2.md#pooling-equally-noisy-seasonal-phases).
+Passing this check alone does not qualify a stable release.
+
+## Previous MAD evaluation (report v2)
+
 **Synthetic development evaluation** · On 19 December 2026 the meter targets
 were limited to effects of at least four noise standard deviations, as the
 [upper bound](#upper-bound-for-any-detector) below requires. On the held-out
@@ -17,9 +80,9 @@ influenced that choice.
 | Point precision at least 85% | 86.65% | Met |
 | Point recall at least 80% | 60.55% | Not met |
 
-## Target scope (report v2)
+### Target scope (report v2)
 
-`npm run bench:noise` now applies the targets to the low and medium noise
+The v2 run applied the targets to the low and medium noise
 levels, where the 800-cent spike is 10 and 4 standard deviations. The high
 level, where the spike is 2 standard deviations, is still reported but does
 not count toward the targets. Selection maximizes in-scope development
@@ -61,7 +124,9 @@ applied the targets to every noise level and selected `threshold-6`.
 
 ## Command and environment
 
-Run inside `products/akidb-a`:
+For the historical generator and MAD-only candidates, see
+[the baseline harness](https://github.com/defai-digital/akidb/blob/12a255f914e399407f35ec660d7d76f7cb08a93f/products/akidb-a/bench/noise-evaluation.mjs).
+Run inside `products/akidb-a`.
 
 ```sh
 node bench/noise-evaluation.mjs

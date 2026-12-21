@@ -25,7 +25,7 @@ assert.notEqual(baselineSource, candidateSource, 'Provide a separate baseline so
 
 async function load(source, bounded) {
   const names = ['diagnosis', 'statistics', 'ratio-change', 'series', 'contract'];
-  if (bounded) names.push('contribution-ranking');
+  if (bounded) names.push('contribution-ranking', 'student');
   const source_sha256 = Object.fromEntries(names.map(name => {
     const file = `${name}.mjs`;
     return [file, digest(readFileSync(join(source, file)))];

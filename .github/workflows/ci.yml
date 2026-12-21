@@ -105,6 +105,11 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm run test:reference
+      - name: Require both noisy meter targets on the full held-out split
+        shell: bash
+        run: |
+          node bench/noise-evaluation.mjs --require-targets > "$RUNNER_TEMP/analytics-noise.json"
+          node -e 'const r = require(process.argv[1]); console.log(r.evaluated_candidate, r.targets)' "$RUNNER_TEMP/analytics-noise.json"
       - run: python3 -B bench/capture/test_generate.py
       - name: Verify the installed SDK and starter
         shell: bash

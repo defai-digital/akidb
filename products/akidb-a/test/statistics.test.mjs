@@ -397,3 +397,71 @@ test('statistics reject sparse, oversized, malformed and accessor-backed input w
     'LIMIT_EXCEEDED');
   rejects(() => detectAnomalies({ baseline: Array(10_001), values: [] }), 'LIMIT_EXCEEDED');
 });
+
+test('seasonal prediction uses a two-sided t cutoff and includes uncertainty in the phase mean', () => {
+  const baseline = Object.freeze([1, 2, 3, 4, 5]);
+  const request = { method: 'seasonal_pooled_t', baseline, point_alpha: 0.05 };
+  const result = detectAnomalies({ ...request, values: [7, 8, 8, 8, null, -2] });
+  assert.equal(result.method, request.method);
+  assert.equal(result.degrees_of_freedom, 4);
+  assert.ok(Math.abs(result.threshold - 2.7764451051977987) < 1e-12);
+  assert.equal(result.pooled_sd, Math.sqrt(2.5));
+  assert.deepEqual(result.phases, [{ phase: 0, n: 5, mean: 3, prediction_scale: Math.sqrt(3) }]);
+  assert.deepEqual(result.anomalies.map(a => a.index), [1, 2, 3, 5]);
+  assert.equal(result.anomalies.at(-1).score, -5 / Math.sqrt(3));
+  assert.deepEqual(result.changes, [{ start: 0, confirmed_at: 2, direction: 'up' }]);
+  assert.deepEqual(result.warnings, ['MISSING_OBSERVATIONS']);
+  assert.equal(result.assessed, 5);
+  const extended = detectAnomalies({ ...request, values: [7, 8, 8, 8, null, -2, 1e12] });
+  assert.deepEqual(extended.phases, result.phases);
+  assert.deepEqual(extended.anomalies.slice(0, -1), result.anomalies);
+  assert.deepEqual(detectAnomalies({ ...request, values: [8], minimum_deviation: 5 }).anomalies, []);
+});
+
+test('pool only within-phase residuals and exclude sparse phases without shifting time', () => {
+  const baseline = [1, 100, -999, 2, 102, null, 3, 104, null, 4, 106, null, 5, 108, null, 3];
+  const result = detectAnomalies({
+    method: 'seasonal_pooled_t', season_length: 3, baseline, values: [120, -200, 30, null, 70, -12],
+  });
+  assert.equal(result.point_alpha, 0.0027);
+  assert.equal(result.degrees_of_freedom, 9);
+  assert.ok(Math.abs(result.pooled_sd - Math.sqrt(50 / 9)) < 1e-12);
+  assert.deepEqual(result.phases.map(p => [p.n, p.mean]), [[6, 3], [5, 104], [1, null]]);
+  assert.ok(Math.abs(result.phases[0].prediction_scale - Math.sqrt(50 / 9 * 7 / 6)) < 1e-12);
+  assert.ok(Math.abs(result.phases[1].prediction_scale - Math.sqrt(50 / 9 * 6 / 5)) < 1e-12);
+  assert.equal(result.phases[2].prediction_scale, null);
+  assert.deepEqual(result.anomalies.map(a => [a.index, a.phase]), [[0, 1], [2, 0], [5, 0]]);
+  assert.deepEqual(result.changes, []);
+  assert.deepEqual(result.warnings, ['INSUFFICIENT_BASELINE', 'MISSING_OBSERVATIONS']);
+  assert.equal(result.assessed, 3);
+});
+
+test('pooled prediction distinguishes a constant history from no usable history', () => {
+  const request = { method: 'seasonal_pooled_t', values: [1, 3, 5, 6, 7], minimum_deviation: 1 };
+  const flat = detectAnomalies({ ...request, baseline: [2, 2, 2, 2, 2] });
+  assert.equal(flat.pooled_sd, 0);
+  assert.deepEqual(flat.warnings, ['ZERO_POOLED_VARIANCE']);
+  assert.deepEqual(flat.anomalies.map(a => [a.index, a.score]), [[2, null], [3, null], [4, null]]);
+  assert.deepEqual(flat.changes, [{ start: 2, confirmed_at: 4, direction: 'up' }]);
+  const empty = detectAnomalies({ ...request, baseline: [0, 0, 0, 0] });
+  assert.equal(empty.pooled_sd, null);
+  assert.equal(empty.threshold, null);
+  assert.equal(empty.assessed, 0);
+  assert.deepEqual(empty.warnings, ['INSUFFICIENT_BASELINE', 'NO_ASSESSABLE_OBSERVATIONS']);
+});
+
+test('pooled prediction keeps small offsets and fails closed on ambiguous calibration or overflow', () => {
+  const request = { method: 'seasonal_pooled_t', baseline: [0, 0, 1, 1, 1], values: [10, -10] };
+  const offset = 2 ** 51;
+  const shifted = detectAnomalies({ ...request, baseline: request.baseline.map(x => x + offset),
+    values: request.values.map(x => x + offset) });
+  assert.deepEqual(shifted.anomalies, detectAnomalies(request).anomalies);
+  rejects(() => detectAnomalies({ ...request, baseline: [0, 1e-320, 2e-320, 3e-320, 4e-320] }),
+    'INVALID_RESULT');
+  for (const settings of [{ threshold: 3 }, { point_alpha: 0 }, { point_alpha: 0.6 },
+    { point_alpha: NaN }, { method: 'other' }, { method: 'seasonal_mad', point_alpha: 0.1 }]) {
+    rejects(() => detectAnomalies({ ...request, ...settings }));
+  }
+  const accessor = Object.defineProperty({ ...request }, 'method', { get: () => assert.fail('getter') });
+  rejects(() => detectAnomalies(accessor));
+});

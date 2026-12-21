@@ -7,7 +7,7 @@ const root = new URL('../', import.meta.url);
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const required = [
   'analysis', 'analysis-contracts', 'catalog-query', 'catalog', 'contract', 'evidence', 'execution', 'local',
-  'refresh-store', 'refresh', 'run-query', 'runs', 'runtime', 'series', 'statistics',
+  'refresh-store', 'refresh', 'run-query', 'runs', 'runtime', 'series', 'statistics', 'student',
 ].map(name => 'src/' + name + '.mjs');
 
 export function qualificationManifest() {

@@ -58,6 +58,8 @@ export interface AnomalyRequest {
   readonly baseline: Series;
   /** Consecutive observations starting one interval after the baseline. */
   readonly values: Series;
+  readonly method?: 'seasonal_mad';
+  readonly point_alpha?: never;
   readonly season_length?: number;
   readonly threshold?: number;
   readonly shift_threshold?: number;
@@ -66,7 +68,7 @@ export interface AnomalyRequest {
   readonly minimum_deviation?: number;
 }
 
-export interface AnomalyResult extends StatisticalResult, Required<Omit<AnomalyRequest, 'baseline' | 'values'>> {
+export interface AnomalyResult extends StatisticalResult, Required<Omit<AnomalyRequest, 'baseline' | 'values' | 'method' | 'point_alpha'>> {
   readonly method: 'seasonal_mad';
   readonly phases: readonly Readonly<{ phase: number; n: number; median: number | null; mad: number | null }>[];
   readonly missing: number;
@@ -76,6 +78,27 @@ export interface AnomalyResult extends StatisticalResult, Required<Omit<AnomalyR
   readonly changes: readonly Readonly<{ start: number; confirmed_at: number; direction: Direction }>[];
 }
 
+/** Use only with independent Gaussian residuals of common variance across phases. */
+export interface PooledAnomalyRequest extends Omit<AnomalyRequest, 'method' | 'threshold' | 'point_alpha'> {
+  readonly method: 'seasonal_pooled_t';
+  /** Two-sided per-observation risk, 0.0001 to 0.5. Defaults to 0.0027. */
+  readonly point_alpha?: number;
+  readonly threshold?: never;
+}
+
+export interface PooledAnomalyResult extends Omit<AnomalyResult, 'method' | 'threshold' | 'phases'> {
+  readonly method: 'seasonal_pooled_t';
+  readonly point_alpha: number;
+  readonly degrees_of_freedom: number;
+  readonly pooled_sd: number | null;
+  readonly threshold: number | null;
+  readonly phases: readonly Readonly<{
+    phase: number; n: number; mean: number | null; prediction_scale: number | null;
+  }>[];
+}
+
+/** Score future observations against fixed phase means using pooled prediction intervals. */
+export function detectAnomalies(request: PooledAnomalyRequest): PooledAnomalyResult;
 /** Flag individual deviations and sustained directional runs against fixed seasonal medians. */
 export function detectAnomalies(request: AnomalyRequest): AnomalyResult;
 

@@ -183,6 +183,8 @@ test('selection never reads holdout', () => {
   assert.doesNotThrow(() => select(noiseCandidates, { development, holdout: forbiddenHoldout }));
   assert.throws(() => select(noiseCandidates, 'holdout'), RangeError);
   assert.throws(() => select(noiseCandidates, holdout), RangeError);
+  assert.throws(() => select(noiseCandidates, { ...development,
+    series: [...development.series, holdout.series[0]] }), RangeError);
 });
 
 test('the harness evaluates the selected choice on holdout after development selection', () => {
@@ -193,7 +195,7 @@ test('the harness evaluates the selected choice on holdout after development sel
   assert.equal(report.holdout.series_count, seriesPerCondition);
   assert.deepEqual(report.selection.selected, report.selected_candidate);
   assert.deepEqual(report.holdout.detector_options,
-    Object.fromEntries(['threshold', 'shift_threshold', 'change_window', 'minimum_deviation']
+    Object.fromEntries(['method', 'point_alpha', 'threshold', 'shift_threshold', 'change_window', 'minimum_deviation']
       .filter(key => report.evaluated_candidate[key] !== undefined)
       .map(key => [key, report.evaluated_candidate[key]])));
   // The targets apply to the in-scope series; all noise levels are reported too.
@@ -220,7 +222,15 @@ test('the CLI runs --smoke under 20 seconds with documented JSON keys', async ()
   assert.equal(stderr, '');
   assert.ok(elapsed < 20000, `smoke run took ${elapsed}ms`);
   const report = JSON.parse(stdout);
-  assert.equal(report.format, 'akidb-a-noise-evaluation-report-v2');
+  assert.equal(report.format, 'akidb-a-noise-evaluation-report-v3');
+  assert.deepEqual(report.candidates.slice(0, -1), noiseEvaluationDesign.candidates);
+  assert.deepEqual(report.candidates.at(-1), {
+    name: 'pooled-t', method: 'seasonal_pooled_t', point_alpha: 0.0027,
+    shift_threshold: 2, change_window: 3, minimum_deviation: 0,
+  });
+  assert.equal(report.candidates_sha256, 'de54a3ce3d17747bc9d41a5150be2e5bb64343b9c0c5b26d8e19f515e01f91c9');
+  assert.equal(report.resource_bounds.development_detector_calls, report.candidates.length * report.development.series_count);
+  assert.equal(report.resource_bounds.holdout_detector_calls, report.holdout.series_count);
   assert.equal(report.design_version, noiseEvaluationDesign.version);
   assert.equal(report.design_sha256, frozenSha256);
   assert.equal(report.mode, 'smoke');

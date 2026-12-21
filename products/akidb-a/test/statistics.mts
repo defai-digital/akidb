@@ -2,7 +2,7 @@
 
 import {
   compareGroups, comparePeriods, correlate, detectAnomalies, explainChange,
-  type AnomalyResult, type ChangeExplanationResult, type CorrelationResult, type GroupContrast,
+  type AnomalyResult, type PooledAnomalyResult, type ChangeExplanationResult, type CorrelationResult, type GroupContrast,
   type PeriodComparisonRequest, type PeriodComparisonResult,
 } from 'akidb-a';
 
@@ -24,6 +24,14 @@ const difference: number = periods.rows[0].difference;
 const samples = [1, 2, 3, null, 7, 8] as const;
 const detection: AnomalyResult = detectAnomalies({ baseline: samples, values: [null, 7, 9] });
 const direction: 'up' | 'down' = detection.changes[0].direction;
+const pooled: PooledAnomalyResult = detectAnomalies({
+  method: 'seasonal_pooled_t', baseline: samples, values: [7], point_alpha: 0.01,
+});
+const pooledMean: number | null = pooled.phases[0].mean;
+// @ts-expect-error the pooled method derives its cutoff from baseline degrees of freedom
+detectAnomalies({ method: 'seasonal_pooled_t', baseline: samples, values: [7], threshold: 3 });
+// @ts-expect-error point_alpha cannot silently select a different method
+detectAnomalies({ baseline: samples, values: [7], point_alpha: 0.01 });
 // @ts-expect-error missing readings are null
 detectAnomalies({ baseline: samples, values: [undefined] });
 
