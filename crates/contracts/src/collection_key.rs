@@ -94,6 +94,12 @@ impl AsRef<[u8]> for CollectionKey {
 }
 
 #[cfg(test)]
+use akidb_common::binary;
+
+#[cfg(test)]
+impl<'de> binary::DeserializeUntrusted<'de> for CollectionKey {}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -182,10 +188,21 @@ mod tests {
     }
 
     #[test]
+    fn legacy_collection_key_has_a_fixed_length_prefix() {
+        let bytes = hex::decode("080000000000000069643a313a636964").unwrap();
+        let key = CollectionKey::new("c", "id");
+        assert_eq!(binary::encode(&key).unwrap(), bytes);
+        assert_eq!(binary::decode::<CollectionKey>(&bytes).unwrap(), key);
+        for len in 0..bytes.len() {
+            assert!(binary::decode::<CollectionKey>(&bytes[..len]).is_err());
+        }
+    }
+
+    #[test]
     fn test_collection_key_serialization() {
         let key = CollectionKey::new("test", "vec-1");
-        let serialized = bincode::serialize(&key).unwrap();
-        let deserialized: CollectionKey = bincode::deserialize(&serialized).unwrap();
+        let serialized = binary::encode(&key).unwrap();
+        let deserialized: CollectionKey = binary::decode(&serialized).unwrap();
         assert_eq!(key, deserialized);
     }
 }
@@ -267,8 +284,8 @@ mod proptests {
         #[test]
         fn prop_serialization_roundtrip(collection in "[a-zA-Z0-9]{1,50}", id in "[a-zA-Z0-9]{1,50}") {
             let key = CollectionKey::new(&collection, &id);
-            let serialized = bincode::serialize(&key).unwrap();
-            let deserialized: CollectionKey = bincode::deserialize(&serialized).unwrap();
+            let serialized = binary::encode(&key).unwrap();
+            let deserialized: CollectionKey = binary::decode(&serialized).unwrap();
             prop_assert_eq!(key, deserialized);
         }
 

@@ -1,10 +1,10 @@
 //! ID mapping between external and internal IDs
 
 use crate::{backend::BatchOperation, backend::StorageBackend, AkiDbError, Result};
-use akidb_common::{InternalId, VectorId};
+use akidb_common::{binary, InternalId, VectorId};
 use akidb_invariants::debug_invariant;
 use parking_lot::Mutex;
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tracing::debug;
 
@@ -48,6 +48,10 @@ pub struct StoredVectorEntry {
     /// Whether this vector has been deleted
     pub deleted: bool,
 }
+
+// Derived records contain only scalars, strings, options and vectors.
+impl<'de> binary::DeserializeUntrusted<'de> for IdMappingEntry {}
+impl<'de> binary::DeserializeUntrusted<'de> for StoredVectorEntry {}
 
 impl StoredVectorEntry {
     fn new(
@@ -252,7 +256,7 @@ impl<S: StorageBackend> IdMapping<S> {
     }
 
     fn serialize_mapping(entry: &IdMappingEntry) -> Result<Vec<u8>> {
-        bincode::serialize(entry).map_err(|e| AkiDbError::SerializationError(e.to_string()))
+        binary::encode(entry)
     }
 
     fn serialize_mapping_with_metadata(entry: &IdMappingEntry, metadata: &[u8]) -> Result<Vec<u8>> {
@@ -266,16 +270,15 @@ impl<S: StorageBackend> IdMapping<S> {
     }
 
     fn serialize_vector(entry: &StoredVectorEntry) -> Result<Vec<u8>> {
-        bincode::serialize(entry).map_err(|e| AkiDbError::SerializationError(e.to_string()))
+        binary::encode(entry)
     }
 
-    fn deserialize_record<T: DeserializeOwned>(data: &[u8]) -> Result<T> {
-        bincode::deserialize(data).map_err(|e| AkiDbError::SerializationError(e.to_string()))
-    }
-
-    fn read_record<T: DeserializeOwned>(&self, key: &[u8]) -> Result<Option<T>> {
+    fn read_record<T: for<'de> binary::DeserializeUntrusted<'de>>(
+        &self,
+        key: &[u8],
+    ) -> Result<Option<T>> {
         self.storage
-            .with_value(key, |data| data.map(Self::deserialize_record).transpose())
+            .with_value(key, |data| data.map(binary::decode).transpose())
     }
 
     /// Get the mapping entry for an external ID
@@ -677,12 +680,11 @@ impl<S: StorageBackend> IdMapping<S> {
         let result = self
             .storage
             .with_value(&self.make_key(external_id), |value| {
-                let Some(mut value) = value else {
+                let Some(value) = value else {
                     return Ok(Some(read(None)));
                 };
                 // Reading through the slice leaves just the optional metadata trailer.
-                let mapping: IdMappingEntry = bincode::deserialize_from(&mut value)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+                let (mapping, value) = binary::decode_prefix::<IdMappingEntry>(value)?;
                 if mapping.deleted {
                     return Ok(Some(read(None)));
                 }
@@ -773,13 +775,13 @@ impl<S: StorageBackend> IdMapping<S> {
             &vector_prefix,
             &mapping_prefix,
             |data| {
-                let entry: StoredVectorEntry = Self::deserialize_record(data)?;
+                let entry: StoredVectorEntry = binary::decode(data)?;
                 Ok((!entry.deleted).then_some(entry))
             },
             |entry| entry.external_id.as_bytes(),
             |entry, matched| {
                 if let Some(data) = matched {
-                    let mapping: IdMappingEntry = Self::deserialize_record(data)?;
+                    let mapping: IdMappingEntry = binary::decode(data)?;
                     if !mapping.deleted {
                         visit(entry, InternalId(mapping.internal_id));
                     }
@@ -886,9 +888,7 @@ mod tests {
         let mut entry = IdMappingEntry::new(1);
         storage.put(&mapping.make_vector_key(&id), &[0]).unwrap();
         assert!(mapping.get_vector(&id).unwrap().is_none());
-        storage
-            .put(&key, &bincode::serialize(&entry).unwrap())
-            .unwrap();
+        storage.put(&key, &binary::encode(&entry).unwrap()).unwrap();
         assert!(matches!(
             mapping.get_vector(&id),
             Err(AkiDbError::SerializationError(_))
@@ -898,9 +898,7 @@ mod tests {
             Err(AkiDbError::SerializationError(_))
         ));
         entry.mark_deleted();
-        storage
-            .put(&key, &bincode::serialize(&entry).unwrap())
-            .unwrap();
+        storage.put(&key, &binary::encode(&entry).unwrap()).unwrap();
         assert!(mapping.get_vector(&id).unwrap().is_none());
         assert!(mapping.get_active_metadata(&id).unwrap().is_none());
         assert!(matches!(
@@ -1156,7 +1154,7 @@ mod tests {
         storage
             .put(
                 &legacy_key,
-                &bincode::serialize(&IdMappingEntry::new(51)).unwrap(),
+                &binary::encode(&IdMappingEntry::new(51)).unwrap(),
             )
             .unwrap();
         storage.delete(&mapping.make_key(&no_mapping)).unwrap();
@@ -1166,7 +1164,7 @@ mod tests {
         storage
             .put(
                 &mapping.make_key(&deleted_mapping),
-                &bincode::serialize(&entry).unwrap(),
+                &binary::encode(&entry).unwrap(),
             )
             .unwrap();
         let mut payload = mapping.get_vector(&deleted_payload).unwrap().unwrap();
@@ -1174,7 +1172,7 @@ mod tests {
         storage
             .put(
                 &mapping.make_vector_key(&deleted_payload),
-                &bincode::serialize(&payload).unwrap(),
+                &binary::encode(&payload).unwrap(),
             )
             .unwrap();
         storage
@@ -1296,15 +1294,13 @@ mod tests {
             .with_active_metadata(&id, |metadata| metadata.is_some())
             .unwrap());
         let entry = IdMappingEntry::new(42);
-        storage
-            .put(&key, &bincode::serialize(&entry).unwrap())
-            .unwrap();
+        storage.put(&key, &binary::encode(&entry).unwrap()).unwrap();
         assert_eq!(mapping.get_active_metadata(&id).unwrap(), None);
         let old_vector = StoredVectorEntry::new(&id, InternalId(42), &[0.1, 0.2], old_metadata);
         storage
             .put(
                 &mapping.make_vector_key(&id),
-                &bincode::serialize(&old_vector).unwrap(),
+                &binary::encode(&old_vector).unwrap(),
             )
             .unwrap();
         assert_eq!(
@@ -1320,7 +1316,7 @@ mod tests {
         storage
             .put(
                 &mapping.make_vector_key(&id),
-                &bincode::serialize(&deleted_vector).unwrap(),
+                &binary::encode(&deleted_vector).unwrap(),
             )
             .unwrap();
         assert!(!mapping
@@ -1331,7 +1327,7 @@ mod tests {
             .upsert_with_vector(&id, InternalId(42), &[0.3, 0.4], &[])
             .unwrap();
         let value = storage.get(&key).unwrap().unwrap();
-        let legacy_reader: IdMappingEntry = bincode::deserialize(&value).unwrap();
+        let legacy_reader: IdMappingEntry = binary::decode(&value).unwrap();
         assert_eq!(legacy_reader.internal_id, 42);
         assert!(!legacy_reader.deleted);
         assert_eq!(mapping.get_active_metadata(&id).unwrap(), Some(Vec::new()));

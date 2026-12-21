@@ -1,6 +1,7 @@
 //! Write-Ahead Log for durability and rebuild replay
 
 use crate::{AkiDbError, Result};
+use akidb_common::binary;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
@@ -81,6 +82,9 @@ pub enum WalEntry {
     /// Checkpoint marker
     Checkpoint { lsn: u64, timestamp: u64 },
 }
+
+// Each variant uses derived deserialization of scalars, strings and vectors.
+impl<'de> binary::DeserializeUntrusted<'de> for WalEntry {}
 
 impl WalEntry {
     pub fn lsn(&self) -> u64 {
@@ -310,8 +314,7 @@ impl WriteAheadLog {
         writer_guard: &mut Option<BufWriter<File>>,
         entry: &WalEntry,
     ) -> Result<()> {
-        let data =
-            bincode::serialize(entry).map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+        let data = binary::encode(entry)?;
 
         // FIX BUG-HUNT-403: Validate entry size matches read path limit (100MB)
         // Previously, write allowed up to 4GB but read rejected >100MB, causing
@@ -502,7 +505,7 @@ impl WriteAheadLog {
                             continue;
                         }
 
-                        match bincode::deserialize(&data) {
+                        match binary::decode(&data) {
                             Ok(entry) => return Some(Ok(entry)),
                             Err(e) => {
                                 warn!("WAL deserialization error (legacy format): {}. Scanning for next valid entry.", e);
@@ -570,7 +573,7 @@ impl WriteAheadLog {
                 }
 
                 // Deserialize with verified data
-                match bincode::deserialize(&data) {
+                match binary::decode(&data) {
                     Ok(entry) => return Some(Ok(entry)),
                     Err(e) => {
                         warn!("WAL deserialization error despite valid checksum: {}. Scanning for next valid entry.", e);
@@ -684,8 +687,7 @@ impl WriteAheadLog {
 
         // BUG-HUNT-013: Write entries with new format [magic:4][len:4][data:len][crc32:4]
         for entry in &entries {
-            let data = bincode::serialize(entry)
-                .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+            let data = binary::encode(entry)?;
 
             // Write magic bytes
             writer
@@ -879,7 +881,7 @@ mod tests {
     /// or shifted write leaves behind: the leading four bytes are the body's
     /// length prefix rather than the entry magic.
     fn torn_record_body(entry: &WalEntry) -> Vec<u8> {
-        let body = bincode::serialize(entry).unwrap();
+        let body = binary::encode(entry).unwrap();
         let mut torn = Vec::new();
         torn.extend_from_slice(&(body.len() as u32).to_le_bytes());
         torn.extend_from_slice(&body);

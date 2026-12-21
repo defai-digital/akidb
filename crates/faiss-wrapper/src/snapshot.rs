@@ -10,6 +10,7 @@
 use crate::hnsw::{DistanceMetric, HnswConfig, VectorPrecision};
 use crate::tombstone::TombstoneBitset;
 use crate::{AkiDbError, Result, VectorId};
+use akidb_common::binary;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -281,8 +282,7 @@ pub(crate) fn load(
     }
     index.change_expansion_search(expected.ef_search);
 
-    let mappings: Vec<(String, i64)> = bincode::deserialize(&mapping_bytes)
-        .map_err(|error| AkiDbError::SerializationError(error.to_string()))?;
+    let mappings: Vec<(String, i64)> = binary::decode(&mapping_bytes)?;
     if mappings.len() as u64 != manifest.vector_count {
         return Err(AkiDbError::IndexError(
             "HNSW snapshot mapping count does not match the graph".to_string(),
@@ -382,7 +382,7 @@ fn encode_exact(source: &SnapshotSource<'_>) -> Result<Vec<u8>> {
         rows.push((*internal_id, vector.clone()));
     }
     rows.sort_by_key(|(internal_id, _)| *internal_id);
-    bincode::serialize(&rows).map_err(|error| AkiDbError::SerializationError(error.to_string()))
+    binary::encode(&rows)
 }
 
 fn decode_exact(
@@ -390,8 +390,7 @@ fn decode_exact(
     id_mapping: &HashMap<String, i64>,
     dimensions: usize,
 ) -> Result<Vec<Option<Vec<f32>>>> {
-    let rows: Vec<(i64, Vec<f32>)> = bincode::deserialize(bytes)
-        .map_err(|error| AkiDbError::SerializationError(error.to_string()))?;
+    let rows: Vec<(i64, Vec<f32>)> = binary::decode(bytes)?;
     if rows.len() != id_mapping.len() {
         return Err(AkiDbError::IndexError(
             "HNSW snapshot exact vector count does not match the graph".to_string(),
@@ -464,7 +463,7 @@ fn encode_mappings(
         rows.push((external_id.clone(), *internal_id));
     }
     rows.sort_by(|left, right| left.1.cmp(&right.1).then(left.0.cmp(&right.0)));
-    bincode::serialize(&rows).map_err(|error| AkiDbError::SerializationError(error.to_string()))
+    binary::encode(&rows)
 }
 
 fn precision_name(precision: VectorPrecision) -> &'static str {
@@ -748,7 +747,7 @@ mod checksum_tests {
             vec![("one".to_string(), 0i64), ("two".to_string(), 0i64)],
             vec![("one".to_string(), 0i64), ("one".to_string(), 1i64)],
         ] {
-            let bytes = bincode::serialize(&mappings).unwrap();
+            let bytes = binary::encode(&mappings).unwrap();
             fs::write(path.join(MAPPINGS_FILE), &bytes).unwrap();
             let mut manifest = read_manifest(&path.join(MANIFEST_FILE)).unwrap();
             manifest.mappings_sha256 = sha256_bytes(&bytes);

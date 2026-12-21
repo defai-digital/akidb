@@ -4,6 +4,7 @@
 //! during index rebuild operations.
 
 use super::persistent_state::{RebuildCheckpoint, RebuildStateRecord};
+use akidb_common::binary;
 use std::path::PathBuf;
 use tracing::{debug, info};
 
@@ -107,8 +108,8 @@ impl CheckpointManager {
         let path = self.exported_vectors_path(operation_id);
 
         // Serialize vectors
-        let data = bincode::serialize(vectors)
-            .map_err(|e| format!("Failed to serialize vectors: {}", e))?;
+        let data =
+            binary::encode(vectors).map_err(|e| format!("Failed to serialize vectors: {}", e))?;
 
         // Optionally compress
         let final_data = if self.config.compress {
@@ -159,7 +160,7 @@ impl CheckpointManager {
             data
         };
 
-        let vectors: Vec<(i64, Vec<f32>)> = bincode::deserialize(&decompressed)
+        let vectors: Vec<(i64, Vec<f32>)> = binary::decode(&decompressed)
             .map_err(|e| format!("Failed to deserialize vectors: {}", e))?;
 
         info!(

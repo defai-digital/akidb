@@ -2,6 +2,7 @@
 //!
 //! This crate provides common functionality used across all AkiDB components.
 
+pub mod binary;
 pub mod config;
 pub mod crash_point;
 pub mod error;

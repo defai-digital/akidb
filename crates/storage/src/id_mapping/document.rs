@@ -36,6 +36,10 @@ struct DocumentRecovery {
     retired_ids: Vec<String>,
 }
 
+// Both records use derived deserialization of strings and string lists.
+impl<'de> binary::DeserializeUntrusted<'de> for DocumentHead {}
+impl<'de> binary::DeserializeUntrusted<'de> for DocumentRecovery {}
+
 impl<S: StorageBackend> IdMapping<S> {
     fn document_key(&self, scope_key: &str) -> Vec<u8> {
         self.make_key_with_prefix(b"doc:", &VectorId::new(scope_key))
@@ -48,10 +52,7 @@ impl<S: StorageBackend> IdMapping<S> {
     pub fn get_document(&self, scope_key: &str) -> Result<Option<DocumentHead>> {
         self.storage
             .get(&self.document_key(scope_key))?
-            .map(|bytes| {
-                bincode::deserialize(&bytes)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))
-            })
+            .map(|bytes| binary::decode(&bytes))
             .transpose()
     }
 
@@ -80,8 +81,7 @@ impl<S: StorageBackend> IdMapping<S> {
         let Some(bytes) = self.storage.get(&self.document_dirty_key())? else {
             return Ok(vec![]);
         };
-        let recovery: DocumentRecovery = bincode::deserialize(&bytes)
-            .map_err(|e| AkiDbError::SerializationError(e.to_string()))?;
+        let recovery: DocumentRecovery = binary::decode(&bytes)?;
         Ok(recovery
             .retired_ids
             .into_iter()
@@ -109,10 +109,7 @@ impl<S: StorageBackend> IdMapping<S> {
         self.storage
             .scan_prefix_limited(&key, Some(limit))?
             .into_iter()
-            .map(|(_, bytes)| {
-                bincode::deserialize(&bytes)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))
-            })
+            .map(|(_, bytes)| binary::decode(&bytes))
             .collect()
     }
 
@@ -121,10 +118,7 @@ impl<S: StorageBackend> IdMapping<S> {
         self.storage
             .scan_prefix_limited(&self.make_collection_prefix(VECTOR_PREFIX), None)?
             .into_iter()
-            .map(|(_, bytes)| {
-                bincode::deserialize(&bytes)
-                    .map_err(|e| AkiDbError::SerializationError(e.to_string()))
-            })
+            .map(|(_, bytes)| binary::decode(&bytes))
             .collect()
     }
 
@@ -210,19 +204,34 @@ impl<S: StorageBackend> IdMapping<S> {
         }
         operations.push(BatchOperation::Put {
             key: self.document_key(scope_key),
-            value: bincode::serialize(head)
-                .map_err(|e| AkiDbError::SerializationError(e.to_string()))?,
+            value: binary::encode(head)?,
         });
         operations.push(BatchOperation::Put {
             key: self.document_dirty_key(),
-            value: bincode::serialize(&DocumentRecovery {
+            value: binary::encode(&DocumentRecovery {
                 workspace_id: head.workspace_id.clone(),
                 retired_ids: retired.to_vec(),
-            })
-            .map_err(|e| AkiDbError::SerializationError(e.to_string()))?,
+            })?,
         });
         self.storage
             .write_batch_sync(operations)
             .map_err(DocumentWriteError::CommitUncertain)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recovery_record_reads_and_rewrites_bincode_1_bytes() {
+        let bytes = hex::decode("010000000000000077010000000000000002000000000000006964").unwrap();
+        let record: DocumentRecovery = binary::decode(&bytes).unwrap();
+        assert_eq!(record.workspace_id, "w");
+        assert_eq!(record.retired_ids, ["id"]);
+        assert_eq!(binary::encode(&record).unwrap(), bytes);
+        for len in 0..bytes.len() {
+            assert!(binary::decode::<DocumentRecovery>(&bytes[..len]).is_err());
+        }
     }
 }
