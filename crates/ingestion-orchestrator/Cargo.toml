@@ -80,7 +80,7 @@ uuid = { version = "1.12", features = ["v4", "v7"] }
 rand = "0.10"
 
 # Date/time for DLQ timestamps
-chrono = { version = "0.4", features = ["serde"] }
+chrono.workspace = true
 
 # Internal dependencies
 akidb-common = { path = "../common" }

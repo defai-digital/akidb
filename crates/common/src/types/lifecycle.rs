@@ -328,6 +328,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn legacy_deletion_timestamps_preserve_utc_and_fractional_precision() {
+        for timestamp in [
+            "1969-12-31T23:59:59Z",
+            "2024-02-29T23:59:59.120Z",
+            "2026-12-20T12:00:00.123400Z",
+            "2038-01-19T03:14:08.123456789Z",
+        ] {
+            let saved = serde_json::json!({
+                "state": "HardDeleteScheduled",
+                "scheduled_for": timestamp,
+            });
+            let state: DeleteState = serde_json::from_value(saved.clone()).unwrap();
+            assert_eq!(serde_json::to_value(&state).unwrap(), saved);
+        }
+
+        let state: DeleteState = serde_json::from_str(
+            r#"{"state":"ConfirmedMissing","confirmed_at":"2024-03-10T01:59:59-05:00"}"#,
+        )
+        .unwrap();
+        let at = state.timestamp().unwrap();
+        assert_eq!(at.to_rfc3339(), "2024-03-10T06:59:59+00:00");
+        assert_eq!(
+            at.format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
+            "Sun, 10 Mar 2024 06:59:59 GMT"
+        );
+    }
+
+    #[test]
     fn test_delete_state_transitions() {
         let mut state = DeleteState::Active;
         assert!(state.is_active());

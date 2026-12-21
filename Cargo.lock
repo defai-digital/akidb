@@ -72,10 +72,10 @@ name = "akidb-common"
 version = "2.6.3"
 dependencies = [
  "async-trait",
- "chrono",
  "lazy_static",
  "parking_lot",
  "prometheus",
+ "sad-chrono",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -113,7 +113,6 @@ dependencies = [
  "akidb-invariants",
  "akidb-proto",
  "anyhow",
- "chrono",
  "clap",
  "dashmap",
  "futures",
@@ -124,6 +123,7 @@ dependencies = [
  "prometheus",
  "prost",
  "reqwest",
+ "sad-chrono",
  "serde",
  "serde_json",
  "tempfile",
@@ -238,7 +238,6 @@ dependencies = [
  "aws-sdk-s3",
  "axum 0.7.9",
  "base64 0.22.1",
- "chrono",
  "criterion",
  "csv",
  "dotenvy",
@@ -254,6 +253,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "rustls",
+ "sad-chrono",
  "scraper",
  "serde",
  "serde_json",
@@ -325,12 +325,12 @@ dependencies = [
  "akidb-sql",
  "akidb-storage",
  "bytes",
- "chrono",
  "clap",
  "http-body-util",
  "hyper",
  "hyper-util",
  "rustls",
+ "sad-chrono",
  "tokio",
  "toml",
  "tonic",
@@ -363,7 +363,6 @@ dependencies = [
  "base64 0.22.1",
  "bincode",
  "bytes",
- "chrono",
  "hex",
  "hmac",
  "parking_lot",
@@ -371,6 +370,7 @@ dependencies = [
  "reqwest",
  "roaring",
  "rocksdb",
+ "sad-chrono",
  "serde",
  "serde_json",
  "sha1",
@@ -414,11 +414,11 @@ version = "2.6.3"
 dependencies = [
  "akidb-proto",
  "anyhow",
- "chrono",
  "clap",
  "crossterm",
  "prost",
  "ratatui",
+ "sad-chrono",
  "serde",
  "serde_json",
  "tempfile",
@@ -1372,20 +1372,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
  "rand_core 0.10.1",
-]
-
-[[package]]
-name = "chrono"
-version = "0.4.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
-dependencies = [
- "iana-time-zone",
- "js-sys",
- "num-traits",
- "serde",
- "wasm-bindgen",
- "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -4756,6 +4742,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "sad-chrono"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b4ceca8325c0291d1f5b2cab1c1c23d096e679be0ec4a6b49f325ed81154ab5"
+dependencies = [
+ "iana-time-zone",
+ "js-sys",
+ "num-traits",
+ "serde",
+ "wasm-bindgen",
+ "windows-link 0.100.0",
+]
+
+[[package]]
 name = "same-file"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6424,6 +6424,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
 name = "windows-link"
