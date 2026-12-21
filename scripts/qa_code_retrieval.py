@@ -41,20 +41,28 @@ def main() -> int:
     cmd = [
         "cargo",
         "test",
+        "--locked",
         "-p",
         "akidb-retrieval",
         "--lib",
         "code::tests::test_",
         "--",
-        "--nocapture",
+        "--format=pretty",
+        "--color=never",
     ]
-    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
-    cargo_ok = proc.returncode == 0
+    proc = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, check=False)
+    # Cargo also exits zero for an empty or ignored-only selection.
+    passed_tests = sum(
+        line.startswith("test code::tests::test_") and line.endswith(" ... ok")
+        for line in proc.stdout.splitlines()
+    )
+    cargo_ok = proc.returncode == 0 and passed_tests > 0
     artifact = {
         "gate": "code_retrieval",
         "fixtures_ok": not missing,
         "fixture_problems": missing,
         "cargo_tests_ok": cargo_ok,
+        "cargo_tests_passed": passed_tests,
         "cargo_stdout_tail": proc.stdout[-2000:],
         "cargo_stderr_tail": proc.stderr[-2000:],
         "passed": cargo_ok and not missing,

@@ -23,23 +23,29 @@ def main() -> int:
     tails: list[str] = []
     passed = True
     for filt in FILTERS:
+        name = f"service::tests::{filt}"
         proc = subprocess.run(
             [
                 "cargo",
                 "test",
+                "--locked",
                 "-p",
                 "akidb-grpc",
                 "--lib",
-                filt,
+                name,
                 "--",
-                "--nocapture",
+                "--exact",
+                "--format=pretty",
+                "--color=never",
             ],
             cwd=ROOT,
+            check=False,
             capture_output=True,
             text=True,
         )
         tails.append(f"=== {filt} rc={proc.returncode} ===\n{proc.stdout[-1500:]}\n{proc.stderr[-800:]}")
-        if proc.returncode != 0:
+        # A stale filter also exits zero, so require the exact test to pass.
+        if proc.returncode != 0 or f"test {name} ... ok" not in proc.stdout.splitlines():
             passed = False
     artifact = {
         "gate": "quality_knobs",
