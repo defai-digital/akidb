@@ -14,7 +14,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use rand::Rng;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 use tracing::{debug, error, info, warn};
@@ -51,6 +50,14 @@ impl Default for SchedulerConfig {
             hard_delete_delay_days: 7,
             enabled: true,
         }
+    }
+}
+
+fn sample_jitter(max: Duration) -> Duration {
+    if max.is_zero() {
+        Duration::ZERO
+    } else {
+        rand::random_range(Duration::ZERO..max)
     }
 }
 
@@ -108,10 +115,9 @@ impl IngestionScheduler {
             "Ingestion scheduler started"
         );
 
-        // BUG-008 FIX: Add initial random jitter so instances don't start synchronized
-        if !self.config.jitter_max.is_zero() {
-            let initial_jitter =
-                rand::thread_rng().gen_range(Duration::ZERO..self.config.jitter_max);
+        // Stagger the first sync across instances.
+        let initial_jitter = sample_jitter(self.config.jitter_max);
+        if !initial_jitter.is_zero() {
             debug!(
                 jitter_ms = initial_jitter.as_millis(),
                 "Initial jitter before first sync"
@@ -125,13 +131,8 @@ impl IngestionScheduler {
                 error!(?e, "Sync run failed");
             }
 
-            // BUG-008 FIX: Add jitter to the sleep interval itself
-            // This ensures instances naturally drift apart over time
-            let jitter = if !self.config.jitter_max.is_zero() {
-                rand::thread_rng().gen_range(Duration::ZERO..self.config.jitter_max)
-            } else {
-                Duration::ZERO
-            };
+            // Resample after every sync so instances drift apart over time.
+            let jitter = sample_jitter(self.config.jitter_max);
 
             let sleep_duration = self.config.interval + jitter;
             debug!(
@@ -398,6 +399,16 @@ mod tests {
     use super::*;
     use akidb_common::types::{DeleteState, DocumentIdentifier};
     use tempfile::tempdir;
+
+    #[test]
+    fn jitter_handles_zero_and_excludes_the_upper_bound() {
+        assert_eq!(sample_jitter(Duration::ZERO), Duration::ZERO);
+        assert_eq!(sample_jitter(Duration::from_nanos(1)), Duration::ZERO);
+        let max = SchedulerConfig::default().jitter_max;
+        for _ in 0..100 {
+            assert!(sample_jitter(max) < max);
+        }
+    }
 
     fn create_test_manifest_store() -> Arc<ManifestStore> {
         let dir = tempdir().unwrap();

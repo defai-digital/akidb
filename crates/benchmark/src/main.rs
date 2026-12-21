@@ -827,7 +827,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{linux_cpu_brand, linux_memory_bytes, os_release_pretty_name};
+    use super::{
+        generate_random_vector, linux_cpu_brand, linux_memory_bytes, os_release_pretty_name,
+    };
+
+    #[test]
+    fn benchmark_vectors_are_seeded_and_normalized() {
+        let vector = generate_random_vector(128, 42);
+        assert_eq!(vector.len(), 128);
+        assert_eq!(vector, generate_random_vector(128, 42));
+        assert_ne!(vector, generate_random_vector(128, 43));
+        let norm_squared: f32 = vector.iter().map(|x| x * x).sum();
+        assert!((norm_squared - 1.0).abs() < 1e-5);
+    }
 
     #[test]
     fn parses_linux_hardware_metadata() {

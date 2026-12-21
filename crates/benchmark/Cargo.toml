@@ -42,6 +42,6 @@ hex.workspace = true
 sha2.workspace = true
 clap = { version = "4.5", features = ["derive"] }
 rand = "0.10"
-rand_distr = "0.4"
+rand_distr = "0.6"
 indicatif = "0.17"
 tempfile.workspace = true
