@@ -128,7 +128,15 @@ python3 scripts/qa_text_retrieval.py --build
 
 This script starts both the local embedding sidecar and AkiDB, inserts a small
 curated corpus, queries with natural-language prompts, and scores returned
-documents using recall, nDCG, MRR, and hit rate.
+documents using recall, nDCG, MRR, and hit rate. Use a local AX Engine
+artifact with a `model-manifest.json` and matching dimensions. The
+temporary shard serves the `default` collection in a private directory.
+With `--external-stack` the script writes the fixtures to a generated
+collection unless you supply `--collection`. For a fixed external shard,
+use a disposable instance and specify the collection it serves.
+
+The check requires all fixture inserts to succeed. Partial or degraded
+responses, incomplete coverage and duplicate hits fail before scoring.
 
 Default gates:
 

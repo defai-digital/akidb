@@ -29,8 +29,6 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import math
-import os
 import re
 import shutil
 import signal
@@ -118,6 +116,7 @@ def grpcurl(address: str, method: str, payload: dict[str, Any] | None = None) ->
     ]
     result = subprocess.run(
         cmd,
+        check=False,
         input=json.dumps(payload or {}),
         text=True,
         capture_output=True,
@@ -186,20 +185,17 @@ def start_server(args: argparse.Namespace) -> ManagedServer:
             "--log-level",
             args.server_log_level,
         ],
-        cwd=ROOT,
+        cwd=temp_dir,
         stdout=log,
         stderr=subprocess.STDOUT,
         text=True,
     )
     try:
         wait_health(address)
-    except Exception:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-        raise RuntimeError(f"server failed; log={log_path}") from None
+    except BaseException as error:
+        stop_server(ManagedServer(process, temp_dir, address), keep_temp=True)
+        error.add_note(f"Server startup logs: {temp_dir}")
+        raise
     return ManagedServer(process, temp_dir, address)
 
 
@@ -297,8 +293,9 @@ def evaluate(args: argparse.Namespace, address: str) -> dict[str, Any]:
             got = grpcurl(address, "Get", {"collection": collection, "id": doc_id})
             if got.get("found"):
                 found += 1
-        except Exception:  # noqa: BLE001
-            pass
+        except RuntimeError:
+            # A failed Get counts as a missing row in get_found_rate.
+            continue
     report.add(
         "get_found_rate",
         "crud_get",

@@ -26,7 +26,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(__file__).resolve().parents[1]
 PROTO_DIR = ROOT / "crates" / "proto" / "proto"
 PROTO_FILE = "akidb.proto"
@@ -181,6 +180,7 @@ def grpcurl(address: str, method: str, payload: dict[str, Any]) -> dict[str, Any
     ]
     result = subprocess.run(
         cmd,
+        check=False,
         input=json.dumps(payload),
         text=True,
         capture_output=True,
@@ -207,26 +207,28 @@ def http_json(url: str, payload: dict[str, Any] | None = None) -> dict[str, Any]
 
 
 def wait_for_http(url: str, timeout_s: int = 120) -> None:
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
         try:
             http_json(url)
             return
-        except Exception:
+        except (OSError, ValueError):
             time.sleep(0.5)
     raise TimeoutError(f"HTTP service did not become ready: {url}")
 
 
 def wait_for_grpc(address: str, timeout_s: int = 30) -> None:
-    deadline = time.time() + timeout_s
-    while time.time() < deadline:
+    last_error = None
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
         try:
             health = grpcurl(address, "Health", {})
             if health.get("healthy") and health.get("ready"):
                 return
-        except Exception:
-            time.sleep(0.5)
-    raise TimeoutError(f"AkiDB did not become ready: {address}")
+        except (RuntimeError, OSError, ValueError) as error:
+            last_error = error
+        time.sleep(0.5)
+    raise TimeoutError(f"AkiDB did not become ready: {address}") from last_error
 
 
 def write_config(temp_dir: Path, dimensions: int, embedding_url: str, model: str) -> Path:
@@ -274,61 +276,39 @@ def start_stack(args: argparse.Namespace) -> Stack:
     embedding_url = f"http://127.0.0.1:{embedding_port}/v1/embeddings"
     grpc_address = f"127.0.0.1:{grpc_port}"
 
-    sidecar_log = (temp_dir / "embedding-sidecar.log").open("w")
-    sidecar = subprocess.Popen(
-        [
-            sys.executable,
-            str(ROOT / "scripts" / "ax_engine_embedding_server.py"),
-            "--model-dir",
-            str(model_dir),
-            "--model-id",
-            args.model,
-            "--port",
-            str(embedding_port),
-        ],
-        cwd=ROOT,
-        stdout=sidecar_log,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    try:
-        wait_for_http(f"http://127.0.0.1:{embedding_port}/health")
-    except Exception:
-        sidecar.terminate()
-        raise RuntimeError(f"embedding sidecar failed to start; log: {temp_dir / 'embedding-sidecar.log'}")
-
-    config = write_config(temp_dir, args.dimensions, embedding_url, args.model)
-    server_log = (temp_dir / "akidb-server.log").open("w")
-    server = subprocess.Popen(
-        [
-            str(binary),
-            "--config",
-            str(config),
-            "--standalone",
-            "--listen",
-            grpc_address,
-            "--log-level",
-            args.server_log_level,
-        ],
-        cwd=ROOT,
-        stdout=server_log,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    try:
-        wait_for_grpc(grpc_address)
-    except Exception:
-        server.terminate()
-        sidecar.terminate()
-        raise RuntimeError(f"akidb-server failed to start; log: {temp_dir / 'akidb-server.log'}")
-
-    return Stack(
-        server=ProcessHandle(server, "akidb-server"),
-        sidecar=ProcessHandle(sidecar, "embedding-sidecar"),
+    stack = Stack(
+        server=ProcessHandle(None, "akidb-server"),
+        sidecar=ProcessHandle(None, "embedding-sidecar"),
         temp_dir=temp_dir,
         grpc_address=grpc_address,
         embedding_url=embedding_url,
     )
+    try:
+        with (temp_dir / "embedding-sidecar.log").open("w") as log:
+            stack.sidecar.process = subprocess.Popen(
+                [
+                    sys.executable, str(ROOT / "scripts" / "ax_engine_embedding_server.py"),
+                    "--model-dir", str(model_dir), "--model-id", args.model,
+                    "--port", str(embedding_port),
+                ],
+                cwd=temp_dir, stdout=log, stderr=subprocess.STDOUT, text=True,
+            )
+        wait_for_http(f"http://127.0.0.1:{embedding_port}/health")
+        config = write_config(temp_dir, args.dimensions, embedding_url, args.model)
+        with (temp_dir / "akidb-server.log").open("w") as log:
+            stack.server.process = subprocess.Popen(
+                [
+                    str(binary), "--config", str(config), "--standalone",
+                    "--listen", grpc_address, "--log-level", args.server_log_level,
+                ],
+                cwd=temp_dir, stdout=log, stderr=subprocess.STDOUT, text=True,
+            )
+        wait_for_grpc(grpc_address)
+    except BaseException as error:
+        stop_stack(stack, keep_temp=True)
+        error.add_note(f"Startup logs: {temp_dir}")
+        raise
+    return stack
 
 
 def stop_stack(stack: Stack, keep_temp: bool) -> None:
@@ -364,7 +344,11 @@ def insert_corpus(stack: Stack, args: argparse.Namespace) -> float:
             "metadata": base64.b64encode(metadata).decode("ascii"),
         })
     response = grpcurl(stack.grpc_address, "InsertBatch", {"collection": args.collection, "vectors": vectors})
-    if not response.get("success", False):
+    if (
+        response.get("success") is not True
+        or response.get("insertedCount") != len(vectors)
+        or response.get("failedIds")
+    ):
         raise RuntimeError(f"InsertBatch failed: {response}")
     return time.perf_counter() - start
 
@@ -375,6 +359,8 @@ def dcg(rels: list[float]) -> float:
 
 def score_query(returned_ids: list[str], relevant: dict[str, int], top_k: int) -> dict[str, float]:
     top = returned_ids[:top_k]
+    if len(set(top)) != len(top):
+        raise RuntimeError("TextSearch returned duplicate IDs")
     hits = [doc_id for doc_id in top if doc_id in relevant]
     recall = len(hits) / float(len(relevant))
     mrr = 0.0
@@ -402,6 +388,12 @@ def evaluate(stack: Stack, args: argparse.Namespace) -> dict[str, Any]:
             {"collection": args.collection, "text": query["text"], "topK": args.top_k},
         )
         latencies_ms.append((time.perf_counter() - start) * 1000.0)
+        if (
+            response.get("partial") or response.get("missingShards")
+            or response.get("coverage") != 1.0 or response.get("degradedMode")
+            or response.get("candidateLimited")
+        ):
+            raise RuntimeError(f"TextSearch returned an incomplete result for {query['id']}")
         server_latencies_ms.append(float(response.get("latencyUs", 0.0)) / 1000.0)
         returned_ids = [item["id"] for item in response.get("results", [])]
         metrics = score_query(returned_ids, query["relevant"], args.top_k)
@@ -489,7 +481,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--server-log-level", default="warn")
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--keep-temp", action="store_true")
-    parser.add_argument("--collection", default=None)
+    parser.add_argument(
+        "--collection",
+        help="Use default on the temporary shard or an isolated name on an external stack",
+    )
     parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--min-mean-recall", type=float, default=0.85)
     parser.add_argument("--min-mean-ndcg", type=float, default=0.75)
@@ -500,7 +495,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-fail", action="store_true")
     args = parser.parse_args()
     if args.collection is None:
-        args.collection = f"text-qa-{int(time.time())}-{os.getpid()}"
+        # Only the disposable server is safe to populate in its default collection.
+        args.collection = (
+            f"text-qa-{int(time.time())}-{os.getpid()}" if args.external_stack else "default"
+        )
     if args.output is None:
         args.output = str(ROOT / "qa-results" / f"text-retrieval-{int(time.time())}.json")
     return args
@@ -510,9 +508,9 @@ def main() -> int:
     args = parse_args()
     if shutil.which("grpcurl") is None:
         raise RuntimeError("grpcurl is required; install with `brew install grpcurl`")
-    stack = start_stack(args)
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
+    stack = start_stack(args)
     try:
         summary = evaluate(stack, args)
         output.write_text(json.dumps(summary, indent=2, sort_keys=True))

@@ -81,7 +81,7 @@ class KpiReport:
     def add(
         self,
         kpi: str,
-        value: float | int | str,
+        value: float | str,
         unit: str,
         gate: str,
         passed: bool,
@@ -149,6 +149,7 @@ def grpcurl(address: str, method: str, payload: dict[str, Any] | None = None) ->
     ]
     result = subprocess.run(
         cmd,
+        check=False,
         input=json.dumps(payload or {}),
         text=True,
         capture_output=True,
@@ -223,20 +224,17 @@ def start_server(args: argparse.Namespace) -> ManagedServer:
             "--log-level",
             args.server_log_level,
         ],
-        cwd=ROOT,
+        cwd=temp_dir,
         stdout=log,
         stderr=subprocess.STDOUT,
         text=True,
     )
     try:
         wait_for_health(address)
-    except Exception:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-        raise RuntimeError(f"server failed to start; log: {log_path}") from None
+    except BaseException as error:
+        stop_server(ManagedServer(process, temp_dir, address), keep_temp=True)
+        error.add_note(f"Server startup logs: {temp_dir}")
+        raise
     return ManagedServer(process, temp_dir, address)
 
 
@@ -853,10 +851,12 @@ def render_markdown(summary: dict[str, Any]) -> str:
         f"- **Overall:** `{'PASS' if summary['passed'] else 'FAIL'}`",
         f"- **Server:** `{summary['details']['server']}`",
         f"- **Collection:** `{summary['details']['collection']}`",
-        f"- **Dataset:** {summary['details']['dataset']['vectors']} vectors × "
-        f"{summary['details']['dataset']['dimensions']}d, "
-        f"{summary['details']['dataset']['queries']} queries, "
-        f"top_k={summary['details']['dataset']['top_k']}",
+        (
+            f"- **Dataset:** {summary['details']['dataset']['vectors']} vectors × "
+            f"{summary['details']['dataset']['dimensions']}d, "
+            f"{summary['details']['dataset']['queries']} queries, "
+            f"top_k={summary['details']['dataset']['top_k']}"
+        ),
         f"- **Ground truth:** {summary['details']['dataset']['ground_truth']}",
         "",
         "| KPI | Value | Unit | Gate | Status | Meaning |",

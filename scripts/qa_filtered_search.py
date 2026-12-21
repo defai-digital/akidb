@@ -21,7 +21,6 @@ import argparse
 import base64
 import json
 import math
-import os
 import random
 import re
 import shutil
@@ -125,6 +124,7 @@ def turso_topk(
     ).stdout.strip()
     result = subprocess.run(
         [binary, "--quiet", "--output-mode", "list", ":memory:"],
+        check=False,
         input="\n".join(statements) + "\n",
         capture_output=True,
         text=True,
@@ -190,6 +190,7 @@ def grpcurl(address: str, method: str, payload: dict[str, Any] | None = None) ->
     ]
     result = subprocess.run(
         cmd,
+        check=False,
         input=json.dumps(payload or {}),
         text=True,
         capture_output=True,
@@ -254,16 +255,16 @@ def start_server(args: argparse.Namespace) -> tuple[subprocess.Popen[str] | None
             "--log-level",
             "warn",
         ],
-        cwd=ROOT,
+        cwd=temp_dir,
         stdout=log,
         stderr=subprocess.STDOUT,
         text=True,
     )
     try:
         wait_health(address)
-    except Exception:
-        process.terminate()
-        process.wait(timeout=5)
+    except BaseException as error:
+        stop_server(process, None)
+        error.add_note(f"Server startup logs: {temp_dir}")
         raise
     return process, temp_dir, address
 
@@ -351,10 +352,11 @@ def main() -> int:
     if not math.isfinite(args.turso_timeout) or args.turso_timeout <= 0:
         parser.error("--turso-timeout must be finite and positive")
 
-    if not args.dry_run and not args.external_server and not args.build:
-        # Allow running against existing debug binary without --build
-        if not (ROOT / "target" / "debug" / "akidb-server").exists():
-            parser.error("provide --dry-run, --external-server, or --build")
+    if (
+        not args.dry_run and not args.external_server and not args.build
+        and not (ROOT / "target" / "debug" / "akidb-server").exists()
+    ):
+        parser.error("provide --dry-run, --external-server, or --build")
 
     corpus = gen_clustered(args.vectors, args.dimensions, args.buckets, args.seed)
     selectivity = 1.0 / args.buckets

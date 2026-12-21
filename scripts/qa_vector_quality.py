@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import re
 import shutil
 import signal
@@ -25,7 +24,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-
 
 ROOT = Path(__file__).resolve().parents[1]
 PROTO_DIR = ROOT / "crates" / "proto" / "proto"
@@ -78,6 +76,7 @@ def grpcurl(address: str, method: str, payload: dict[str, Any]) -> dict[str, Any
     ]
     result = subprocess.run(
         cmd,
+        check=False,
         input=json.dumps(payload),
         text=True,
         capture_output=True,
@@ -90,15 +89,16 @@ def grpcurl(address: str, method: str, payload: dict[str, Any]) -> dict[str, Any
 
 def wait_for_health(address: str, timeout_s: int = 30) -> None:
     deadline = time.time() + timeout_s
+    last_error = None
     while time.time() < deadline:
         try:
             health = grpcurl(address, "Health", {})
             if health.get("healthy") and health.get("ready"):
                 return
-        except Exception:
-            pass
+        except (RuntimeError, OSError, ValueError) as error:
+            last_error = error
         time.sleep(0.5)
-    raise TimeoutError(f"AkiDB did not become healthy at {address}")
+    raise TimeoutError(f"AkiDB did not become healthy at {address}") from last_error
 
 
 def write_temp_config(dimensions: int, temp_dir: Path) -> Path:
@@ -149,7 +149,7 @@ def start_server(args: argparse.Namespace) -> ManagedServer:
             "--log-level",
             args.server_log_level,
         ],
-        cwd=ROOT,
+        cwd=temp_dir,
         stdout=log,
         stderr=subprocess.STDOUT,
         text=True,
@@ -157,14 +157,10 @@ def start_server(args: argparse.Namespace) -> ManagedServer:
 
     try:
         wait_for_health(address)
-    except Exception:
-        process.terminate()
-        try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            process.kill()
-        raise RuntimeError(f"server failed to start; log: {log_path}")
-
+    except BaseException as error:
+        stop_server(ManagedServer(process, temp_dir, address), keep_temp=True)
+        error.add_note(f"Server startup logs: {temp_dir}")
+        raise
     return ManagedServer(process, temp_dir, address)
 
 
