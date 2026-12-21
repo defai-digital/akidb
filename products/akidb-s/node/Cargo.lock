@@ -327,19 +327,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "chrono"
-version = "0.4.46"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5431821880927e54cba8ee9780c01a498b96e7ae3e8fc9916bdd85c073c1e8cb"
-dependencies = [
- "iana-time-zone",
- "js-sys",
- "num-traits",
- "wasm-bindgen",
- "windows-link 0.2.1",
-]
-
-[[package]]
 name = "cipher"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1786,6 +1773,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
+name = "sad-chrono"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1b4ceca8325c0291d1f5b2cab1c1c23d096e679be0ec4a6b49f325ed81154ab5"
+dependencies = [
+ "iana-time-zone",
+ "js-sys",
+ "num-traits",
+ "wasm-bindgen",
+ "windows-link 0.100.0",
+]
+
+[[package]]
 name = "scoped-tls"
 version = "1.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2170,7 +2170,7 @@ dependencies = [
 [[package]]
 name = "turso"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "thiserror",
  "tracing",
@@ -2183,7 +2183,7 @@ dependencies = [
 [[package]]
 name = "turso_core"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "aegis",
  "aes",
@@ -2199,7 +2199,6 @@ dependencies = [
  "bytemuck",
  "cfg_aliases",
  "cfg_block",
- "chrono",
  "crc32c",
  "crossbeam-epoch",
  "crossbeam-utils",
@@ -2232,6 +2231,7 @@ dependencies = [
  "rustc-hash 2.1.5",
  "rustix 1.1.6",
  "ryu",
+ "sad-chrono",
  "serde_json",
  "shuttle",
  "simdutf8",
@@ -2255,17 +2255,17 @@ dependencies = [
 [[package]]
 name = "turso_ext"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
- "chrono",
  "getrandom 0.4.4",
+ "sad-chrono",
  "turso_macros",
 ]
 
 [[package]]
 name = "turso_macros"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2275,7 +2275,7 @@ dependencies = [
 [[package]]
 name = "turso_parser"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "bitflags",
  "memchr",
@@ -2289,7 +2289,7 @@ dependencies = [
 [[package]]
 name = "turso_sdk_kit"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "bindgen",
  "env_logger",
@@ -2305,7 +2305,7 @@ dependencies = [
 [[package]]
 name = "turso_sdk_kit_macros"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2315,7 +2315,7 @@ dependencies = [
 [[package]]
 name = "turso_sync_engine"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "base64",
  "bytes",
@@ -2337,7 +2337,7 @@ dependencies = [
 [[package]]
 name = "turso_sync_sdk_kit"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=ef77698ad70ff0938a156f874d95458049529bb0#ef77698ad70ff0938a156f874d95458049529bb0"
+source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "bindgen",
  "env_logger",
@@ -2569,6 +2569,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
 name = "windows-link"
