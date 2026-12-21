@@ -1,7 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -24,9 +24,10 @@ export async function withLegacy(run) {
     git('rev-parse', legacyCommit + ':products/akidb-a').toString().trim() === legacyTree, 'INVALID_SOURCE');
   const directory = await mkdtemp(join(tmpdir(), 'akidb-a-b3-'));
   try {
-    execFileSync('tar', ['-xf', '-', '-C', directory], {
-      input: git('archive', legacyTree, 'index.mjs', 'package.json', 'src'), timeout: 5000,
-    });
+    // tar can finish at the end marker while Node is still writing padding to stdin.
+    const archive = git('archive', legacyTree, 'index.mjs', 'package.json', 'src');
+    await writeFile(join(directory, 'legacy.tar'), archive, { flag: 'wx', mode: 0o600 });
+    execFileSync('tar', ['-xf', 'legacy.tar'], { cwd: directory, timeout: 5000 });
     const url = path => pathToFileURL(join(directory, path));
     const { version } = JSON.parse(await readFile(url('package.json'), 'utf8'));
     check(version === '1.1.0-rc.1', 'INVALID_SOURCE');
