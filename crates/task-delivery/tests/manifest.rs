@@ -7,7 +7,6 @@ use akidb_task_delivery::{
 use serde_json::Value;
 use std::path::Path;
 
-const KEY: &[u8] = b"0123456789abcdef0123456789abcdef";
 const EXPECTED_DESTINATIONS: &[&str] = &["analytics", "retrieval"];
 
 fn vector_document() -> Value {
@@ -28,6 +27,12 @@ fn text(value: &Value, field: &str) -> String {
         .and_then(Value::as_str)
         .unwrap_or_else(|| panic!("missing string field {field}"))
         .to_string()
+}
+
+fn vector_key(document: &Value) -> &[u8] {
+    let key = document["key"].as_str().expect("vector key").as_bytes();
+    assert_eq!(key.len(), 32);
+    key
 }
 
 fn vector_manifest(document: &Value) -> RecoveryManifest {
@@ -52,9 +57,8 @@ fn reproduces_published_vector_byte_for_byte() {
     let document = vector_document();
     assert_eq!(text(&document, "schema"), MANIFEST_SCHEMA_V1);
     let manifest = vector_manifest(&document);
-    let key = text(&document, "key");
-    assert_eq!(key.len(), 32);
-    let sealed = seal(&manifest, key.as_bytes()).unwrap();
+    let key = vector_key(&document);
+    let sealed = seal(&manifest, key).unwrap();
     assert_eq!(sealed.hmac_sha256, text(&document, "hmac_sha256"));
 
     let reproduced = serde_json::to_vec(&sealed).unwrap();
@@ -65,7 +69,7 @@ fn reproduces_published_vector_byte_for_byte() {
 
     let verified = verify(
         sealed_vector(&document).as_bytes(),
-        key.as_bytes(),
+        key,
         EXPECTED_DESTINATIONS,
     )
     .unwrap();
@@ -73,30 +77,44 @@ fn reproduces_published_vector_byte_for_byte() {
 }
 
 #[test]
+fn seal_accepts_owned_and_borrowed_manifests() {
+    let document = vector_document();
+    let manifest = vector_manifest(&document);
+    let key = vector_key(&document);
+    let borrowed = seal(&manifest, key).unwrap();
+    let owned = seal(manifest, key).unwrap();
+    assert_eq!(borrowed, owned);
+    assert_eq!(borrowed.hmac_sha256, text(&document, "hmac_sha256"));
+}
+
+#[test]
 fn changed_count_fails_hmac_verification() {
     let document = vector_document();
+    let key = vector_key(&document);
     let sealed_json = sealed_vector(&document);
     let tampered = sealed_json.replacen("\"task_delivered\":12", "\"task_delivered\":13", 1);
     assert_ne!(tampered, sealed_json);
-    let error = verify(tampered.as_bytes(), KEY, EXPECTED_DESTINATIONS).unwrap_err();
+    let error = verify(tampered.as_bytes(), key, EXPECTED_DESTINATIONS).unwrap_err();
     assert!(matches!(error, ManifestError::HmacMismatch), "{error:?}");
 }
 
 #[test]
 fn reordered_key_fails_as_non_canonical() {
     let document = vector_document();
+    let key = vector_key(&document);
     let sealed_json = sealed_vector(&document);
     let original = r#""recovery_generation":2,"schema":"akidb.recovery-manifest.v1""#;
     let reordered = r#""schema":"akidb.recovery-manifest.v1","recovery_generation":2"#;
     let tampered = sealed_json.replacen(original, reordered, 1);
     assert_ne!(tampered, sealed_json);
-    let error = verify(tampered.as_bytes(), KEY, EXPECTED_DESTINATIONS).unwrap_err();
+    let error = verify(tampered.as_bytes(), key, EXPECTED_DESTINATIONS).unwrap_err();
     assert!(matches!(error, ManifestError::NonCanonical), "{error:?}");
 }
 
 #[test]
 fn extra_whitespace_fails_as_non_canonical() {
     let document = vector_document();
+    let key = vector_key(&document);
     let sealed_json = sealed_vector(&document);
     for tampered in [
         sealed_json.replacen("{\"hmac_sha256\":", "{ \"hmac_sha256\":", 1),
@@ -104,7 +122,7 @@ fn extra_whitespace_fails_as_non_canonical() {
         sealed_json.replacen("\"manifest\":{", "\"manifest\": {", 1),
     ] {
         assert_ne!(tampered, sealed_json);
-        let error = verify(tampered.as_bytes(), KEY, EXPECTED_DESTINATIONS).unwrap_err();
+        let error = verify(tampered.as_bytes(), key, EXPECTED_DESTINATIONS).unwrap_err();
         assert!(matches!(error, ManifestError::NonCanonical), "{error:?}");
     }
 }
@@ -112,12 +130,13 @@ fn extra_whitespace_fails_as_non_canonical() {
 #[test]
 fn unknown_fields_fail_strict_parsing() {
     let document = vector_document();
+    let key = vector_key(&document);
     let sealed_json = sealed_vector(&document);
     let top_level = sealed_json.replacen("{\"hmac_sha256\":", "{\"extra\":1,\"hmac_sha256\":", 1);
     let nested = sealed_json.replacen("{\"components\":", "{\"extra\":1,\"components\":", 1);
     for tampered in [top_level, nested] {
         assert_ne!(tampered, sealed_json);
-        let error = verify(tampered.as_bytes(), KEY, EXPECTED_DESTINATIONS).unwrap_err();
+        let error = verify(tampered.as_bytes(), key, EXPECTED_DESTINATIONS).unwrap_err();
         assert!(matches!(error, ManifestError::Json(_)), "{error:?}");
     }
 }
@@ -125,12 +144,13 @@ fn unknown_fields_fail_strict_parsing() {
 #[test]
 fn uppercase_hex_fails() {
     let document = vector_document();
+    let key = vector_key(&document);
     let sealed_json = sealed_vector(&document);
     let hmac = text(&document, "hmac_sha256");
     let uppercase = hmac.to_ascii_uppercase();
     assert_ne!(uppercase, hmac);
     let tampered = sealed_json.replacen(&hmac, &uppercase, 1);
-    let error = verify(tampered.as_bytes(), KEY, EXPECTED_DESTINATIONS).unwrap_err();
+    let error = verify(tampered.as_bytes(), key, EXPECTED_DESTINATIONS).unwrap_err();
     assert!(matches!(error, ManifestError::InvalidHmacHex), "{error:?}");
 }
 
@@ -138,8 +158,10 @@ fn uppercase_hex_fails() {
 fn wrong_key_fails_hmac_verification() {
     let document = vector_document();
     let sealed_json = sealed_vector(&document);
-    let wrong_key = [0x5au8; 32];
-    assert_ne!(wrong_key.as_slice(), KEY);
+    let key = vector_key(&document);
+    let mut wrong_key = key.to_vec();
+    wrong_key[0] ^= 1;
+    assert_ne!(wrong_key.as_slice(), key);
     let error = verify(sealed_json.as_bytes(), &wrong_key, EXPECTED_DESTINATIONS).unwrap_err();
     assert!(matches!(error, ManifestError::HmacMismatch), "{error:?}");
 }
@@ -147,9 +169,10 @@ fn wrong_key_fails_hmac_verification() {
 #[test]
 fn short_key_is_rejected_by_seal_and_verify() {
     let document = vector_document();
+    let key = vector_key(&document);
     let manifest = vector_manifest(&document);
     let sealed_json = sealed_vector(&document);
-    let short = &KEY[..31];
+    let short = &key[..31];
     assert!(matches!(
         seal(&manifest, short),
         Err(ManifestError::KeyTooShort(31))
@@ -383,12 +406,13 @@ fn reports_several_disagreements_at_once() {
 #[test]
 fn verify_blocks_a_sealed_disagreeing_manifest() {
     let document = vector_document();
+    let key = vector_key(&document);
     let mut manifest = vector_manifest(&document);
     manifest.destinations[0].task_blocked = 1;
     manifest.task_summary.blocked_deliveries = 1;
-    let sealed = seal(&manifest, KEY).unwrap();
+    let sealed = seal(&manifest, key).unwrap();
     let json = serde_json::to_vec(&sealed).unwrap();
-    let error = verify(&json, KEY, EXPECTED_DESTINATIONS).unwrap_err();
+    let error = verify(&json, key, EXPECTED_DESTINATIONS).unwrap_err();
     assert!(
         matches!(
             error,
@@ -403,7 +427,7 @@ fn verify_blocks_a_sealed_disagreeing_manifest() {
 
     let missing = verify(
         sealed_vector(&document).as_bytes(),
-        KEY,
+        key,
         &["analytics", "retrieval", "warehouse"],
     )
     .unwrap_err();
@@ -420,6 +444,7 @@ fn verify_blocks_a_sealed_disagreeing_manifest() {
 #[test]
 fn an_idle_expected_destination_passes_with_zero_counts() {
     let document = vector_document();
+    let key = vector_key(&document);
     let mut manifest = vector_manifest(&document);
     // A destination with no deliveries in AkiDB-S is listed with zero counts
     // and its own empty state.
@@ -432,7 +457,7 @@ fn an_idle_expected_destination_passes_with_zero_counts() {
     });
     let expected = ["analytics", "retrieval", "warehouse"];
     check_agreement(&manifest, &expected).unwrap();
-    let sealed = seal(&manifest, KEY).unwrap();
+    let sealed = seal(&manifest, key).unwrap();
     let json = serde_json::to_vec(&sealed).unwrap();
-    assert_eq!(verify(&json, KEY, &expected).unwrap(), manifest);
+    assert_eq!(verify(&json, key, &expected).unwrap(), manifest);
 }

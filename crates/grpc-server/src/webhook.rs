@@ -671,11 +671,23 @@ mod tests {
 
     #[test]
     fn test_hmac_signature() {
-        let signature = compute_hmac_signature("secret", b"test body");
-        assert_eq!(
-            signature,
-            "sha256=eba645fdee8cbb64564d9d50ec1913116843c0d9fc08c1f8d75b18e20ac349b5"
-        );
+        #[derive(serde::Deserialize)]
+        struct Vector {
+            key: String,
+            body: String,
+            signature: String,
+        }
+        // Public known answers generated independently with Python's hmac.digest.
+        // The final newline in the second body is part of the signed bytes.
+        let vectors: [Vector; 2] =
+            serde_json::from_str(include_str!("../tests/fixtures/webhook-hmac-sha256.json"))
+                .unwrap();
+        for vector in vectors {
+            assert_eq!(
+                compute_hmac_signature(&vector.key, vector.body.as_bytes()),
+                vector.signature
+            );
+        }
     }
 
     #[test]
@@ -684,17 +696,22 @@ mod tests {
             .with_task("rebuild", "r1")
             .with_execution("exec-1");
         let body = serde_json::to_vec(&payload).unwrap();
-        let signature = compute_hmac_signature("webhook-secret", &body);
+        let key = uuid::Uuid::new_v4().to_string();
+        let signature = compute_hmac_signature(&key, &body);
 
         // Recompute over the same bytes that would be sent on the wire.
-        let again = compute_hmac_signature("webhook-secret", &body);
+        let again = compute_hmac_signature(&key, &body);
         assert_eq!(signature, again);
 
         // A re-serialized copy with the same logical content must still match
         // when we use the canonical body we actually transmit.
         let body2 = serde_json::to_vec(&payload).unwrap();
         assert_eq!(body, body2);
-        assert_eq!(compute_hmac_signature("webhook-secret", &body2), signature);
+        assert_eq!(compute_hmac_signature(&key, &body2), signature);
+
+        let mut changed = body2;
+        changed.push(b'\n');
+        assert_ne!(compute_hmac_signature(&key, &changed), signature);
     }
 
     #[test]

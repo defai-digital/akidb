@@ -1,0 +1,12 @@
+[
+  {
+    "key": "secret",
+    "body": "test body",
+    "signature": "sha256=eba645fdee8cbb64564d9d50ec1913116843c0d9fc08c1f8d75b18e20ac349b5"
+  },
+  {
+    "key": "AkiDB public webhook test vector",
+    "body": "{\"event\":\"task_completed\",\"task_id\":\"build-7\"}\n",
+    "signature": "sha256=9756f9c2d0bd563b0581168de836ab66630ff5c214745ce505c9db502aff7066"
+  }
+]

@@ -626,13 +626,4 @@ mod tests {
             Err(ManifestError::WrongSchema(_))
         ));
     }
-
-    #[test]
-    fn seal_accepts_owned_and_borrowed_manifests() {
-        let manifest = valid_manifest();
-        let key = [7u8; 32];
-        let borrowed = seal(&manifest, &key).unwrap();
-        let owned = seal(manifest.clone(), &key).unwrap();
-        assert_eq!(borrowed, owned);
-    }
 }
