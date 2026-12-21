@@ -39,6 +39,10 @@
 //! }
 //! ```
 
+// Resolve logging in the defining crate even when a caller has no tracing dependency.
+#[doc(hidden)]
+pub use tracing as __tracing;
+
 /// Debug-only invariant check.
 ///
 /// Panics in debug builds if the condition is false.
@@ -111,7 +115,7 @@ macro_rules! debug_invariant {
 macro_rules! critical_invariant {
     ($cond:expr, $invariant_id:literal, $msg:literal) => {
         if !$cond {
-            tracing::error!(
+            $crate::__tracing::error!(
                 invariant_id = $invariant_id,
                 "CRITICAL INVARIANT VIOLATED: {}",
                 $msg
@@ -120,7 +124,7 @@ macro_rules! critical_invariant {
     };
     ($cond:expr, $invariant_id:literal, $fmt:literal, $($arg:tt)*) => {
         if !$cond {
-            tracing::error!(
+            $crate::__tracing::error!(
                 invariant_id = $invariant_id,
                 "CRITICAL INVARIANT VIOLATED: {}",
                 format!($fmt, $($arg)*)
@@ -184,13 +188,13 @@ macro_rules! ensure_invariant {
 macro_rules! invariant_or {
     ($cond:expr, $recovery:block, $msg:literal) => {
         if !$cond {
-            tracing::warn!("Invariant violated (recovering): {}", $msg);
+            $crate::__tracing::warn!("Invariant violated (recovering): {}", $msg);
             $recovery
         }
     };
     ($cond:expr, $recovery:block, $fmt:literal, $($arg:tt)*) => {
         if !$cond {
-            tracing::warn!("Invariant violated (recovering): {}", format!($fmt, $($arg)*));
+            $crate::__tracing::warn!("Invariant violated (recovering): {}", format!($fmt, $($arg)*));
             $recovery
         }
     };
@@ -198,6 +202,19 @@ macro_rules! invariant_or {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn logging_uses_the_defining_crate() {
+        struct Tracing;
+        use Tracing as tracing;
+        let _ = tracing;
+        critical_invariant!(false, "test", "unformatted");
+        critical_invariant!(false, "test", "value {}", 1);
+        let mut recovered = 0;
+        invariant_or!(false, { recovered += 1 }, "unformatted");
+        invariant_or!(false, { recovered += 1 }, "value {}", 2);
+        assert_eq!(recovered, 2);
+    }
+
     #[test]
     fn test_debug_invariant_passes() {
         debug_invariant!(true, "This should not panic");
