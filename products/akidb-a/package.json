@@ -76,7 +76,7 @@
   },
   "devDependencies": {
     "@duckdb/node-api": "2.0.0-r.1",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "@grpc/grpc-js": "1.14.7",
     "@grpc/proto-loader": "0.8.1"
   },
