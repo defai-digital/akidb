@@ -90,7 +90,7 @@ impl<'a> Drop for RequestGuard<'a> {
     }
 }
 
-/// Rate limiter using sliding window
+/// Fixed window that restarts on the first request after expiry.
 struct RateLimiter {
     /// Requests in current window
     count: AtomicU64,
@@ -104,33 +104,27 @@ struct RateLimiter {
 
 impl RateLimiter {
     fn new(max_rps: u64, window: Duration) -> Self {
-        // FIX BUG-077: Use milliseconds for precision with sub-second windows
-        // Previous code used as_secs() which truncates sub-second durations,
-        // causing incorrect max_requests for windows < 1 second
         let window = window.max(Duration::from_millis(1));
-        let window_ms = window.as_millis().max(1) as u64;
-        let max_requests = requests_per_window(max_rps, window_ms);
+        let max_requests = requests_per_window(max_rps, window.as_millis());
         Self {
             count: AtomicU64::new(0),
             window_start: parking_lot::Mutex::new(Instant::now()),
             window,
-            // Calculate max requests for the window using millisecond precision
-            // For a 1-second window at 1000 RPS, this is 1000 * 1000 / 1000 = 1000
-            // For a 500ms window at 1000 RPS, this is 1000 * 500 / 1000 = 500
             max_requests,
         }
     }
 
-    fn try_acquire(&self) -> Result<(), (u64, u64)> {
+    fn try_acquire(&self, clock: impl FnOnce() -> Instant) -> Result<(), (u64, u64)> {
         if self.max_requests == 0 {
             return Ok(()); // Unlimited
         }
 
         let mut window_start = self.window_start.lock();
-        let now = Instant::now();
+        // Read the clock under the lock so waiters see the current window.
+        let now = clock();
+        let elapsed = now.duration_since(*window_start);
 
-        // Check if we need to reset the window
-        if now.duration_since(*window_start) >= self.window {
+        if elapsed >= self.window {
             *window_start = now;
             self.count.store(1, Ordering::Release);
             return Ok(());
@@ -140,13 +134,8 @@ impl RateLimiter {
         let mut current = self.count.load(Ordering::Acquire);
         loop {
             if current >= self.max_requests {
-                let elapsed = now.duration_since(*window_start);
-                // Use milliseconds for better precision when elapsed is < 1 second
-                let elapsed_ms = elapsed.as_millis().max(1) as u64;
-                let current_rps = requests_per_second(current, elapsed_ms);
-                // FIX BUG-077: Use milliseconds for consistent precision when reporting max_rps
-                let window_ms = self.window.as_millis().max(1) as u64;
-                let max_rps = requests_per_second(self.max_requests, window_ms);
+                let current_rps = requests_per_second(current, elapsed.as_millis());
+                let max_rps = requests_per_second(self.max_requests, self.window.as_millis());
                 return Err((current_rps, max_rps));
             }
 
@@ -164,28 +153,25 @@ impl RateLimiter {
         Ok(())
     }
 
-    fn current_rate(&self) -> u64 {
+    fn current_rate(&self, clock: impl FnOnce() -> Instant) -> u64 {
         let window_start = self.window_start.lock();
-        let elapsed = Instant::now().duration_since(*window_start);
+        let elapsed = clock().duration_since(*window_start);
         let count = self.count.load(Ordering::Acquire);
 
-        // Use milliseconds for better precision when elapsed is < 1 second
-        let elapsed_ms = elapsed.as_millis().max(1) as u64;
-        requests_per_second(count, elapsed_ms)
+        requests_per_second(count, elapsed.as_millis())
     }
 }
 
-fn requests_per_second(requests: u64, elapsed_ms: u64) -> u64 {
-    let elapsed_ms = elapsed_ms.max(1) as u128;
-    let rps = (requests as u128).saturating_mul(1000) / elapsed_ms;
+fn requests_per_second(requests: u64, elapsed_ms: u128) -> u64 {
+    let rps = u128::from(requests) * 1000 / elapsed_ms.max(1);
     rps.min(u64::MAX as u128) as u64
 }
 
-fn requests_per_window(max_rps: u64, window_ms: u64) -> u64 {
+fn requests_per_window(max_rps: u64, window_ms: u128) -> u64 {
     if max_rps == 0 {
         0
     } else {
-        let requests = (max_rps as u128).saturating_mul(window_ms.max(1) as u128) / 1000;
+        let requests = u128::from(max_rps).saturating_mul(window_ms.max(1)) / 1000;
         requests.clamp(1, u64::MAX as u128) as u64
     }
 }
@@ -237,7 +223,7 @@ impl BackpressureController {
     /// Returns an error if backpressure thresholds are exceeded.
     pub async fn try_acquire(&self) -> Result<RequestGuard<'_>, BackpressureError> {
         // Check rate limit first
-        if let Err((current_rps, max_rps)) = self.rate_limiter.try_acquire() {
+        if let Err((current_rps, max_rps)) = self.rate_limiter.try_acquire(Instant::now) {
             saturating_increment_u64(&self.rejected);
             return Err(BackpressureError::RateLimitExceeded {
                 current_rps,
@@ -307,7 +293,7 @@ impl BackpressureController {
         BackpressureStats {
             in_flight: self.in_flight.load(Ordering::Acquire),
             queue_depth: self.queue_depth.load(Ordering::Acquire),
-            current_rps: self.rate_limiter.current_rate(),
+            current_rps: self.rate_limiter.current_rate(Instant::now),
             total_accepted: self.accepted.load(Ordering::Relaxed),
             total_rejected: self.rejected.load(Ordering::Relaxed),
             total_shed: self.shed.load(Ordering::Relaxed),
@@ -466,13 +452,19 @@ mod tests {
     #[test]
     fn test_rate_limiter_nonzero_rps_small_window_is_not_unlimited() {
         let limiter = RateLimiter::new(1, Duration::from_millis(100));
+        let start = *limiter.window_start.lock();
 
         assert_eq!(limiter.max_requests, 1);
-        assert!(limiter.try_acquire().is_ok());
+        assert!(limiter.try_acquire(|| start).is_ok());
         assert!(
-            limiter.try_acquire().is_err(),
+            limiter
+                .try_acquire(|| start + Duration::from_millis(99))
+                .is_err(),
             "nonzero RPS must not be rounded down to unlimited"
         );
+        let boundary = start + limiter.window;
+        assert!(limiter.try_acquire(|| boundary).is_ok());
+        assert!(limiter.try_acquire(|| boundary).is_err());
     }
 
     #[test]
@@ -487,8 +479,9 @@ mod tests {
     fn test_rate_limiter_current_rate_does_not_overflow() {
         let limiter = RateLimiter::new(0, Duration::from_millis(1));
         limiter.count.store(u64::MAX, Ordering::Release);
+        let start = *limiter.window_start.lock();
 
-        assert_eq!(limiter.current_rate(), u64::MAX);
+        assert_eq!(limiter.current_rate(|| start), u64::MAX);
     }
 
     #[test]
@@ -496,14 +489,17 @@ mod tests {
         let mut limiter = RateLimiter::new(u64::MAX, Duration::from_millis(1));
         limiter.max_requests = u64::MAX;
         limiter.count.store(u64::MAX, Ordering::Release);
+        let start = *limiter.window_start.lock();
 
         let (current_rps, max_rps) = limiter
-            .try_acquire()
+            .try_acquire(|| start + Duration::from_micros(999))
             .expect_err("saturated counter should exceed the rate limit");
 
         assert_eq!(current_rps, u64::MAX);
         assert_eq!(max_rps, u64::MAX);
         assert_eq!(limiter.count.load(Ordering::Acquire), u64::MAX);
+        assert!(limiter.try_acquire(|| start + limiter.window).is_ok());
+        assert_eq!(limiter.count.load(Ordering::Acquire), 1);
     }
 
     #[test]
@@ -511,8 +507,16 @@ mod tests {
         let limiter = RateLimiter::new(0, Duration::from_millis(1));
 
         assert_eq!(limiter.max_requests, 0);
-        assert!(limiter.try_acquire().is_ok());
-        assert!(limiter.try_acquire().is_ok());
+        assert!(limiter.try_acquire(Instant::now).is_ok());
+        assert!(limiter.try_acquire(Instant::now).is_ok());
+    }
+
+    #[test]
+    fn very_long_windows_preserve_request_capacity() {
+        let window = Duration::from_millis(u64::MAX) + Duration::from_millis(1);
+        let limiter = RateLimiter::new(1000, window);
+        assert_eq!(limiter.max_requests, u64::MAX);
+        assert_eq!(requests_per_second(u64::MAX, window.as_millis()), 999);
     }
 
     #[test]
