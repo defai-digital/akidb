@@ -20,9 +20,25 @@ local temporary volume with space for builds, data and live restores.
 ## Prepare the candidate
 
 Use a clean Git checkout with full history. Freeze each component version,
-source and lockfile before collecting reports. Run the commands below from
-the repository root with Python 3.12 or later in an isolated environment.
-Install only the dependencies for the product under test.
+source and lockfile before collecting reports. If other work will continue
+on the same machine, create a separate worktree at the reviewed revision.
+For example, with the candidate already checked out, run the following
+commands from the repository root.
+
+```sh
+git worktree add --detach ../akidb-soak HEAD
+cd ../akidb-soak
+git rev-parse HEAD
+```
+
+Record the printed commit with the private logs. Keep the worktree and its
+build directory dedicated to this run. A pull, checkout or local edit that
+changes measured inputs can invalidate the run at the final source check.
+Preserve all reports and logs outside the worktree before removing it.
+
+Run the remaining commands from the candidate root with Python 3.12 or
+later in an isolated environment. Install only the dependencies for the
+product under test.
 
 - A needs Node.js 24 or later and the pinned native DuckDB peer.
   Run `npm --prefix products/akidb-a ci --ignore-scripts --include=dev --include=optional`.

@@ -19,8 +19,8 @@ import grpc
 from qa_adoption import ROOT, free_port, isolated_environment
 
 sys.path.insert(0, str(ROOT / "sdks/python"))
-from akidb import akidb_pb2 as pb  # noqa: E402
-from akidb import akidb_pb2_grpc as rpc  # noqa: E402
+from akidb import akidb_pb2 as pb
+from akidb import akidb_pb2_grpc as rpc
 
 WORKSPACES = ("north", "south")
 DIMENSIONS = 8

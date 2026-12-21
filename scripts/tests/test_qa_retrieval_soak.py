@@ -35,9 +35,11 @@ class RetrievalSoakTests(unittest.TestCase):
         item = self.qa.fixture("north", 2)
         request = self.qa.pb.GetRequest(collection=item.collection, id=item.id)
         reply = self.client.Get(request, **self.qa.scope("north"))
-        with patch.object(self.client, "Get", return_value=reply):
-            with self.assertRaisesRegex(RuntimeError, "foreign vector"):
-                self.qa.read_wave(self.client, 2, "bm25")
+        with (
+            patch.object(self.client, "Get", return_value=reply),
+            self.assertRaisesRegex(RuntimeError, "foreign vector"),
+        ):
+            self.qa.read_wave(self.client, 2, "bm25")
 
     def assert_rejected(self, method, damage, reason):
         invoke = getattr(self.client, method)
@@ -47,9 +49,11 @@ class RetrievalSoakTests(unittest.TestCase):
             damage(reply)
             return reply
 
-        with patch.object(self.client, method, side_effect=altered):
-            with self.assertRaisesRegex(RuntimeError, reason):
-                self.qa.read_wave(self.client, 2, "graph")
+        with (
+            patch.object(self.client, method, side_effect=altered),
+            self.assertRaisesRegex(RuntimeError, reason),
+        ):
+            self.qa.read_wave(self.client, 2, "graph")
 
     def test_partial_or_stale_vector_search_is_rejected(self):
         self.assert_rejected("Search", lambda r: setattr(r, "partial", True), "incomplete")

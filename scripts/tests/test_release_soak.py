@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import release_soak as soak  # noqa: E402
+import release_soak as soak
 
 OS = {"macos-arm64": "26.2", "linux-amd64": "ubuntu 24.04", "windows-x64": "10.0.26100"}
 
@@ -114,9 +114,14 @@ class ReleaseSoak(unittest.TestCase):
             ("system", "Linux"), ("os_version", "27.1"), ("cpu", "Apple M1"), ("commit", "short"),
             ("build", {**report["build"], "lock_sha256": "a" * 64}),
         ]:
-            with self.subTest(field=field), patch.object(soak, "git", return_value=""):
-                with self.assertRaises(RuntimeError):
-                    soak.check_native({**report, field: value}, "akidb-r", "macos-arm64", version, 86400)
+            with (
+                self.subTest(field=field),
+                patch.object(soak, "git", return_value=""),
+                self.assertRaises(RuntimeError),
+            ):
+                soak.check_native(
+                    {**report, field: value}, "akidb-r", "macos-arm64", version, 86400
+                )
 
     def test_sql_rejects_mismatched_workload_or_build(self):
         report = example("akidb-s", "linux-amd64")
@@ -130,9 +135,14 @@ class ReleaseSoak(unittest.TestCase):
             ("workload", {**report["workload"], "pause_ms": 40}),
             ("workload", {**report["workload"], "profiles": []}),
         ]:
-            with self.subTest(field=field), patch.object(soak, "git", return_value=""):
-                with self.assertRaises(RuntimeError):
-                    soak.check_native({**report, field: value}, "akidb-s", "linux-amd64", version, 86400)
+            with (
+                self.subTest(field=field),
+                patch.object(soak, "git", return_value=""),
+                self.assertRaises(RuntimeError),
+            ):
+                soak.check_native(
+                    {**report, field: value}, "akidb-s", "linux-amd64", version, 86400
+                )
 
     def test_only_unchanged_inputs_from_an_ancestor_can_be_promoted(self):
         commit = "a" * 40
@@ -167,10 +177,38 @@ class ReleaseSoak(unittest.TestCase):
                          ["--hours", "24", "--binary", "other"], ["--hours", "1", "--seconds", "2"]):
                 result = subprocess.run(
                     [sys.executable, "-B", soak.__file__, "run", "akidb-r", "--output", directory, *args],
-                    capture_output=True, timeout=10,
+                    check=False, capture_output=True, timeout=10,
                 )
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertFalse(list(Path(directory).iterdir()))
+
+    def test_changed_checkout_after_measurement_keeps_only_private_results(self):
+        def measure(attempt, target, seconds, hours):
+            self.assertEqual((target, seconds, hours), ("linux-x64", 86400, 24))
+            attempt.mkdir()
+            raw = attempt / "soak.json"
+            raw.write_bytes(b"{}")
+            return raw.read_bytes()
+
+        commit = "a" * 40
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(soak, "host_target", return_value="linux-x64"),
+            patch.object(soak, "git", return_value=commit),
+            patch.object(
+                soak, "check_source", side_effect=[None, RuntimeError("inputs changed")]
+            ) as check,
+            patch.object(soak, "run_analytics", side_effect=measure),
+            patch("sys.stderr"),
+        ):
+            args = Namespace(product="akidb-a", output=Path(directory), hours=24, seconds=None)
+            with self.assertRaisesRegex(RuntimeError, "inputs changed"):
+                soak.run(args)
+            calls = [call.args for call in check.call_args_list]
+            self.assertEqual(calls, [("akidb-a", commit)] * 2)
+            folder = args.output / "akidb-a" / soak.versions()["akidb-a"]
+            self.assertTrue((folder / "linux-x64.run" / "soak.json").is_file())
+            self.assertFalse((folder / "linux-x64.json").exists())
 
     def test_failed_attempt_cannot_be_resumed_or_overwritten(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(
