@@ -41,7 +41,7 @@ serde_json.workspace = true
 hex.workspace = true
 sha2.workspace = true
 clap = { version = "4.5", features = ["derive"] }
-rand = "0.8"
+rand = "0.10"
 rand_distr = "0.4"
 indicatif = "0.17"
 tempfile.workspace = true
