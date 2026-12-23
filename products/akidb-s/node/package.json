@@ -14,7 +14,8 @@
     "index.d.ts",
     "akidb-s.*.node",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "TURSO-LICENSE.md"
   ],
   "scripts": {
     "build": "node scripts/build.mjs",

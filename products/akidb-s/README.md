@@ -19,6 +19,9 @@ on your own schema.
 The [AkiDB v2.6.3 release](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
 contains the [AkiDB-S 1.2.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz)
 and its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz.sha256).
+For that historical archive, use the
+[rebuild helper](https://github.com/defai-digital/akidb/tree/main/scripts/legacy)
+to resolve its retired Git dependency. New builds can use this checkout directly.
 Use the [native diagnostic utilities](#platform-coverage) to test a machine.
 
 Keep verified backups. Physical power interruption, shared storage and
@@ -394,16 +397,12 @@ applications. Omit `bundled` to link the platform SQLite library. Add
 substantially increase commit latency. The default keeps the engines'
 normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
-`mvcc` builds Turso from AkiDB's maintained fork,
-[`defai-digital/turso`](https://github.com/defai-digital/turso), at the
-commit pinned in `Cargo.toml`. The fork keeps the Turso 0.8.4 file format,
-so existing MVCC databases open unchanged. The
-[patch list](https://github.com/defai-digital/turso/blob/a1bb0ecbdd140488e40008cc5b84430ee407763a/FORK.md)
-includes cleanup of expired database handles when an application opens
-many distinct files. The [fork checks](https://github.com/defai-digital/akidb/actions/runs/50913190387)
-verified this revision on Ubuntu 24.04, macOS 26 and Windows Server 2025,
-including backup, restore and four crash recovery phases.
-Cargo fetches the fork from GitHub to build the `mvcc` feature.
+`mvcc` builds the [embedded source](../../vendor/turso/UPSTREAM.md)
+included with AkiDB. Existing 0.8.4 MVCC files open unchanged. The
+[patch list](../../vendor/turso/PATCHES.md) includes cleanup of expired
+database handles when an application opens many distinct files. Keep
+`vendor/turso` when copying a repository checkout. Standalone archives
+built from this revision already include that directory.
 
 ### Node.js binding (preview)
 

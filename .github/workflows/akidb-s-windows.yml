@@ -5,12 +5,14 @@ on:
     branches: [main, develop]
     paths:
       - 'products/akidb-s/**'
+      - 'vendor/turso/**'
       - '.github/actions/akidb-s-windows/**'
       - '.github/workflows/akidb-s-windows.yml'
   pull_request:
     branches: [main, develop]
     paths:
       - 'products/akidb-s/**'
+      - 'vendor/turso/**'
       - '.github/actions/akidb-s-windows/**'
       - '.github/workflows/akidb-s-windows.yml'
   workflow_dispatch:

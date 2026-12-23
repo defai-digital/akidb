@@ -14,3 +14,7 @@ products/akidb-s/Cargo.lock text eol=lf
 
 # RocksDB reads these fixture files byte for byte.
 crates/storage/tests/fixtures/** binary
+
+# Preserve imported engine bytes and qualification digests across platforms.
+vendor/turso/** -text linguist-vendored
+scripts/legacy/*.bundle binary

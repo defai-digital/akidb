@@ -7,12 +7,6 @@ inputs:
 runs:
   using: composite
   steps:
-    # The default build checks out the Turso fork with Cargo. That repository
-    # holds test snapshots whose paths exceed the 260-character Windows limit.
-    - name: Allow long paths in Cargo's git checkouts
-      shell: pwsh
-      run: git config --global core.longpaths true
-
     - name: Download the pinned stock SQLite CLI
       shell: pwsh
       run: |

@@ -1,4 +1,4 @@
-name: AkiDB-S Turso fork
+name: AkiDB-S vendored MVCC
 
 on:
   workflow_dispatch:
@@ -8,9 +8,12 @@ on:
   push:
     branches: [main]
     paths:
+      - 'vendor/turso/**'
+      - 'products/akidb-s/scripts/**'
+      - 'products/akidb-s/node/Cargo.*'
       - 'products/akidb-s/Cargo.toml'
       - 'products/akidb-s/Cargo.lock'
-      - '.github/workflows/akidb-s-turso-fork.yml'
+      - '.github/workflows/akidb-s-mvcc.yml'
 
 env:
   CARGO_TERM_COLOR: always
@@ -20,19 +23,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: akidb-s-turso-fork-${{ github.workflow }}-${{ github.ref }}
+  group: akidb-s-mvcc-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   qualify:
-    # AkiDB-S depends on the Turso fork at the commit pinned in Cargo.toml.
-    # This job proves every Turso crate resolves from that commit and runs the
-    # Turso checks and platform release checks on each OS. It deliberately does
-    # not repeat the SQLite engine checks, cargo fmt, the script unit tests, or
-    # the SQLite-only feature profile with its dependency-isolation check from
-    # ci.yml: those do not depend on which Turso source is used and stay in the
-    # embedded-sql job of ci.yml.
-    name: Turso fork (${{ matrix.os }})
+    name: vendored MVCC (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -65,12 +61,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang libclang-dev sqlite3 jq
 
-      - name: Set up Python (Windows)
-        if: runner.os == 'Windows'
+      - name: Set up Python
         uses: actions/setup-python@v7
         with:
           python-version: '3.12'
-          architecture: x64
 
       - name: Set up stock SQLite and libclang (Windows)
         if: runner.os == 'Windows'
@@ -83,32 +77,22 @@ jobs:
           command -v jq
           jq --version
 
-      - name: Prove Cargo resolves Turso from the fork
+      - name: Verify vendored engine paths in Rust and Node
         run: |
-          out="target/fork-qualification"
-          rm -rf "$out"
-          mkdir -p "$out"
-          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
-          parser_rev="$(sed -nE 's/^turso_parser = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
-          test -n "$rev"
-          test "$rev" = "$parser_rev"
-          echo "Pinned fork rev: $rev"
-          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' Cargo.toml)"
-          test -n "$url"
-          # A git source reads git+URL?rev=REQUESTED#RESOLVED. Require both
-          # to be the pinned commit, so the full 40-character hash is needed.
-          test "${#rev}" = 40
-          cargo metadata --locked --format-version 1 | jq -e --arg rev "$rev" --arg url "$url" '
-            ["turso", "turso_core", "turso_parser"] as $required
-            | [.packages[]
-               | select(.name == "turso" or (.name | startswith("turso_")))
-               | {name, version, source}] as $matched
-            | if ((($required - [$matched[].name]) | length) == 0)
-                 and all($matched[]; .source == "git+\($url)?rev=\($rev)#\($rev)")
-              then $matched
-              else error("Turso packages do not all resolve from the pinned fork")
-              end
-          ' | tee "$out/turso-packages.json"
+          mkdir -p target/vendor-qualification
+          python3 -B scripts/verify-vendor.py | tee target/vendor-qualification/turso-packages.json
+
+      - name: Check the standalone source package
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B ../../scripts/package-akidb-s.py source --output "$RUNNER_TEMP/sql-source"
+          cd "$RUNNER_TEMP/sql-source"
+          sha256sum --check ./*.sha256
+          tar -xzf ./*-source.tar.gz
+          cd akidb-s-*/
+          python3 -B scripts/verify-vendor.py > "$RUNNER_TEMP/archive-vendor.json"
+          cmp "$RUNNER_TEMP/archive-vendor.json" "$GITHUB_WORKSPACE/products/akidb-s/target/vendor-qualification/turso-packages.json"
+          cargo check --offline --locked
 
       - name: Run clippy
         run: cargo clippy --all-targets --all-features --locked -- -D warnings
@@ -134,7 +118,7 @@ jobs:
 
       - name: Run the Turso probe, recovery and benchmark checks
         run: |
-          out="target/fork-qualification"
+          out="target/vendor-qualification"
           mkdir -p "$out"
           runner="${CARGO_TARGET_DIR:-target}/debug/examples/qualification"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
@@ -177,7 +161,7 @@ jobs:
         run: |
           test "$(sw_vers -productVersion | cut -d. -f1)" = 26
           python3 scripts/qualify-macos.py --cycles 3 \
-            --output target/fork-qualification/macos.json
+            --output target/vendor-qualification/macos.json
 
       - name: Run the Windows release checks (default profile)
         if: runner.os == 'Windows'
@@ -192,7 +176,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
           $binary = Join-Path $target 'x86_64-pc-windows-msvc/release/examples/qualification.exe'
-          $out = Join-Path 'target' 'fork-qualification'
+          $out = Join-Path 'target' 'vendor-qualification'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $receipt = Join-Path $out 'windows.json'
           python scripts/qualify-windows.py --profile default --binary "$binary" --sqlite3 "$env:AKIDB_S_SQLITE3" --output "$receipt"
@@ -204,15 +188,11 @@ jobs:
           RUNNER_OS_NAME: ${{ runner.os }}
           RUNNER_ARCH_NAME: ${{ runner.arch }}
         run: |
-          out="target/fork-qualification"
-          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
-          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' Cargo.toml)"
-          test -n "$rev"
-          test -n "$url"
-          receipt="target/akidb-s-turso-fork-receipt.json"
+          out="target/vendor-qualification"
+          source_id="$(jq -er '.source' "$out/turso-packages.json")"
+          receipt="target/akidb-s-mvcc-receipt.json"
           jq -n \
-            --arg fork_repository "$url" \
-            --arg fork_rev "$rev" \
+            --arg vendor_source "$source_id" \
             --arg akidb_commit "$AKIDB_COMMIT" \
             --arg runner_os "$RUNNER_OS_NAME" \
             --arg runner_arch "$RUNNER_ARCH_NAME" \
@@ -226,8 +206,7 @@ jobs:
             --slurpfile benchmark "$out/benchmark.json" \
             '{
               result: "pass",
-              fork_repository: $fork_repository,
-              fork_rev: $fork_rev,
+              vendor_source: $vendor_source,
               akidb_commit: $akidb_commit,
               runner_os: $runner_os,
               runner_arch: $runner_arch,
@@ -248,27 +227,22 @@ jobs:
             summary="$(cygpath -u "$summary")"
           fi
           {
-            echo "### AkiDB-S Turso fork qualification"
+            echo "### AkiDB-S vendored MVCC qualification"
             echo ""
-            echo "- Fork repository: $url"
-            echo "- Fork rev: \`$rev\`"
+            echo "- Engine source: $source_id"
             echo "- AkiDB commit: \`$AKIDB_COMMIT\`"
             echo "- Runner: $RUNNER_OS_NAME $RUNNER_ARCH_NAME"
             echo "- Result: pass"
           } >> "$summary"
 
-      - name: Check the release receipts name the pinned fork source
+      - name: Check the release receipts against the vendored source digest
         run: |
-          rev="$(sed -nE 's/^turso = .*rev = "([0-9a-f]+)".*/\1/p' Cargo.toml)"
-          url="$(sed -nE 's/^turso = .*git = "([^"]+)".*/\1/p' Cargo.toml)"
-          test -n "$rev"
-          test -n "$url"
-          expected="git+${url}?rev=${rev}#${rev}"
+          expected="$(jq -er '.source' target/vendor-qualification/turso-packages.json)"
           receipt=""
           if [[ "$RUNNER_OS" == "macOS" ]]; then
-            receipt="target/fork-qualification/macos.json"
+            receipt="target/vendor-qualification/macos.json"
           elif [[ "$RUNNER_OS" == "Windows" ]]; then
-            receipt="target/fork-qualification/windows.json"
+            receipt="target/vendor-qualification/windows.json"
           fi
           if [[ -n "$receipt" ]]; then
             test -f "$receipt"
@@ -281,8 +255,8 @@ jobs:
       - name: Upload the qualification receipt
         uses: actions/upload-artifact@v7
         with:
-          name: akidb-s-turso-fork-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: akidb-s-mvcc-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            products/akidb-s/target/akidb-s-turso-fork-receipt.json
-            products/akidb-s/target/fork-qualification/*.json
+            products/akidb-s/target/akidb-s-mvcc-receipt.json
+            products/akidb-s/target/vendor-qualification/*.json
           if-no-files-found: error

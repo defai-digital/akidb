@@ -2931,7 +2931,6 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 [[package]]
 name = "turso"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "thiserror",
  "tracing",
@@ -2944,7 +2943,6 @@ dependencies = [
 [[package]]
 name = "turso_core"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "aegis",
  "aes",
@@ -3016,7 +3014,6 @@ dependencies = [
 [[package]]
 name = "turso_ext"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "getrandom 0.4.4",
  "sad-chrono",
@@ -3026,7 +3023,6 @@ dependencies = [
 [[package]]
 name = "turso_macros"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3036,7 +3032,6 @@ dependencies = [
 [[package]]
 name = "turso_parser"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "bitflags",
  "memchr",
@@ -3050,7 +3045,6 @@ dependencies = [
 [[package]]
 name = "turso_sdk_kit"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "bindgen",
  "env_logger",
@@ -3066,7 +3060,6 @@ dependencies = [
 [[package]]
 name = "turso_sdk_kit_macros"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3076,7 +3069,6 @@ dependencies = [
 [[package]]
 name = "turso_sync_engine"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -3098,7 +3090,6 @@ dependencies = [
 [[package]]
 name = "turso_sync_sdk_kit"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=a1bb0ecbdd140488e40008cc5b84430ee407763a#a1bb0ecbdd140488e40008cc5b84430ee407763a"
 dependencies = [
  "bindgen",
  "env_logger",

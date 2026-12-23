@@ -2,12 +2,15 @@
 """Package AkiDB-S source or tested diagnostics from a clean release checkout."""
 
 import argparse
+import gzip
 import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import tomllib
 import zipfile
@@ -36,7 +39,7 @@ def check_checkout(revision):
     require(head == revision, "release revision changed during qualification")
     changes = subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=all", "--",
-         "products/akidb-s", "scripts/package-akidb-s.py", "LICENSE"],
+         "products/akidb-s", "vendor/turso", "scripts/package-akidb-s.py", "LICENSE"],
         cwd=REPO, text=True,
     )
     require(not changes, f"unexpected release inputs\n{changes}")
@@ -44,18 +47,33 @@ def check_checkout(revision):
 
 def package_source(out, stem, revision):
     source = out / f"{stem}-source.tar.gz"
-    # A subtree archive otherwise uses the wall clock for each member.
-    timestamp = subprocess.check_output(
-        ["git", "show", "-s", "--format=%cI", revision], cwd=REPO, text=True
-    ).strip()
+    # Keep Cargo.toml at the archive root for existing path consumers. Embed
+    # the engine beside it and relocate only the two relative dependency paths.
     archive = subprocess.check_output(
-        ["git", "archive", "--format=tar.gz", f"--mtime={timestamp}",
-         f"--prefix={stem}/", "--add-file=LICENSE", f"{revision}:products/akidb-s"],
+        ["git", "archive", "--format=tar", revision, "products/akidb-s", "vendor/turso", "LICENSE"],
         cwd=REPO,
     )
     check_checkout(revision)
-    with source.open("xb") as output:
-        output.write(archive)
+    with (tarfile.open(fileobj=io.BytesIO(archive)) as tracked,
+          source.open("xb") as output,
+          gzip.GzipFile(filename="", fileobj=output, mode="wb", mtime=0) as compressed,
+          tarfile.open(fileobj=compressed, mode="w") as package):
+        for member in tracked:
+            if member.isdir():
+                continue
+            require(member.isfile(), f"unexpected archive entry {member.name}")
+            data = tracked.extractfile(member).read()
+            name = member.name.removeprefix("products/akidb-s/")
+            if name == "Cargo.toml":
+                prefix = b'path = "../../vendor/turso/'
+                require(data.count(prefix) == 2, "unexpected engine paths")
+                data = data.replace(prefix, b'path = "vendor/turso/')
+            elif name == "README.md":
+                data = data.replace(b"](../../vendor/turso/", b"](vendor/turso/")
+            member.name = f"{stem}/{name}"
+            member.pax_headers = {}
+            member.size = len(data)
+            package.addfile(member, io.BytesIO(data))
     checksum(source)
 
 
@@ -188,6 +206,8 @@ suite are in the [{stem} source](https://github.com/defai-digital/akidb/tree/{re
 """
     files = {
         "LICENSE": (REPO / "LICENSE").read_bytes(),
+        "TURSO-LICENSE.md": (REPO / "vendor/turso/LICENSE.md").read_bytes(),
+        "TURSO-NOTICE.md": (REPO / "vendor/turso/NOTICE.md").read_bytes(),
         "RUN.md": instructions.encode(),
         "qualification.json": (json.dumps(results, indent=2) + "\n").encode(),
     }

@@ -8,6 +8,7 @@ on:
       - 'Cargo.lock'
       - 'crates/**'
       - 'products/akidb-s/Cargo.toml'
+      - 'vendor/turso/**'
       - 'products/akidb-s/src/**'
       - 'scripts/package-linux-amd64.sh'
       - '.github/workflows/linux-amd64-artifact.yml'

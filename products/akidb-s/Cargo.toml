@@ -8,6 +8,8 @@ repository = "https://github.com/defai-digital/akidb"
 publish = false
 
 [workspace]
+# Standalone archives put the separate engine workspace under this root.
+exclude = ["vendor/turso"]
 
 [[bin]]
 name = "akidb-s"
@@ -91,8 +93,8 @@ futures-util = { version = "0.3.34", optional = true, default-features = false, 
 rusqlite = { version = "0.44", default-features = false, features = ["backup", "cache"] }
 tempfile = "3.27"
 thiserror = "2"
-turso = { git = "https://github.com/defai-digital/turso", rev = "a1bb0ecbdd140488e40008cc5b84430ee407763a", version = "=0.8.4", optional = true, default-features = false }
-turso_parser = { git = "https://github.com/defai-digital/turso", rev = "a1bb0ecbdd140488e40008cc5b84430ee407763a", version = "=0.8.4", optional = true, default-features = false }
+turso = { path = "../../vendor/turso/bindings/rust", version = "=0.8.4", optional = true, default-features = false }
+turso_parser = { path = "../../vendor/turso/sqlite/parser", version = "=0.8.4", optional = true, default-features = false }
 
 [build-dependencies]
 protoc-bin-vendored = { version = "3", optional = true }

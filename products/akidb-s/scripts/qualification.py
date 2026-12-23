@@ -24,20 +24,77 @@ def sha256(file):
     return hashlib.sha256(file.read_bytes()).hexdigest()
 
 
-def turso_sources(lock):
+TURSO_CRATES = {
+    "turso": "bindings/rust",
+    "turso_core": "core",
+    "turso_ext": "extensions/core",
+    "turso_macros": "macros",
+    "turso_parser": "sqlite/parser",
+    "turso_sdk_kit": "sdk-kit",
+    "turso_sdk_kit_macros": "sdk-kit-macros",
+    "turso_sync_engine": "sync/engine",
+    "turso_sync_sdk_kit": "sync/sdk-kit",
+}
+
+
+def vendor_root(product):
+    # The standalone source archive keeps the same crate layout under its root.
+    local = product / "vendor/turso"
+    return local if local.is_dir() else product.parents[1] / "vendor/turso"
+
+
+def vendor_source(product):
+    root = vendor_root(product)
+    for folder in TURSO_CRATES.values():
+        require((root / folder / "Cargo.toml").is_file(), f"Missing vendored crate {folder}")
+    digest = hashlib.sha256()
+    for directory, folders, files in os.walk(root):
+        folders[:] = sorted(name for name in folders if name != "target")
+        for name in sorted(files):
+            file = Path(directory, name)
+            if file == root / "Cargo.lock":
+                continue  # Generated when testing the engine workspace in isolation.
+            digest.update(f"{sha256(file)}  {file.relative_to(root).as_posix()}\n".encode())
+    return "path+vendor/turso#sha256=" + digest.hexdigest()
+
+
+def check_turso_packages(product, packages):
+    """Check the paths Cargo actually selected, including transitive crates."""
+    root = vendor_root(product)
+    selected = []
+    for package in packages:
+        name = package["name"]
+        if name != "turso" and not name.startswith("turso_"):
+            continue
+        require(name in TURSO_CRATES, f"Unexpected engine crate {name}")
+        path = root / TURSO_CRATES[name] / "Cargo.toml"
+        require(package["source"] is None and package["version"] == "0.8.4"
+                and Path(package["manifest_path"]).resolve() == path.resolve(),
+                f"Unexpected source for {name}")
+        selected.append({"name": name, "version": package["version"],
+                         "path": path.relative_to(root).as_posix()})
+    require(sorted(p["name"] for p in selected) == sorted(TURSO_CRATES),
+            "Incomplete or duplicated Turso packages")
+    return sorted(selected, key=lambda item: item["name"])
+
+
+def turso_sources(lock, product=None):
     """Return the sorted unique sources of every Turso package in Cargo.lock."""
     # The qualification scripts support Python 3.9, where tomllib is not
     # available. Cargo.lock writes one simple string per field, so scan the
     # [[package]] blocks directly.
     sources = set()
+    local = []
     in_package = False
     name = None
     source = None
 
     def finish_package():
         if in_package and name is not None and (name == "turso" or name.startswith("turso_")):
-            require(source is not None, f"Turso package {name} has no source in {lock}")
-            sources.add(source)
+            if source is None:
+                local.append(name)
+            else:
+                sources.add(source)
 
     with Path(lock).open(encoding="utf-8") as file:
         for line in file:
@@ -53,6 +110,10 @@ def turso_sources(lock):
             elif in_package and line.startswith("source = "):
                 source = line.split("=", 1)[1].strip().strip('"')
     finish_package()
+    if local:
+        require(not sources and sorted(local) == sorted(TURSO_CRATES),
+                f"Unexpected local Turso packages in {lock}")
+        return [vendor_source(product or Path(lock).parent)]
     return sorted(sources)
 
 
@@ -67,6 +128,7 @@ def source_hash(runner):
         files.extend((ROOT / folder).rglob("*.rs"))
     names = sorted(p.relative_to(ROOT).as_posix() for p in files)
     manifest = "".join(f"{sha256(ROOT / name)}  {name}\n" for name in names)
+    manifest += vendor_source(ROOT)
     return hashlib.sha256(manifest.encode()).hexdigest()
 
 

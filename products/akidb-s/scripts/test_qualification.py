@@ -103,12 +103,12 @@ dependencies = [
 [[package]]
 name = "turso"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=abc#abc"
+source = "git+https://example.org/engine?rev=abc#abc"
 
 [[package]]
 name = "turso_core"
 version = "0.8.4"
-source = "git+https://github.com/defai-digital/turso?rev=abc#abc"
+source = "git+https://example.org/engine?rev=abc#abc"
 
 [[package]]
 name = "tursoish"
@@ -129,15 +129,48 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
     def test_lists_each_turso_source_once(self):
         self.assertEqual(self.parse(self.LOCK), [
-            "git+https://github.com/defai-digital/turso?rev=abc#abc",
+            "git+https://example.org/engine?rev=abc#abc",
             "registry+https://github.com/rust-lang/crates.io-index",
         ])
 
     def test_ignores_dependency_lists_and_similar_names(self):
         text = self.LOCK.replace('name = "turso_parser"', 'name = "other"')
-        self.assertEqual(self.parse(text), ["git+https://github.com/defai-digital/turso?rev=abc#abc"])
+        self.assertEqual(self.parse(text), ["git+https://example.org/engine?rev=abc#abc"])
 
-    def test_rejects_a_turso_package_without_a_source(self):
+    def test_vendored_sources_and_resolution(self):
+        root = qualification.ROOT
+        vendor = qualification.vendor_root(root)
+        packages = [
+            {"name": name, "version": "0.8.4", "source": None,
+             "manifest_path": str(vendor / folder / "Cargo.toml")}
+            for name, folder in qualification.TURSO_CRATES.items()
+        ]
+        self.assertEqual(len(qualification.check_turso_packages(root, packages)), 9)
+        self.assertEqual(qualification.turso_sources(root / "Cargo.lock"),
+                         [qualification.vendor_source(root)])
+        for change in ({"source": "git+https://example.org/engine"},
+                       {"manifest_path": str(root / "Cargo.toml")}, {"version": "0.8.5"}):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                qualification.check_turso_packages(root, [{**packages[0], **change}, *packages[1:]])
+        for bad in (packages[:-1], packages + packages[:1]):
+            with self.assertRaises(RuntimeError):
+                qualification.check_turso_packages(root, bad)
+
+    def test_vendor_digest_tracks_source_but_ignores_build_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            product = Path(temp)
+            for folder in qualification.TURSO_CRATES.values():
+                crate = product / "vendor/turso" / folder
+                crate.mkdir(parents=True)
+                (crate / "Cargo.toml").touch()
+            digest = qualification.vendor_source(product)
+            (crate / "target").mkdir()
+            (crate / "target/output").touch()
+            self.assertEqual(digest, qualification.vendor_source(product))
+            (crate / "lib.rs").touch()
+            self.assertNotEqual(digest, qualification.vendor_source(product))
+
+    def test_rejects_mixed_or_unknown_local_packages(self):
         text = self.LOCK + '\n[[package]]\nname = "turso_local"\nversion = "0.8.4"\n'
         with self.assertRaises(RuntimeError):
             self.parse(text)

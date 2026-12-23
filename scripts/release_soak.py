@@ -51,7 +51,7 @@ SQL_INPUTS = ("products/akidb-s/Cargo.toml", "products/akidb-s/build.rs",
               "products/akidb-s/src", "products/akidb-s/proto")
 INPUTS = {
     "akidb-a": ("products/akidb-a",),
-    "akidb-s": (*SQL_INPUTS, "products/akidb-s/Cargo.lock", "products/akidb-s/examples",
+    "akidb-s": (*SQL_INPUTS, "vendor/turso", "products/akidb-s/Cargo.lock", "products/akidb-s/examples",
                 "products/akidb-s/scripts", "products/akidb-s/tests", "rust-toolchain.toml"),
     "akidb-r": (*SQL_INPUTS, "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates", "config",
                 "sdks/python/akidb", "sdks/python/pyproject.toml", "scripts/qa_adoption.py",

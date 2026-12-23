@@ -14,9 +14,9 @@ while IFS= read -r -d '' path; do
     *) install -m 0644 "$path" "$staging_dir/$path" ;;
   esac
 done < <(git ls-files -z -- docs config contracts/fixtures/adoption CONTRIBUTING.md scripts/qa_adoption.py \
-  products/akidb-r/README.md products/akidb-a products/akidb-s)
+  products/akidb-r/README.md products/akidb-a products/akidb-s vendor/turso)
 
-for required in docs/development/quickstart.md docs/development/fabric-integration.md \
+for required in vendor/turso/Cargo.toml vendor/turso/core/lib.rs vendor/turso/LICENSE.md docs/development/quickstart.md docs/development/fabric-integration.md \
   contracts/fixtures/adoption/documents/runbook.md CONTRIBUTING.md scripts/qa_adoption.py \
   products/akidb-r/README.md products/akidb-a/index.mjs products/akidb-a/index.d.mts products/akidb-a/package.json \
   products/akidb-a/src/contract.mjs products/akidb-a/src/run-query.mjs products/akidb-a/src/runs.mjs \

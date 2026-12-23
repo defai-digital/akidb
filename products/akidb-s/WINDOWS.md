@@ -79,11 +79,9 @@ and reopens the copies to check their balances.
 
 Use x64 Rust for MSVC, the Visual Studio C++ build tools and a Windows SDK.
 The default build also needs x64 libclang. If the build cannot find it,
-set `LIBCLANG_PATH` to the directory containing `libclang.dll`. The
-default build fetches Turso from AkiDB's fork with Git, and that
-repository has paths longer than 260 characters: run
-`git config --global core.longpaths true` once before building. The
-SQLite-only build omits both requirements.
+set `LIBCLANG_PATH` to the directory containing `libclang.dll`.
+The MVCC source is included with AkiDB. The SQLite-only build omits
+the libclang requirement.
 
 For the functional checks, put Python 3.9 or later and stock x64
 `sqlite3.exe` on `PATH`. From `products/akidb-s/` or the extracted

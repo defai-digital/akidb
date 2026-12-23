@@ -120,6 +120,8 @@ Applications using 0.2.1 should also review the [managed session changes](produc
 [1.2.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz)
 and [diagnostics ZIPs](products/akidb-s/README.md#platform-coverage) for
 Windows x64, macOS arm64 and Ubuntu AMD64. Verify the matching checksum.
+For the v2.6.3 source archive, use the [rebuild helper](scripts/legacy/README.md).
+Current source includes the managed MVCC implementation in this repository.
 In a diagnostics ZIP, follow `RUN.md` to test a disposable database.
 
 **Run the engine probes.**

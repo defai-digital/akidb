@@ -202,7 +202,9 @@ From a clean repository checkout, use `python3 -B scripts/package-akidb-s.py sou
 to prepare the standalone source archive and checksum. The native targets
 are `macos-arm64`, `windows-x64` and `linux-amd64`. Choose a fresh output
 directory for each invocation. The Linux packaging job also creates the
-source archive. Check the source against the tracked tree and license,
+source archive. It relocates both engine dependency paths to the bundled
+`vendor/turso` directory. Check the extracted tree with
+`python3 -B scripts/verify-vendor.py`, verify the licenses,
 run the tests after extracting it, check the ZIP manifest and verify the
 extracted tool on each platform. Separate the release announcement from
 the version change in Cargo. After publication verify the downloaded
