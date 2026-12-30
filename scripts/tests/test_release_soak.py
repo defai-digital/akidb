@@ -201,6 +201,24 @@ class ReleaseSoak(unittest.TestCase):
             process.terminate.assert_not_called()
             process.kill.assert_not_called()
 
+    def test_windows_analytics_keeps_timeout_when_launcher_exits_during_cleanup(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(sys, "platform", "win32"),
+            patch.object(subprocess, "Popen") as popen,
+            patch.object(subprocess, "run") as run,
+        ):
+            process = popen.return_value.__enter__.return_value
+            process.pid = 12345
+            timeout = subprocess.TimeoutExpired("node", 195)
+            process.wait.side_effect = timeout
+            process.poll.side_effect = [None, 1]
+            run.side_effect = subprocess.CalledProcessError(128, "taskkill")
+            with self.assertRaises(subprocess.TimeoutExpired) as error:
+                soak.run_analytics(Path(directory), "win32-x64", 15, None)
+            self.assertIs(error.exception, timeout)
+            process.kill.assert_not_called()
+
     def test_changed_checkout_after_measurement_keeps_only_private_results(self):
         def measure(attempt, target, seconds, hours):
             self.assertEqual((target, seconds, hours), ("linux-x64", 86400, 24))

@@ -249,8 +249,10 @@ def run_analytics(attempt: Path, target: str, seconds: int, hours: int | None) -
                     try:
                         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
                                        check=True, timeout=15)
-                    finally:
+                    except (OSError, subprocess.SubprocessError) as error:
                         if process.poll() is None:
+                            print(f"Failed to stop the analytics process tree: {error}",
+                                  file=sys.stderr)
                             process.kill()
                 else:
                     # Let the runner forward SIGTERM to its detached workload.
