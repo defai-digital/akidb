@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the public onboarding path against a real isolated AkiDB process.
+"""Exercise the public onboarding path against a real isolated AX DB process.
 
 The deterministic local embedding stub verifies plumbing, not retrieval quality.
 No user corpus, credentials, default data directory, or external service is used.

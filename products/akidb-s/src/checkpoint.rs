@@ -12,7 +12,7 @@ const WAL_HEADER: u64 = 32;
 const FRAME_HEADER: u64 = 24;
 
 pub(crate) async fn open(filename: &str, gate: &Gate) -> Result<turso::Database, Error> {
-    // Turso shares open handles by file identity. No other AkiDB-S opener
+    // Turso shares open handles by file identity. No other AX DB-S opener
     // may pick up the temporary recovery handle, even through a path alias.
     // This guard is never held during user transactions or connect().
     #[cfg(any(unix, windows))]

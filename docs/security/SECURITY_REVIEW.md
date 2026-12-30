@@ -1,4 +1,4 @@
-# AkiDB Security Review
+# AX DB Security Review
 
 **Version:** 1.3
 **Date:** 2026-09-26
@@ -17,7 +17,7 @@
 
 ## Executive Summary
 
-This security review covers AkiDB's portable macOS and Ubuntu runtime,
+This security review covers AX DB's portable macOS and Ubuntu runtime,
 including the core vector database, ingestion pipeline, and supporting
 infrastructure. It identifies potential security risks and mitigation
 recommendations; the notice above takes precedence where this baseline has not
@@ -29,7 +29,7 @@ yet been refreshed against current code.
 
 ### In Scope
 
-- AkiDB core services (coordinator, shards)
+- AX DB core services (coordinator, shards)
 - Immutable generation materializer and privileged control API
 - PostgreSQL replica worker and AX read-gateway boundary
 - Ingestion orchestrator (Rust)
@@ -56,7 +56,7 @@ yet been refreshed against current code.
 
 | Component | Authentication | Authorization |
 |-----------|----------------|---------------|
-| AkiDB gRPC | Bearer token from environment or mode-0600 file; optional only on loopback | Workspace filtering, but credentials are not yet bound to an allowlist of workspaces |
+| AX DB gRPC | Bearer token from environment or mode-0600 file; optional only on loopback | Workspace filtering, but credentials are not yet bound to an allowlist of workspaces |
 | Generation Management gRPC | Separate required bearer token | Workspace/collection validation plus checksum and compare-and-swap controls |
 | AX knowledge gateway | Separate required bearer token over HTTPS | One configured workspace/collection and generation/checkpoint barriers |
 | PostgreSQL replica control | Database credential from a named environment variable; verified TLS by default | External least-privilege database role is required |
@@ -70,7 +70,7 @@ yet been refreshed against current code.
 
 | Risk | Severity | Status |
 |------|----------|--------|
-| Unauthenticated non-loopback AkiDB gRPC | High | Mitigated unless an operator explicitly selects `auth.mode = "disabled"` |
+| Unauthenticated non-loopback AX DB gRPC | High | Mitigated unless an operator explicitly selects `auth.mode = "disabled"` |
 | Bearer credential not bound to allowed workspace set | High | Open |
 | Built-in gRPC TLS lacks optional client-certificate identity | Medium | Server TLS implemented; mTLS remains open |
 | Unauthenticated upload endpoint | High | Open |
@@ -79,7 +79,7 @@ yet been refreshed against current code.
 
 #### Recommendations
 
-1. **AkiDB Service Identity**
+1. **AX DB Service Identity**
 
    Keep bearer authentication enabled, use built-in TLS, bind deployments to
    the intended workspace, and keep coordinator, shard,
@@ -125,7 +125,7 @@ yet been refreshed against current code.
 
 | Connection | Protocol | Encryption |
 |------------|----------|------------|
-| Client → AkiDB | gRPC | Built-in TLS; qualified knowledge cell also uses an encrypted private overlay |
+| Client → AX DB | gRPC | Built-in TLS; qualified knowledge cell also uses an encrypted private overlay |
 | Coordinator → Shards | gRPC | No TLS; qualified lab uses WireGuard |
 | Replica → PostgreSQL | PostgreSQL protocol | Verified TLS by default; plaintext restricted to loopback development |
 | Replica → SeaweedFS | S3-compatible HTTPS | Configurable; TLS required for remote deployments |
@@ -148,7 +148,7 @@ yet been refreshed against current code.
 2. **Object-Store Encryption**
 
    Server-side encryption of generation bundles and documents is deployment
-   policy, not an AkiDB setting. Encrypt the object-store volumes or enable the
+   policy, not an AX DB setting. Encrypt the object-store volumes or enable the
    store's own encryption at rest, and verify that configuration before
    accepting production data.
 
@@ -259,7 +259,7 @@ yet been refreshed against current code.
 | SeaweedFS S3 identities | S3 identity config file (`-s3.config`) | Manual: edit the identity file and reload the S3 gateway with SIGHUP |
 | Grafana password | Environment file | Manual |
 | TLS certificates | Restricted host files supplied by deployment PKI | External PKI rotation |
-| AkiDB/gateway bearer tokens | Restricted environment/token files | Manual or external secret manager |
+| AX DB/gateway bearer tokens | Restricted environment/token files | Manual or external secret manager |
 
 #### Recommendations
 
@@ -296,7 +296,7 @@ non-blocking queue to an append-only local JSONL spool (`0600`, size-bounded
 rotation, hard file-count cap).
 
 An optional gRPC `x-request-id` becomes a bounded `correlation_hint` in the
-record; AkiDB still mints its own `request_id`. The caller hint is not an
+record; AX DB still mints its own `request_id`. The caller hint is not an
 identity, authorization input, or audit key.
 
 This is deliberately **not** an audit store: the spool is a delivery buffer
@@ -309,7 +309,7 @@ platform.
 
 | Component | Log Level | Sensitive Data |
 |-----------|-----------|----------------|
-| AkiDB | INFO | Vector IDs |
+| AX DB | INFO | Vector IDs |
 | Ingestion | INFO | Document paths |
 | Upload Gateway | INFO | Filenames |
 | NATS | INFO | Message subjects |
@@ -327,7 +327,7 @@ platform.
 
 2. **Ship access records to a governance platform**
    Enable `[observability.access_log]` and forward the spool to the
-   deployment's audit/ledger system; that system — not AkiDB — owns
+   deployment's audit/ledger system; that system — not AX DB — owns
    retention and immutability.
 
 ### 7. Container Security
@@ -400,7 +400,7 @@ platform.
 The bounded Ubuntu AMD64 knowledge-cell profile has no accepted Critical or
 High blocker:
 
-- AkiDB gRPC, gateway HTTP, SeaweedFS, and PostgreSQL links use verified TLS;
+- AX DB gRPC, gateway HTTP, SeaweedFS, and PostgreSQL links use verified TLS;
 - WireGuard and host firewall rules keep service listeners off public
   interfaces;
 - read, generation-control, gateway, and object-store identities are distinct:

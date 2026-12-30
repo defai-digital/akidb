@@ -48,7 +48,7 @@ pub enum DocumentState {
     Chunking,
     /// Document is being embedded
     Embedding,
-    /// Document is being inserted into AkiDB
+    /// Document is being inserted into AX DB
     Inserting,
     /// Document processing completed
     Completed,

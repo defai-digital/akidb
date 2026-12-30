@@ -1,6 +1,6 @@
 //! Deterministic retrieval planner.
 //!
-//! This is the first planner layer for AkiDB's AI-native retrieval path. It is
+//! This is the first planner layer for AX DB's AI-native retrieval path. It is
 //! intentionally heuristic and dependency-free: callers can inspect the trace,
 //! override the mode, and later replace or augment this with a model-based
 //! planner without changing the retrieval stages.

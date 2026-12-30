@@ -1,4 +1,4 @@
-# SeaweedFS Docker Compose for AkiDB Development
+# SeaweedFS Docker Compose for AX DB Development
 #
 # Single-node shape: one process runs master, volume, filer, and the S3
 # gateway. Replace the placeholder credentials in ./s3.json before starting

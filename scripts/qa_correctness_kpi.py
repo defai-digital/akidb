@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Market-aligned correctness KPI harness for AkiDB.
+"""Market-aligned correctness KPI harness for AX DB.
 
 Latency-only tools (akidb-bench) prove speed, not correctness. This harness
 follows the evaluation style used by ANN-Benchmarks / VectorDBBench / IR gates:
@@ -172,7 +172,7 @@ def wait_for_health(address: str, timeout_s: int = 45) -> dict[str, Any]:
         except Exception as error:  # noqa: BLE001 - surface last error only
             last_error = str(error)
         time.sleep(0.4)
-    raise TimeoutError(f"AkiDB not healthy at {address}: {last_error}")
+    raise TimeoutError(f"AX DB not healthy at {address}: {last_error}")
 
 
 def write_temp_config(dimensions: int, temp_dir: Path) -> Path:
@@ -846,7 +846,7 @@ def evaluate(args: argparse.Namespace, address: str) -> dict[str, Any]:
 
 def render_markdown(summary: dict[str, Any]) -> str:
     lines = [
-        "# AkiDB Correctness KPI Table",
+        "# AX DB Correctness KPI Table",
         "",
         f"- **Overall:** `{'PASS' if summary['passed'] else 'FAIL'}`",
         f"- **Server:** `{summary['details']['server']}`",

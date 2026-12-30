@@ -1,6 +1,6 @@
-//! AkiDB gRPC Client
+//! AX DB gRPC Client
 //!
-//! Client for inserting vectors into AkiDB.
+//! Client for inserting vectors into AX DB.
 
 use std::time::{Duration, Instant};
 use tonic::transport::{Channel, Endpoint};
@@ -15,7 +15,7 @@ use akidb_proto::{
 
 const MAX_SEARCH_TOP_K: usize = 10_000;
 
-/// Vector to insert into AkiDB
+/// Vector to insert into AX DB
 #[derive(Debug, Clone)]
 pub struct VectorInsert {
     pub id: String,
@@ -43,7 +43,7 @@ pub struct BatchInsertResult {
     pub latency_ms: u64,
 }
 
-/// AkiDB gRPC client
+/// AX DB gRPC client
 pub struct AkiDbClient {
     endpoint: String,
     channel: Option<Channel>,
@@ -53,7 +53,7 @@ pub struct AkiDbClient {
 }
 
 impl AkiDbClient {
-    /// Create a new AkiDB client
+    /// Create a new AX DB client
     pub fn new(config: &AkiDbConfig) -> Self {
         Self {
             endpoint: config.endpoint.clone(),
@@ -64,9 +64,9 @@ impl AkiDbClient {
         }
     }
 
-    /// Connect to AkiDB
+    /// Connect to AX DB
     pub async fn connect(&mut self) -> Result<()> {
-        info!(endpoint = %self.endpoint, "Connecting to AkiDB");
+        info!(endpoint = %self.endpoint, "Connecting to AX DB");
 
         let endpoint = Endpoint::from_shared(self.endpoint.clone())
             .map_err(|e| crate::IngestionError::Storage(format!("Invalid endpoint: {}", e)))?
@@ -74,14 +74,14 @@ impl AkiDbClient {
             .connect_timeout(Duration::from_secs(10));
 
         let channel = endpoint.connect().await.map_err(|e| {
-            crate::IngestionError::Storage(format!("Failed to connect to AkiDB: {}", e))
+            crate::IngestionError::Storage(format!("Failed to connect to AX DB: {}", e))
         })?;
 
         let client = GrpcClient::new(channel.clone());
 
         self.channel = Some(channel);
         self.client = Some(client);
-        info!("Connected to AkiDB");
+        info!("Connected to AX DB");
 
         Ok(())
     }
@@ -119,9 +119,9 @@ impl AkiDbClient {
         let client = self
             .client
             .as_ref()
-            .ok_or_else(|| crate::IngestionError::Storage("Not connected to AkiDB".to_string()))?;
+            .ok_or_else(|| crate::IngestionError::Storage("Not connected to AX DB".to_string()))?;
 
-        debug!(count = total, collection = %self.collection, "Inserting vectors into AkiDB");
+        debug!(count = total, collection = %self.collection, "Inserting vectors into AX DB");
 
         // Convert to protobuf vectors
         let proto_vectors: Vec<ProtoVector> = vectors
@@ -189,9 +189,9 @@ impl AkiDbClient {
         let client = self
             .client
             .as_ref()
-            .ok_or_else(|| crate::IngestionError::Storage("Not connected to AkiDB".to_string()))?;
+            .ok_or_else(|| crate::IngestionError::Storage("Not connected to AX DB".to_string()))?;
 
-        debug!(k, dim = query.len(), collection = %self.collection, "Searching AkiDB");
+        debug!(k, dim = query.len(), collection = %self.collection, "Searching AX DB");
         let top_k = search_top_k(k)?;
 
         let request = tonic::Request::new(GrpcSearchRequest {
@@ -240,7 +240,7 @@ impl AkiDbClient {
         let client = self
             .client
             .as_ref()
-            .ok_or_else(|| crate::IngestionError::Storage("Not connected to AkiDB".to_string()))?;
+            .ok_or_else(|| crate::IngestionError::Storage("Not connected to AX DB".to_string()))?;
 
         // Use the health check RPC to measure latency
         let request = tonic::Request::new(HealthRequest {});

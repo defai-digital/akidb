@@ -1,4 +1,4 @@
-# AkiDB-A host runtime
+# AX DB-A host runtime
 
 Use `createAnalyticsRuntime` to share admission limits and optional in-memory
 results across requests served by one trusted application. Registered
@@ -193,8 +193,8 @@ the snapshot and current access rules before resuming service. Never
 retry a denied request through an older route.
 
 The [upgrade rehearsal](../../products/akidb-a/bench/upgrade.mjs) reads the
-released AkiDB-A 0.1.0 compiler from the local Git object for
-[AkiDB v2.3.0](https://github.com/defai-digital/akidb/tree/001021e6b4b7065780a3e35b4ec3ed95fc1afa32/products/akidb-a).
+released AX DB-A 0.1.0 compiler from the local Git object for
+[AX DB v2.3.0](https://github.com/defai-digital/ax-db/tree/001021e6b4b7065780a3e35b4ec3ed95fc1afa32/products/akidb-a).
 It checks the pinned source digest before loading the module. Use a
 checkout containing that commit and run from `products/akidb-a`.
 
@@ -229,7 +229,7 @@ run IDs and an 80/20 model split. A single query returns the two model
 groups and a grand total. Every response must match the known counts and
 success rates. Result caching is off. The direct route verifies two DuckDB threads,
 a 128 MiB buffer manager limit and disabled spill, extension loading and
-external access. The driver configures the AkiDB-A runtime for one active
+external access. The driver configures the AX DB-A runtime for one active
 request and 15 queue slots. These limits apply to this test.
 
 Each of 1, 4, 8 and 16 clients submits another request as soon as the

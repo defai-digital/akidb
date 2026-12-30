@@ -1,4 +1,6 @@
-# AkiDB-A
+# AX DB-A
+
+The current npm package exposes both `ax-db-a` and `akidb-a`. Earlier tarballs use `akidb-a`.
 
 **Agentic Analytics Engine** · Node.js 24+ and TypeScript over DuckDB
 
@@ -6,27 +8,27 @@ Ask for a named metric over an authorized snapshot, inspect the definition
 and reproduce the result. Agents submit structured requests. The application
 chooses the source, permission policy and resource limits.
 
-![AkiDB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AkiDB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AkiDB-S or AkiDB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.3.](../../docs/images/akidb-a-architecture.svg)
+![AX DB-A architecture. The host, the CLI, local MCP, or loopback gRPC asks the AX DB-A SDK for a named metric. The SDK sends read-only SQL to DuckDB, which is the engine. Agents do not write SQL. DuckDB does not open AX DB-S or AX DB-R. Diagnosis, seasonality, claims, and replay are in 1.1.0-rc.3.](../../docs/images/akidb-a-architecture.svg)
 
 | Version | API |
 | --- | --- |
-| AkiDB v2.3.0 · AkiDB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
-| [AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1) · **1.0.0-rc.4** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.4.1/docs/quality/akidb-a-rc.md). |
-| [AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0) · **1.1.0-rc.1** | Composable metrics, reusable snapshot checks, optional rollups, MCP and model import. [Qualification and open gates](https://github.com/defai-digital/akidb/blob/v2.5.0/docs/quality/akidb-a-1.1-rc.md). |
-| [AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1) · **1.1.0-rc.2** | Bounded analysis sessions, seasonal discovery, claim verification and replay, plus loopback gRPC. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
-| [AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2) · **1.1.0-rc.3** | Two-branch diagnosis with per-level evidence and replay, and stricter anomaly and request validation. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
-| [AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3) · **1.1.0-rc.4** | Bounded rollup commit and evidence verification, plus reliable MCP shutdown. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
+| AX DB v2.3.0 · AX DB-A 0.1.0 | [`compileCountRollup`](#usage) generates one query for detail counts, subtotals and totals over a trusted SELECT. |
+| [AX DB v2.4.1](https://github.com/defai-digital/ax-db/releases/tag/v2.4.1) · **1.0.0-rc.4** | Standalone SDK and CLI with registered datasets, exact aggregation, statistical analysis, evidence checks and optional acceleration. [Qualification and open gates](https://github.com/defai-digital/ax-db/blob/v2.4.1/docs/quality/akidb-a-rc.md). |
+| [AX DB v2.5.0](https://github.com/defai-digital/ax-db/releases/tag/v2.5.0) · **1.1.0-rc.1** | Composable metrics, reusable snapshot checks, optional rollups, MCP and model import. [Qualification and open gates](https://github.com/defai-digital/ax-db/blob/v2.5.0/docs/quality/akidb-a-1.1-rc.md). |
+| [AX DB v2.6.1](https://github.com/defai-digital/ax-db/releases/tag/v2.6.1) · **1.1.0-rc.2** | Bounded analysis sessions, seasonal discovery, claim verification and replay, plus loopback gRPC. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
+| [AX DB v2.6.2](https://github.com/defai-digital/ax-db/releases/tag/v2.6.2) · **1.1.0-rc.3** | Two-branch diagnosis with per-level evidence and replay, and stricter anomaly and request validation. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
+| [AX DB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3) · **1.1.0-rc.4** | Bounded rollup commit and evidence verification, plus reliable MCP shutdown. [Qualification](../../docs/quality/akidb-a-1.1-rc.md). |
 
 The candidate keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only.
 
-[Loopback gRPC](../../docs/development/product-interfaces.md#akidb-a) exposes registered metrics over an authenticated loopback service.
+[Loopback gRPC](../../docs/development/product-interfaces.md#ax-db-a) exposes registered metrics over an authenticated loopback service.
 
 ## Try the release candidate
 
-Download the [starter ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip.sha256).
-[Verify and extract](https://github.com/defai-digital/akidb/blob/v2.6.3/docs/development/akidb-a-charts.md#download-a-tested-starter)
+Download the [starter ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
+and [checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip.sha256).
+[Verify and extract](https://github.com/defai-digital/ax-db/blob/v2.6.3/docs/development/akidb-a-charts.md#download-a-tested-starter)
 the archive to a fresh directory. Use Node.js 24 or later and npm there.
 
 ```sh
@@ -36,10 +38,10 @@ npm test
 
 The starter checks **USD 90.10 across three paid orders**. The first
 install downloads the pinned DuckDB binding for your machine unless it
-is already cached. No AkiDB server is required.
+is already cached. No AX DB server is required.
 
 From the repository root with Node.js 24 or later, run the
-[local example](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/examples/agent-runs.mjs)
+[local example](https://github.com/defai-digital/ax-db/blob/main/products/akidb-a/examples/agent-runs.mjs)
 against a disposable DuckDB file. No services or credentials are needed.
 
 ```sh
@@ -72,7 +74,7 @@ node bin/akidb-a.mjs profile --database orders-demo/sales.duckdb --policy orders
 
 Expect **USD 90.10 across three paid orders**, including one without a
 country. The policy excludes a void order and another workspace. See the
-[catalog and CLI guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-catalog.md)
+[catalog and CLI guide](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-catalog.md)
 for the query format, Windows commands, limits, errors and an application host.
 
 When adapting the example, put the original dataset definition in
@@ -86,9 +88,9 @@ Set `max_bytes` on the policy budget.
 | Group, rank, roll up, build a cube or inspect a distribution | `analyze`, `profileDataset` |
 | Resolve run histories before counting outcomes | `agentRuns`, `analyzeRuns`, `profileRuns` |
 | Check current permissions and the bytes behind citations | `verifyRunEvidence` |
-| [Compare periods, detect anomalies, reconcile changes, test associations and backtest forecast baselines](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md) | `comparePeriods`, `detectAnomalies`, `explainChange`, `correlate`, `compareGroups`, `backtestForecast` |
-| [Limit concurrency and opt into scoped reuse](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md) | `createAnalyticsRuntime` |
-| [Persist, refresh and rebuild a run chart or an additive registered metric](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-refresh.md) | `openRunMaterialization`, `openMetricMaterialization` |
+| [Compare periods, detect anomalies, reconcile changes, test associations and backtest forecast baselines](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-statistics.md) | `comparePeriods`, `detectAnomalies`, `explainChange`, `correlate`, `compareGroups`, `backtestForecast` |
+| [Limit concurrency and opt into scoped reuse](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-runtime.md) | `createAnalyticsRuntime` |
+| [Persist, refresh and rebuild a run chart or an additive registered metric](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-refresh.md) | `openRunMaterialization`, `openMetricMaterialization` |
 
 Statistics operate on bounded, already authorized arrays. Preserve exact
 amounts and counts as strings. Statistical estimates use floating point.
@@ -139,7 +141,7 @@ The development checkout also accepts `dimension_order: 'adaptive'` on a
 single path. At each level it reads every remaining authorized dimension and
 follows the one whose leading group contributes most. The result carries
 `ADAPTIVE_SELECTION`, because the path was chosen from the data.
-[Drill-down semantics and stopping rules](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#follow-an-ordered-change-drill-down)
+[Drill-down semantics and stopping rules](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-statistics.md#follow-an-ordered-change-drill-down)
 
 Set `allow_ratio_contributions: true` on the trusted host to diagnose a
 registered `ratio_of_sums`. The planner reads exact numerators and denominators
@@ -158,7 +160,7 @@ phase has at least five observations in each period, `series.trend` reports
 a descriptive median slope per calendar bucket. Run
 `npm run example:anomaly` for a local example of a sustained daily shift with
 a missing bucket.
-[Method and limits](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#profile-and-assess-an-authorized-series)
+[Method and limits](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-statistics.md#profile-and-assess-an-authorized-series)
 
 Use `npm run example:quality` to compare coverage, missing values, distinct
 counts and exact distribution changes. The `profile_quality` goal requires
@@ -178,9 +180,9 @@ independent groups fixed by the host. Pass one `period` and the metric,
 dimensions and ordered groups declared in `host.comparison_design`. A verified
 `compare_groups` report contains all planned contrasts with simultaneous
 intervals and adjusted p-values.
-See [group comparisons](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#compare-predeclared-groups-on-a-snapshot).
+See [group comparisons](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-statistics.md#compare-predeclared-groups-on-a-snapshot).
 
-The [local MCP session API](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-mcp.md#run-analyses-in-a-session)
+The [local MCP session API](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-mcp.md#run-analyses-in-a-session)
 accepts these goals via `start_analysis`. Use the returned `session_id` to
 poll `get_analysis_status`, read `get_analysis_result` or cancel the run.
 Pass `session_id` and `evidence_id` to `get_analysis_evidence`. When the
@@ -208,23 +210,23 @@ process to rebuild the session and register its receipt for
 key. Replay still reauthorizes and rereads the snapshot. A non-retained
 session can be exported for evidence lookup, while replay still refuses it.
 Saving only the JSON report does not preserve replay.
-[Evidence and replay contract](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-statistics.md#trace-and-replay-a-published-analysis)
+[Evidence and replay contract](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-statistics.md#trace-and-replay-a-published-analysis)
 
 ## New in 1.1.0-rc.1
 
 | Task | Entry point |
 | --- | --- |
-| [Let an agent query named metrics over MCP](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-mcp.md) | `akidb-a mcp` |
-| [Define filtered ratios, arithmetic, running totals and prior periods](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | `registerDataset` |
-| [Validate a snapshot once](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runtime.md#reuse-snapshot-checks-11) | `createAnalyticsRuntime` |
-| [Answer from stored totals on larger tables, optional](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md) | `buildRollup` |
-| [Import dbt or Ossie definitions](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-import.md) | `akidb-a import`, `importSemanticModel` |
+| [Let an agent query named metrics over MCP](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-mcp.md) | `akidb-a mcp` |
+| [Define filtered ratios, arithmetic, running totals and prior periods](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-catalog.md#build-metrics-from-other-metrics-11) | `registerDataset` |
+| [Validate a snapshot once](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-runtime.md#reuse-snapshot-checks-11) | `createAnalyticsRuntime` |
+| [Answer from stored totals on larger tables, optional](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-rollups.md) | `buildRollup` |
+| [Import dbt or Ossie definitions](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-import.md) | `akidb-a import`, `importSemanticModel` |
 
 ## Also in 1.1.0-rc.3
 
 | Task | Entry point |
 | --- | --- |
-| [Choose rollups under a build and storage budget](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-rollups.md#choose-rollups-for-a-measured-workload) | `adviseRollups` |
+| [Choose rollups under a build and storage budget](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-rollups.md#choose-rollups-for-a-measured-workload) | `adviseRollups` |
 | Check cited runs and document bytes with the chart | `analyzeRunsWithEvidence` |
 
 ## Counting agent runs
@@ -248,8 +250,8 @@ receives a frozen plan for `analyze` or `profile` and returns a grant or
 `null`. The host checks the caller, period, source and policies on each call.
 The grant supplies the workspace, metric and dimension allowlists,
 an identified complete snapshot, budgets and a read-only executor.
-See the [host contract](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md)
-and [TypeScript declarations](https://github.com/defai-digital/akidb/blob/main/products/akidb-a/index.d.mts).
+See the [host contract](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-runs.md)
+and [TypeScript declarations](https://github.com/defai-digital/ax-db/blob/main/products/akidb-a/index.d.mts).
 
 For each run the SDK checks for conflicting revisions, deduplicates repeats,
 then selects its latest state within the cutoff. Only succeeded and failed
@@ -269,16 +271,16 @@ Standalone `verifyRunEvidence(request, host)` accepts an optional
 60,000). The deadline covers authorization and every reference resolution
 and rejects with `TIMEOUT` when it expires. The combined chart call uses
 its request budget for one shared deadline.
-The [three-component example](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
-shows host-managed snapshots and citation checks. See the [product requirements](https://github.com/defai-digital/akidb/blob/main/docs/product/akidb-a-prd.md)
-and [architecture decision](https://github.com/defai-digital/akidb/blob/main/docs/adr/0002-agentic-analytics.md)
+The [three-component example](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+shows host-managed snapshots and citation checks. See the [product requirements](https://github.com/defai-digital/ax-db/blob/main/docs/product/akidb-a-prd.md)
+and [architecture decision](https://github.com/defai-digital/ax-db/blob/main/docs/adr/0002-agentic-analytics.md)
 for the remaining work.
 
-## Stage an AkiDB-S snapshot
+## Stage an AX DB-S snapshot
 
-`stageAkidbSSnapshot` reads only an offline AkiDB-S SQLite backup or export:
+`stageAkidbSSnapshot` reads only an offline AX DB-S SQLite backup or export:
 a standalone rollback-journal file with no `-wal`, `-shm`, `-journal` or
-`-log` sidecar. It never opens a live AkiDB-S file. The adapter reads the
+`-log` sidecar. It never opens a live AX DB-S file. The adapter reads the
 file through one descriptor into a private copy and checks that the
 source did not change during the copy. The digest, SQLite and every row
 then come from those bytes. The host registers the read-only marker and
@@ -346,10 +348,10 @@ it. It reads at most 1,000,000 rows and 256 MiB by default; set
 
 ## Installation
 
-Download the [Node.js tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
-and [checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
-Verify the digest before installing. The [receipt](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.receipt.json)
-identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.development.cdx.json)
+Download the [Node.js tarball](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
+and [checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
+Verify the digest before installing. The [receipt](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.receipt.json)
+identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.development.cdx.json)
 describes the development dependencies. The same tarball is in the starter.
 
 ```sh
@@ -456,24 +458,24 @@ definitions and examples, then compares
 statistical estimates to independent calculations. It also reopens and
 updates the same derived SQLite state in both SDK versions.
 `check:upgrade` needs the Git history of v2.3.0 for the older count compiler.
-The [soak guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-soak.md)
+The [soak guide](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-soak.md)
 distinguishes a smoke check from the 24-hour qualification on each platform.
 
-The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-counts.md)
+The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/ax-db/blob/main/docs/quality/akidb-a-counts.md)
 compares three individual queries with one combined count at three scales.
 
-The [agentic analytics M0 guide](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m0.md)
+The [agentic analytics M0 guide](https://github.com/defai-digital/ax-db/blob/main/docs/quality/akidb-a-agentic-m0.md)
 records the pinned v2.5.0 baseline and the matched DuckDB rollup comparison.
 
 In a source checkout, `bench:preview` checks 188 frozen sales tasks on the
 SDK and local MCP. Use `--check-completion-limit` to check feasibility
 without running SQL. A full preview run enforces completion and evidence
-on both routes. The [M2 preview report](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-verified-preview.md)
+on both routes. The [M2 preview report](https://github.com/defai-digital/ax-db/blob/main/docs/quality/akidb-a-verified-preview.md)
 records 160/168 fully verified answers and 20/20 correct controls per
 route in both the primary and confirmation runs. The replay test
 checks retained sessions through the SDK and MCP stdio.
 
-Keep the [original evaluation and noisy controls](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-agentic-m2.md)
+Keep the [original evaluation and noisy controls](https://github.com/defai-digital/ax-db/blob/main/docs/quality/akidb-a-agentic-m2.md)
 separate. `npm run bench:verified -- --require-completion` still fails on
 the original missing-day cases. `npm run bench:controls -- --require-detection`
 still fails on the noisy-series precision and recall targets. Without the
@@ -481,7 +483,7 @@ strict flags, the sales benchmark checks answers and evidence and the
 meter benchmark checks result structure. Partial results never earn full
 completion credit.
 
-Use the [workflow handoff](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-verified-handoff.md)
+Use the [workflow handoff](https://github.com/defai-digital/ax-db/blob/main/docs/quality/akidb-a-verified-handoff.md)
 to export the same business goals with opaque task IDs. Score captured B2
 and B3 responses offline, or compare their answers to a fresh local B4 run.
 External trace hashes identify operator records. The scorer cannot verify

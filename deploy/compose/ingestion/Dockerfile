@@ -1,4 +1,4 @@
-# AkiDB Ingestion Orchestrator
+# AX DB Ingestion Orchestrator
 # Rust-based document processing pipeline
 
 FROM rust:1.100.1-bookworm AS builder

@@ -10,7 +10,7 @@ use std::fmt;
 /// Schema tag for the v1 envelope and envelope digest domain.
 pub const ENVELOPE_SCHEMA_V1: &str = "akidb.task-envelope.v1";
 
-/// Domain tag for the AkiDB-R document identifier.
+/// Domain tag for the AX DB-R document identifier.
 pub const DOCUMENT_ID_TAG_V1: &str = "akidb.task-envelope.v1.document";
 
 /// One committed delivery effect in the v1 wire contract.
@@ -87,7 +87,7 @@ impl Envelope {
         )
     }
 
-    /// SHA-256 of the AkiDB-R document domain tag and the
+    /// SHA-256 of the AX DB-R document domain tag and the
     /// workspace/destination/operation key.
     pub fn document_id(&self) -> String {
         tagged_digest(

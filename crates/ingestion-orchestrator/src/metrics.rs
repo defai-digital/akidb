@@ -176,7 +176,7 @@ impl IngestionMetrics {
 
         let vectors_inserted = Counter::with_opts(ingestion_opts(
             "vectors_inserted_total",
-            "Total vectors inserted into AkiDB",
+            "Total vectors inserted into AX DB",
         ))
         .unwrap();
 

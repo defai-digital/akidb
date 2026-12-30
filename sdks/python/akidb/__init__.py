@@ -1,4 +1,4 @@
-"""AkiDB Python SDK — a typed client for the AkiDB retrieval/memory engine."""
+"""AX DB Python SDK — a typed client for the AX DB retrieval/memory engine."""
 
 from .client import (
     AkiDBClient,

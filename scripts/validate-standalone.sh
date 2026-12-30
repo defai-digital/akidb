@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AkiDB Standalone Mode Validation Script
+# AX DB Standalone Mode Validation Script
 #
 # Validates end-to-end insert + search with real embeddings on a Mac.
 # Prerequisites:
@@ -128,7 +128,7 @@ wait_for_http() {
     echo "$service is ready"
 }
 
-echo "=== AkiDB Standalone Validation ==="
+echo "=== AX DB Standalone Validation ==="
 python3 - "$CONFIG_TEMPLATE" "$CONFIG" "$TMP_DIR" "$AX_ENGINE_PORT" "$AX_ENGINE_MODEL" "$EMBEDDING_DIMENSIONS" <<'PY'
 import pathlib
 import sys

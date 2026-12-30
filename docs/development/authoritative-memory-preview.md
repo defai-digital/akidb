@@ -5,11 +5,11 @@ bitemporal queries, retained replay, deletion workflow, and quality-extension
 contracts are implemented for evaluation. They are not a production,
 system-of-record, HA, or fleet qualification.
 
-The AkiDB-R Memory ledger is independent of the application's task records
-in AkiDB-S. The application controls what to remember and when to delete it.
+The AX DB-R Memory ledger is independent of the application's task records
+in AX DB-S. The application controls what to remember and when to delete it.
 There is no automatic transfer from a SQL transaction into Memory.
 
-This profile is separate from AkiDB-R's legacy metadata-backed
+This profile is separate from AX DB-R's legacy metadata-backed
 `memory_write`/`memory_read` helpers. New integrations should use the
 `MemoryService` gRPC API, the Python client's authoritative Memory methods, or
 the explicitly named `memory_remember` and `memory_recall` MCP tools.
@@ -30,11 +30,11 @@ The preview provides one authoritative workspace per server process:
 - deterministic context-firewall and authority checks;
 - compiler, consolidation, trajectory, AX integration, unified replay, and
   bounded evidence-graph contracts; and
-- JSONL, legacy AkiDB, Mem0, Graphiti, and AX Studio SQLite import utilities.
+- JSONL, legacy AX DB, Mem0, Graphiti, and AX Studio SQLite import utilities.
 
 Dense Memory retrieval is not part of the preview recipe. The active
 `preview-bounded-bm25-v1` recipe is local and does not require an embedding,
-model, cloud, SQL, or object-store service. Existing AkiDB vector and
+model, cloud, SQL, or object-store service. Existing AX DB vector and
 Knowledge Serving profiles remain separate.
 
 ## Start the local profile

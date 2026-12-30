@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live feature-matrix QA for the current AkiDB product surface (v0.10+).
+"""Live feature-matrix QA for the current AX DB product surface (v0.10+).
 
 Reviews and gates the features operators actually ship today:
 
@@ -640,7 +640,7 @@ def finalize(
 
 def render_markdown(summary: dict[str, Any]) -> str:
     lines = [
-        "# AkiDB Feature Matrix QA",
+        "# AX DB Feature Matrix QA",
         "",
         f"- **Overall:** `{'PASS' if summary['passed'] else 'FAIL'}`",
         f"- **Server:** `{summary['server']}`",

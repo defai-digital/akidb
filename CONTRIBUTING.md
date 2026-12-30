@@ -1,7 +1,7 @@
-# Contributing to AkiDB
+# Contributing to AX DB
 
-AkiDB includes embedded SQL (AkiDB-S), cited retrieval (AkiDB-R) and
-DuckDB analytics (AkiDB-A). Start with the [component guides](docs/README.md)
+AX DB includes embedded SQL (AX DB-S), cited retrieval (AX DB-R) and
+DuckDB analytics (AX DB-A). Start with the [component guides](docs/README.md)
 and the tests for the affected package. Contributions intentionally submitted
 for inclusion are governed by the project's [Apache-2.0 license](LICENSE).
 
@@ -16,7 +16,7 @@ an expected passage or returns an incorrect citation. Include:
 - minimal reproduction commands, expected result and actual result
 - a small synthetic or redistributable fixture, when possible.
 
-For AkiDB-R, run `akidb doctor --json` for a content-free prerequisite report on a build
+For AX DB-R, run `akidb doctor --json` for a content-free prerequisite report on a build
 that includes the command. It does not upload anything. Inspect any attachment
 before sharing it. Do not post tokens, private documents, raw production logs,
 private paths, or a database dump. A reproduction using synthetic data is enough.
@@ -28,9 +28,9 @@ without including sensitive details.
 
 ## Build and test
 
-AkiDB-S has a separate Rust workspace. From the repository root run
+AX DB-S has a separate Rust workspace. From the repository root run
 `cargo test --locked --manifest-path products/akidb-s/Cargo.toml`.
-See the [AkiDB-S release checklist](products/akidb-s/GA.md),
+See the [AX DB-S release checklist](products/akidb-s/GA.md),
 [feature combinations and engine probes](products/akidb-s/README.md#qualification),
 [Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce)
 and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
@@ -38,10 +38,10 @@ and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
 The repository pins Rust 1.100.1 in `rust-toolchain.toml`; CI and the container
 images use the same version.
 
-For AkiDB-A, run the [Node.js, TypeScript and DuckDB checks](products/akidb-a/README.md#testing).
+For AX DB-A, run the [Node.js, TypeScript and DuckDB checks](products/akidb-a/README.md#testing).
 Check results and permissions before comparing execution time.
 
-AkiDB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
+AX DB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
 [prerequisites and platform limits](docs/platform/SUPPORT.md).
 
 ```bash
@@ -55,7 +55,7 @@ The adoption smoke uses a real server and a deterministic local test embedder.
 It tests contracts and setup, not semantic model quality. For a real-model
 check, follow the [standalone tutorial](docs/development/quickstart.md).
 
-For AkiDB-R changes, run the affected crate's tests and the relevant integration
+For AX DB-R changes, run the affected crate's tests and the relevant integration
 tests. SDK or protocol changes require both SDK suites and
 `./sdks/check-proto-drift.sh`. Regenerate Python bindings using the provided
 generator. Cross-product changes involving Fabric also require a pinned

@@ -1,5 +1,5 @@
 /**
- * AkiDB TypeScript SDK (INT-003) — production-grade gRPC client.
+ * AX DB TypeScript SDK (INT-003) — production-grade gRPC client.
  *
  * Per-call deadlines, retry with exponential backoff on transient errors,
  * optional TLS and bearer-token auth, a typed error hierarchy (see ./errors),

@@ -1,4 +1,4 @@
-//! AkiDB gRPC service implementation
+//! AX DB gRPC service implementation
 
 use crate::access_log::{AccessLog, AccessRecord};
 use crate::acl::{self, stamp_write_metadata};
@@ -211,7 +211,7 @@ pub struct ReconcileReport {
     pub graph_repaired: bool,
 }
 
-/// AkiDB gRPC service
+/// AX DB gRPC service
 /// Little-endian byte view of a query/insert vector, the digest input for
 /// ADR-0009 access records (the keyed hash leaves the process, never the
 /// floats).

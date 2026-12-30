@@ -1,5 +1,5 @@
 #!/bin/sh
-# Print a Homebrew formula for a published AkiDB release.
+# Print a Homebrew formula for a published AX DB release.
 #
 #   scripts/render-homebrew-formula.sh v2.4.1 > Formula/akidb.rb
 #
@@ -9,11 +9,11 @@
 # exactly what the release workflow built and attested.
 #
 # Environment:
-#   AKIDB_REPO     GitHub owner/name (default: defai-digital/akidb)
+#   AKIDB_REPO     GitHub owner/name (default: defai-digital/ax-db)
 #   AKIDB_API_URL  release API base, for mirrors and tests
 set -eu
 
-REPO="${AKIDB_REPO:-defai-digital/akidb}"
+REPO="${AKIDB_REPO:-defai-digital/ax-db}"
 API="${AKIDB_API_URL:-https://api.github.com/repos/${REPO}}"
 TAG="${1:-}"
 
@@ -81,6 +81,13 @@ class Akidb < Formula
 
   def install
     bin.install "bin/akidb"
+    %w[ax-db ax-db-r].each do |command|
+      if File.exist?("bin/#{command}")
+        bin.install "bin/#{command}"
+      else
+        bin.install_symlink "akidb" => command
+      end
+    end
   end
 
   test do

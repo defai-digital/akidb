@@ -1,4 +1,4 @@
-//! Snapshot storage for AkiDB
+//! Snapshot storage for AX DB
 //!
 //! This module provides snapshot storage backends for persisting index state
 //! to various storage systems including local filesystem and S3-compatible

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1256" viewBox="0 0 960 1256" role="img">
-  <title>AkiDB TextSearch workflow</title>
+  <title>AX DB TextSearch workflow</title>
   <desc>TextSearch authenticates the caller, plans a retrieval mode, recalls with CPU HNSW and BM25, filters lexical hits before fusion, optionally expands the graph inside the RPC deadline, then returns top-k or ContextPackV1. Only active chunks fill a result slot. An expired search returns no partial pack. Another graph seed error sets degraded mode. MMR stops once the requested evidence is collected.</desc>
   <rect width="960" height="1256" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">TextSearch workflow</text>

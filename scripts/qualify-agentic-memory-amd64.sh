@@ -223,7 +223,7 @@ trap stop_server EXIT INT TERM
 ready=0
 for _ in $(seq 1 120); do
   if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    printf 'AkiDB server exited before becoming ready\n' >&2
+    printf 'AX DB server exited before becoming ready\n' >&2
     exit 1
   fi
   if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then
@@ -238,7 +238,7 @@ for _ in $(seq 1 120); do
   sleep 1
 done
 if [[ "$ready" != "1" ]]; then
-  printf 'AkiDB server did not become ready within 120 seconds\n' >&2
+  printf 'AX DB server did not become ready within 120 seconds\n' >&2
   exit 1
 fi
 

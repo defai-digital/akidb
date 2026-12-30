@@ -1,7 +1,7 @@
 //! Versioned contracts for rebuildable agentic-knowledge serving.
 //!
 //! These types are the durable boundary between canonical knowledge producers,
-//! the publication control plane, and independently rebuilt AkiDB replicas.
+//! the publication control plane, and independently rebuilt AX DB replicas.
 //! Validation is deliberately strict so malformed or ambiguous state cannot
 //! enter the generation state machine.
 
@@ -46,7 +46,7 @@ impl KnowledgeScope {
     }
 }
 
-/// An immutable, checksum-addressed object stored outside AkiDB.
+/// An immutable, checksum-addressed object stored outside AX DB.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImmutableObjectReference {

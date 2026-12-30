@@ -1,12 +1,12 @@
 [project]
 name = "akidb-upload-gateway"
 version = "0.1.0"
-description = "Upload gateway service for AkiDB ingestion pipeline"
+description = "Upload gateway service for AX DB ingestion pipeline"
 readme = "README.md"
 requires-python = ">=3.12"
 license = {text = "Apache-2.0"}
 authors = [
-    {name = "AkiDB Team"}
+    {name = "AX DB Team"}
 ]
 dependencies = [
     "fastapi>=0.143.3,<0.144",

@@ -1,7 +1,7 @@
 //! Optional SQL metadata index for structured RAG filters.
 //!
 //! This crate intentionally models metadata indexing, not a full SQL engine.
-//! AkiDB keeps vector/BM25/graph retrieval in the core path and uses this layer
+//! AX DB keeps vector/BM25/graph retrieval in the core path and uses this layer
 //! to answer exact structured filters over chunk metadata.
 
 use akidb_s::rusqlite;
@@ -58,7 +58,7 @@ const SQLITE_REPO_VALUE: &str = "json_extract(metadata_json, '$.repo')";
 /// One chunk/vector metadata record mirrored into SQL.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SqlMetadataRecord {
-    /// AkiDB collection name.
+    /// AX DB collection name.
     pub collection: String,
     /// External vector/chunk id.
     pub vector_id: String,

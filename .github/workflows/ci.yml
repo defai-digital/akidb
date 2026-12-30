@@ -69,7 +69,7 @@ jobs:
           sh scripts/tests/test_install.sh
 
   analytics:
-    name: AkiDB-A (${{ matrix.os }})
+    name: AX DB-A (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -168,7 +168,7 @@ jobs:
           assert.equal(receipt.starter_verified, true);
           assert.equal(require('node:crypto').createHash('sha256').update(data).digest('hex'), receipt.sha256);
           JS
-      - name: Keep the tested AkiDB-A starter for evaluation
+      - name: Keep the tested AX DB-A starter for evaluation
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -323,7 +323,8 @@ jobs:
       - name: Exercise standalone onboarding with a real server
         run: |
           cargo build --locked -p akidb-cli
-          python3 scripts/qa_adoption.py
+          target/debug/ax-db-r --version
+          python3 scripts/qa_adoption.py --binary target/debug/ax-db
 
       - uses: actions/setup-python@v7
         with:
@@ -342,7 +343,7 @@ jobs:
         with:
           node-version: '24'
 
-      - name: Check run reports from both AkiDB-S engines with verified AkiDB-R citations
+      - name: Check run reports from both AX DB-S engines with verified AX DB-R citations
         if: runner.os == 'Linux'
         working-directory: products/akidb-a
         run: |
@@ -507,7 +508,7 @@ jobs:
       - name: Audit the root Cargo workspace
         run: cargo audit --deny unsound --deny yanked
 
-      - name: Audit the separate AkiDB-S workspace
+      - name: Audit the separate AX DB-S workspace
         if: ${{ !cancelled() && steps.install-audit.outcome == 'success' }}
         run: cargo audit --file products/akidb-s/Cargo.lock
 

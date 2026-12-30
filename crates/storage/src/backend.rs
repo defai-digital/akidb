@@ -182,7 +182,7 @@ pub enum BatchOperation {
     Delete { key: Vec<u8> },
 }
 
-/// Table format version for new SST files. RocksDB 8.10, used by AkiDB
+/// Table format version for new SST files. RocksDB 8.10, used by AX DB
 /// releases before the rocksdb 0.25 upgrade, writes version 5 and cannot read
 /// version 7, the RocksDB 11 default. Keeping version 5 lets an operator roll
 /// back to an earlier release after the upgrade has written data. Raise it

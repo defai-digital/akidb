@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="1120" viewBox="0 0 960 1120" role="img">
-  <title>AkiDB write workflow</title>
+  <title>AX DB write workflow</title>
   <desc>Direct vector writes and the optional document pipeline both map external IDs, persist the vector and searchable metadata in one synced RocksDB batch, update in-memory indexes, and reload from a matching HNSW snapshot on startup. An uncertain index repair stops serving until restart.</desc>
   <rect width="960" height="1120" fill="#f4f7fb"/>
   <text x="24" y="40" fill="#0f172a" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="26" font-weight="700">Write workflow</text>

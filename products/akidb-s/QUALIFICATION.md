@@ -1,6 +1,6 @@
-# AkiDB-S engine evaluation
+# AX DB-S engine evaluation
 
-[AkiDB-S 1.0.0](README.md) embeds SQLite WAL and Turso MVCC.
+[AX DB-S 1.0.0](README.md) embeds SQLite WAL and Turso MVCC.
 The [release plan](GA.md) distinguishes the 1.0.0 source checks from
 earlier measurements. See the [macOS](MACOS.md) and [Windows](WINDOWS.md)
 records for platform details. Timings from the 2026-12-13 comparison
@@ -35,8 +35,8 @@ restorable native backup. The SQLite WAL backend provides direct access
 to the working file with stock SQLite tools. SQLite BEGIN CONCURRENT
 and HC-tree were evaluated only for comparison.
 
-A [later packaging run](https://github.com/defai-digital/akidb/actions/runs/49176857919)
-exposed a narrow recovery failure during checkpoint on macOS. AkiDB-S
+A [later packaging run](https://github.com/defai-digital/ax-db/actions/runs/49176857919)
+exposed a narrow recovery failure during checkpoint on macOS. AX DB-S
 0.2.1 adds a guarded reopen for this case. See the
 [reproduction and results](MACOS.md#interrupted-checkpoint-regression).
 The comparative timings below predate this change.
@@ -105,7 +105,7 @@ would accept it. The suite does not establish identical SQL semantics.
 
 Budget for a scan of each immediate relationship after each managed write
 and a full check at commit. On an Apple M5 Max with macOS 27.2.1 and local
-APFS, the [code entering 0.3.0](https://github.com/defai-digital/akidb/commit/1f68c8f05f7cf42da6bdce988741680278952b1f)
+APFS, the [code entering 0.3.0](https://github.com/defai-digital/ax-db/commit/1f68c8f05f7cf42da6bdce988741680278952b1f)
 produced these transaction times in a release build.
 
 | Child rows | One update | Ten updates in one transaction |
@@ -223,7 +223,7 @@ left the host and its storage powered on.
 
 The original library tests and SQLite/Turso probes also passed on Ubuntu
 24.04 ARM64 and under x86-64 Linux emulation with the Ubuntu `sqlite3`
-3.45.1 tool. The [Ubuntu 24.04.5 x86-64 CI run](https://github.com/defai-digital/akidb/actions/runs/49120281433/job/151099776222)
+3.45.1 tool. The [Ubuntu 24.04.5 x86-64 CI run](https://github.com/defai-digital/ax-db/actions/runs/49120281433/job/151099776222)
 then passed 51 dual-engine and 22 SQLite-only tests, both engine probes,
 four recovery phases per engine, and the three workloads.
 The [Apple Silicon suite](MACOS.md#acceptance-checks)
@@ -619,7 +619,7 @@ process startup.
 
 ## Reproduce
 
-Run from the AkiDB-S package directory, either `products/akidb-s/` in the
+Run from the AX DB-S package directory, either `products/akidb-s/` in the
 repository or an extracted source archive. Each invocation creates temporary files and
 writes JSON to standard output. `AKIDB_S_SQLITE3` can select a specific
 stock CLI. A missing tool appears as `tool_not_installed` in the report.

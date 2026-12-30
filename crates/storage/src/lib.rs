@@ -1,4 +1,4 @@
-//! AkiDB Storage - Persistence layer abstraction
+//! AX DB Storage - Persistence layer abstraction
 //!
 //! Provides storage backends for vector metadata, ID mappings, WAL,
 //! snapshot storage for S3/SeaweedFS integration, and tag indexing.

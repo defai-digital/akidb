@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""End-to-end semantic retrieval QA for AkiDB.
+"""End-to-end semantic retrieval QA for AX DB.
 
 This BEIR/MTEB-style smoke gate uses a small labeled corpus. It embeds documents
-with the configured local embedding endpoint, inserts those vectors into AkiDB,
+with the configured local embedding endpoint, inserts those vectors into AX DB,
 then evaluates TextSearch results against qrels.
 """
 
@@ -228,7 +228,7 @@ def wait_for_grpc(address: str, timeout_s: int = 30) -> None:
         except (RuntimeError, OSError, ValueError) as error:
             last_error = error
         time.sleep(0.5)
-    raise TimeoutError(f"AkiDB did not become ready: {address}") from last_error
+    raise TimeoutError(f"AX DB did not become ready: {address}") from last_error
 
 
 def write_config(temp_dir: Path, dimensions: int, embedding_url: str, model: str) -> Path:
@@ -457,7 +457,7 @@ def evaluate(stack: Stack, args: argparse.Namespace) -> dict[str, Any]:
 
 def print_summary(summary: dict[str, Any], output: Path) -> None:
     results = summary["results"]
-    print("=== AkiDB Text Retrieval QA ===")
+    print("=== AX DB Text Retrieval QA ===")
     print(f"passed: {summary['passed']}")
     print(f"mean recall@k: {results['mean_recall_at_k']:.4f}")
     print(f"mean nDCG@k:   {results['mean_ndcg_at_k']:.4f}")
@@ -470,7 +470,7 @@ def print_summary(summary: dict[str, Any], output: Path) -> None:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--external-stack", action="store_true", help="Use existing AkiDB and embedding endpoint")
+    parser.add_argument("--external-stack", action="store_true", help="Use existing AX DB and embedding endpoint")
     parser.add_argument("--server", default="127.0.0.1:50051")
     parser.add_argument("--embedding-url", default="http://127.0.0.1:8081/v1/embeddings")
     parser.add_argument("--model-dir", default=os.environ.get("AX_ENGINE_MODEL_DIR", ""))

@@ -1,4 +1,4 @@
-//! Crash-safe canonical ledger and ordered projection foundation for AkiDB
+//! Crash-safe canonical ledger and ordered projection foundation for AX DB
 //! Memory.
 //!
 //! The ledger owns one per-workspace commit order. A commit, assertion/version

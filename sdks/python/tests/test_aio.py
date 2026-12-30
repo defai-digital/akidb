@@ -1,4 +1,4 @@
-"""Unit tests for the async AkiDB client (no pytest-asyncio; uses asyncio.run)."""
+"""Unit tests for the async AX DB client (no pytest-asyncio; uses asyncio.run)."""
 
 import asyncio
 import json

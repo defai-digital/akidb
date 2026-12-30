@@ -1,12 +1,12 @@
 [project]
 name = "akidb-doc-parser"
 version = "0.1.0"
-description = "Document parsing service for AkiDB ingestion pipeline"
+description = "Document parsing service for AX DB ingestion pipeline"
 readme = "README.md"
 requires-python = ">=3.12"
 license = {text = "Apache-2.0"}
 authors = [
-    {name = "AkiDB Team"}
+    {name = "AX DB Team"}
 ]
 dependencies = [
     "fastapi>=0.143.3,<0.144",

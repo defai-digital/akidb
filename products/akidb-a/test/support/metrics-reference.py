@@ -1,5 +1,5 @@
 # Licensed under the Apache License, Version 2.0.
-"""Independent exact reference for AkiDB-A 1.1 metric types over order catalog fixtures."""
+"""Independent exact reference for AX DB-A 1.1 metric types over order catalog fixtures."""
 
 from collections import defaultdict
 from datetime import date, timedelta

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed summary for mutable AkiDB crash/restart qualification."""
+"""Fail-closed summary for mutable AX DB crash/restart qualification."""
 
 from __future__ import annotations
 

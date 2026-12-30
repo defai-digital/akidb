@@ -1,6 +1,6 @@
 use clap::Parser;
 
-/// AkiDB Server - High-performance vector database
+/// AX DB Server - High-performance vector database
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Cli {

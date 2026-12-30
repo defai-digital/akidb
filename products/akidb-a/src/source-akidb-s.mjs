@@ -12,7 +12,7 @@ const IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
 const DECIMAL_TYPE = /^DECIMAL\(([1-9][0-9]?),(0|[1-9][0-9]?)\)$/;
 const BASE_TYPES = new Set(['VARCHAR', 'BIGINT', 'TIMESTAMP', 'DATE', 'BOOLEAN']);
 const MARKER_COLUMNS = ['cutoff_revision', 'coverage_start', 'coverage_end_exclusive', 'observed_ms'];
-// The journal names AkiDB-S refuses beside a backup (src/snapshot.rs).
+// The journal names AX DB-S refuses beside a backup (src/snapshot.rs).
 const SIDECARS = ['-wal', '-shm', '-journal', '-log'];
 const COPY_CHUNK = 1024 * 1024;
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0', 'latin1');
@@ -150,7 +150,7 @@ async function hashHandle(handle, size, sink) {
   return hash.digest('hex');
 }
 
-// Read the source through one descriptor into a private copy, as AkiDB-S
+// Read the source through one descriptor into a private copy, as AX DB-S
 // stages a backup before inspecting it. The digest, SQLite and every row
 // then come from the same bytes, even if the path is replaced meanwhile.
 // Exported for tests: `afterCopy` runs between the copy and its recheck.
@@ -553,7 +553,7 @@ async function stageTables(connection, tableRows) {
 }
 
 /**
- * Read one offline AkiDB-S SQLite backup or export into a host-owned DuckDB
+ * Read one offline AX DB-S SQLite backup or export into a host-owned DuckDB
  * connection and return a snapshot descriptor for `grant.snapshot`.
  */
 export async function stageAkidbSSnapshot(options) {

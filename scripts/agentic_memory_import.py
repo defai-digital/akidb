@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Build reviewable AkiDB Memory import plans without committing data.
+"""Build reviewable AX DB Memory import plans without committing data.
 
-Supported inputs are generic JSONL, the legacy metadata-backed AkiDB memory
+Supported inputs are generic JSONL, the legacy metadata-backed AX DB memory
 document shape, Mem0 exports, Graphiti node exports, and AX Studio SQLite
 tables. Every output candidate retains the original ID and canonical source
 digest, declares conversion limitations, and receives a deterministic
-idempotency key. This tool never contacts AkiDB and never assigns assurance or
+idempotency key. This tool never contacts AX DB and never assigns assurance or
 decision authority.
 """
 
@@ -244,7 +244,7 @@ def adapter_fields(
         limitations.extend(
             [
                 "Mem0 update/history relations require source-specific review",
-                "Mem0 scores and inferred identity do not become AkiDB authority",
+                "Mem0 scores and inferred identity do not become AX DB authority",
             ]
         )
     elif source_format == "graphiti":

@@ -36,7 +36,7 @@ if [[ -z "$USER_SUPPLIED_BIN" ]]; then
   )
 fi
 if [[ ! -x "$AKIDB_BIN" ]]; then
-  echo "ERROR: AkiDB binary is missing: $AKIDB_BIN" >&2
+  echo "ERROR: AX DB binary is missing: $AKIDB_BIN" >&2
   exit 1
 fi
 

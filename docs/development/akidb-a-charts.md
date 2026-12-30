@@ -1,4 +1,4 @@
-# AkiDB-A chart example
+# AX DB-A chart example
 
 Start with a chart the application already understands. This example
 compares paid sales and order counts across countries. It runs locally
@@ -6,9 +6,9 @@ with the candidate SDK and the DuckDB peer. No BI server is required.
 
 ## Download a tested starter
 
-Download the [AkiDB-A 1.1.0-rc.4 ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
-and [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip.sha256)
-from AkiDB v2.6.3 into the same directory. The ZIP includes the SDK,
+Download the [AX DB-A 1.1.0-rc.4 ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
+and [SHA-256 checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip.sha256)
+from AX DB v2.6.3 into the same directory. The ZIP includes the SDK,
 example, lockfile, package receipt and development dependency inventory.
 The native DuckDB package is selected during installation. Use the same
 archive on macOS Apple Silicon, Ubuntu AMD64 and Windows x64.
@@ -27,7 +27,7 @@ In Windows PowerShell, use the following commands.
 $file = 'akidb-a-1.1.0-rc.4-starter.zip'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
-    throw 'AkiDB-A checksum mismatch'
+    throw 'AX DB-A checksum mismatch'
 }
 Expand-Archive -LiteralPath $file -DestinationPath akidb-a-starter
 Set-Location -LiteralPath akidb-a-starter
@@ -51,7 +51,7 @@ or example check fails.
 
 For a development build, [create the starter from a checkout](#try-it-as-an-installed-client).
 Signed-in users can also download the per-runner starter artifacts from
-a successful [CI run on main](https://github.com/defai-digital/akidb/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush).
+a successful [CI run on main](https://github.com/defai-digital/ax-db/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush).
 These expire after 14 days and may contain newer code.
 
 ### Check an offline installation
@@ -171,7 +171,7 @@ decimals. A cast can change totals or ranking.
 
 ## Integration boundary
 
-AkiDB-A does not install itself into another application's chart route.
+AX DB-A does not install itself into another application's chart route.
 The [mapped-query tests](../../products/akidb-a/test/catalog-duckdb.test.mjs)
 exercise the direct DuckDB path and do not check displayed SQL.
 The [warehouse request test](#qualify-one-ax-bi-kpi) covers one chart

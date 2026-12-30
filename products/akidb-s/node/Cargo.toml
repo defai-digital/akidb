@@ -3,8 +3,8 @@ name = "akidb-s-node"
 version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
-description = "Node.js binding for the AkiDB-S managed MVCC API"
-repository = "https://github.com/defai-digital/akidb"
+description = "Node.js binding for the AX DB-S managed MVCC API"
+repository = "https://github.com/defai-digital/ax-db"
 publish = false
 
 [workspace]

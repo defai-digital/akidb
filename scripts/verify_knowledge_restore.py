@@ -110,7 +110,7 @@ def object_path(root, bucket, reference):
 
 
 def logical_records(root, bucket, manifest, required, contracts):
-    """Independent oracle: replay canonical records without using AkiDB indexes."""
+    """Independent oracle: replay canonical records without using AX DB indexes."""
     path, _ = object_path(root, bucket, manifest["bundle"])
     compression = manifest["bundle_compression"]
     require(compression in ("none", "zstd"), "unsupported bundle compression")

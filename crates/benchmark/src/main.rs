@@ -1,6 +1,6 @@
-//! AkiDB Performance Benchmark
+//! AX DB Performance Benchmark
 //!
-//! This tool benchmarks the AkiDB vector database on the supported portable path.
+//! This tool benchmarks the AX DB vector database on the supported portable path.
 
 use akidb_proto::akidb_client::AkidbClient;
 use akidb_proto::{HealthRequest, InsertBatchRequest, InsertRequest, SearchRequest, Vector};
@@ -17,7 +17,7 @@ use tonic::transport::Channel;
 use tracing::Level;
 use tracing_subscriber::FmtSubscriber;
 
-/// AkiDB Performance Benchmark
+/// AX DB Performance Benchmark
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Args {
@@ -721,7 +721,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| format!("bench-{}", generated_at_unix_ms()));
 
     println!("========================================");
-    println!("  AkiDB Performance Benchmark");
+    println!("  AX DB Performance Benchmark");
     println!("========================================");
     println!("Server: {}", args.server);
     println!("Dimension: {}", args.dimension);

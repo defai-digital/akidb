@@ -1,4 +1,4 @@
-"""Live integration test against a running AkiDB server.
+"""Live integration test against a running AX DB server.
 
 Opt-in: set ``AKIDB_SERVER_ADDR`` (e.g. ``127.0.0.1:51999``) to a running server.
 ``AKIDB_TEST_DIM`` must match the server's index dimension (default 8). Skipped

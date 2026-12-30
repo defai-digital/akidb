@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Invariant checking macros and utilities for AkiDB"
+description = "Invariant checking macros and utilities for AX DB"
 
 [dependencies]
 tracing.workspace = true

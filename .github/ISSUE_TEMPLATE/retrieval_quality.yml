@@ -8,7 +8,7 @@ body:
   - type: input
     id: versions
     attributes:
-      label: AkiDB, SDK, and deployment versions
+      label: AX DB, SDK, and deployment versions
     validations:
       required: true
   - type: textarea

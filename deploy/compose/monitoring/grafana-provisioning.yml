@@ -2,9 +2,9 @@
 apiVersion: 1
 
 providers:
-  - name: 'AkiDB Dashboards'
+  - name: 'AX DB Dashboards'
     orgId: 1
-    folder: 'AkiDB'
+    folder: 'AX DB'
     folderUid: 'akidb'
     type: file
     disableDeletion: false

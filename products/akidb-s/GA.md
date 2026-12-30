@@ -1,22 +1,22 @@
-# AkiDB-S 1.0.0 release and support scope
+# AX DB-S 1.0.0 release and support scope
 
 The 1.0 contract covers the Rust library, SQLite WAL and managed Turso MVCC.
 One application process owns a local database. Multiple connections in that
 process can write. Use a single session per worker and trusted SQL. The
-[public beta in AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
+[public beta in AX DB v2.3.0](https://github.com/defai-digital/ax-db/releases/tag/v2.3.0)
 is the upgrade baseline. The SQL package and the parent repository have
 separate versions.
 
-[AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)
+[AX DB v2.4.1](https://github.com/defai-digital/ax-db/releases/tag/v2.4.1)
 packages the 1.0.0 Rust API and [native diagnostics](README.md#platform-coverage).
-[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
+[AX DB v2.5.0](https://github.com/defai-digital/ax-db/releases/tag/v2.5.0)
 ships the 1.0.1 patch with managed immediate batch admission. See the
 [contended writer workload](QUALIFICATION.md#managed-immediate-batches).
-[AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
-packages AkiDB-S 1.2.0 with `Session::is_discarded` and a concurrency regression
+[AX DB v2.6.2](https://github.com/defai-digital/ax-db/releases/tag/v2.6.2)
+packages AX DB-S 1.2.0 with `Session::is_discarded` and a concurrency regression
 test for cancellation and resumption during a write conflict.
-[AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
-packages AkiDB-S 1.2.1 and pins Turso MVCC to the maintained 0.8.4 fork.
+[AX DB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)
+packages AX DB-S 1.2.1 and pins Turso MVCC to the maintained 0.8.4 fork.
 See the [fork adoption record](../../docs/adr/0004-maintained-engine-forks.md)
 for the revision and platform qualification.
 Verify the distribution on each deployment target. The measurements below
@@ -78,8 +78,8 @@ engine tools and remain outside the managed transaction contract.
 
 ## Platform evidence
 
-On 2026-12-15 the [three-platform package run](https://github.com/defai-digital/akidb/actions/runs/49505934134)
-passed for [`3ad2e9e`](https://github.com/defai-digital/akidb/commit/3ad2e9ed08c92ea2f53e5317423236ea4593b64d).
+On 2026-12-15 the [three-platform package run](https://github.com/defai-digital/ax-db/actions/runs/49505934134)
+passed for [`3ad2e9e`](https://github.com/defai-digital/ax-db/commit/3ad2e9ed08c92ea2f53e5317423236ea4593b64d).
 The following results cover the 1.0.0 source and CI artifacts at that
 revision. Each row includes the default and SQLite-only
 test suites, one additional legacy-feature test and a 30-second workload.
@@ -119,7 +119,7 @@ signing status and build provenance separately from these CI results.
 
 ### Additional local checks
 
-The local [`1416bc0`](https://github.com/defai-digital/akidb/commit/1416bc01516b34b75de2bae71cbcbb7eaf848051)
+The local [`1416bc0`](https://github.com/defai-digital/ax-db/commit/1416bc01516b34b75de2bae71cbcbb7eaf848051)
 and hosted `3ad2e9e` SQL source trees differ only in the README. Their
 Rust code, test and qualification inputs match. The AMD64 Ubuntu guest
 under QEMU passed 123 default, 30 SQLite-only and 19 legacy tests excluding

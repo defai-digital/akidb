@@ -1,4 +1,4 @@
-//! Canonical domain contracts for authoritative AkiDB Memory.
+//! Canonical domain contracts for authoritative AX DB Memory.
 //!
 //! These records deliberately separate stable assertion identity, immutable
 //! content versions, lifecycle transitions, idempotency, and projection

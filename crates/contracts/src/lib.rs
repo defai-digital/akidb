@@ -1,4 +1,4 @@
-//! AkiDB Contracts - Boundary validation and type-safe newtypes
+//! AX DB Contracts - Boundary validation and type-safe newtypes
 //!
 //! This crate provides:
 //! - Explicit validation contracts at system boundaries

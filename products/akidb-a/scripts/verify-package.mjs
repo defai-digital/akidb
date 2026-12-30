@@ -127,10 +127,12 @@ try {
   await save(join(consumer, 'package.json'), { name: 'client', private: true, type: 'module' });
   npm(consumer, 'install', './' + packed.filename, '--save-exact');
   const fingerprints = await compareContents(paths);
-  const shim = process.platform === 'win32'
-    ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', 'node_modules\\.bin\\akidb-a.cmd --version']]
-    : ['./node_modules/.bin/akidb-a', ['--version']];
-  assert.equal(execFileSync(...shim, { cwd: consumer, env, encoding: 'utf8' }).trim(), metadata.version);
+  for (const command of ['ax-db-a', 'akidb-a']) {
+    const shim = process.platform === 'win32'
+      ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/c', `node_modules\\.bin\\${command}.cmd --version`]]
+      : [`./node_modules/.bin/${command}`, ['--version']];
+    assert.equal(execFileSync(...shim, { cwd: consumer, env, encoding: 'utf8' }).trim(), metadata.version);
+  }
   const node = (...args) => execFileSync(process.execPath, args, { cwd: consumer, env, encoding: 'utf8' });
   const resolvePeer = () => node('--input-type=commonjs', '--eval', `
     const cli = require('node:module').createRequire(process.argv[1]);

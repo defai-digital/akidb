@@ -1,4 +1,4 @@
-//! Delivers twice against an in-process AkiDB-R gRPC server.
+//! Delivers twice against an in-process AX DB-R gRPC server.
 
 use akidb_faiss::{HnswConfig, HnswIndex};
 use akidb_grpc::AkiDbService;

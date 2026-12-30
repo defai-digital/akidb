@@ -1,7 +1,7 @@
-# Import metric definitions into AkiDB-A
+# Import metric definitions into AX DB-A
 
 **1.1.0-rc.4** · `akidb-a import` turns an existing semantic model into
-a draft AkiDB-A dataset and a report. You review the draft and register it.
+a draft AX DB-A dataset and a report. You review the draft and register it.
 The command reads two JSON files. It opens no database, uses no network and
 never copies SQL.
 
@@ -63,12 +63,12 @@ Each metric, dimension and relationship has one entry with its location.
 
 Three notes mark a known difference. `PERIOD_END`: by default dbt shows a
 month-to-date metric in a monthly chart as the value on the first day.
-AkiDB-A shows the whole month. Daily charts agree. `LEAP_DAY`: a one-year
+AX DB-A shows the whole month. Daily charts agree. `LEAP_DAY`: a one-year
 offset from 29 February gives NULL here, while dbt uses 28 February.
 `DAY_BUCKETS`: dbt groups this time dimension by the hour or finer, and
-AkiDB-A starts at days.
+AX DB-A starts at days.
 
-| dbt | AkiDB-A |
+| dbt | AX DB-A |
 | --- | --- |
 | Simple metrics with `sum`, `count`, `count_distinct`, `average`, `min`, `max` over a column | The same aggregation |
 | Ratio | `ratio`, or `derived` when a part is not a count or sum |

@@ -3,7 +3,7 @@
 //! Unlike the synthetic capacity benchmark, this binary measures Recall@K
 //! against exact neighbors and uses a fixed async worker pool.  This matches
 //! the core methodology used by ANN-Benchmarks, VectorDBBench, Milvus, and
-//! Weaviate without coupling the AkiDB release artifact to their runtimes.
+//! Weaviate without coupling the AX DB release artifact to their runtimes.
 
 use akidb_proto::akidb_client::AkidbClient;
 use akidb_proto::{
@@ -30,7 +30,7 @@ const MAX_DIMENSIONS: usize = 16_384;
 #[derive(Parser, Debug)]
 #[command(author, version, about)]
 struct Args {
-    /// AkiDB gRPC origin.
+    /// AX DB gRPC origin.
     #[arg(long, default_value = "http://127.0.0.1:50051")]
     server: String,
 
@@ -54,11 +54,11 @@ struct Args {
     #[arg(long, value_parser = ["cosine", "l2", "ip"])]
     metric: String,
 
-    /// AkiDB collection.
+    /// AX DB collection.
     #[arg(long, default_value = "default")]
     collection: String,
 
-    /// Stable prefix used to map dataset row IDs to AkiDB IDs.
+    /// Stable prefix used to map dataset row IDs to AX DB IDs.
     #[arg(long, default_value = "ann")]
     id_prefix: String,
 
@@ -1444,7 +1444,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut client = connect(&args).await?;
     let health_before = health(&mut client, &args).await?;
     if !health_before.healthy || !health_before.ready {
-        return Err("AkiDB is not healthy and ready".into());
+        return Err("AX DB is not healthy and ready".into());
     }
     if !args.skip_load && health_before.active_vectors != 0 {
         return Err(format!(
@@ -1456,7 +1456,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let (load, train_dimensions, train_vectors) = if args.skip_load {
         if health_before.active_vectors == 0 {
-            return Err("--skip-load requires a non-empty AkiDB corpus".into());
+            return Err("--skip-load requires a non-empty AX DB corpus".into());
         }
         let mut source = FvecReader::open(&args.train_fvecs)?;
         let first = source.next()?.ok_or("train dataset is empty")?;

@@ -9,7 +9,7 @@ Date: 2026-07-24 (status note updated 2026-07-26)
 
 ## Decision
 
-AkiDB will productize its existing RocksDB-backed graph foundation as an
+AX DB will productize its existing RocksDB-backed graph foundation as an
 optional, embedded GraphRAG retrieval layer. It will not require Neo4j,
 Memgraph, or another general-purpose graph database at runtime.
 
@@ -17,14 +17,14 @@ The product boundary is:
 
 - Ingestion owns parsing, deterministic relationship discovery, entity
   extraction, canonicalization, and review workflows.
-- AkiDB owns the local, rebuildable graph projection, bounded traversal,
+- AX DB owns the local, rebuildable graph projection, bounded traversal,
   vector/BM25/SQL fusion, reranking, and evidence-bearing context assembly.
 - The trust/control plane owns credential-to-workspace authorization, policy,
   audit, retention, and operator review.
 - External graph formats may be supported for export or offline analysis, but
   are not a core runtime dependency.
 
-This preserves AkiDB's embedded, local-first deployment model while adding the
+This preserves AX DB's embedded, local-first deployment model while adding the
 relationship retrieval needed by private enterprise AI. In immutable
 generation mode, AX Fabric remains authoritative and the graph is
 rebuilt alongside vector, lexical, and payload state from one logical bundle;
@@ -36,10 +36,10 @@ see the [knowledge-serving architecture](../architecture/knowledge-serving.md).
 | --- | --- | --- | --- |
 | Vector/BM25 only | Simple, mature, efficient for semantic and exact text retrieval | Cannot reliably answer explicit relationship or multi-hop questions | Keep as the baseline, not the complete product |
 | Mandatory external graph database | Rich query language and mature graph tooling | Additional service, memory, operations, security boundary, and failure mode; weakens the single-appliance story | Reject for the core runtime |
-| AkiDB native GraphRAG layer | Embedded operation, low-latency fusion, shared provenance and ACL handling, differentiated private-AI product | More indexing, consistency, schema, evaluation, and traversal-security work | Adopt |
+| AX DB native GraphRAG layer | Embedded operation, low-latency fusion, shared provenance and ACL handling, differentiated private-AI product | More indexing, consistency, schema, evaluation, and traversal-security work | Adopt |
 | Build a general graph database | Broad market and arbitrary graph workloads | Large scope, competing query language/transaction/cluster expectations, distracts from retrieval quality | Explicitly out of scope |
 
-The native approach has the best product fit, provided AkiDB treats the graph as
+The native approach has the best product fit, provided AX DB treats the graph as
 an evidence-bearing retrieval projection rather than an unrestricted database.
 
 ## Best-practice architecture
@@ -47,7 +47,7 @@ an evidence-bearing retrieval projection rather than an unrestricted database.
 ### Source of truth and consistency
 
 AX Fabric identities and versioned source objects in SeaweedFS are
-canonical. AkiDB's vector, lexical, payload, and native graph structures are
+canonical. AX DB's vector, lexical, payload, and native graph structures are
 retrieval projections.
 
 In mutable standalone mode, RocksDB records are the durable local state used
@@ -75,7 +75,7 @@ of committed writes enabled.
 In immutable generation mode, the logical bundle binds records, graph nodes,
 and graph edges to the same workspace, collection, source versions, embedding
 model, and generation. A shadow build is either verified and atomically
-activated as a whole or never becomes visible. AkiDB database/index files are
+activated as a whole or never becomes visible. AX DB database/index files are
 not canonical and are never shared between replicas.
 
 ### Deterministic relationships first
@@ -281,7 +281,7 @@ versions.
 
 ### Phase 6 — Generation-scoped replicas and optional interoperability
 
-- Build the same graph projection independently on each full AkiDB replica
+- Build the same graph projection independently on each full AX DB replica
   from the authoritative generation bundle.
 - Include generation, manifest digest, checkpoint, and evidence identity in
   readiness and retrieval responses.

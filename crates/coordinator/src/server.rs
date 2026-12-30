@@ -1,4 +1,4 @@
-//! AkiDB Coordinator Server
+//! AX DB Coordinator Server
 //!
 //! This binary runs the coordinator service that fans out searches
 //! to all shard nodes and merges results.
@@ -35,7 +35,7 @@ use tonic::{transport::Server, Request, Response, Status};
 use tracing::{debug, info, warn, Level};
 use tracing_subscriber::FmtSubscriber;
 
-/// AkiDB Coordinator Server
+/// AX DB Coordinator Server
 #[derive(clap::Args, Debug)]
 pub struct Args {
     /// gRPC listen address
@@ -1411,7 +1411,7 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .with_thread_ids(true)
         .init();
 
-    info!("Starting AkiDB Coordinator");
+    info!("Starting AX DB Coordinator");
 
     // Sort+dedup so active-active coordinators assign the same shard-N ids
     // even when --shards / env order differs between hosts.

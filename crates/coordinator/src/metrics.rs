@@ -1,4 +1,4 @@
-//! Prometheus metrics for AkiDB Coordinator
+//! Prometheus metrics for AX DB Coordinator
 
 use prometheus::{
     Counter, CounterVec, Encoder, Gauge, GaugeVec, Histogram, HistogramOpts, HistogramVec, Opts,

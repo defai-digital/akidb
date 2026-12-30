@@ -1,5 +1,5 @@
 ---
-# Dual-mode AkiDB service plane:
+# Dual-mode AX DB service plane:
 # - wireguard: create a full-mesh overlay when hosts only share public reachability
 # - private: bind to an existing trusted backplane (VPC, vRack, private NIC)
 #
@@ -95,7 +95,7 @@
       - allow
       - "{{ akidb_ssh_port | string }}/tcp"
       - comment
-      - AkiDB administration
+      - AX DB administration
   register: akidb_ufw_ssh_rule
   changed_when: "'Rule added' in akidb_ufw_ssh_rule.stdout"
   when: akidb_manage_ufw | bool
@@ -151,7 +151,7 @@
 
 - name: Allow shard traffic only from the trusted service plane
   ansible.builtin.command:
-    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_server_port | string, 'proto', 'tcp', 'comment', 'AkiDB shard service plane'] }}"
+    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_server_port | string, 'proto', 'tcp', 'comment', 'AX DB shard service plane'] }}"
   register: akidb_ufw_shard_rule
   changed_when: "'Rule added' in akidb_ufw_shard_rule.stdout"
   when:
@@ -160,7 +160,7 @@
 
 - name: Allow coordinator traffic only from the trusted service plane
   ansible.builtin.command:
-    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_coordinator_port | string, 'proto', 'tcp', 'comment', 'AkiDB coordinator service plane'] }}"
+    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_coordinator_port | string, 'proto', 'tcp', 'comment', 'AX DB coordinator service plane'] }}"
   register: akidb_ufw_coordinator_rule
   changed_when: "'Rule added' in akidb_ufw_coordinator_rule.stdout"
   when:
@@ -169,7 +169,7 @@
 
 - name: Allow immutable knowledge-replica traffic through the service plane
   ansible.builtin.command:
-    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_knowledge_server_port | string, 'proto', 'tcp', 'comment', 'AkiDB knowledge replica service plane'] }}"
+    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_knowledge_server_port | string, 'proto', 'tcp', 'comment', 'AX DB knowledge replica service plane'] }}"
   register: akidb_ufw_knowledge_replica_rule
   changed_when: "'Rule added' in akidb_ufw_knowledge_replica_rule.stdout"
   when:
@@ -178,7 +178,7 @@
 
 - name: Allow knowledge-replica Prometheus traffic through the service plane
   ansible.builtin.command:
-    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_knowledge_metrics_port | string, 'proto', 'tcp', 'comment', 'AkiDB knowledge metrics service plane'] }}"
+    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_knowledge_metrics_port | string, 'proto', 'tcp', 'comment', 'AX DB knowledge metrics service plane'] }}"
   register: akidb_ufw_knowledge_metrics_rule
   changed_when: "'Rule added' in akidb_ufw_knowledge_metrics_rule.stdout"
   when:
@@ -205,7 +205,7 @@
 
 - name: Allow knowledge SeaweedFS S3 through the service plane
   ansible.builtin.command:
-    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_knowledge_seaweedfs_port | string, 'proto', 'tcp', 'comment', 'AkiDB knowledge SeaweedFS S3 service plane'] }}"
+    argv: "{{ ['ufw', 'allow'] + (['in', 'on', akidb_service_firewall_interface] if (akidb_service_firewall_interface | length) > 0 else []) + ['from', akidb_overlay_cidr, 'to', 'any', 'port', akidb_knowledge_seaweedfs_port | string, 'proto', 'tcp', 'comment', 'AX DB knowledge SeaweedFS S3 service plane'] }}"
   register: akidb_ufw_knowledge_seaweedfs_rule
   changed_when: "'Rule added' in akidb_ufw_knowledge_seaweedfs_rule.stdout"
   when:

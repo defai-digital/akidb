@@ -1,6 +1,6 @@
-# AkiDB Python SDK
+# AX DB Python SDK
 
-A typed Python client for [AkiDB](../../README.md), local-first retrieval for private AI that returns cited, token-budgeted context for agents.
+A typed Python client for [AX DB](../../README.md), local-first retrieval for private AI that returns cited, token-budgeted context for agents.
 
 ## Install
 

@@ -1,6 +1,6 @@
 //! In-memory BM25 lexical index.
 //!
-//! This is the lexical (keyword / exact-identifier) half of AkiDB's hybrid
+//! This is the lexical (keyword / exact-identifier) half of AX DB's hybrid
 //! retrieval. Dense vector search (`usearch` HNSW) is great at semantic
 //! similarity but misses exact identifiers, rare tokens, and keyword-precise
 //! queries — exactly the cases that matter for code and grounded RAG. BM25

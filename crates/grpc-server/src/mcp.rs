@@ -1,6 +1,6 @@
 //! MCP (Model Context Protocol) server surface (INT-001, ADR-006).
 //!
-//! Lets MCP-capable agents retrieve cited context from AkiDB. Speaks
+//! Lets MCP-capable agents retrieve cited context from AX DB. Speaks
 //! JSON-RPC 2.0 over newline-delimited stdio (the MCP stdio transport) and
 //! dispatches `tools/call` into the existing [`AkiDbService`]. The advertised tools are:
 //!
@@ -185,7 +185,7 @@ fn initialize_result() -> Value {
         "protocolVersion": PROTOCOL_VERSION,
         "serverInfo": { "name": "akidb", "version": env!("CARGO_PKG_VERSION") },
         "capabilities": { "tools": {} },
-        "instructions": "AkiDB returns cited, token-budgeted context from a local index. Call the pack tool with a natural-language query to get ranked passages, each with its source citation and the reason it was included, cut to a token budget. Check the truncated and candidate_limited flags before treating the result as complete. Use search only when you need bare ids and scores.",
+        "instructions": "AX DB returns cited, token-budgeted context from a local index. Call the pack tool with a natural-language query to get ranked passages, each with its source citation and the reason it was included, cut to a token budget. Check the truncated and candidate_limited flags before treating the result as complete. Use search only when you need bare ids and scores.",
     })
 }
 

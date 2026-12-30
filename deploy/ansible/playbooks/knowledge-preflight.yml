@@ -30,7 +30,7 @@
         path: "{{ item.path }}"
         checksum_algorithm: sha256
       loop:
-        - name: AkiDB
+        - name: AX DB
           path: "{{ akidb_knowledge_artifact_path }}"
           sha256: "{{ akidb_knowledge_artifact_sha256 }}"
         - name: AX gateway

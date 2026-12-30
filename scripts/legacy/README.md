@@ -1,9 +1,9 @@
-# Rebuild AkiDB-S from AkiDB v2.6.3
+# Rebuild AX DB-S from AX DB v2.6.3
 
 Use a current checkout for new builds. The original v2.6.3 source archive
 and tag refer to a retired Git destination. Existing binaries run without it.
 To reproduce the original source build, download and verify the release
-archive, extract it, then run the following from a current AkiDB checkout
+archive, extract it, then run the following from a current AX DB checkout
 with Bash, Git, Rust 1.100.1, a C compiler and libclang available.
 
 ```sh

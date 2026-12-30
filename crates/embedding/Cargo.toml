@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Embedding service abstractions and clients for AkiDB"
+description = "Embedding service abstractions and clients for AX DB"
 
 [dependencies]
 akidb-common = { path = "../common" }

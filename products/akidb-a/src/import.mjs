@@ -534,7 +534,7 @@ function importDbt(document, context, version) {
       empty(item.metric.filter) && JSON.stringify(item.metric.type_params.measure) === JSON.stringify(params.measure))?.[0];
     if (!name || !empty(metric?.filter)) reject('DEPENDENCY');
     const { source, ref } = reference({ name }, []);
-    // By default dbt shows the first day's value in a coarser bucket. AkiDB-A
+    // By default dbt shows the first day's value in a coarser bucket. AX DB-A
     // covers the whole bucket. Both agree for daily buckets.
     return { source, notes: period_agg === 'last' ? [] : ['PERIOD_END'],
       definition: { aggregation: 'cumulative', base: ref, window: { to_date: unit } } };

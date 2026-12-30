@@ -1,4 +1,4 @@
-# AkiDB-A statistics for host applications
+# AX DB-A statistics for host applications
 
 Use the five [version 1 functions](../../products/akidb-a/statistics.d.mts)
 for small, authorized arrays. The host selects a complete population, checks

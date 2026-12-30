@@ -1,6 +1,6 @@
 //! OpenAI-compatible embedding HTTP client
 //!
-//! Calls AkiDB's local ax-engine embedding sidecar at `/v1/embeddings`.
+//! Calls AX DB's local ax-engine embedding sidecar at `/v1/embeddings`.
 //! The sidecar wraps the current ax-engine native `Session.embed_batch*` API,
 //! while this Rust client keeps a stable HTTP contract.
 

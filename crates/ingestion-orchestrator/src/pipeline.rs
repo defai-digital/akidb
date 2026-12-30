@@ -34,7 +34,7 @@ enum FailureOutcome {
 }
 
 /// Errors that retrying cannot fix: the payload itself is malformed or fails
-/// validation. Everything else (storage, embedding, AkiDB insert, broker
+/// validation. Everything else (storage, embedding, AX DB insert, broker
 /// transport) is treated as transient and redelivered.
 fn is_permanent(error: &IngestionError) -> bool {
     matches!(error, IngestionError::Parse(_) | IngestionError::Json(_))
@@ -84,8 +84,8 @@ impl IngestionPipeline {
         info!("Connecting to the SeaweedFS S3 gateway");
         let storage = StorageClient::new(&config.storage).await?;
 
-        // Initialize AkiDB client
-        info!("Connecting to AkiDB");
+        // Initialize AX DB client
+        info!("Connecting to AX DB");
         let mut akidb = AkiDbClient::new(&config.akidb);
         akidb.connect().await?;
 
@@ -436,7 +436,7 @@ impl IngestionPipeline {
             .embeddings_generated
             .inc_by(embeddings.len() as f64);
 
-        // Insert into AkiDB
+        // Insert into AX DB
         self.state
             .update_state(content_hash, DocumentState::Inserting)?;
 
@@ -464,7 +464,7 @@ impl IngestionPipeline {
             })
             .collect();
 
-        // Insert into AkiDB with backpressure awareness
+        // Insert into AX DB with backpressure awareness
         let insert_start = Instant::now();
         let result = self.akidb.insert_batch(vectors).await?;
         let insert_latency = insert_start.elapsed();
@@ -640,7 +640,7 @@ fn build_vector_metadata(
 fn ensure_complete_insert(result: &BatchInsertResult) -> Result<()> {
     if result.failed > 0 {
         return Err(crate::IngestionError::Storage(format!(
-            "Partial AkiDB insert: {} succeeded, {} failed out of {}",
+            "Partial AX DB insert: {} succeeded, {} failed out of {}",
             result.successful, result.failed, result.total
         )));
     }
@@ -945,7 +945,7 @@ mod tests {
 
         let err = ensure_complete_insert(&result).unwrap_err();
         assert!(
-            matches!(err, crate::IngestionError::Storage(message) if message.contains("Partial AkiDB insert"))
+            matches!(err, crate::IngestionError::Storage(message) if message.contains("Partial AX DB insert"))
         );
     }
 }

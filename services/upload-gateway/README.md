@@ -1,6 +1,6 @@
-# AkiDB Upload Gateway
+# AX DB Upload Gateway
 
-Upload gateway service for AkiDB ingestion pipeline.
+Upload gateway service for AX DB ingestion pipeline.
 
 ## Features
 - File upload to SeaweedFS through the S3 API (boto3, path-style SigV4)

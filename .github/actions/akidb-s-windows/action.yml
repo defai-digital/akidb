@@ -1,8 +1,8 @@
-name: Set up AkiDB-S on Windows
+name: Set up AX DB-S on Windows
 description: Verify the stock SQLite CLI and find libclang for the default build
 inputs:
   profile:
-    description: AkiDB-S feature set
+    description: AX DB-S feature set
     required: true
 runs:
   using: composite

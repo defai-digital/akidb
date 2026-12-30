@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run local AkiDB quality gates for the current product surface.
+# Run local AX DB quality gates for the current product surface.
 #
 # Always-on gates:
 #   1) dense vector quality (Recall@K / nDCG)

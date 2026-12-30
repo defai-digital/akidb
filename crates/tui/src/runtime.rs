@@ -1,6 +1,6 @@
-//! AkiDB TUI Dashboard
+//! AX DB TUI Dashboard
 //!
-//! Terminal User Interface for monitoring AkiDB deployments.
+//! Terminal User Interface for monitoring AX DB deployments.
 
 use std::io::{self, IsTerminal};
 use std::path::PathBuf;
@@ -44,7 +44,7 @@ impl Drop for TerminalRestoreGuard {
     }
 }
 
-/// AkiDB TUI Dashboard - Monitor your AkiDB deployment
+/// AX DB TUI Dashboard - Monitor your AX DB deployment
 #[derive(clap::Args, Debug)]
 pub struct Args {
     /// Configuration file path
@@ -99,7 +99,7 @@ pub async fn run(args: Args) -> Result<()> {
         .finish();
     tracing::subscriber::set_global_default(subscriber)?;
 
-    info!("Starting AkiDB TUI Dashboard");
+    info!("Starting AX DB TUI Dashboard");
 
     // Load configuration
     let mut config = if let Some(path) = &args.config {
@@ -350,7 +350,7 @@ async fn run_tui(config: TuiConfig) -> Result<()> {
     // when an earlier draw or RPC path returns an error.
     terminal.show_cursor()?;
 
-    info!("AkiDB TUI Dashboard shutdown complete");
+    info!("AX DB TUI Dashboard shutdown complete");
 
     Ok(())
 }

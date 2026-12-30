@@ -1,14 +1,36 @@
-# Installing AkiDB releases
+# Installing AX DB releases
 
-The release workflow builds, tests, and attests the AkiDB-R archives for
+The release workflow builds, tests, and attests the AX DB-R archives for
 macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See [platform support](SUPPORT.md)
 for deployment options. The v2.6.3 archives also contain the
-[AkiDB-A package](../../products/akidb-a/README.md) and
-[AkiDB-S 1.2.1 Rust source](../../products/akidb-s/README.md) under `products/`.
-Choose just the component you need. The installer sets up the AkiDB-R
-command. Applications add AkiDB-S and AkiDB-A separately.
+[AX DB-A package](../../products/akidb-a/README.md) and
+[AX DB-S 1.2.1 Rust source](../../products/akidb-s/README.md) under `products/`.
+Choose just the component you need. The installer sets up the AX DB-R
+command. Applications add AX DB-S and AX DB-A separately.
 
-## AkiDB-S for Rust
+## AX DB commands
+
+The installer on the main branch links `ax-db`, `ax-db-r` and `akidb` to
+the selected retrieval release. With an older archive, all three commands
+run the original binary and may print its original name.
+
+To try each command from the repository root with current source:
+
+```sh
+cargo run --locked -p akidb-cli --bin ax-db -- --help
+cargo run --locked -p akidb-cli --bin ax-db-r -- --help
+cargo run --locked --manifest-path products/akidb-s/Cargo.toml --features interfaces --bin ax-db-s -- --help
+npm --prefix products/akidb-a ci --ignore-scripts
+client=$(mktemp -d)
+npm install --ignore-scripts --prefix "$client" "$PWD/products/akidb-a"
+"$client/node_modules/.bin/ax-db-a" --help
+```
+
+The analytics package provides both `ax-db-a` and `akidb-a`. The SQL
+`interfaces` feature builds both `ax-db-s` and `akidb-s`. The package
+names and source paths stay unchanged so existing dependencies resolve.
+
+## AX DB-S for Rust
 
 Use the [1.2.1 Rust source in this checkout](../../products/akidb-s/README.md#install-and-run)
 as a path dependency. Run `cargo test --locked --manifest-path products/akidb-s/Cargo.toml`
@@ -23,8 +45,8 @@ test before publication. If you built that tag from source, keep the
 database and its journals together and follow the
 [recovery guidance](../../products/akidb-s/README.md#interrupted-checkpoints).
 
-For embedded SQL alone, download the [standalone source package](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz).
-Verify the checksum, extract it and follow the [1.2.1 Cargo examples](https://github.com/defai-digital/akidb/blob/v2.6.3/products/akidb-s/README.md#install-and-run)
+For embedded SQL alone, download the [standalone source package](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz).
+Verify the checksum, extract it and follow the [1.2.1 Cargo examples](https://github.com/defai-digital/ax-db/blob/v2.6.3/products/akidb-s/README.md#install-and-run)
 from `akidb-s-1.2.1/`. The [Windows build guide](../../products/akidb-s/WINDOWS.md)
 covers MSVC prerequisites and both feature sets.
 
@@ -34,9 +56,9 @@ The database formats are unchanged.
 
 To test without a Rust toolchain, choose a [diagnostic ZIP](../../products/akidb-s/README.md#platform-coverage).
 Each ZIP includes the native utility, a JSON report, checksums and `RUN.md`.
-The install script below installs the AkiDB-R CLI on macOS or Linux.
+The install script below installs the AX DB-R CLI on macOS or Linux.
 
-Download the matching `.sha256` file from [v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3).
+Download the matching `.sha256` file from [v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3).
 In a fresh download directory, run `shasum -a 256 -c *.sha256` on macOS
 or `sha256sum -c *.sha256` on Linux. In Windows PowerShell, check the ZIP
 before extraction.
@@ -45,18 +67,18 @@ before extraction.
 $file = 'akidb-s-1.2.1-windows-x64.zip'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
-    throw 'AkiDB-S checksum mismatch'
+    throw 'AX DB-S checksum mismatch'
 }
 Expand-Archive -LiteralPath $file -DestinationPath akidb-s-diagnostics
 ```
 
-## AkiDB-A for Node.js
+## AX DB-A for Node.js
 
 Use Node.js 24 or later. For a working example, [download and verify
 the chart starter](../development/akidb-a-charts.md#download-a-tested-starter).
 To add the SDK to an existing application, download the
-[1.1.0-rc.4 tarball](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
-and [matching checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
+[1.1.0-rc.4 tarball](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
+and [matching checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
 After verifying the file, run the following command in your application.
 
 ```sh
@@ -72,7 +94,7 @@ record](../quality/akidb-a-1.1-rc.md) before integrating.
 ## Install script
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/defai-digital/akidb/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/defai-digital/ax-db/main/scripts/install.sh | sh
 ```
 
 `scripts/install.sh` looks up the release through the GitHub API, downloads the
@@ -87,7 +109,7 @@ re-pointing the link.
 | --- | --- |
 | `AKIDB_VERSION` | Release tag, for example `v2.6.3` (default: latest) |
 | `AKIDB_INSTALL_DIR` | Install prefix (default: `~/.akidb`) |
-| `AKIDB_REPO` | GitHub `owner/name` (default: `defai-digital/akidb`) |
+| `AKIDB_REPO` | GitHub `owner/name` (default: `defai-digital/ax-db`) |
 | `AKIDB_API_URL` | Release API base, for mirrors and tests |
 
 For an air-gapped host, download the archive and `.sha256` on another machine,

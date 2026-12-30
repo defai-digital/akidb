@@ -14,9 +14,9 @@
     owner: root
     group: "{{ akidb_group }}"
     mode: "0640"
-  notify: Restart AkiDB shard
+  notify: Restart AX DB shard
 
-- name: Install AkiDB bearer token
+- name: Install AX DB bearer token
   ansible.builtin.copy:
     content: "{{ akidb_auth_token | trim }}\n"
     dest: "{{ akidb_config_root }}/auth.token"
@@ -24,7 +24,7 @@
     group: "{{ akidb_group }}"
     mode: "0600"
   no_log: true
-  notify: Restart AkiDB shard
+  notify: Restart AX DB shard
   when: akidb_auth_mode != 'disabled'
 
 - name: Activate versioned shard configuration
@@ -33,7 +33,7 @@
     dest: "{{ akidb_config_root }}/akidb.toml"
     state: link
     force: true
-  notify: Restart AkiDB shard
+  notify: Restart AX DB shard
 
 - name: Activate immutable release
   ansible.builtin.file:
@@ -41,7 +41,7 @@
     dest: "{{ akidb_install_root }}/current"
     state: link
     force: true
-  notify: Restart AkiDB shard
+  notify: Restart AX DB shard
 
 - name: Install shard systemd unit
   ansible.builtin.template:
@@ -50,7 +50,7 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart AkiDB shard
+  notify: Restart AX DB shard
 
 - name: Start shard service
   ansible.builtin.systemd_service:

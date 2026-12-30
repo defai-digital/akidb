@@ -2,7 +2,7 @@
 
 **Agentic Analytics Engine** · Release candidate and requirements
 
-[AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
+[AkiDB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)
 distributes the [1.1.0-rc.4 SDK and CLI](../../products/akidb-a/README.md)
 and a [chart starter](../development/akidb-a-charts.md). Section 2
 describes what the candidate implements. Performance targets and stable
@@ -485,7 +485,7 @@ measured parity and an exercised rollback before routing user traffic.
 
 ## 15. References
 
-- [AkiDB-A in the release](https://github.com/defai-digital/akidb/blob/v2.6.3/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
+- [AkiDB-A in the release](https://github.com/defai-digital/ax-db/blob/v2.6.3/products/akidb-a/README.md) and [platform requirements](agentic-data-platform.md)
 - DuckDB [grouping sets](https://duckdb.org/docs/2.0/sql/query_syntax/grouping_sets), [aggregate functions](https://duckdb.org/docs/2.0/sql/functions/aggregates) and [profiling](https://duckdb.org/docs/2.0/dev/profiling)
 - DuckDB [workload tuning](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads) and [execution safeguards](https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview)
 - [dbt Semantic Layer architecture](https://docs.getdbt.com/docs/use-dbt-semantic-layer/sl-architecture) for a comparison of shared metric definitions

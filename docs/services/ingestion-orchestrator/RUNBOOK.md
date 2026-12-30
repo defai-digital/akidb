@@ -1,4 +1,4 @@
-# AkiDB Ingestion Orchestrator Runbook
+# AX DB Ingestion Orchestrator Runbook
 
 ## Supported Environment
 
@@ -80,7 +80,7 @@ Symptoms: ingestion pauses, queue depth grows, or insert latency rises.
 
 Resolution:
 
-- Check AkiDB health and insert latency.
+- Check AX DB health and insert latency.
 - Reduce `BATCHER_MAX_BATCH`.
 - Pause new uploads until queues drain.
 - Review `docker compose logs ingestion`.

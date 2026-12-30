@@ -1,6 +1,6 @@
 //! Document identifier types for tracking and lifecycle management.
 //!
-//! Each document in AkiDB is uniquely identified by a composite key that enables:
+//! Each document in AX DB is uniquely identified by a composite key that enables:
 //! - Deduplication via content hash
 //! - Categorical grouping via category_uid
 //! - Source lineage via source_path

@@ -1,6 +1,6 @@
 # AkiDB-A 1.0.0-rc.4 qualification
 
-**Release candidate in [AkiDB v2.4.1](https://github.com/defai-digital/akidb/releases/tag/v2.4.1)** · 16 December 2026
+**Release candidate in [AkiDB v2.4.1](https://github.com/defai-digital/ax-db/releases/tag/v2.4.1)** · 16 December 2026
 
 The [SDK and CLI](../../products/akidb-a/README.md) support embedded,
 host-authorized analytics. The standalone distribution includes a Node.js
@@ -16,7 +16,7 @@ does not establish coverage of an application's saved charts.
 
 ## Changes in rc.4
 
-The [v2.4.0 build](https://github.com/defai-digital/akidb/actions/runs/49790084110)
+The [v2.4.0 build](https://github.com/defai-digital/ax-db/actions/runs/49790084110)
 was cancelled before publication. Tests of its rc.3 SDK found that two
 equal JavaScript strings could produce different keys in the optional
 runtime cache. A change of data revision could then leave an older entry
@@ -107,7 +107,7 @@ TPC-H Q1 against direct SQL. These tests use synthetic inputs.
 | --- | --- | --- |
 | Apple Silicon, macOS 26+ | Apple M5 Max on macOS 27.2.1, Node.js 24.24.0, Python 3.12 and direct DuckDB 2.0.0. | Native 24-hour run, application-specific production rollout. |
 | Windows x64 | Windows 11 Pro build 26300, Node.js 26.5.1, Python 3.12.10, direct DuckDB 2.0.0. The Windows run identified a missing calendar era in ICU 78.3. The corrected Gregorian conversion passed the repeated period and reference tests. | Native 24-hour run and any application-specific owner. |
-| Ubuntu 24.04 AMD64 | Check the [specific candidate run](https://github.com/defai-digital/akidb/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush) for hosted Ubuntu, Windows Server 2025 and macOS 26 with Node.js 24. | Native 24-hour run and any application-specific owner. |
+| Ubuntu 24.04 AMD64 | Check the [specific candidate run](https://github.com/defai-digital/ax-db/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush) for hosted Ubuntu, Windows Server 2025 and macOS 26 with Node.js 24. | Native 24-hour run and any application-specific owner. |
 
 The CI jobs check the standalone package and exercise the embedded read
 path. The local Apple Silicon tests use direct DuckDB.

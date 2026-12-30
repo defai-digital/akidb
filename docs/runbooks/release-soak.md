@@ -1,4 +1,4 @@
-# Run the AkiDB 24-hour release checks
+# Run the AX DB 24-hour release checks
 
 The [platform release workflow](../../.github/workflows/release.yml) checks
 eight original JSON reports before building a release. Each report covers one
@@ -7,9 +7,9 @@ recovery checks and separate runs do not count towards the duration.
 
 | Product | Apple Silicon | Ubuntu AMD64 | Windows x64 |
 | --- | --- | --- | --- |
-| AkiDB-A | `darwin-arm64.json` | `linux-x64.json` | `win32-x64.json` |
-| AkiDB-S | `macos-arm64.json` | `linux-amd64.json` | `windows-x64.json` |
-| AkiDB-R | `macos-arm64.json` | `linux-amd64.json` | Outside the release matrix |
+| AX DB-A | `darwin-arm64.json` | `linux-x64.json` | `win32-x64.json` |
+| AX DB-S | `macos-arm64.json` | `linux-amd64.json` | `windows-x64.json` |
+| AX DB-R | `macos-arm64.json` | `linux-amd64.json` | Outside the release matrix |
 
 Use macOS 26 on M2 or newer and Ubuntu 24.04 AMD64 for a common baseline.
 The [support matrix](../platform/SUPPORT.md) also permits later macOS

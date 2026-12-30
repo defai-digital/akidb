@@ -1,7 +1,7 @@
-# AkiDB-A starter
+# AX DB-A starter
 
 Run a small chart against a private, temporary DuckDB database with
-Node.js 24 or later and npm. The starter includes the tested AkiDB-A
+Node.js 24 or later and npm. The starter includes the tested AX DB-A
 tarball. The first install downloads the locked DuckDB packages unless
 they are already cached. It needs no database service.
 
@@ -37,7 +37,7 @@ npx --no-install akidb-a profile --database sample/sales.duckdb --policy sample/
 ```
 
 Use a POSIX shell or Windows Command Prompt for `<` input redirection.
-In the AkiDB source checkout, run `npm ci --ignore-scripts` and
+In the AX DB source checkout, run `npm ci --ignore-scripts` and
 `node examples/chart-demo.mjs` from `products/akidb-a` instead.
 
 ## Adapt the example
@@ -57,9 +57,9 @@ In the AkiDB source checkout, run `npm ci --ignore-scripts` and
 This example covers a small set of query fields. A host integrating a
 chart service must validate the complete request, match each metric and
 filter, compare results on the same immutable snapshot and preserve its
-response format. See the [SDK guide](https://github.com/defai-digital/akidb/tree/main/products/akidb-a)
-and [chart compatibility guide](https://github.com/defai-digital/akidb/blob/main/docs/development/akidb-a-charts.md).
+response format. See the [SDK guide](https://github.com/defai-digital/ax-db/tree/main/products/akidb-a)
+and [chart compatibility guide](https://github.com/defai-digital/ax-db/blob/main/docs/development/akidb-a-charts.md).
 
 The tarball is a release candidate. Review the
-[qualification record](https://github.com/defai-digital/akidb/blob/main/docs/quality/akidb-a-rc.md)
+[qualification record](https://github.com/defai-digital/ax-db/blob/main/docs/quality/akidb-a-rc.md)
 before using it with production data.

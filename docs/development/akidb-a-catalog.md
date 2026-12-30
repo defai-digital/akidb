@@ -1,4 +1,4 @@
-# AkiDB-A datasets, metrics and local queries
+# AX DB-A datasets, metrics and local queries
 
 **1.1.0-rc.4** · Use a registered model for facts that already have one
 row per key. For histories that still contain corrections and retries,

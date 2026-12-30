@@ -1,4 +1,4 @@
-# AkiDB-A embedded workload soak
+# AX DB-A embedded workload soak
 
 The [soak driver](../../products/akidb-a/bench/soak.mjs) exercises the
 local Node SDK, read-only DuckDB route and private

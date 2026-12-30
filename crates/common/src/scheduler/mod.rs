@@ -1,4 +1,4 @@
-//! Background task scheduler for AkiDB
+//! Background task scheduler for AX DB
 //!
 //! Provides unified scheduling for background operations like snapshots,
 //! index rebuilds, and cleanup tasks with resource awareness.

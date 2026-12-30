@@ -72,7 +72,7 @@ create_token_file "$PRINCIPAL_TOKEN_FILE"
 create_token_file "$LEGACY_TOKEN_FILE"
 
 cd "$PROJECT_ROOT"
-echo "AkiDB authoritative Memory DEVELOPER PREVIEW"
+echo "AX DB authoritative Memory DEVELOPER PREVIEW"
 echo "Profile: experimental, local, one authoritative workspace per process"
 echo "Temporal/history APIs: implemented for evaluation; not production-qualified"
 echo "Credential file: $PRINCIPAL_TOKEN_FILE (mode 0600; token not printed)"

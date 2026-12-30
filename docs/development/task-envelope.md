@@ -1,7 +1,7 @@
 # Task delivery envelope v1
 
 [ADR-0006](../adr/0006-cross-component-task-sdk.md) defines one envelope for
-every delivery that an AkiDB-S task transition commits. This page is the
+every delivery that an AX DB-S task transition commits. This page is the
 wire contract. Every implementation must reproduce the
 [test vectors](task-envelope-v1-vectors.json) exactly.
 
@@ -49,6 +49,6 @@ workspace, destination and `operation_id`.
 `lookup` answers `Delivered`, `Absent` or `Conflict` from the destination's
 own durable state.
 
-The AkiDB-R adapter uses `document_id` as the `ReplaceDocument` document ID
-and `envelope_sha256` as its `document_version`. AkiDB-R requires both to
+The AX DB-R adapter uses `document_id` as the `ReplaceDocument` document ID
+and `envelope_sha256` as its `document_version`. AX DB-R requires both to
 be SHA-256 hex digests.

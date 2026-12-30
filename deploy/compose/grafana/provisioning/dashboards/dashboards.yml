@@ -1,9 +1,9 @@
 apiVersion: 1
 
 providers:
-  - name: 'AkiDB'
+  - name: 'AX DB'
     orgId: 1
-    folder: 'AkiDB'
+    folder: 'AX DB'
     folderUid: 'akidb'
     type: file
     disableDeletion: false

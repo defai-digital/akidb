@@ -1,5 +1,5 @@
 ---
-- name: Stage the checksum-pinned AkiDB release on every full replica
+- name: Stage the checksum-pinned AX DB release on every full replica
   hosts: akidb_knowledge_replicas
   become: true
   gather_facts: false

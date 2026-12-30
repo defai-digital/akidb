@@ -1,4 +1,4 @@
-"""Typed exception hierarchy for the AkiDB client.
+"""Typed exception hierarchy for the AX DB client.
 
 gRPC status codes are mapped to specific exception types so callers can handle
 failures by kind (e.g. catch ``NotFoundError``) instead of inspecting raw status
@@ -14,7 +14,7 @@ import grpc
 
 
 class AkiDBError(Exception):
-    """Base class for all AkiDB client errors."""
+    """Base class for all AX DB client errors."""
 
     def __init__(self, message: str, *, code: Optional[grpc.StatusCode] = None, details: str = ""):
         super().__init__(message)
@@ -62,7 +62,7 @@ class InternalError(AkiDBError):
     """An internal server error occurred."""
 
 
-# gRPC status codes that are safe to retry. AkiDB's writes are id-keyed upserts,
+# gRPC status codes that are safe to retry. AX DB's writes are id-keyed upserts,
 # so retrying a unary call does not duplicate data.
 RETRYABLE_CODES = frozenset(
     {

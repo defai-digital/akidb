@@ -1,9 +1,9 @@
-# Incremental run metrics in AkiDB-A
+# Incremental run metrics in AX DB-A
 
 A host can maintain a local chart of `run_count` and `success_rate` over
 the [v1 run catalog](akidb-a-runs.md). `openRunMaterialization` is a
 development API for Node.js 24 or later. The application supplies the
-authorized history. AkiDB-A maintains integer counts for each detail
+authorized history. AX DB-A maintains integer counts for each detail
 group and prefix subtotal, then applies the same ordering and decimal
 rounding as `analyzeRuns`. There is no change collector or background job.
 
@@ -115,7 +115,7 @@ content agrees. Conflicting revisions fail the refresh even when a newer
 state or a tombstone already exists. Retain the deletion in the source
 history so late deliveries cannot resurrect a deleted run.
 
-During a full rebuild for the same authorized history, AkiDB-A compares
+During a full rebuild for the same authorized history, AX DB-A compares
 every previously published revision with the incoming snapshot. Omitting
 a known revision, including a deletion, returns `INCOMPLETE_SOURCE`.
 Changing its payload returns `CONFLICTING_REVISION`. Both leave the last
@@ -128,7 +128,7 @@ and any history the chart has never observed.
 in delivery order, starting at `from.position + 1n` and ending at the
 target position. Include rows that became visible when the cutoff advanced.
 Each change carries its own `position`. If the source cannot certify that
-coverage, return `null` or `{ complete: false }`. AkiDB-A checks the source,
+coverage, return `null` or `{ complete: false }`. AX DB-A checks the source,
 workspace, dataset version, cutoff, snapshot IDs, positions and declared
 event count. A gap triggers a full rebuild in the same transaction.
 An incomplete full snapshot fails the operation. Invalid events, conflicting
@@ -147,7 +147,7 @@ incremental refreshes with a full rebuild. The default `0` disables the
 check. Other invalid values return `INVALID_REQUEST`. The handle counts
 successful incremental publications since the last verified or
 full-snapshot publication. When the refresh being performed would be
-the N-th, AkiDB-A verifies it, so `1` verifies every incremental
+the N-th, AX DB-A verifies it, so `1` verifies every incremental
 refresh. The counter lives in memory for the handle. It resets on open,
 on a verified publication, on a full `snapshot` publication and on
 `clear()`. Reopening the file starts at zero.
@@ -243,7 +243,7 @@ Results carry the same `rows`, `schema`, `source` and `groups_evaluated` as
 
 ## Feed a materialization from task deliveries
 
-`openTaskFeed` keeps the AkiDB-A side of an
+`openTaskFeed` keeps the AX DB-A side of an
 [ADR-0006](../adr/0006-cross-component-task-sdk.md) task delivery. It opens
 a private node:sqlite file with the same safety checks as a materialization
 store. The file is bound for life to the workspace, destination and

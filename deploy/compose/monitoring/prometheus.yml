@@ -1,4 +1,4 @@
-# Prometheus Configuration for AkiDB
+# Prometheus Configuration for AX DB
 
 global:
   scrape_interval: 15s
@@ -39,13 +39,13 @@ scrape_configs:
       - targets: ["ingestion:9093"]
     metrics_path: /metrics
 
-  # AkiDB Server (Vector Database Shards)
+  # AX DB Server (Vector Database Shards)
   - job_name: "akidb-server"
     static_configs:
       - targets: ["akidb-server:9090"]
     metrics_path: /metrics
 
-  # AkiDB Coordinator
+  # AX DB Coordinator
   - job_name: "akidb-coordinator"
     static_configs:
       - targets: ["akidb-coordinator:9091"]

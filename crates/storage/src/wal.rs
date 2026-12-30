@@ -43,7 +43,7 @@ fn crc32(data: &[u8]) -> u32 {
 }
 
 /// BUG-HUNT-013: Magic bytes to help resync after corruption
-/// Format: 0xAK (AkiDB marker) + 0x01 (version)
+/// Format: 0xAK (AX DB marker) + 0x01 (version)
 const WAL_ENTRY_MAGIC: [u8; 4] = [0xAA, 0x4B, 0x44, 0x01];
 
 /// FIX BUG-HUNT-002: Maximum vector dimensions to prevent DoS/OOM

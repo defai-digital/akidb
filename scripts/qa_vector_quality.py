@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""AkiDB vector quality QA harness.
+"""AX DB vector quality QA harness.
 
 This script measures retrieval quality against exact brute-force cosine
 ground truth. It is intentionally separate from throughput benchmarks: the
-primary pass/fail signal is whether AkiDB returns the right neighbors.
+primary pass/fail signal is whether AX DB returns the right neighbors.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def wait_for_health(address: str, timeout_s: int = 30) -> None:
         except (RuntimeError, OSError, ValueError) as error:
             last_error = error
         time.sleep(0.5)
-    raise TimeoutError(f"AkiDB did not become healthy at {address}") from last_error
+    raise TimeoutError(f"AX DB did not become healthy at {address}") from last_error
 
 
 def write_temp_config(dimensions: int, temp_dir: Path) -> Path:
@@ -333,7 +333,7 @@ def evaluate(args: argparse.Namespace, address: str) -> dict[str, Any]:
 
 def print_summary(summary: dict[str, Any], output: Path) -> None:
     results = summary["results"]
-    print("=== AkiDB Vector Quality QA ===")
+    print("=== AX DB Vector Quality QA ===")
     print(f"passed: {summary['passed']}")
     print(f"mean recall@k: {results['mean_recall_at_k']:.4f}")
     print(f"min recall@k:  {results['min_recall_at_k']:.4f}")

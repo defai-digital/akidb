@@ -1,5 +1,5 @@
 ---
-- name: Restart AkiDB WireGuard
+- name: Restart AX DB WireGuard
   ansible.builtin.systemd_service:
     name: "wg-quick@{{ akidb_wireguard_interface }}"
     state: restarted

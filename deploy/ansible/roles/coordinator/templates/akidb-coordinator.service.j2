@@ -8,7 +8,7 @@
 {% set _peer_hosts = groups.get('akidb_coordinators', []) | reject('equalto', inventory_hostname) | list %}
 {% set _peer_addrs = _peer_hosts | map('extract', hostvars, 'akidb_overlay_address') | list | unique | sort %}
 [Unit]
-Description=AkiDB query coordinator
+Description=AX DB query coordinator
 After=network-online.target{% if _use_wg %} wg-quick@{{ akidb_wireguard_interface }}.service{% endif %} akidb-server.service
 Wants=network-online.target
 {% if _use_wg %}

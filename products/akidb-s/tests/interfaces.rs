@@ -29,6 +29,21 @@ const TASKS: &str = "
     INSERT INTO tasks VALUES (9007199254740994, 'waiting', NULL);
 ";
 
+#[test]
+fn both_sql_commands_report_the_same_package_version() {
+    for (name, path) in [
+        ("ax-db-s", env!("CARGO_BIN_EXE_ax-db-s")),
+        ("akidb-s", env!("CARGO_BIN_EXE_akidb-s")),
+    ] {
+        let output = Command::new(path).arg("--version").output().unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim(),
+            format!("{name} {}", env!("CARGO_PKG_VERSION"))
+        );
+    }
+}
+
 struct Fixture {
     dir: TempDir,
     snapshot: PathBuf,

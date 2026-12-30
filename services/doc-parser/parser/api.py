@@ -58,7 +58,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AkiDB Document Parser",
+    title="AX DB Document Parser",
     description="Document parsing service for complex formats (PDF, DOCX)",
     version=__version__,
     lifespan=lifespan,

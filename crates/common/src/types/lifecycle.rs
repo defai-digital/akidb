@@ -1,6 +1,6 @@
 //! Document lifecycle management types.
 //!
-//! This module provides types for managing the lifecycle of documents in AkiDB:
+//! This module provides types for managing the lifecycle of documents in AX DB:
 //! - Soft delete with confirmation threshold
 //! - Hard delete scheduling
 //! - Object manifest for SeaweedFS synchronization

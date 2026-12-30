@@ -1,5 +1,5 @@
 ---
-- name: Build the private AkiDB service network
+- name: Build the private AX DB service network
   hosts: akidb_cluster
   become: true
   gather_facts: true

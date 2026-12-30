@@ -1,11 +1,11 @@
-# AkiDB-A for agents over MCP
+# AX DB-A for agents over MCP
 
 `akidb-a mcp` lets an agent ask for named metrics through the
 [Model Context Protocol](https://modelcontextprotocol.io/specification/2026-07-28).
 The agent never writes SQL. The operator chooses the database, the workspace
 and what may be seen.
 
-The [1.1.0-rc.4](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
+The [1.1.0-rc.4](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)
 package includes `list_metrics`, `explain_metric`, `query_metrics`,
 `profile_dimension`, `compare_periods`, `explain_change`, `diagnose_change`,
 `discover_anomaly`, and the asynchronous analysis tools below. See the [analysis session workflow](../images/analysis-workflow.svg).
@@ -35,7 +35,7 @@ user authentication. Do not expose it on a network.
 
 The `akidb-a serve` command exposes named metrics over loopback gRPC
 with one bearer token and the same policy. See the
-[analytics interface](product-interfaces.md#akidb-a).
+[analytics interface](product-interfaces.md#ax-db-a).
 
 ## Tools
 

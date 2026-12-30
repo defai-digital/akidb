@@ -33,9 +33,9 @@ mod index_filter;
 mod index_state;
 mod start;
 
-/// AkiDB command line interface.
+/// AX DB command line interface.
 #[derive(Parser, Debug)]
-#[command(name = "akidb")]
+#[command(name = env!("CARGO_BIN_NAME"))]
 #[command(author, version, about, long_about = None)]
 struct Cli {
     #[command(subcommand)]
@@ -44,16 +44,16 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Run an AkiDB shard server.
+    /// Run an AX DB shard server.
     Server(akidb_server::Args),
 
-    /// Run an AkiDB MCP server over stdio (for MCP-capable agents).
+    /// Run an AX DB MCP server over stdio (for MCP-capable agents).
     Mcp(akidb_server::Args),
 
-    /// Run an AkiDB coordinator.
+    /// Run an AX DB coordinator.
     Coordinator(akidb_coordinator::ServerArgs),
 
-    /// Open the AkiDB terminal dashboard.
+    /// Open the AX DB terminal dashboard.
     Tui(akidb_tui::Args),
 
     /// Query the read/plan-only management API without a TUI.
@@ -98,7 +98,7 @@ struct HealthArgs {
     #[arg(long, default_value_t = 5)]
     timeout_seconds: u64,
 
-    /// PEM CA used to verify a TLS-enabled AkiDB server.
+    /// PEM CA used to verify a TLS-enabled AX DB server.
     #[arg(long)]
     tls_ca: Option<PathBuf>,
 
@@ -109,7 +109,7 @@ struct HealthArgs {
 
 #[derive(Parser, Debug)]
 struct MemoryArgs {
-    /// AkiDB gRPC endpoint.
+    /// AX DB gRPC endpoint.
     #[arg(long, default_value = "127.0.0.1:50051")]
     server: String,
 
@@ -251,7 +251,7 @@ enum MemoryCommand {
 
 #[derive(Parser, Debug)]
 struct GraphArgs {
-    /// RocksDB path used by the AkiDB server.
+    /// RocksDB path used by the AX DB server.
     #[arg(long, default_value = "/opt/akidb/data/rocksdb")]
     rocksdb: PathBuf,
 
@@ -403,10 +403,10 @@ async fn run_health(args: HealthArgs) -> anyhow::Result<()> {
     );
 
     if !health.healthy {
-        anyhow::bail!("AkiDB service reported healthy=false");
+        anyhow::bail!("AX DB service reported healthy=false");
     }
     if args.require_ready && !health.ready {
-        anyhow::bail!("AkiDB service reported ready=false");
+        anyhow::bail!("AX DB service reported ready=false");
     }
     Ok(())
 }

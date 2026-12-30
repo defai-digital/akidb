@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise an AX/AkiDB knowledge gateway with release-grade assertions.
+"""Exercise an AX DB knowledge gateway with release-grade assertions.
 
 The driver intentionally uses only the Python standard library so the exact
 artifact can run from an Ubuntu qualification host without installing a load

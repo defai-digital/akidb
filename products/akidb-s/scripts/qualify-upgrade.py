@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test both file formats against an extracted older AkiDB-S source package."""
+"""Test both file formats against an extracted older AX DB-S source package."""
 
 import argparse
 import json

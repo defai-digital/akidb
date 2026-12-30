@@ -272,12 +272,12 @@
 
     - name: Execute both competitor runs with unconditional recovery
       block:
-        - name: Stop the AkiDB replica selected for competitor isolation
+        - name: Stop the AX DB replica selected for competitor isolation
           ansible.builtin.systemd_service:
             name: akidb-knowledge-replica
             state: stopped
 
-        - name: Ensure the AkiDB isolated benchmark is stopped
+        - name: Ensure the AX DB isolated benchmark is stopped
           ansible.builtin.systemd_service:
             name: akidb-market-benchmark
             state: stopped
@@ -923,7 +923,7 @@
           changed_when: true
           failed_when: false
 
-        - name: Restore the AkiDB knowledge replica
+        - name: Restore the AX DB knowledge replica
           ansible.builtin.systemd_service:
             name: akidb-knowledge-replica
             state: started

@@ -1,6 +1,6 @@
-# AkiDB TypeScript SDK
+# AX DB TypeScript SDK
 
-A typed TypeScript client for [AkiDB](../../README.md), local-first retrieval for private AI that returns cited, token-budgeted context for agents.
+A typed TypeScript client for [AX DB](../../README.md), local-first retrieval for private AI that returns cited, token-budgeted context for agents.
 
 ## Install
 

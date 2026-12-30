@@ -159,7 +159,7 @@ async function duckExec(connection, sql) {
   result.closeSync();
 }
 
-test('stages an offline AkiDB-S backup and drives analyzeRuns through grant.snapshot', async () => {
+test('stages an offline AX DB-S backup and drives analyzeRuns through grant.snapshot', async () => {
   await withTempDir(async directory => {
     const source = createSource(join(directory, 'snapshot.sqlite'));
     const digest = await sha256(source);
@@ -383,7 +383,7 @@ test('rejects a source written while it is being copied and removes the copy', a
   });
 });
 
-test('rejects a source with an AkiDB-S logical log beside it', async () => {
+test('rejects a source with an AX DB-S logical log beside it', async () => {
   await withTempDir(async directory => {
     const source = createSource(join(directory, 'source.sqlite'));
     writeFileSync(source + '-log', '');

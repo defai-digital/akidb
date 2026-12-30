@@ -6,13 +6,13 @@ generation-aware read gateway form the Ubuntu AMD64 knowledge-serving profile.
 
 ## Product boundary
 
-AkiDB-R is the retrieval service inside AX Fabric's agentic
+AX DB-R is the retrieval service inside AX Fabric's agentic
 knowledge layer. It materializes vector, BM25, payload, and bounded-graph
 indexes from versioned knowledge and returns source-grounded retrieval
 evidence to agents and GenAI services.
 
 This profile serves rebuildable indexes. The mutable standalone profile
-remains available for applications that write directly to one AkiDB-R
+remains available for applications that write directly to one AX DB-R
 process. The [platform decision](../adr/0001-agentic-data-platform.md)
 explains how this boundary relates to transactional state and analytics.
 
@@ -22,7 +22,7 @@ explains how this boundary relates to transactional state and analytics.
 | --- | --- | --- |
 | Source and canonical artifacts | AX Fabric and SeaweedFS | Documents, relationships, source versions, and immutable logical bundles. AX Wiki and DocProc are Fabric inputs |
 | Publication control | AX Fabric on HA PostgreSQL | Generation lifecycle, active pointer, ordered sequence, replica checkpoints, and audit |
-| Retrieval serving | Independent AkiDB replicas on local storage | Rebuildable RocksDB, HNSW, BM25, payload, and bounded-graph projections |
+| Retrieval serving | Independent AX DB replicas on local storage | Rebuildable RocksDB, HNSW, BM25, payload, and bounded-graph projections |
 | Request routing | Stateless AX retrieval gateway | Generation/checkpoint barriers and selection among eligible replicas |
 | Optional notification | NATS JetStream | Wake-up/acceleration only; never replay or activation authority |
 
@@ -47,7 +47,7 @@ PostgreSQL, SeaweedFS, or NATS.
                       optional NATS notification
                         ┌────────┴────────┐
                         ▼                 ▼
-                 AkiDB replica 1   AkiDB replica 2   [replica 3 recommended]
+                 AX DB replica 1   AX DB replica 2   [replica 3 recommended]
                  local RocksDB     local RocksDB
                  HNSW/BM25/graph   HNSW/BM25/graph
                         └────────┬────────┘
@@ -58,7 +58,7 @@ PostgreSQL, SeaweedFS, or NATS.
                           Agents / GenAI
 ```
 
-Every AkiDB replica owns a full logical copy for the configured
+Every AX DB replica owns a full logical copy for the configured
 `(workspace_id, collection)` scope. Each copy is built independently from the
 same logical contract. Live RocksDB, HNSW, or graph directories are never
 copied from a running peer, shared through NFS, or mounted from SeaweedFS.
@@ -128,7 +128,7 @@ in place.
 | Curated updates between generations | Ordered, idempotent mutation sequence with an explicit checkpoint barrier |
 | Session state for this distributed AX Fabric profile | Use the strongly consistent PostgreSQL path first, or wait for an explicit barrier and fall back to the owner if retrieval lags. |
 
-An independent local application may keep its own session state in AkiDB-S.
+An independent local application may keep its own session state in AX DB-S.
 That commit does not advance the PostgreSQL generation or a replica's
 checkpoint. The [Memory preview](../development/authoritative-memory-preview.md)
 has its own ledger and lifecycle.
@@ -154,7 +154,7 @@ two generations.
 
 The single-node preview uses the privileged `GenerationManagement` gRPC
 service. The replica design instead treats PostgreSQL as authoritative and
-keeps AkiDB's local publication control subordinate to the observed global
+keeps AX DB's local publication control subordinate to the observed global
 pointer. These are two stages of the same lifecycle, not two competing
 authorities.
 
@@ -176,7 +176,7 @@ adjacency before applying the page limit. An interrupted generation shadow
 build resumes from its journal. The active generation keeps serving, and the
 serving-state record remains authoritative.
 
-AX Fabric remains authoritative for semantic relationships. AkiDB
+AX Fabric remains authoritative for semantic relationships. AX DB
 does not add Cypher, arbitrary graph transactions, unbounded traversal, or an
 independent canonical graph write API.
 
@@ -209,7 +209,7 @@ progress:
   or checksum-addressed.
 - Workspace and collection scope is validated at every contract and serving
   boundary.
-- AkiDB data/control ports stay on a private network and use built-in gRPC TLS.
+- AX DB data/control ports stay on a private network and use built-in gRPC TLS.
   The qualified VM profile additionally uses a WireGuard overlay.
 - Activation, rollback, replica admission/drain, and destructive generation
   cleanup require audit evidence.

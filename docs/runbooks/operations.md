@@ -1,4 +1,4 @@
-# AkiDB-R Operations Runbook
+# AX DB-R Operations Runbook
 
 ## Supported Environment
 
@@ -12,7 +12,7 @@ delivery limits. For embedded SQL, use the separate
 
 | Profile | Write and recovery authority | Operational status |
 | --- | --- | --- |
-| Mutable standalone | Direct AkiDB writes; local RocksDB and snapshots | Primary supported profile |
+| Mutable standalone | Direct AX DB writes; local RocksDB and snapshots | Primary supported profile |
 | Immutable single node | SeaweedFS bundle plus privileged local generation control | Opt-in atomic-publication preview |
 | PostgreSQL-led full replicas | AX Fabric PostgreSQL control state plus immutable SeaweedFS bundles | Supported Ubuntu AMD64 knowledge-serving profile |
 | Multi-shard coordinator | Independent shard-local state | Qualification/capacity path, not replication |
@@ -94,7 +94,7 @@ docker compose logs --tail=100 akidb-coordinator
 ## Text Embeddings
 
 `TextSearch` expects an OpenAI-compatible local embedding endpoint. With current
-`ax-engine`, start AkiDB's sidecar with local Qwen embedding native artifacts
+`ax-engine`, start AX DB's sidecar with local Qwen embedding native artifacts
 containing `model-manifest.json`:
 
 ```bash

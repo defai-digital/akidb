@@ -7,28 +7,28 @@ contain several packages with different version numbers and test coverage.
 
 | Product | What ships in v2.6.3 | Platform scope |
 | --- | --- | --- |
-| [AkiDB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AkiDB-A 1.1.0-rc.4](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
-| [AkiDB-S 1.2.1](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
+| [AX DB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
+| [AX DB-A 1.1.0-rc.4](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
+| [AX DB-S 1.2.1](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
-The AkiDB-A package includes loopback `akidb-a serve`. Build the optional
-AkiDB-S `interfaces` feature from the source archive for `akidb-s serve`.
+The AX DB-A package includes loopback `akidb-a serve`. Build the optional
+AX DB-S `interfaces` feature from the source archive for `akidb-s serve`.
 See [command and service interfaces](../development/product-interfaces.md).
 
-The [AkiDB-A release candidate](../quality/akidb-a-1.1-rc.md) has separate
+The [AX DB-A release candidate](../quality/akidb-a-1.1-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
 11 x64. Stable coverage requires
 [24-hour evidence](../development/akidb-a-soak.md) on each claimed platform.
 
-For AkiDB-S 1.2.1, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
+For AX DB-S 1.2.1, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.
 
-## AkiDB-R deployment choices
+## AX DB-R deployment choices
 
 Use a single writable server and a local volume for an application that
 manages its own documents. Choose full replicas for read failover over
@@ -92,7 +92,7 @@ brew install cmake protobuf
 ```
 
 The build script verifies `Darwin/arm64`, checks and tests the workspace, and
-builds the AkiDB-R `akidb` CLI. Optional local text embeddings can use
+builds the AX DB-R `akidb` CLI. Optional local text embeddings can use
 `scripts/ax_engine_embedding_server.py` with native `ax-engine` model
 artifacts.
 
@@ -138,9 +138,9 @@ The checked-in AMD64 Ansible profile is a qualification environment:
 
 - Ubuntu 24.04+ AMD64 hosts;
 - checksum-pinned native artifacts;
-- a WireGuard-only AkiDB service network;
+- a WireGuard-only AX DB service network;
 - rolling health gates and rollback;
-- no public AkiDB bind;
+- no public AX DB bind;
 - `auth.mode=disabled` only inside the explicitly trusted overlay.
 
 See [`deploy/ansible/README.md`](../../deploy/ansible/README.md). Linux ARM64

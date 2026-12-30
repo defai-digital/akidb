@@ -1,6 +1,6 @@
-//! AkiDB Server - Main entry point
+//! AX DB Server - Main entry point
 //!
-//! This binary starts the AkiDB gRPC server with vector indexing capabilities.
+//! This binary starts the AX DB gRPC server with vector indexing capabilities.
 //! In standalone mode (`--standalone`), it runs with no external dependencies
 //! (no SeaweedFS, no NATS) and optionally uses ax-engine for text embeddings.
 
@@ -267,7 +267,7 @@ fn install_rustls_crypto_provider() -> Result<(), Box<dyn std::error::Error>> {
         let provider = rustls::crypto::ring::default_provider();
         provider
             .install_default()
-            .map_err(|_| "a Rustls CryptoProvider was installed before AkiDB startup")
+            .map_err(|_| "a Rustls CryptoProvider was installed before AX DB startup")
     }) {
         Ok(()) => Ok(()),
         Err(message) => Err((*message).into()),
@@ -316,7 +316,7 @@ impl EmbeddingProvider for AxEngineProvider {
     }
 }
 
-/// AkiDB Server - High-performance vector database
+/// AX DB Server - High-performance vector database
 #[derive(clap::Args, Debug)]
 pub struct Args {
     /// Path to configuration file
@@ -417,7 +417,7 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         .with_thread_ids(true)
         .init();
 
-    info!("Starting AkiDB Server v{}", env!("CARGO_PKG_VERSION"));
+    info!("Starting AX DB Server v{}", env!("CARGO_PKG_VERSION"));
     info!("Config file: {:?}", args.config);
     if args.standalone {
         info!("Running in standalone mode (no external dependencies)");
@@ -959,7 +959,7 @@ async fn start_metrics_server(
     address: SocketAddr,
 ) -> Result<JoinHandle<()>, Box<dyn std::error::Error>> {
     let listener = TcpListener::bind(address).await?;
-    info!(%address, "AkiDB Prometheus endpoint listening");
+    info!(%address, "AX DB Prometheus endpoint listening");
     Ok(tokio::spawn(async move {
         loop {
             let (stream, _) = match listener.accept().await {
@@ -969,7 +969,7 @@ async fn start_metrics_server(
                     // descriptor limit hit): breaking out here would silently
                     // stop metrics for the rest of the process lifetime, so log
                     // and back off briefly instead of exiting the loop.
-                    warn!(%error, "AkiDB metrics listener failed to accept");
+                    warn!(%error, "AX DB metrics listener failed to accept");
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                     continue;
                 }
@@ -978,7 +978,7 @@ async fn start_metrics_server(
                 let connection = http1::Builder::new()
                     .serve_connection(TokioIo::new(stream), service_fn(metrics_response));
                 if let Err(error) = connection.await {
-                    warn!(%error, "AkiDB metrics connection failed");
+                    warn!(%error, "AX DB metrics connection failed");
                 }
             });
         }
@@ -1213,7 +1213,7 @@ fn is_valid_env_name(value: &str) -> bool {
         && chars.all(|character| matches!(character, '_' | 'A'..='Z' | 'a'..='z' | '0'..='9'))
 }
 
-/// Run AkiDB as an MCP server over stdio (newline-delimited JSON-RPC), sharing
+/// Run AX DB as an MCP server over stdio (newline-delimited JSON-RPC), sharing
 /// the same storage, index, and embedding setup as the gRPC server.
 pub async fn run_mcp(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // MCP speaks JSON-RPC on stdout, so logs must go to stderr and never stdout.
@@ -1316,7 +1316,7 @@ pub async fn run_mcp(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     };
     info!(
         authoritative_memory_preview = memory.is_some(),
-        "AkiDB MCP server ready on stdio"
+        "AX DB MCP server ready on stdio"
     );
     akidb_grpc::mcp::run_stdio_with_memory(service, memory).await?;
     Ok(())

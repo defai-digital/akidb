@@ -39,7 +39,7 @@
     owner: root
     group: "{{ akidb_group }}"
     mode: "0644"
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
 - name: Install knowledge-cell CA into the host trust store
   ansible.builtin.copy:
@@ -63,7 +63,7 @@
     owner: root
     group: "{{ akidb_group }}"
     mode: "0644"
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
 - name: Install replica TLS private key
   ansible.builtin.copy:
@@ -73,9 +73,9 @@
     group: "{{ akidb_group }}"
     mode: "0640"
   no_log: true
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
-- name: Install scoped AkiDB credentials
+- name: Install scoped AX DB credentials
   ansible.builtin.copy:
     content: "{{ item.value }}\n"
     dest: "{{ akidb_config_root }}/{{ item.file }}"
@@ -90,7 +90,7 @@
   loop_control:
     label: "{{ item.file }}"
   no_log: true
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
 - name: Install protected replica environment
   ansible.builtin.copy:
@@ -102,7 +102,7 @@
     group: "{{ akidb_group }}"
     mode: "0640"
   no_log: true
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
 - name: Create protected versioned replica configuration directory
   ansible.builtin.file:
@@ -120,7 +120,7 @@
     group: "{{ akidb_group }}"
     mode: "0640"
   no_log: true
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
 - name: Activate full-replica configuration
   ansible.builtin.file:
@@ -128,15 +128,15 @@
     dest: "{{ akidb_config_root }}/akidb-knowledge.toml"
     state: link
     force: true
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
-- name: Activate immutable AkiDB release
+- name: Activate immutable AX DB release
   ansible.builtin.file:
     src: "{{ akidb_install_root }}/releases/{{ akidb_knowledge_release_id }}"
     dest: "{{ akidb_install_root }}/current"
     state: link
     force: true
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
 - name: Install knowledge-replica systemd unit
   ansible.builtin.template:
@@ -145,7 +145,7 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart AkiDB knowledge replica
+  notify: Restart AX DB knowledge replica
 
 - name: Start knowledge replica
   ansible.builtin.systemd_service:

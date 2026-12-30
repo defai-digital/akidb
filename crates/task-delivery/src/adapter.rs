@@ -1,4 +1,4 @@
-//! AkiDB-R retrieval adapter for the task delivery envelope.
+//! AX DB-R retrieval adapter for the task delivery envelope.
 //!
 //! The adapter uses the public `ReplaceDocument` / `GetDocument` gRPC API:
 //!
@@ -8,7 +8,7 @@
 //!
 //! ## Outcome mapping
 //!
-//! `deliver` looks up the destination first, because AkiDB-R stores one head
+//! `deliver` looks up the destination first, because AX DB-R stores one head
 //! per document key:
 //!
 //! 1. Initial lookup `Delivered` -> `Delivered` (repeat with the same digest).
@@ -37,12 +37,12 @@
 //!      destination cannot tell us; block for review).
 //!
 //! A chunker failure happens before any write is sent, so it maps to `Retry`.
-//! A document over AkiDB-R's chunk or request-size bound, after reserving
+//! A document over AX DB-R's chunk or request-size bound, after reserving
 //! room for the metadata the server adds to each chunk, maps to `Uncertain`
-//! before it is sent, because AkiDB-R reports it with `ResourceExhausted`,
+//! before it is sent, because AX DB-R reports it with `ResourceExhausted`,
 //! which the adapter otherwise treats as transient saturation.
 //! An invalid envelope or adapter configuration cannot succeed on retry, so
-//! it maps to `Uncertain` and the AkiDB-S dispatcher blocks it for review.
+//! it maps to `Uncertain` and the AX DB-S dispatcher blocks it for review.
 
 use crate::envelope::Envelope;
 use akidb_contracts::document::validate_document_bounds;
@@ -57,7 +57,7 @@ use tonic::transport::Channel;
 use tonic::{Code, Status};
 
 /// Status codes that may succeed when the same request is sent again.
-/// `ResourceExhausted` is included because AkiDB-R admission control uses it
+/// `ResourceExhausted` is included because AX DB-R admission control uses it
 /// for saturation.
 fn is_transient(code: Code) -> bool {
     matches!(
@@ -72,7 +72,7 @@ fn is_transient(code: Code) -> bool {
     )
 }
 
-/// Bytes AkiDB-R may add to one chunk before its second size check. It adds
+/// Bytes AX DB-R may add to one chunk before its second size check. It adds
 /// `document_id`, `document_version` and `content_hash` (64 hex characters
 /// each) and `source_uri` to the chunk metadata, then stamps workspace,
 /// principal and embedding-model fields whose size depends on the server.
@@ -117,15 +117,15 @@ pub enum LookupOutcome {
     /// The destination stores a different version for this key.
     Conflict,
     /// The head carries this version, but not every chunk is durable yet.
-    /// AkiDB-R reports this through `GetDocument.complete`.
+    /// AX DB-R reports this through `GetDocument.complete`.
     Incomplete,
 }
 
-/// Mirror of AkiDB-S `SendOutcome` so this crate does not depend on the
+/// Mirror of AX DB-S `SendOutcome` so this crate does not depend on the
 /// separate `akidb-s` workspace.
 ///
 /// `DeliveryOutcome::Conflict` maps to `SendOutcome::Uncertain`, which makes
-/// the AkiDB-S dispatcher block the delivery for review rather than retrying a
+/// the AX DB-S dispatcher block the delivery for review rather than retrying a
 /// conflicting version forever.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendOutcome {
@@ -185,12 +185,12 @@ impl DocumentStore for AkidbClient<Channel> {
     }
 }
 
-/// Builds the AkiDB-R chunks (text and vectors) from an envelope payload.
+/// Builds the AX DB-R chunks (text and vectors) from an envelope payload.
 ///
 /// The host owns the embedding model, so it supplies this callback.
 pub type Chunker = Box<dyn Fn(&Envelope) -> Result<Vec<DocumentChunk>, String> + Send + Sync>;
 
-/// Retrieval destination adapter for AkiDB-R.
+/// Retrieval destination adapter for AX DB-R.
 pub struct RetrievalAdapter<S: DocumentStore> {
     pub store: S,
     pub collection: String,
@@ -222,7 +222,7 @@ impl<S: DocumentStore> RetrievalAdapter<S> {
     pub async fn deliver(&self, envelope: &Envelope) -> DeliveryOutcome {
         if envelope.validate().is_err() || self.validate_config().is_err() {
             // Nothing was sent, but a retry cannot succeed either. Report
-            // Uncertain so the AkiDB-S dispatcher blocks it for review.
+            // Uncertain so the AX DB-S dispatcher blocks it for review.
             return DeliveryOutcome::Uncertain;
         }
         match self.try_lookup(envelope).await {
@@ -249,7 +249,7 @@ impl<S: DocumentStore> RetrievalAdapter<S> {
             chunks,
             legacy_id_prefix: String::new(),
         };
-        // AkiDB-R reports an oversized document as ResourceExhausted, the
+        // AX DB-R reports an oversized document as ResourceExhausted, the
         // same code its admission control uses for saturation. Check the
         // bounds here, so a document that can never fit is blocked for
         // review instead of retried. The server checks again after it adds
@@ -802,7 +802,7 @@ mod tests {
     #[tokio::test]
     async fn a_document_that_only_fits_before_server_stamping_is_uncertain() {
         // One chunk under the request bound, but without room for the
-        // metadata AkiDB-R adds before its second check.
+        // metadata AX DB-R adds before its second check.
         let text = "x".repeat(akidb_contracts::document::MAX_DOCUMENT_REQUEST_BYTES - 600);
         let store = FakeStore::new();
         let adapter: RetrievalAdapter<FakeStore> = RetrievalAdapter::new(

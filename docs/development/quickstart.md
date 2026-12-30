@@ -1,8 +1,9 @@
 # First cited context pack
 
-This guide runs AkiDB-R on its own. Use [AkiDB v2.6.3](../platform/INSTALL.md)
-or build from this checkout.
-Run `akidb --version` to check the installed CLI. The example paths are
+This guide runs AX DB-R on its own. Use [AX DB v2.6.3](../platform/INSTALL.md)
+or build from this checkout. If you extracted a v2.6.3 archive directly,
+substitute `akidb` for `ax-db` throughout this guide.
+Run `ax-db --version` to check the installed CLI. The example paths are
 relative to the extracted release directory or the repository root.
 
 ## Prepare
@@ -29,16 +30,16 @@ configuration. Model download time is separate from time to the first pack.
 In terminal one:
 
 ```bash
-akidb start
+ax-db start
 ```
 
 In terminal two, from this checkout:
 
 ```bash
-akidb doctor
-akidb index contracts/fixtures/adoption/documents --dry-run
-akidb index contracts/fixtures/adoption/documents
-akidb pack "Cedar service health endpoint" --retrieval-mode bm25 \
+ax-db doctor
+ax-db index contracts/fixtures/adoption/documents --dry-run
+ax-db index contracts/fixtures/adoption/documents
+ax-db pack "Cedar service health endpoint" --retrieval-mode bm25 \
   --verify-sources-under contracts/fixtures/adoption/documents --json
 ```
 
@@ -97,7 +98,7 @@ failure makes the server unready until restart rebuilds its derived indexes.
 
 ## Diagnose and contribute
 
-`akidb doctor --json` probes server readiness, collection model/dimensions and
+`ax-db doctor --json` probes server readiness, collection model/dimensions and
 the configured embedder with a fixed public phrase. Output omits URLs, local
 paths, credentials, document text and remote error bodies. A model binding that
 the server does not declare is marked unverified. No report is uploaded.

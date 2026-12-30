@@ -143,7 +143,7 @@
     - name: Report standalone endpoint
       ansible.builtin.debug:
         msg: >-
-          AkiDB {{ akidb_release_id }} standalone shard is ready through
+          AX DB {{ akidb_release_id }} standalone shard is ready through
           {{ hostvars[groups['akidb_shards'][0]].akidb_overlay_address }}:{{ akidb_server_port }}
           (N=1, no coordinator group).
       when: (groups.get('akidb_coordinators', []) | length) == 0
@@ -253,7 +253,7 @@
     - name: Confirm deployed release
       ansible.builtin.debug:
         msg: >-
-          AkiDB {{ akidb_release_id }} coordinator ready on
+          AX DB {{ akidb_release_id }} coordinator ready on
           {{ akidb_overlay_address }}:{{ akidb_coordinator_port }}
           ({{ groups.get('akidb_coordinators', []) | length }} coordinator(s),
           {{ groups['akidb_shards'] | length }} shards).

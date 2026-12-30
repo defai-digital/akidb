@@ -1,4 +1,4 @@
-# AkiDB Docker Compose
+# AX DB Docker Compose
 # Portable local development stack (published images currently target AMD64)
 
 services:
@@ -320,7 +320,7 @@ services:
         condition: service_healthy
 
   # ============================================
-  # AkiDB Server (Vector Database Shard)
+  # AX DB Server (Vector Database Shard)
   # ============================================
   akidb-server:
     build:
@@ -359,7 +359,7 @@ services:
       retries: 3
 
   # ============================================
-  # AkiDB Coordinator (Query Router)
+  # AX DB Coordinator (Query Router)
   # ============================================
   akidb-coordinator:
     build:

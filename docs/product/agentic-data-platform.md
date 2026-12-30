@@ -1,4 +1,4 @@
-# AkiDB product requirements for agentic AI
+# AX DB product requirements for agentic AI
 
 **Direction** · A unified data platform for agentic AI, with three components
 that applications can adopt separately. The integrated workflow below is a
@@ -22,16 +22,16 @@ without starting the other components.
 
 | Need | Available building block | Application responsibility |
 | --- | --- | --- |
-| Task and session state | [AkiDB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. SQLite WAL is the recommended engine; [select MVCC](../adr/0005-akidb-s-engine-selection.md) for measured concurrent independent-row writes. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
-| Knowledge and citations | [AkiDB-R](../../products/akidb-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
+| Task and session state | [AX DB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. SQLite WAL is the recommended engine; [select MVCC](../adr/0005-akidb-s-engine-selection.md) for measured concurrent independent-row writes. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
+| Knowledge and citations | [AX DB-R](../../products/akidb-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
 | Long-term memory | The [Memory developer preview](../development/authoritative-memory-preview.md) has a versioned ledger and bounded BM25 recall in one workspace per process. | Opt in explicitly. Memory has separate credentials and retention rules. Its recall path is independent of vector search. |
-| Metrics and reports | [AkiDB-A](../../products/akidb-a/README.md) generates DuckDB count rollups. The [candidate](../quality/akidb-a-1.1-rc.md) also supports registered metrics, run histories, profiles, statistics and evidence checks. | Authorize a complete snapshot, model and budget. Supply the DuckDB executor or use the [local runner](../development/akidb-a-catalog.md). |
+| Metrics and reports | [AX DB-A](../../products/akidb-a/README.md) generates DuckDB count rollups. The [candidate](../quality/akidb-a-1.1-rc.md) also supports registered metrics, run histories, profiles, statistics and evidence checks. | Authorize a complete snapshot, model and budget. Supply the DuckDB executor or use the [local runner](../development/akidb-a-catalog.md). |
 
-[AkiDB v2.5.0](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
-contains the [AkiDB-S 1.0.1 Rust library](../../products/akidb-s/GA.md)
-and the [AkiDB-A 1.1.0-rc.1 SDK and CLI](../../products/akidb-a/README.md).
+[AX DB v2.5.0](https://github.com/defai-digital/ax-db/releases/tag/v2.5.0)
+contains the [AX DB-S 1.0.1 Rust library](../../products/akidb-s/GA.md)
+and the [AX DB-A 1.1.0-rc.1 SDK and CLI](../../products/akidb-a/README.md).
 The Python and TypeScript clients in `sdks/` target
-AkiDB-R.
+AX DB-R.
 
 In this checkout, the [three-component example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
 checks a small part of the workflow. A host stages authorized, committed
@@ -77,28 +77,28 @@ replace them with a shared query layer.
 
 | Priority | Work | Status |
 | --- | --- | --- |
-| P0 | Promote AkiDB-A 1.1 to stable. Collect three native 24-hour reports and meet the noisy seasonal detection targets. | Open. The soak runner passes its smoke check, but the 24-hour reports need macOS, Ubuntu and Windows machines. The meter targets now apply to effects of at least four noise standard deviations, because even an oracle reaches only about 66% recall once 2-sigma spikes count. Within that scope the [synthetic noise evaluation](../quality/akidb-a-noise-evaluation.md) meets 85% precision on held-out series but reaches 60.55% recall against the 80% target. Short histories limit the current detector. See the [qualification plan](akidb-a-prd.md#next-qualification-work). |
-| P0 | Ship the shared task protocol from ADR-0001. | In preview as `akidb_s::tasks`, with a local delivery dispatcher, pause control and a recovery fence on SQLite WAL, and `akidb_s::tasks::mvcc` for managed Turso MVCC. [ADR-0006](../adr/0006-cross-component-task-sdk.md) adds previews of the cross-component pieces: a shared delivery envelope, the AkiDB-A task feed (`openTaskFeed`), the AkiDB-R adapter and recovery manifest v1 (`crates/task-delivery`), and a recovery generation and write epoch kept outside AkiDB-S backups. |
-| P0 | Keep AkiDB-A evidence and replay receipts in a host-owned store such as AkiDB-S. | AkiDB-A can export a signed receipt, and a later process can import it for replay or evidence lookup. |
-| P1 | Add an AkiDB-S snapshot source adapter for AkiDB-A. AkiDB-A reads verified snapshots, never live files. | `stageAkidbSSnapshot` stages registered SELECTs from an offline AkiDB-S backup or export into the host's DuckDB connection. It refuses live WAL files. |
+| P0 | Promote AX DB-A 1.1 to stable. Collect three native 24-hour reports and meet the noisy seasonal detection targets. | Open. The soak runner passes its smoke check, but the 24-hour reports need macOS, Ubuntu and Windows machines. The meter targets now apply to effects of at least four noise standard deviations, because even an oracle reaches only about 66% recall once 2-sigma spikes count. Within that scope the [synthetic noise evaluation](../quality/akidb-a-noise-evaluation.md) meets 85% precision on held-out series but reaches 60.55% recall against the 80% target. Short histories limit the current detector. See the [qualification plan](akidb-a-prd.md#next-qualification-work). |
+| P0 | Ship the shared task protocol from ADR-0001. | In preview as `akidb_s::tasks`, with a local delivery dispatcher, pause control and a recovery fence on SQLite WAL, and `akidb_s::tasks::mvcc` for managed Turso MVCC. [ADR-0006](../adr/0006-cross-component-task-sdk.md) adds previews of the cross-component pieces: a shared delivery envelope, the AX DB-A task feed (`openTaskFeed`), the AX DB-R adapter and recovery manifest v1 (`crates/task-delivery`), and a recovery generation and write epoch kept outside AX DB-S backups. |
+| P0 | Keep AX DB-A evidence and replay receipts in a host-owned store such as AX DB-S. | AX DB-A can export a signed receipt, and a later process can import it for replay or evidence lookup. |
+| P1 | Add an AX DB-S snapshot source adapter for AX DB-A. AX DB-A reads verified snapshots, never live files. | `stageAkidbSSnapshot` stages registered SELECTs from an offline AX DB-S backup or export into the host's DuckDB connection. It refuses live WAL files. |
 | P1 | Add incremental refresh (A14), comparing each result to a full rebuild. | `openRunMaterialization` covers run metrics and `openMetricMaterialization` covers registered count, sum, average and ratio-of-sums metrics on fact-table dimensions. Set `verify_every` to compare incremental refreshes with a full rebuild at run time. Distinct counts, extremes, window metrics and relationship dimensions are not incremental. |
 | P1 | Let diagnosis choose adaptively among the dimensions the host authorizes. | `dimension_order: 'adaptive'` chooses each level from the authorized dimensions by the largest leading contribution. Results carry `ADAPTIVE_SELECTION` because the path was chosen from the data. |
 | P2 | Forecasting and scenario analysis. | `backtestForecast` previews A16: rolling-origin backtests of naive, seasonal and drift baselines with empirical prediction intervals and a leakage check. Model-based forecasts and scenario analysis remain open. Results remain associations unless a validated causal design supports a stronger claim. |
 
 These require a new ADR before any work: a connector that reads live
-AkiDB-S or AkiDB-R files, a router that chooses between transactional and
-analytical engines automatically, and positioning AkiDB as an HTAP database.
+AX DB-S or AX DB-R files, a router that chooses between transactional and
+analytical engines automatically, and positioning AX DB as an HTAP database.
 Each would hide which owner and cutoff produced an answer.
 
 ## Later work and limits
 
 Prioritize the recoverable task and evidence trail before expanding the SDK.
-Evaluate AX Code and AutomatosX as consumers. The [AkiDB-A requirements](akidb-a-prd.md)
+Evaluate AX Code and AutomatosX as consumers. The [AX DB-A requirements](akidb-a-prd.md)
 start with a versioned definition of run success rate. Cost reporting
 requires authorized usage records, units, pricing versions and a rule for
 attributing retries. A count of runs alone cannot establish cost.
 
 Keep workflow scheduling, model execution and external tool permissions with
 the host application. The design excludes a shared storage kernel,
-distributed SQL and a transaction spanning all three components. AkiDB-S
+distributed SQL and a transaction spanning all three components. AX DB-S
 can reach its own Rust release milestones independently of this roadmap.

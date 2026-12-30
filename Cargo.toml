@@ -26,9 +26,9 @@ members = [
 version = "2.6.3"
 edition = "2021"
 rust-version = "1.100"
-authors = ["AkiDB Team"]
+authors = ["AX DB Team"]
 license = "Apache-2.0"
-repository = "https://github.com/defai-digital/akidb"
+repository = "https://github.com/defai-digital/ax-db"
 
 [workspace.dependencies]
 # Async runtime

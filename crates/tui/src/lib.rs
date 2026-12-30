@@ -1,6 +1,6 @@
-//! AkiDB TUI Dashboard
+//! AX DB TUI Dashboard
 //!
-//! Terminal User Interface for monitoring AkiDB deployments.
+//! Terminal User Interface for monitoring AX DB deployments.
 
 pub mod action;
 pub mod app;

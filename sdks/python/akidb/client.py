@@ -1,6 +1,6 @@
-"""AkiDB Python client.
+"""AX DB Python client.
 
-A typed, production-grade wrapper over the AkiDB gRPC API (INT-002):
+A typed, production-grade wrapper over the AX DB gRPC API (INT-002):
 
     from akidb import AkiDBClient
 
@@ -271,7 +271,7 @@ def _text_search_result(response: pb.SearchResponse) -> TextSearchResult:
 
 
 class AkiDBClient:
-    """Synchronous client for the AkiDB vector + retrieval service."""
+    """Synchronous client for the AX DB vector + retrieval service."""
 
     def __init__(
         self,

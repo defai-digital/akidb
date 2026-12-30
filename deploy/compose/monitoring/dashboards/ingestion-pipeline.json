@@ -833,7 +833,7 @@
           "refId": "B"
         }
       ],
-      "title": "AkiDB Insert Latency (Backpressure Threshold: 500ms)",
+      "title": "AX DB Insert Latency (Backpressure Threshold: 500ms)",
       "type": "timeseries"
     },
     {
@@ -1203,7 +1203,7 @@
   },
   "timepicker": {},
   "timezone": "",
-  "title": "AkiDB Ingestion Pipeline",
+  "title": "AX DB Ingestion Pipeline",
   "uid": "akidb-ingestion",
   "version": 1,
   "weekStart": ""

@@ -1,6 +1,6 @@
-//! AkiDB Observability Metrics
+//! AX DB Observability Metrics
 //!
-//! This module provides Prometheus metrics for monitoring AkiDB operations,
+//! This module provides Prometheus metrics for monitoring AX DB operations,
 //! particularly focused on AutomatosX principles:
 //!
 //! - **Invariant violations**: Track when critical invariants are violated

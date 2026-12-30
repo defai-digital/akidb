@@ -1,16 +1,16 @@
-# AkiDB command and service interfaces
+# AX DB command and service interfaces
 
 | Product | Command | MCP over stdio | gRPC |
 | --- | --- | --- | --- |
-| AkiDB-R | `akidb` | `akidb mcp` for retrieval | `akidb server`, with the [retrieval contract](../../crates/proto/proto/akidb.proto) |
-| AkiDB-A | `akidb-a` | `akidb-a mcp` for governed analytics | `akidb-a serve`, with [AnalyticsService](../../products/akidb-a/src/proto/analytics.proto) |
-| AkiDB-S | `akidb-s` | `akidb-s mcp` for registered state reads | `akidb-s serve`, with [SnapshotService](../../products/akidb-s/proto/snapshot.proto) |
+| AX DB-R | `akidb` | `akidb mcp` for retrieval | `akidb server`, with the [retrieval contract](../../crates/proto/proto/akidb.proto) |
+| AX DB-A | `akidb-a` | `akidb-a mcp` for governed analytics | `akidb-a serve`, with [AnalyticsService](../../products/akidb-a/src/proto/analytics.proto) |
+| AX DB-S | `akidb-s` | `akidb-s mcp` for registered state reads | `akidb-s serve`, with [SnapshotService](../../products/akidb-s/proto/snapshot.proto) |
 
-The AkiDB-A package includes gRPC. Build the AkiDB-S command, MCP and
+The AX DB-A package includes gRPC. Build the AX DB-S command, MCP and
 gRPC adapters from the source archive with the `interfaces` feature. Use the [support matrix](../platform/SUPPORT.md)
 for release packages and platform coverage.
 
-## AkiDB-A
+## AX DB-A
 
 Prepare a DuckDB snapshot and policy using the
 [local analytics tutorial](akidb-a-catalog.md#try-it-locally).
@@ -48,7 +48,7 @@ associated SDK types. Pass gRPC deadlines and use the policy to bound
 server work. See the [local MCP guide](akidb-a-mcp.md) for the stdio
 configuration.
 
-## AkiDB-S
+## AX DB-S
 
 Build the command with SQLite and the optional adapters for inspecting
 SQLite snapshots and backups.
@@ -104,7 +104,7 @@ signed 64-bit integers and bytes directly. All routes include the
 snapshot ID, column names and rows.
 
 For gRPC, set `AKIDB_S_GRPC_TOKEN` with the same token requirements as
-AkiDB-A. The listener defaults to `127.0.0.1:7413`.
+AX DB-A. The listener defaults to `127.0.0.1:7413`.
 
 ```sh
 target/debug/akidb-s serve --snapshot state.sqlite --policy reads.json

@@ -1,5 +1,5 @@
 //! Worker for scripts/qualify-upgrade.py. The same source builds against
-//! both releases, using the public API shared since AkiDB-S 0.1.0.
+//! both releases, using the public API shared since AX DB-S 0.1.0.
 use akidb_s::{backup, open, rusqlite, turso, Database};
 use anyhow::{bail, ensure, Context, Result};
 use futures_executor::block_on;

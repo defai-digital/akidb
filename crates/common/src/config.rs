@@ -1,9 +1,9 @@
-//! Configuration types for AkiDB
+//! Configuration types for AX DB
 
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-/// Main AkiDB configuration
+/// Main AX DB configuration
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AkiDbConfig {
     pub server: ServerConfig,
@@ -498,7 +498,7 @@ fn default_replica_postgres_tls_mode() -> ReplicaPostgresTlsMode {
 /// PostgreSQL authority and replica-admission settings.
 ///
 /// The connection URL is resolved only from the named environment variable so
-/// database credentials do not need to be written into the AkiDB TOML file.
+/// database credentials do not need to be written into the AX DB TOML file.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GenerationReplicaControlConfig {
     #[serde(default)]

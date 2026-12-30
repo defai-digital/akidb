@@ -1,4 +1,4 @@
-name: AkiDB-S Node binding
+name: AX DB-S Node binding
 
 on:
   pull_request:

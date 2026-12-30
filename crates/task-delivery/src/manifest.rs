@@ -1,4 +1,4 @@
-//! Recovery manifest v1 for one AkiDB workspace.
+//! Recovery manifest v1 for one AX DB workspace.
 //!
 //! The wire format, canonical bytes, HMAC and agreement rules match
 //! `docs/development/recovery-manifest.md` and ADR-0006.
@@ -58,18 +58,18 @@ pub struct ComponentEntry {
 #[serde(deny_unknown_fields)]
 pub struct DestinationEntry {
     pub destination: String,
-    /// What the destination itself reports: the AkiDB-A feed head position,
-    /// or for AkiDB-R the operations confirmed by lookup.
+    /// What the destination itself reports: the AX DB-A feed head position,
+    /// or for AX DB-R the operations confirmed by lookup.
     pub destination_delivered: u64,
-    /// AkiDB-S blocked delivery count for this destination.
+    /// AX DB-S blocked delivery count for this destination.
     pub task_blocked: i64,
-    /// AkiDB-S delivered delivery count for this destination.
+    /// AX DB-S delivered delivery count for this destination.
     pub task_delivered: i64,
-    /// AkiDB-S pending delivery count for this destination.
+    /// AX DB-S pending delivery count for this destination.
     pub task_pending: i64,
 }
 
-/// AkiDB-S counts and generations for the workspace.
+/// AX DB-S counts and generations for the workspace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TaskSummary {
@@ -265,7 +265,7 @@ pub fn verify(
 }
 
 /// Check that a manifest agrees with the host's expected destinations and with
-/// its own AkiDB-S summary.
+/// its own AX DB-S summary.
 ///
 /// Reports every problem it finds, not just the first one.
 pub fn check_agreement(

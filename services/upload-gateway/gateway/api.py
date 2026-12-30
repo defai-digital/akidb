@@ -94,7 +94,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AkiDB Upload Gateway",
+    title="AX DB Upload Gateway",
     description="Upload gateway for document ingestion",
     version=__version__,
     lifespan=lifespan,

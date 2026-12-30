@@ -19,7 +19,7 @@ use clap::Parser;
 
 const PROFILE: &str = include_str!("../../../config/standalone-ollama.toml");
 
-/// Start a standalone AkiDB server with a generated local configuration.
+/// Start a standalone AX DB server with a generated local configuration.
 #[derive(clap::Args, Debug)]
 pub struct StartArgs {
     /// Directory for the database, WAL, auth token, and generated config.
@@ -39,7 +39,7 @@ pub struct StartArgs {
     #[arg(long, default_value = "nomic-embed-text")]
     pub embedding_model: String,
 
-    /// Embedding dimensions. `akidb index` must use the same value.
+    /// Embedding dimensions. The index command must use the same value.
     #[arg(long, default_value_t = 768)]
     pub dimensions: usize,
 
@@ -217,9 +217,10 @@ pub async fn run_start(args: StartArgs) -> Result<()> {
             args.grpc_port
         );
     }
+    let command = env!("CARGO_BIN_NAME");
     if embedding_reachable(&args.embedding_url) == Some(false) {
         eprintln!(
-            "warning: nothing is listening at {}. The server starts anyway, but `akidb index` \
+            "warning: nothing is listening at {}. The server starts anyway, but `{command} index` \
              and text search will fail until the embedding server is up (for Ollama: \
              `ollama serve` and `ollama pull {}`).",
             args.embedding_url, args.embedding_model
@@ -241,7 +242,7 @@ pub async fn run_start(args: StartArgs) -> Result<()> {
     if args.allow_remote_embeddings {
         flags.push_str(" --allow-remote-embeddings");
     }
-    eprintln!("\nnext: akidb index <folder> {flags}\n      akidb pack \"<question>\" --server 127.0.0.1:{}\n", args.grpc_port);
+    eprintln!("\nnext: {command} index <folder> {flags}\n      {command} pack \"<question>\" --server 127.0.0.1:{}\n", args.grpc_port);
 
     #[derive(Parser)]
     struct Wrap {

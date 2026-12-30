@@ -1,4 +1,4 @@
-# AkiDB-R Incident Response Runbook
+# AX DB-R Incident Response Runbook
 
 ## Scope
 

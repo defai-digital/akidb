@@ -1,4 +1,4 @@
-/** Typed error hierarchy for the AkiDB client. gRPC status codes map to specific
+/** Typed error hierarchy for the AX DB client. gRPC status codes map to specific
  * error classes so callers can handle failures by kind. */
 
 import { status as Status, type ServiceError } from '@grpc/grpc-js';
@@ -25,7 +25,7 @@ export class UnavailableError extends AkiDBError {}
 export class DeadlineExceededError extends AkiDBError {}
 export class InternalError extends AkiDBError {}
 
-/** Status codes that are safe to retry (AkiDB writes are id-keyed upserts). */
+/** Status codes that are safe to retry (AX DB writes are id-keyed upserts). */
 export const RETRYABLE_CODES: ReadonlySet<Status> = new Set([
   Status.UNAVAILABLE,
   Status.DEADLINE_EXCEEDED,

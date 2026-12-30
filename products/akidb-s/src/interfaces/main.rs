@@ -11,9 +11,9 @@ use snapshot::{read_json, QueryRequest, Snapshot, REQUEST_LIMIT};
 
 #[derive(Parser)]
 #[command(
-    name = "akidb-s",
+    name = env!("CARGO_BIN_NAME"),
     version,
-    about = "Inspect state snapshots and manage verified backups"
+    about = "AX DB-S: inspect state snapshots and manage verified backups"
 )]
 struct Cli {
     #[command(subcommand)]

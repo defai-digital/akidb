@@ -1,5 +1,5 @@
 ---
-- name: Install AkiDB runtime dependencies
+- name: Install AX DB runtime dependencies
   ansible.builtin.apt:
     name:
       - ca-certificates
@@ -7,13 +7,13 @@
     update_cache: true
     cache_valid_time: 3600
 
-- name: Create AkiDB service group
+- name: Create AX DB service group
   ansible.builtin.group:
     name: "{{ akidb_group }}"
     system: true
     state: present
 
-- name: Create AkiDB service user
+- name: Create AX DB service user
   ansible.builtin.user:
     name: "{{ akidb_user }}"
     group: "{{ akidb_group }}"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed parity verdict for AkiDB, Milvus, and Weaviate SIFT1M runs."""
+"""Fail-closed parity verdict for AX DB, Milvus, and Weaviate SIFT1M runs."""
 
 from __future__ import annotations
 
@@ -128,16 +128,16 @@ def aki_reports(args: argparse.Namespace, failures: list[str]) -> list[dict[str,
         try:
             report = read_json(path)
         except (OSError, json.JSONDecodeError) as error:
-            failures.append(f"AkiDB report {path.name} is invalid: {error}")
+            failures.append(f"AX DB report {path.name} is invalid: {error}")
             continue
         if report.get("report_type") != "akidb.market-ann-benchmark.v2":
-            failures.append(f"AkiDB report {path.name} has the wrong type")
+            failures.append(f"AX DB report {path.name} has the wrong type")
             continue
         query = dict(report.get("query", {}))
         query["search_ef"] = query.get("nprobe")
         query["filter"] = report.get("filter", {})
         reports.append(query)
-    require(len(reports) == 4, "AkiDB c8 Recall@10 matrix is incomplete", failures)
+    require(len(reports) == 4, "AX DB c8 Recall@10 matrix is incomplete", failures)
     return reports
 
 
@@ -273,7 +273,7 @@ def summarize(args: argparse.Namespace) -> dict[str, Any]:
         aki_environment = read_json(aki_environment_path)
         aki_load = read_json(aki_load_path)
     except (OSError, json.JSONDecodeError) as error:
-        failures.append(f"AkiDB base evidence cannot be read: {error}")
+        failures.append(f"AX DB base evidence cannot be read: {error}")
         aki_environment = {}
         aki_load = {}
 
@@ -297,7 +297,7 @@ def summarize(args: argparse.Namespace) -> dict[str, Any]:
 
     signatures = []
     for label, report in (
-        ("AkiDB", aki_load),
+        ("AX DB", aki_load),
         ("Milvus", milvus),
         ("Weaviate", weaviate),
     ):
@@ -316,12 +316,12 @@ def summarize(args: argparse.Namespace) -> dict[str, Any]:
     ):
         require(
             environment.get("server_host") == aki_environment.get("server_host"),
-            f"{label}: server host differs from AkiDB",
+            f"{label}: server host differs from AX DB",
             failures,
         )
         require(
             environment.get("driver_host") == aki_environment.get("driver_host"),
-            f"{label}: driver host differs from AkiDB",
+            f"{label}: driver host differs from AX DB",
             failures,
         )
         for key in (
@@ -334,12 +334,12 @@ def summarize(args: argparse.Namespace) -> dict[str, Any]:
         ):
             require(
                 environment.get(key) == aki_environment.get(key),
-                f"{label}: hardware field {key} differs from AkiDB",
+                f"{label}: hardware field {key} differs from AX DB",
                 failures,
             )
 
     selected = {
-        "akidb": choose_point("AkiDB", aki_points, args.min_recall, failures),
+        "akidb": choose_point("AX DB", aki_points, args.min_recall, failures),
         "milvus": choose_point("Milvus", milvus_points, args.min_recall, failures),
         "weaviate": choose_point(
             "Weaviate", weaviate_points, args.min_recall, failures
@@ -378,22 +378,22 @@ def summarize(args: argparse.Namespace) -> dict[str, Any]:
         }
         require(
             ratios["qps"] >= args.min_qps_ratio,
-            f"AkiDB QPS ratio {ratios['qps']:.4f} < {args.min_qps_ratio}",
+            f"AX DB QPS ratio {ratios['qps']:.4f} < {args.min_qps_ratio}",
             failures,
         )
         require(
             ratios["p99"] <= args.max_p99_ratio,
-            f"AkiDB P99 ratio {ratios['p99']:.4f} > {args.max_p99_ratio}",
+            f"AX DB P99 ratio {ratios['p99']:.4f} > {args.max_p99_ratio}",
             failures,
         )
         require(
             ratios["build"] <= args.max_build_ratio,
-            f"AkiDB build ratio {ratios['build']:.4f} > {args.max_build_ratio}",
+            f"AX DB build ratio {ratios['build']:.4f} > {args.max_build_ratio}",
             failures,
         )
         require(
             ratios["storage"] <= args.max_storage_ratio,
-            f"AkiDB storage ratio {ratios['storage']:.4f} > {args.max_storage_ratio}",
+            f"AX DB storage ratio {ratios['storage']:.4f} > {args.max_storage_ratio}",
             failures,
         )
         measurements = {"competitor_medians": medians, "ratios": ratios}

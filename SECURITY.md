@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Security fixes target the latest released AkiDB version. The current v2.6.x
-line ships the AkiDB-R tools, AkiDB-S 1.1.x and the AkiDB-A 1.1.0 release
+Security fixes target the latest released AX DB version. The current v2.6.x
+line ships the AX DB-R tools, AX DB-S 1.1.x and the AX DB-A 1.1.0 release
 candidates. Older releases should upgrade to the latest release before
 requesting a fix.
 
@@ -11,7 +11,7 @@ requesting a fix.
 
 Report suspected vulnerabilities privately through GitHub private
 vulnerability reporting for
-[`defai-digital/akidb`](https://github.com/defai-digital/akidb/security/advisories/new):
+[`defai-digital/ax-db`](https://github.com/defai-digital/ax-db/security/advisories/new):
 open the repository Security tab and choose "Report a vulnerability".
 
 Do not open a public issue for a suspected vulnerability. If private reporting
@@ -20,7 +20,7 @@ no vulnerability details.
 
 ## What to include
 
-- the affected component: AkiDB-S, AkiDB-R or AkiDB-A
+- the affected component: AX DB-S, AX DB-R or AX DB-A
 - the exact release or commit
 - the operating system and architecture
 - the impact you observed
@@ -30,7 +30,7 @@ Never include tokens, private documents, production logs or database dumps.
 
 ## Scope notes
 
-- AkiDB-R binds loopback by default and does not require a token for loopback
+- AX DB-R binds loopback by default and does not require a token for loopback
   clients. Non-loopback addresses require bearer authentication unless an
   operator explicitly sets `auth.mode = "disabled"`.
 - The coordinator does not authenticate callers or forward bearer/workspace
@@ -48,7 +48,7 @@ Never include tokens, private documents, production logs or database dumps.
 ## Dependency policy
 
 `cargo audit` runs in CI for both Cargo workspaces, and `deny.toml` records the
-reviewed advisory and license exceptions. AkiDB-S vendors a patched
+reviewed advisory and license exceptions. AX DB-S vendors a patched
 Turso snapshot. CI also audits the matching crates.io release for advisories
 on the embedded packages. Review upstream fixes and record backports in
 [the patch list](vendor/turso/PATCHES.md) under

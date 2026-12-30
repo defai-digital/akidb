@@ -656,7 +656,7 @@
   "time": {"from": "now-1h", "to": "now"},
   "timepicker": {},
   "timezone": "",
-  "title": "AkiDB Cluster Health",
+  "title": "AX DB Cluster Health",
   "uid": "akidb-cluster",
   "version": 1,
   "weekStart": ""

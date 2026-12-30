@@ -1,4 +1,4 @@
-"""Common acceptance checks for the native AkiDB-S qualification runners."""
+"""Common acceptance checks for the native AX DB-S qualification runners."""
 
 import datetime as dt
 import hashlib

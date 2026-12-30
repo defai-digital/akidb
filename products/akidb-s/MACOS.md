@@ -1,4 +1,4 @@
-# AkiDB-S macOS qualification
+# AX DB-S macOS qualification
 
 The [1.0.0 source](README.md) targets Apple Silicon on macOS 26 or later.
 The [qualification runner](scripts/qualify-macos.py) checks eight release
@@ -7,7 +7,7 @@ The [published diagnostics](#ci-and-distribution-builds) are version-specific.
 
 ## Local APFS runs for 1.0.0
 
-On 2026-12-15, [`1416bc0`](https://github.com/defai-digital/akidb/commit/1416bc01516b34b75de2bae71cbcbb7eaf848051)
+On 2026-12-15, [`1416bc0`](https://github.com/defai-digital/ax-db/commit/1416bc01516b34b75de2bae71cbcbb7eaf848051)
 passed on an Apple M5 Max, macOS 27.2.1,
 Rust 1.100.1, with a macOS 26.0 deployment target. Each volume ran 127
 tests in each of four dual-engine configurations and 31 tests in each of
@@ -101,7 +101,7 @@ The historical figures below belong to their respective versions.
 
 ## Local APFS runs for 0.3.0
 
-On 2026-12-15, the [published beta](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
+On 2026-12-15, the [published beta](https://github.com/defai-digital/ax-db/releases/tag/v2.3.0)
 passed eight release configurations on an Apple M5 Max running macOS 27.2.1.
 Each volume ran four dual-engine configurations with 105 tests each and
 four SQLite-only configurations with 25 tests each. The executable hashes
@@ -121,7 +121,7 @@ linked rows through migration, backup, restore and export.
 
 ## Development checks for 0.4.0-dev.1
 
-On the same Mac on 2026-12-15, the [development build](https://github.com/defai-digital/akidb/commit/2eb7ef4fe19350a5516ca1dab6fe4003f41abfe0)
+On the same Mac on 2026-12-15, the [development build](https://github.com/defai-digital/ax-db/commit/2eb7ef4fe19350a5516ca1dab6fe4003f41abfe0)
 passed 112 tests per dual-engine configuration and 25 per SQLite-only
 configuration. The eight executable hashes and test inventories matched
 between volumes. The source manifest for the two runs was
@@ -148,7 +148,7 @@ freeing space succeeded in all six cases.
 ## Local APFS runs for 0.2.1
 
 These historical figures apply to v2.2.1. See also the
-[v2.1.0 record](https://github.com/defai-digital/akidb/blob/v2.1.0/products/akidb-s/MACOS.md).
+[v2.1.0 record](https://github.com/defai-digital/ax-db/blob/v2.1.0/products/akidb-s/MACOS.md).
 
 The two M5 Max runs used the same eight release executables. Each binary's SHA-256,
 test inventory and configuration matched across the two filesystems.
@@ -180,20 +180,20 @@ confirmed 14,400 committed writes and 1,200 reads.
 
 ## CI and distribution builds
 
-The [1.0.0 package run](https://github.com/defai-digital/akidb/actions/runs/49505934134)
+The [1.0.0 package run](https://github.com/defai-digital/ax-db/actions/runs/49505934134)
 passed on macOS 26.7.3 arm64. After download the extracted diagnostic
 passed checksum and ad hoc signature checks on macOS 27.2.1. Both engines
 passed a fresh set of recovery and workload probes. See the
 [platform record](GA.md#platform-evidence) for the revision and counts.
 
-The [eight-profile CI job](https://github.com/defai-digital/akidb/actions/runs/49505934717)
+The [eight-profile CI job](https://github.com/defai-digital/ax-db/actions/runs/49505934717)
 on the same revision ran on a virtual Apple M1 with macOS 26.7.3 and
 case-insensitive APFS. It passed 632 tests, recovered 9,288 acknowledged
 commits across 144 forced exits and checked 108 incomplete journal copies.
 The source manifest matched the [local 1.0.0 runs](#local-apfs-runs-for-100).
 These counts are separate from the package and local results.
 
-The [1.0.0 Apple Silicon diagnostic ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-macos-arm64.zip)
+The [1.0.0 Apple Silicon diagnostic ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.4.1/akidb-s-1.0.0-macos-arm64.zip)
 ships a separate build of the default dual-engine utility. Its
 `qualification.json` ties the executable hash and Git revision to the
 probe results, four recovery phases and concurrent workloads. It uses
@@ -206,7 +206,7 @@ stock SQLite CLI. To embed the library, use the [Rust source](README.md#install-
 
 ## Scope
 
-The checks cover AkiDB-S in a single process with
+The checks cover AX DB-S in a single process with
 multiple connections on a local Mac. The two backends are SQLite WAL and
 the embedded Turso 0.8.4 MVCC engine. The checks exercise database files
 owned by the application. They make no network or cloud database calls.
@@ -227,7 +227,7 @@ Apple notarization remain outside this qualification.
 ## Reproduce
 
 On an Apple Silicon Mac with Rust, Xcode command line tools, libclang, and
-Python 3.9 or newer, start in the AkiDB-S package directory. This is
+Python 3.9 or newer, start in the AX DB-S package directory. This is
 `products/akidb-s/` in the repository or the extracted source directory.
 
 ```sh
@@ -285,7 +285,7 @@ MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
   Implicit ids can skip values after rollback, so independent runs compare
   the events for each item without requiring identical generated rowids.
 - **Isolation.** Independent writers update adjacent rows and contend
-  on the same row. Readers keep an old snapshot until commit. AkiDB-S
+  on the same row. Readers keep an old snapshot until commit. AX DB-S
   serializes new transaction guards and batches on foreign-key schemas.
   Explicit concurrent transactions can exhibit write skew as described
   in the [engine evaluation](QUALIFICATION.md). Tests cover retries,
@@ -334,7 +334,7 @@ MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
 
 ## Interrupted checkpoint regression
 
-The [v2.2.0 packaging job](https://github.com/defai-digital/akidb/actions/runs/49176857919/job/151280348060)
+The [v2.2.0 packaging job](https://github.com/defai-digital/ax-db/actions/runs/49176857919/job/151280348060)
 failed on macOS when the Turso child stopped after syncing the main file
 and emptying the logical log, just before clearing the WAL. The driver
 reported `WAL has committed frames but logical log header is missing`.

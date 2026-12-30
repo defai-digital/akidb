@@ -1,6 +1,6 @@
-//! AkiDB retrieval layer.
+//! AX DB retrieval layer.
 //!
-//! This crate owns the retrieval-quality half of AkiDB: the parts that turn a raw
+//! This crate owns the retrieval-quality half of AX DB: the parts that turn a raw
 //! vector index into grounded context. It is deliberately independent of the
 //! storage and gRPC layers so the retrieval logic can be unit-tested in isolation.
 //!

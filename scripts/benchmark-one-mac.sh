@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a reproducible one-Mac AkiDB synthetic benchmark against a clean
+# Run a reproducible one-Mac AX DB synthetic benchmark against a clean
 # standalone server and write a machine-readable JSON artifact.
 set -euo pipefail
 

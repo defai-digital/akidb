@@ -47,7 +47,7 @@ const TEXT_EXTENSIONS: &[&str] = &[
 /// Connection settings shared by `index` and `pack`.
 #[derive(clap::Args, Debug, Clone)]
 pub struct ConnectArgs {
-    /// AkiDB gRPC endpoint.
+    /// AX DB gRPC endpoint.
     #[arg(long, default_value = "127.0.0.1:50051")]
     pub server: String,
 
@@ -56,7 +56,7 @@ pub struct ConnectArgs {
     #[arg(long, default_value = "default")]
     pub collection: String,
 
-    /// PEM CA used to verify a TLS-enabled AkiDB server.
+    /// PEM CA used to verify a TLS-enabled AX DB server.
     #[arg(long)]
     pub tls_ca: Option<PathBuf>,
 
@@ -344,7 +344,7 @@ pub(crate) async fn connect(args: &ConnectArgs) -> Result<AkidbClient<Channel>> 
     let channel = endpoint
         .connect()
         .await
-        .with_context(|| format!("cannot reach AkiDB at {}", args.server))?;
+        .with_context(|| format!("cannot reach AX DB at {}", args.server))?;
     Ok(AkidbClient::new(channel))
 }
 
@@ -657,10 +657,10 @@ pub async fn run_index(args: IndexArgs) -> Result<()> {
             name: args.connect.collection.clone(),
         })?)
         .await
-        .context("cannot inspect collection; run akidb doctor")?
+        .context("cannot inspect collection; run the doctor command")?
         .into_inner()
         .collection
-        .context("collection not found; run akidb doctor")?;
+        .context("collection not found; run the doctor command")?;
     crate::doctor::validate_collection(&info, args.dimensions, &args.embedding_model)?;
 
     let mut inserted = 0usize;
@@ -756,7 +756,7 @@ pub async fn run_index(args: IndexArgs) -> Result<()> {
         }
         bail!(
             "{} file(s) failed. No delete/insert fallback was attempted. Check server health \
-             and re-run `akidb index` to resolve the committed document state",
+             and re-run the index command to resolve the committed document state",
             failures.len()
         );
     }
@@ -983,7 +983,7 @@ pub async fn run_pack(args: PackArgs) -> Result<()> {
         .map_err(|s| {
             anyhow::anyhow!(
                 "TextSearch failed: {} ({}). TextSearch needs the server's [embedding] section \
-                 enabled and pointed at the same model used by `akidb index`.",
+                 enabled and pointed at the same model used by the index command.",
                 s.message(),
                 s.code()
             )

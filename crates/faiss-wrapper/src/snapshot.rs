@@ -1,7 +1,7 @@
 //! Durable USearch HNSW snapshot.
 //!
 //! The graph file is USearch's own format. The manifest, id map, and tombstone
-//! bitset are AkiDB's, because USearch does not store external ids or deletes.
+//! bitset are AX DB's, because USearch does not store external ids or deletes.
 //! A payload fingerprint covers external id, internal id, and raw f32 bits.
 //! Metadata stays in the payload store and is intentionally outside the
 //! fingerprint: changing it must not force a graph rebuild, while changing a

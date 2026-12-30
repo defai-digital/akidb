@@ -125,7 +125,7 @@ applied the targets to every noise level and selected `threshold-6`.
 ## Command and environment
 
 For the historical generator and MAD-only candidates, see
-[the baseline harness](https://github.com/defai-digital/akidb/blob/12a255f914e399407f35ec660d7d76f7cb08a93f/products/akidb-a/bench/noise-evaluation.mjs).
+[the baseline harness](https://github.com/defai-digital/ax-db/blob/12a255f914e399407f35ec660d7d76f7cb08a93f/products/akidb-a/bench/noise-evaluation.mjs).
 Run inside `products/akidb-a`.
 
 ```sh

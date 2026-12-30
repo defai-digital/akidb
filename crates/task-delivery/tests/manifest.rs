@@ -446,7 +446,7 @@ fn an_idle_expected_destination_passes_with_zero_counts() {
     let document = vector_document();
     let key = vector_key(&document);
     let mut manifest = vector_manifest(&document);
-    // A destination with no deliveries in AkiDB-S is listed with zero counts
+    // A destination with no deliveries in AX DB-S is listed with zero counts
     // and its own empty state.
     manifest.destinations.push(DestinationEntry {
         destination: "warehouse".into(),

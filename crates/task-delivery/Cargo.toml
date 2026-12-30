@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "AkiDB task delivery envelope and AkiDB-R retrieval adapter (ADR-0006)"
+description = "AX DB task delivery envelope and AX DB-R retrieval adapter (ADR-0006)"
 
 [dependencies]
 akidb-contracts = { path = "../contracts" }

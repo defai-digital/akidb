@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a native AkiDB soak or verify the eight original release reports offline."""
+"""Run a native AX DB soak or verify the eight original release reports offline."""
 
 from __future__ import annotations
 
@@ -111,10 +111,10 @@ def check_platform(product: str, target: str, version: str, cpu: str = "") -> No
                 f"unsupported {product} macOS version {version}")
         if product == "akidb-r":
             chip = re.match(r"Apple M(\d+)\b", cpu)
-            require(chip and int(chip[1]) >= 2, "AkiDB-R requires Apple M2 or newer")
+            require(chip and int(chip[1]) >= 2, "AX DB-R requires Apple M2 or newer")
     elif target == "linux-amd64":
         if product == "akidb-s":
-            require(version == "ubuntu 24.04", "AkiDB-S requires Ubuntu 24.04")
+            require(version == "ubuntu 24.04", "AX DB-S requires Ubuntu 24.04")
             return
         match = re.fullmatch(r"ubuntu (\d+)\.(\d+)", version)
         require(match and tuple(map(int, match.groups())) >= (24, 4), "Ubuntu 24.04+ required")
@@ -306,10 +306,10 @@ def run(args) -> Path:
 
                 binary = args.binary.resolve(strict=True) if args.binary else build_retrieval()
                 identity = subprocess.check_output([binary, "--version"], text=True, timeout=10)
-                require(identity.strip() == f"akidb {version}", "wrong AkiDB-R executable")
+                require(identity.strip() == f"akidb {version}", "wrong AX DB-R executable")
                 digest = sha256(binary)
                 report = run_retrieval(binary, seconds, log)
-                require(sha256(binary) == digest, "AkiDB-R executable changed")
+                require(sha256(binary) == digest, "AX DB-R executable changed")
                 if cpu:
                     report["cpu"] = cpu
                 report.update(commit=commit, system=platform.system(), architecture=platform.machine(),
@@ -336,7 +336,7 @@ def main() -> None:
     duration = measure.add_mutually_exclusive_group(required=True)
     duration.add_argument("--hours", type=int, choices=range(1, 25), help="only 24 qualifies")
     duration.add_argument("--seconds", type=int, help="smoke only, from 1 to 3600")
-    measure.add_argument("--binary", type=Path, help="prebuilt AkiDB-R executable for smoke only")
+    measure.add_argument("--binary", type=Path, help="prebuilt AX DB-R executable for smoke only")
     gate = commands.add_parser("verify", help="require the complete 24-hour matrix")
     gate.add_argument("--evidence", type=Path, default=ROOT / "docs/quality/evidence")
     args = parser.parse_args()
@@ -346,7 +346,7 @@ def main() -> None:
     if args.seconds is not None and not 1 <= args.seconds <= 3600:
         parser.error("--seconds must be between 1 and 3600")
     if args.binary and (args.product != "akidb-r" or not args.seconds):
-        parser.error("--binary is only available for AkiDB-R smoke checks")
+        parser.error("--binary is only available for AX DB-R smoke checks")
     print(json.dumps({"receipt": str(run(args)), "completed_24h": args.hours == 24}))
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and summarize an immutable AkiDB market ANN qualification run."""
+"""Validate and summarize an immutable AX DB market ANN qualification run."""
 
 from __future__ import annotations
 

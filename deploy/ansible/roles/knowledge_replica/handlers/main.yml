@@ -1,5 +1,5 @@
 ---
-- name: Restart AkiDB knowledge replica
+- name: Restart AX DB knowledge replica
   ansible.builtin.systemd_service:
     name: akidb-knowledge-replica
     state: restarted

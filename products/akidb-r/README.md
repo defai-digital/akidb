@@ -1,6 +1,8 @@
-# AkiDB-R
+# AX DB-R
 
-AkiDB-R combines vectors, keywords, and bounded graph expansion in one Rust
+Use `ax-db` or `ax-db-r` with current builds. The original `akidb` command also works with earlier archives.
+
+AX DB-R combines vectors, keywords, and bounded graph expansion in one Rust
 retrieval service. Run the commands below from the monorepo root. AX Fabric
 is optional for standalone use. For distributed serving, SeaweedFS supplies
 immutable knowledge generations, PostgreSQL coordinates publication, and
@@ -8,7 +10,7 @@ full replicas serve from their own local indexes.
 
 For an agent that must explain a decision, keep the citation, source version
 and verification status with the application's record of the decision.
-AkiDB-R serves the evidence. The application owns task state and retries.
+AX DB-R serves the evidence. The application owns task state and retries.
 The [Memory developer preview](../../docs/development/authoritative-memory-preview.md)
 is a separate opt-in ledger for one workspace per process. Its bounded BM25
 recall operates independently of vector retrieval.
@@ -18,7 +20,7 @@ recall operates independently of vector retrieval.
 Containers are the primary deployment target. The server and coordinator
 images target `linux/amd64`. Apple Silicon users can install the native
 [macOS archive](../../docs/platform/INSTALL.md). A single-node container can
-use a local persistent volume. Distributed serving uses separate AkiDB-R,
+use a local persistent volume. Distributed serving uses separate AX DB-R,
 SeaweedFS, PostgreSQL, and gateway services, with a local persistent volume
 per retrieval replica. The native CLI is available for source development and
 existing standalone installations. See the
@@ -36,7 +38,7 @@ available packaging and qualification.
 - **Help improve reliability:** [contributor guide](../../CONTRIBUTING.md) explains
   minimal reproductions, regression tests, and safe diagnostic reports.
 
-## What AkiDB-R returns
+## What AX DB-R returns
 
 A request can combine:
 
@@ -71,14 +73,14 @@ the server is reachable beyond the local machine.
 ## Two ways the data lives
 
 **Writable standalone is the default.** Clients write vectors and records into
-one AkiDB process. This is the primary supported profile. Vectors and metadata
+one AX DB process. This is the primary supported profile. Vectors and metadata
 stay in local RocksDB. On startup, a matching HNSW snapshot is loaded. If the
 snapshot is missing or does not match the stored vectors and index settings,
 the HNSW graph is rebuilt from those vectors. A rebuild syncs changed internal
 ID assignments in batches and preserves existing source timestamps. The
 lexical index is rebuilt in memory from the persisted records.
 
-On a snapshot reopen, AkiDB-R can check native graph projections while loading
+On a snapshot reopen, AX DB-R can check native graph projections while loading
 HNSW. It compares each active chunk's workspace and ID with its graph node
 and projection manifest. References to unwritten chunks can add nodes, so a
 larger graph alone does not trigger a rebuild. Startup replays pending writes
@@ -87,7 +89,7 @@ Setting `index.rebuild.reconcile_at_startup = false` skips the optional check.
 Committed document, delete and refresh operations still replay.
 
 **Published generations are optional and off by default.** AX Fabric publishes
-an immutable, checksum-addressed knowledge generation. AkiDB builds a local
+an immutable, checksum-addressed knowledge generation. AX DB builds a local
 projection in a shadow directory, verifies it, and then switches the serving
 pointer. The projection can be discarded and rebuilt. AX Fabric object
 storage and PostgreSQL retain the canonical data and publication state.
@@ -95,7 +97,7 @@ storage and PostgreSQL retain the canonical data and publication state.
 
 ## Where it runs
 
-AkiDB-R v2.6.3 uses the CPU-portable HNSW backend. Supported release targets are
+AX DB-R v2.6.3 uses the CPU-portable HNSW backend. Supported release targets are
 macOS 26 on Apple Silicon and Ubuntu 24.04 or newer on AMD64.
 
 | Operating system | Architecture | Delivery path |
@@ -120,14 +122,14 @@ That run used MinIO. Current deployments use SeaweedFS.
 Callers reach a single `akidb server` process. That process authenticates the
 request, plans retrieval, and returns either top-k hits or a cited pack.
 
-![AkiDB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. An expired search returns no partial pack. Optional rerank, MMR, and grouping run only when asked. Only active chunks fill a result slot. The default store is RocksDB plus an HNSW snapshot, and a repair can keep valid graph links. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](../../docs/images/system-block.svg)
+![AX DB-R architecture. gRPC, MCP, and the CLI enter one server. Auth and a planner use CPU HNSW, BM25, optional SQL metadata, and a bounded graph, then RRF returns ContextPackV1. An expired search returns no partial pack. Optional rerank, MMR, and grouping run only when asked. Only active chunks fill a result slot. The default store is RocksDB plus an HNSW snapshot, and a repair can keep valid graph links. Generations, SeaweedFS, and PostgreSQL are off by default. Embeddings are external HTTP, not a database.](../../docs/images/system-block.svg)
 
 Both lifecycles use this core. In the writable profile, vectors and metadata
 stay in RocksDB. Startup loads a persisted HNSW snapshot when it matches the
 stored vectors and index settings; otherwise it rebuilds the graph from those
 vectors. The lexical index is rebuilt in memory from the persisted records. In
 the generation profile, a manifest binds vector, lexical, payload, and graph
-data to one immutable generation. AkiDB builds that generation in a shadow
+data to one immutable generation. AX DB builds that generation in a shadow
 directory and changes the local serving pointer only after verification. Graph
 expansion uses the same retrieval boundary.
 
@@ -173,7 +175,7 @@ sets `degraded_mode` and preserves the other results.
 Parent context in a pack must also belong to the caller's workspace when
 workspace ACLs are enabled.
 
-The SQLite metadata adapter opens local files through AkiDB-S's bundled
+The SQLite metadata adapter opens local files through AX DB-S's bundled
 SQLite WAL mode. Set `sql.sqlite_path` to a local filesystem path. The
 metadata mirror uses `synchronous=NORMAL` and is rebuilt from canonical
 RocksDB records in batches at startup.
@@ -217,10 +219,10 @@ This is the published-generation profile, not the default server. Canonical
 data, publication, the local retrieval projection, and request routing stay
 separate.
 
-![Published generation workflow. AX Fabric publishes a checksum-addressed bundle to SeaweedFS and a control row to PostgreSQL. Each AkiDB replica verifies the bundle, builds or resumes a journaled shadow projection, and serves it after the active pointer moves. An interrupted build leaves the active generation in place. Rollback moves that pointer.](../../docs/images/generation-workflow.svg)
+![Published generation workflow. AX Fabric publishes a checksum-addressed bundle to SeaweedFS and a control row to PostgreSQL. Each AX DB replica verifies the bundle, builds or resumes a journaled shadow projection, and serves it after the active pointer moves. An interrupted build leaves the active generation in place. Rollback moves that pointer.](../../docs/images/generation-workflow.svg)
 
 SeaweedFS remains the canonical object store. PostgreSQL is the publication
-and ordered checkpoint authority. Each AkiDB node keeps an independent,
+and ordered checkpoint authority. Each AX DB node keeps an independent,
 rebuildable full copy on local storage. A shadow build is journaled under a
 hashed directory and can resume after an interruption. The active generation
 keeps serving until validation evidence, a READY marker, and the serving-state
@@ -241,15 +243,15 @@ ownership, consistency, and release boundaries.
 | Shape | Components | Status and intended use |
 | --- | --- | --- |
 | Mutable standalone | One `akidb` server and local storage | Default for a writable collection on one host |
-| Immutable single node | SeaweedFS plus one generation-enabled AkiDB server | Opt-in atomic-publication preview; no replication or failover |
-| Full-replica cell | HA PostgreSQL, SeaweedFS, three independent AkiDB-R replicas and two or more AX gateways | Qualified on Ubuntu AMD64 within the measured workload. PostgreSQL and object-store availability remain external responsibilities. |
+| Immutable single node | SeaweedFS plus one generation-enabled AX DB server | Opt-in atomic-publication preview; no replication or failover |
+| Full-replica cell | HA PostgreSQL, SeaweedFS, three independent AX DB-R replicas and two or more AX gateways | Qualified on Ubuntu AMD64 within the measured workload. PostgreSQL and object-store availability remain external responsibilities. |
 | Multi-shard | Coordinator plus two or more independent shard servers | Fan-out search and capacity experiments; not the HA replica design |
-| Ingestion stack | Upload gateway, parsers, NATS, SeaweedFS, ingestion workers, embedding service, and AkiDB | Document-processing and integration workflows; its NATS stream is separate from knowledge-generation authority |
+| Ingestion stack | Upload gateway, parsers, NATS, SeaweedFS, ingestion workers, embedding service, and AX DB | Document-processing and integration workflows; its NATS stream is separate from knowledge-generation authority |
 
 The coordinator merges results across shards and applies backpressure, but it
 is not yet a replication layer. The current coordinator also does not forward
 bearer/workspace metadata to shards. The Ansible cluster profile therefore
-runs only on an isolated WireGuard service network and must not expose AkiDB
+runs only on an isolated WireGuard service network and must not expose AX DB
 ports publicly.
 
 ## Quick start
@@ -263,7 +265,7 @@ On macOS Apple Silicon or Linux AMD64, install a prebuilt release without a
 Rust toolchain:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/defai-digital/akidb/main/scripts/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/defai-digital/ax-db/main/scripts/install.sh | sh
 ```
 
 The script resolves the latest release, verifies the archive's SHA-256 before
@@ -298,8 +300,8 @@ sudo apt-get install -y \
 ### Build
 
 ```bash
-git clone https://github.com/defai-digital/akidb.git
-cd akidb
+git clone https://github.com/defai-digital/ax-db.git
+cd ax-db
 
 cargo build --release -p akidb-cli
 ```
@@ -415,7 +417,7 @@ documents the separate, opt-in Memory profile.
 
 ## Text embeddings
 
-AkiDB calls an OpenAI-compatible `/v1/embeddings` endpoint when
+AX DB calls an OpenAI-compatible `/v1/embeddings` endpoint when
 `embedding.enabled = true`. On macOS, the included sidecar can serve local
 Qwen native artifacts through `ax-engine`:
 
@@ -472,7 +474,7 @@ Security defaults and requirements:
   variable, with verified TLS by default.
 - The SeaweedFS S3 gateway serves every request anonymously when it is started
   without a credential configuration. Every documented deployment must start it
-  with an S3 identity config (`-s3.config`); never point AkiDB at an
+  with an S3 identity config (`-s3.config`); never point AX DB at an
   unauthenticated object-store gateway.
 - Built-in server TLS is supported. The knowledge-cell profile also uses an
   encrypted private overlay, HTTPS at the gateway and SeaweedFS, and verified
@@ -633,5 +635,5 @@ Apache License 2.0. See [LICENSE](../../LICENSE).
 
 ## Support
 
-Use [GitHub Issues](https://github.com/defai-digital/akidb/issues) for bug
+Use [GitHub Issues](https://github.com/defai-digital/ax-db/issues) for bug
 reports, support questions, and feature requests.

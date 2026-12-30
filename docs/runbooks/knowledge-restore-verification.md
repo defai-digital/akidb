@@ -1,7 +1,7 @@
 # Canonical backup restore verification
 
 Run this drill on an isolated controller with Docker, Python 3.12+, and a local
-AkiDB CLI built for that controller. It does not require Docker or an AkiDB binary
+AX DB CLI built for that controller. It does not require Docker or an AX DB binary
 on the production dependency host. It never accepts a production database URL or
 S3 endpoint. Containers have a dedicated bridge network, random loopback ports,
 and fresh credentials; this is not an outbound-network security sandbox.

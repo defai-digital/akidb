@@ -1,5 +1,5 @@
 ---
-- name: Restart AkiDB coordinator
+- name: Restart AX DB coordinator
   ansible.builtin.systemd_service:
     name: akidb-coordinator
     state: restarted

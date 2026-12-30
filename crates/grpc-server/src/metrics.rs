@@ -1,4 +1,4 @@
-//! Prometheus metrics for AkiDB
+//! Prometheus metrics for AX DB
 //!
 //! Provides comprehensive metrics for:
 //! - Request operations (insert, search, delete, etc.)
@@ -26,7 +26,7 @@ pub fn registry() -> &'static Registry {
         let registry = Registry::new();
         metrics()
             .register(&registry)
-            .expect("AkiDB metric registration must be valid");
+            .expect("AX DB metric registration must be valid");
         registry
     })
 }
@@ -41,7 +41,7 @@ pub fn export_metrics() -> String {
     String::from_utf8_lossy(&output).into_owned()
 }
 
-/// AkiDB metrics
+/// AX DB metrics
 pub struct AkiDbMetrics {
     // ============================================
     // Request Metrics

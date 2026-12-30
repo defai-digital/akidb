@@ -2,14 +2,14 @@
 
 ## 1.1.0-rc.4
 
-[AkiDB v2.6.3](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
+[AkiDB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)
 bounds rollup commit waits and evidence checks, preserves driver errors
 from failed commits, and improves MCP shutdown when a client stops reading.
 The stable promotion requirements below apply to this candidate.
 
 ## 1.1.0-rc.3
 
-[AkiDB v2.6.2](https://github.com/defai-digital/akidb/releases/tag/v2.6.2)
+[AkiDB v2.6.2](https://github.com/defai-digital/ax-db/releases/tag/v2.6.2)
 adds bounded two-branch diagnosis. The [DuckDB tests](../../products/akidb-a/test/drilldown-duckdb.test.mjs)
 exercise reconciliation and partial results for both branches. The
 [replay tests](../../products/akidb-a/test/replay-duckdb.test.mjs) cover stored
@@ -19,7 +19,7 @@ to this candidate.
 
 ## 1.1.0-rc.2
 
-[AkiDB v2.6.1](https://github.com/defai-digital/akidb/releases/tag/v2.6.1)
+[AkiDB v2.6.1](https://github.com/defai-digital/ax-db/releases/tag/v2.6.1)
 includes bounded analysis sessions, seasonal trend discovery, population
 gates, claim verification and replay, and loopback gRPC. See the
 [verified preview results and limits](akidb-a-verified-preview.md) and the
@@ -28,7 +28,7 @@ Release CI verifies the installed CLI, SDK, MCP, gRPC and chart starter.
 
 ## 1.1.0-rc.1
 
-The [AkiDB v2.5.0 release](https://github.com/defai-digital/akidb/releases/tag/v2.5.0)
+The [AkiDB v2.5.0 release](https://github.com/defai-digital/ax-db/releases/tag/v2.5.0)
 distributes the AkiDB-A SDK, CLI and chart starter. The release assets include
 checksums, a package receipt with the source commit and SDK digest, and a
 development dependency inventory. Node.js 24 or later is required.

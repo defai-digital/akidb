@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ingest parsed text into AkiDB with embeddings.
+"""Ingest parsed text into AX DB with embeddings.
 
 This script generates embeddings and writes batch files for grpcurl to process.
 """
@@ -80,7 +80,7 @@ def main():
             f.write(bf + "\n")
 
     print(f"Done! Generated {len(batch_files)} batch files.")
-    print("Run grpcurl on host to insert into AkiDB.")
+    print("Run grpcurl on host to insert into AX DB.")
 
 if __name__ == "__main__":
     main()

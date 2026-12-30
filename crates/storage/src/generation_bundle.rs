@@ -2,7 +2,7 @@
 //!
 //! The reader deliberately consumes logical NDJSON records rather than
 //! extracting an archive of engine files. This removes archive path traversal
-//! and symlink classes of bugs and keeps generations rebuildable across AkiDB
+//! and symlink classes of bugs and keeps generations rebuildable across AX DB
 //! versions and CPU architectures.
 
 use akidb_contracts::{

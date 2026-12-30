@@ -12,15 +12,15 @@ first.
 
 Generation serving replaces the mutable gRPC write path for the configured
 server. AX Fabric publishes a deterministic, immutable knowledge bundle;
-AkiDB materializes disposable local RocksDB, HNSW, BM25, payload, and
+AX DB materializes disposable local RocksDB, HNSW, BM25, payload, and
 bounded-graph projections from that bundle.
 
 The mode has two delivery stages:
 
 | Stage | Authority | Current status |
 | --- | --- | --- |
-| Privileged single-node publication | `GenerationManagement` gRPC calls to one AkiDB node | Implemented preview |
-| Full-replica convergence | AX Fabric's PostgreSQL generation/outbox state; each AkiDB worker independently converges | Implemented and qualified on the documented Ubuntu AMD64 cell |
+| Privileged single-node publication | `GenerationManagement` gRPC calls to one AX DB node | Implemented preview |
+| Full-replica convergence | AX Fabric's PostgreSQL generation/outbox state; each AX DB worker independently converges | Implemented and qualified on the documented Ubuntu AMD64 cell |
 
 The second stage does not supersede the first stage's materializer. It changes
 who decides which generation should be built and activated.
@@ -111,7 +111,7 @@ qualified cell also binds only to its private WireGuard overlay.
 
 1. AX Fabric writes a deterministic logical NDJSON bundle to immutable S3.
 2. `StageGeneration` sends the exact manifest JSON bytes and their digest.
-3. AkiDB fetches, verifies, builds or resumes, seals, and prewarms the shadow generation.
+3. AX DB fetches, verifies, builds or resumes, seals, and prewarms the shadow generation.
 4. `GetGenerationStatus` reports local active, previous, and staged state.
 5. `ActivateGeneration` atomically swaps reads after an explicit CAS.
 6. `RollbackGeneration` swaps back to the retained prior generation after an

@@ -15,11 +15,11 @@ import { createMcpSession, serveStdio } from '../src/mcp.mjs';
 import { copyPopulationGate } from '../src/population-gate.mjs';
 import metadata from '../package.json' with { type: 'json' };
 
-const help = `akidb-a ${metadata.version}
-Usage: akidb-a analyze|profile --database FILE --policy FILE < request.json
-       akidb-a mcp --database FILE --policy FILE
-       akidb-a serve --database FILE --policy FILE [--listen 127.0.0.1:7412]
-       akidb-a import --input FILE --context FILE [--allow-partial]
+const help = `AX DB-A ${metadata.version}
+Usage: ax-db-a analyze|profile --database FILE --policy FILE < request.json
+       ax-db-a mcp --database FILE --policy FILE
+       ax-db-a serve --database FILE --policy FILE [--listen 127.0.0.1:7412]
+       ax-db-a import --input FILE --context FILE [--allow-partial]
 The local operator selects both trusted files. Standard input accepts one JSON plan.
 The mcp command serves Model Context Protocol tools over standard input and output.
 The serve command requires AKIDB_A_GRPC_TOKEN and listens on loopback only.

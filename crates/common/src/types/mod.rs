@@ -1,6 +1,6 @@
-//! Common types for AkiDB
+//! Common types for AX DB
 //!
-//! This module contains all shared types used across AkiDB components:
+//! This module contains all shared types used across AX DB components:
 //! - Core vector and search types
 //! - Tag types for document metadata
 //! - Document identifier types

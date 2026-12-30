@@ -1,6 +1,6 @@
-//! Graph retrieval primitives for AkiDB.
+//! Graph retrieval primitives for AX DB.
 //!
-//! This crate owns AkiDB's bounded GraphRAG graph contract. The default
+//! This crate owns AX DB's bounded GraphRAG graph contract. The default
 //! implementation is a lightweight RocksDB-compatible adjacency index built on
 //! the existing storage abstraction.
 

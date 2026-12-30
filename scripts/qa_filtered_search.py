@@ -6,7 +6,7 @@ brute-force cosine ground truth restricted to the filter, and validates
 either:
 
   * offline harness construction (--dry-run), or
-  * live AkiDB Search with legacy JSON filter and/or typed TagFilter.
+  * live AX DB Search with legacy JSON filter and/or typed TagFilter.
 
 Usage:
   python3 scripts/qa_filtered_search.py --dry-run

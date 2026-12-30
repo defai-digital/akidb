@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate AkiDB search quality during paced insert/update/delete cycles."""
+"""Validate AX DB search quality during paced insert/update/delete cycles."""
 
 from __future__ import annotations
 

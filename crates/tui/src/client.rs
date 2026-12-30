@@ -23,7 +23,7 @@ use crate::model::{
     ImportPlanInput, ImportPlanView, OperationView, PlanFindingView, SnapshotView,
 };
 
-/// Client for connecting to AkiDB coordinator
+/// Client for connecting to AX DB coordinator
 pub struct CoordinatorClient {
     client: AkidbClient<Channel>,
     address: String,

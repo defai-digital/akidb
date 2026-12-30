@@ -1,4 +1,4 @@
-# AkiDB Server - CPU Build
+# AX DB Server - CPU Build
 # Standalone Dockerfile for CI/CD pipelines
 #
 # Build: docker build -f deploy/docker/akidb-server.Dockerfile -t akidb-server:latest .
@@ -64,9 +64,9 @@ RUN test -f /build/target/release/akidb-server
 # =============================================================================
 FROM debian:bookworm-slim
 
-LABEL org.opencontainers.image.title="AkiDB Server"
-LABEL org.opencontainers.image.description="AkiDB vector database shard server"
-LABEL org.opencontainers.image.vendor="AkiDB"
+LABEL org.opencontainers.image.title="AX DB Server"
+LABEL org.opencontainers.image.description="AX DB vector database shard server"
+LABEL org.opencontainers.image.vendor="AX DB"
 LABEL org.opencontainers.image.version="2.6.3"
 
 WORKDIR /app

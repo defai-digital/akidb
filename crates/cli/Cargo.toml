@@ -1,4 +1,5 @@
 [package]
+default-run = "akidb"
 name = "akidb-cli"
 version.workspace = true
 edition.workspace = true
@@ -6,7 +7,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Single entry point CLI for AkiDB"
+description = "Single entry point CLI for AX DB"
 
 [[bin]]
 name = "akidb"
@@ -41,3 +42,15 @@ tokio.workspace = true
 tonic.workspace = true
 toml = "1.2"
 url.workspace = true
+
+[[bin]]
+name = "ax-db"
+path = "src/ax-db.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "ax-db-r"
+path = "src/ax-db-r.rs"
+test = false
+bench = false

@@ -19,10 +19,10 @@ pub struct IngestionConfig {
     /// Storage configuration (S3/SeaweedFS)
     pub storage: StorageConfig,
 
-    /// AkiDB configuration
+    /// AX DB configuration
     pub akidb: AkiDbConfig,
 
-    /// AkiDB coordinator address (legacy)
+    /// AX DB coordinator address (legacy)
     pub akidb_coordinator: String,
 
     /// vLLM/TensorRT embedding service URL
@@ -138,7 +138,7 @@ impl Default for StorageConfig {
     }
 }
 
-/// AkiDB connection configuration
+/// AX DB connection configuration
 #[derive(Debug, Clone, Deserialize)]
 pub struct AkiDbConfig {
     /// gRPC endpoint (e.g., "http://localhost:50051")
@@ -184,7 +184,7 @@ pub struct CircuitBreakerConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct BackpressureConfig {
-    /// AkiDB insert latency threshold (ms)
+    /// AX DB insert latency threshold (ms)
     pub latency_threshold_ms: u64,
 
     /// Queue depth high water mark (activates backpressure)

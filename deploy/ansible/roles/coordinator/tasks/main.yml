@@ -5,7 +5,7 @@
     dest: "{{ akidb_install_root }}/current"
     state: link
     force: true
-  notify: Restart AkiDB coordinator
+  notify: Restart AX DB coordinator
 
 - name: Install coordinator systemd unit
   ansible.builtin.template:
@@ -14,7 +14,7 @@
     owner: root
     group: root
     mode: "0644"
-  notify: Restart AkiDB coordinator
+  notify: Restart AX DB coordinator
 
 - name: Start coordinator service
   ansible.builtin.systemd_service:

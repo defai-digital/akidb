@@ -24,7 +24,7 @@ The manifest has these fields:
 | `policy_version` | text | Nonempty policy version. |
 | `recovery_generation` | integer | Recovery generation. |
 | `schema` | text | Must be `akidb.recovery-manifest.v1`. |
-| `task_summary` | object | The AkiDB-S summary for the workspace. |
+| `task_summary` | object | The AX DB-S summary for the workspace. |
 | `workspace_id` | text | Nonempty workspace identifier. |
 
 Each component entry has these fields, all nonempty text except `position`:
@@ -42,10 +42,10 @@ Each destination entry has these fields:
 | Field | Meaning |
 | --- | --- |
 | `destination` | Nonempty destination name. |
-| `destination_delivered` | What the destination itself reports: the AkiDB-A feed head position, or for AkiDB-R the operations confirmed by lookup. |
-| `task_blocked` | AkiDB-S blocked delivery count for this destination. |
-| `task_delivered` | AkiDB-S delivered delivery count for this destination. |
-| `task_pending` | AkiDB-S pending delivery count for this destination. |
+| `destination_delivered` | What the destination itself reports: the AX DB-A feed head position, or for AX DB-R the operations confirmed by lookup. |
+| `task_blocked` | AX DB-S blocked delivery count for this destination. |
+| `task_delivered` | AX DB-S delivered delivery count for this destination. |
+| `task_pending` | AX DB-S pending delivery count for this destination. |
 
 The task summary has these fields:
 
@@ -127,16 +127,16 @@ cutoffs for rebuilding and comparing derived views.
    A conflict, where the destination holds a different effect for the same
    `operation_id`, needs a person to review it. Its review ends in one of
    two ways. The operator corrects the destination and resolves the
-   delivery with `Retry`, which is possible for AkiDB-R, where the document
+   delivery with `Retry`, which is possible for AX DB-R, where the document
    can be replaced or deleted. Or the operator accepts the stored effect as
    the outcome of this operation and resolves the delivery with
-   `Delivered`, which is the only choice for the append-only AkiDB-A feed.
+   `Delivered`, which is the only choice for the append-only AX DB-A feed.
    Recovery cannot finish while any delivery is blocked: `verify` reports it
    and `finish_recovery` returns `false`.
 3. Collect every component's manifest entry, then `seal` the manifest.
    Include an entry for every expected destination. A destination that has
-   no deliveries in AkiDB-S has zero task counts and reports its own empty
-   state, for example an AkiDB-A feed head of 0.
+   no deliveries in AX DB-S has zero task counts and reports its own empty
+   state, for example an AX DB-A feed head of 0.
 4. `verify` the sealed manifest with the host's key and the expected
    destinations.
 5. Rebuild derived views and compare counts at the recorded cutoffs.

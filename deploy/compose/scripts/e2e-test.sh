@@ -1,8 +1,8 @@
 #!/bin/bash
-# AkiDB End-to-End Test Script
+# AX DB End-to-End Test Script
 #
 # This script verifies the Docker Compose document-ingress path through NATS,
-# SeaweedFS, the parser, and the upload gateway. Full embedding-to-AkiDB
+# SeaweedFS, the parser, and the upload gateway. Full embedding-to-AX DB
 # ingestion is covered separately because the native embedding service runs on
 # the host.
 #
@@ -174,7 +174,7 @@ main() {
 # Start test
 echo ""
 echo "=========================================="
-echo "  AkiDB E2E Test Suite"
+echo "  AX DB E2E Test Suite"
 echo "=========================================="
 echo ""
 
@@ -271,7 +271,7 @@ TEST_DIR="$(mktemp -d)"
 cat > "$TEST_DIR/test.json" << 'EOF'
 {
     "title": "E2E Test Document",
-    "content": "This is a test document for end-to-end testing of the AkiDB ingestion pipeline.",
+    "content": "This is a test document for end-to-end testing of the AX DB ingestion pipeline.",
     "metadata": {
         "author": "E2E Test Suite",
         "created": "2026-01-21",
@@ -304,7 +304,7 @@ cat > "$TEST_DIR/test.html" << 'EOF'
 </head>
 <body>
     <h1>End-to-End Test Document</h1>
-    <p>This is a test HTML document for the AkiDB ingestion pipeline.</p>
+    <p>This is a test HTML document for the AX DB ingestion pipeline.</p>
     <ul>
         <li>First list item</li>
         <li>Second list item</li>
@@ -336,7 +336,7 @@ cat > "$TEST_DIR/test.enl" << 'EOF'
   <records>
     <record>
       <ref-type>1</ref-type>
-      <contributors><author>AkiDB QA</author></contributors>
+      <contributors><author>AX DB QA</author></contributors>
       <title>End-to-End Parser Validation</title>
       <year>2026</year>
     </record>

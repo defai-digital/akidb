@@ -1,7 +1,7 @@
 #!/bin/sh
-# Install a prebuilt AkiDB release without a Rust toolchain.
+# Install a prebuilt AX DB release without a Rust toolchain.
 #
-#   curl -fsSL https://raw.githubusercontent.com/defai-digital/akidb/main/scripts/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/defai-digital/ax-db/main/scripts/install.sh | sh
 #
 # Supported: macOS Apple Silicon and Linux AMD64 (Ubuntu 24.04+), the platforms
 # the release workflow builds and tests. The archive's SHA-256 is always
@@ -10,11 +10,11 @@
 # Environment:
 #   AKIDB_VERSION      release tag to install (default: latest), e.g. v2.4.1
 #   AKIDB_INSTALL_DIR  install prefix (default: $HOME/.akidb)
-#   AKIDB_REPO         GitHub owner/name (default: defai-digital/akidb)
+#   AKIDB_REPO         GitHub owner/name (default: defai-digital/ax-db)
 #   AKIDB_API_URL      release API base, for mirrors and tests
 set -eu
 
-REPO="${AKIDB_REPO:-defai-digital/akidb}"
+REPO="${AKIDB_REPO:-defai-digital/ax-db}"
 API="${AKIDB_API_URL:-https://api.github.com/repos/${REPO}}"
 VERSION="${AKIDB_VERSION:-latest}"
 PREFIX="${AKIDB_INSTALL_DIR:-${HOME:-}/.akidb}"
@@ -102,12 +102,17 @@ tar -xzf "$WORK/$ARCHIVE_NAME" -C "$STAGE"
 rm -rf "$TARGET"
 mv "$STAGE" "$TARGET"
 chmod 755 "$TARGET"
-ln -sfn "../versions/${TAG}/bin/akidb" "${PREFIX}/bin/akidb"
+for command in ax-db ax-db-r akidb; do
+  # Older releases only ship the original executable.
+  binary="$command"
+  [ -x "$TARGET/bin/$binary" ] || binary=akidb
+  ln -sfn "../versions/${TAG}/bin/$binary" "${PREFIX}/bin/$command"
+done
 
-echo "Installed AkiDB ${TAG} to ${TARGET}"
-echo "Linked ${PREFIX}/bin/akidb"
+echo "Installed AX DB ${TAG} to ${TARGET}"
+echo "Linked ax-db, ax-db-r and akidb in ${PREFIX}/bin"
 case ":${PATH:-}:" in
   *":${PREFIX}/bin:"*) ;;
   *) echo "Add it to your PATH:  export PATH=\"${PREFIX}/bin:\$PATH\"" ;;
 esac
-echo "Next: akidb --help"
+echo "Next: ax-db --help"

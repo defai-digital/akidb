@@ -1,9 +1,9 @@
 #!/bin/bash
-# Build and validate AkiDB on macOS Apple Silicon (M2 or later).
+# Build and validate AX DB on macOS Apple Silicon (M2 or later).
 
 set -euo pipefail
 
-echo "=== Building AkiDB on macOS Apple Silicon ==="
+echo "=== Building AX DB on macOS Apple Silicon ==="
 
 if [ "$(uname -s)" != "Darwin" ]; then
     echo "Error: this script is intended for macOS." >&2

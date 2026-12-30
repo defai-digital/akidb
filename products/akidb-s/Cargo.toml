@@ -1,10 +1,11 @@
 [package]
+default-run = "akidb-s"
 name = "akidb-s"
 version = "1.2.1"
 edition = "2021"
 license = "Apache-2.0"
 description = "Embedded SQLite WAL for Rust with optional Turso MVCC"
-repository = "https://github.com/defai-digital/akidb"
+repository = "https://github.com/defai-digital/ax-db"
 publish = false
 
 [workspace]
@@ -108,3 +109,10 @@ anyhow = "1"
 percent-encoding = "2"
 serde_json = "1"
 futures-executor = "0.3"
+
+[[bin]]
+name = "ax-db-s"
+path = "src/interfaces/ax-db-s.rs"
+required-features = ["interfaces"]
+test = false
+bench = false

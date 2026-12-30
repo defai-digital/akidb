@@ -1,4 +1,4 @@
-"""Exercise a single mutable AkiDB-R process for the release soak."""
+"""Exercise a single mutable AX DB-R process for the release soak."""
 
 from __future__ import annotations
 

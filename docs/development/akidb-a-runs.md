@@ -1,8 +1,8 @@
-# AkiDB-A run metrics for host applications
+# AX DB-A run metrics for host applications
 
 **1.0.0-rc.4** · Evaluate two versioned metrics and an exact
 profile on a local DuckDB snapshot. The [runnable example](../../products/akidb-a/examples/agent-runs.mjs)
-creates a disposable file and a read-only connection. [AkiDB v2.3.0](https://github.com/defai-digital/akidb/releases/tag/v2.3.0)
+creates a disposable file and a read-only connection. [AX DB v2.3.0](https://github.com/defai-digital/ax-db/releases/tag/v2.3.0)
 contains the earlier count compiler.
 
 ## 1. Register a complete snapshot
@@ -160,8 +160,8 @@ each dimension.
 ## 5. Check a report across the three components
 
 The [platform example](../../products/akidb-a/examples/platform.mjs) exercises
-the actual AkiDB-R CLI, AkiDB-S APIs and DuckDB. On macOS or Ubuntu use
-Node.js 24 or later, Python 3, Rust and the [AkiDB-R build prerequisites](../../CONTRIBUTING.md#build-and-test).
+the actual AX DB-R CLI, AX DB-S APIs and DuckDB. On macOS or Ubuntu use
+Node.js 24 or later, Python 3, Rust and the [AX DB-R build prerequisites](../../CONTRIBUTING.md#build-and-test).
 From the repository root run the following commands.
 
 ```sh
@@ -174,7 +174,7 @@ To use an existing CLI, append `-- --binary /absolute/path/to/akidb`
 to the final command.
 
 1. The [onboarding check](../../scripts/qa_adoption.py) starts an isolated
-   AkiDB-R process and a deterministic local embedding stub. Two BM25
+   AX DB-R process and a deterministic local embedding stub. Two BM25
    searches return different passages from the [synthetic runbook](../../contracts/fixtures/adoption/documents/runbook.md).
    The CLI verifies both. The example keeps only IDs, version hashes,
    observation time, byte ranges and content hashes. This checks retrieval

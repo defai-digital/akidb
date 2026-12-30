@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "TUI dashboard for AkiDB"
+description = "TUI dashboard for AX DB"
 
 [[bin]]
 name = "akidb-tui"

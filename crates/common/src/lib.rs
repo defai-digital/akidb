@@ -1,6 +1,6 @@
-//! AkiDB Common - Shared types, errors, and utilities
+//! AX DB Common - Shared types, errors, and utilities
 //!
-//! This crate provides common functionality used across all AkiDB components.
+//! This crate provides common functionality used across all AX DB components.
 
 pub mod binary;
 pub mod config;

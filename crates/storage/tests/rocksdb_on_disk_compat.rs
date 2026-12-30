@@ -1,5 +1,5 @@
 //! Verify that data written by the RocksDB 8.10 build opens under the current
-//! RocksDB binding. The checked-in fixture was produced by the AkiDB storage
+//! RocksDB binding. The checked-in fixture was produced by the AX DB storage
 //! layer before the upgrade to rocksdb 0.25 and must never be opened in place.
 
 use akidb_storage::{RocksDbBackend, StorageBackend};

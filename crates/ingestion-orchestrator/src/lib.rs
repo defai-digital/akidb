@@ -1,11 +1,11 @@
-//! AkiDB Ingestion Orchestrator
+//! AX DB Ingestion Orchestrator
 //!
 //! Hybrid document processing pipeline with:
 //! - Rust-native parsers for JSON, CSV, HTML, XML, XLSX (60-70%)
 //! - Python sidecar for PDF, complex DOCX, ENL (30-40%)
 //! - NATS JetStream for event-driven processing
 //! - Circuit breaker for fault isolation
-//! - Backpressure based on AkiDB latency
+//! - Backpressure based on AX DB latency
 //! - Memory coordinator for local host pressure
 
 pub mod akidb_client;

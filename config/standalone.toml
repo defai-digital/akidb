@@ -1,4 +1,4 @@
-# AkiDB Standalone Configuration
+# AX DB Standalone Configuration
 # Single-machine mode with no external dependencies (no SeaweedFS, no NATS, no GPU)
 # Use with: akidb-server --config config/standalone.toml --standalone
 

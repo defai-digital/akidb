@@ -1,6 +1,6 @@
 use clap::Parser;
 
-/// AkiDB Coordinator Server
+/// AX DB Coordinator Server
 #[derive(Parser, Debug)]
 #[command(author, version, about, long_about = None)]
 struct Cli {

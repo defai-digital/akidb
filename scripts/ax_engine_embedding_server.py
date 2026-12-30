@@ -2,7 +2,7 @@
 """OpenAI-compatible embedding sidecar backed by current ax-engine.
 
 ax-engine 6.x exposes embeddings through the native Python Session API, not by
-running `ax-engine serve <embedding-alias>`. This sidecar keeps AkiDB's Rust
+running `ax-engine serve <embedding-alias>`. This sidecar keeps AX DB's Rust
 client on a stable `/v1/embeddings` HTTP contract while using
 `Session.embed_batch_flat_bytes()` underneath.
 """

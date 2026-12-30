@@ -1,5 +1,5 @@
 ---
-- name: Validate AkiDB cluster hosts
+- name: Validate AX DB cluster hosts
   hosts: akidb_cluster
   become: true
   gather_facts: true

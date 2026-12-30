@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Query AkiDB via gRPC API.
+"""Query AX DB via gRPC API.
 
 This script:
 1. Parses PDF using doc-parser service
 2. Chunks text and generates embeddings via the local embedding service
-3. Inserts vectors into AkiDB via gRPC
-4. Queries AkiDB via gRPC for semantic search
+3. Inserts vectors into AX DB via gRPC
+4. Queries AX DB via gRPC for semantic search
 """
 
 import argparse
@@ -15,7 +15,7 @@ import struct
 import socket
 import httpx
 
-# AkiDB gRPC uses a simple binary protocol
+# AX DB gRPC uses a simple binary protocol
 # We'll implement a minimal client without proto compilation
 
 LOCAL_HOST = "127.0.0.1"
@@ -108,13 +108,13 @@ def get_embeddings_batch(texts: list[str], batch_size: int = 10) -> list[list[fl
     return all_embeddings
 
 
-# Simple gRPC implementation for AkiDB
+# Simple gRPC implementation for AX DB
 # Using HTTP/2 with gRPC framing
 
 def make_grpc_request(host: str, port: int, service: str, method: str, request_data: bytes) -> bytes:
     """Make a gRPC request using raw HTTP/2 framing over TCP."""
     # For simplicity, we'll use grpcurl via subprocess or a simple HTTP/2 client
-    # Since we need to query AkiDB, let's use the httpx with h2 support
+    # Since we need to query AX DB, let's use the httpx with h2 support
     import subprocess
     import base64
 
@@ -154,18 +154,18 @@ def _grpcurl_request(host: str, port: int, service: str, method: str, json_data:
 
 
 def check_health() -> dict:
-    """Check AkiDB health."""
-    print(f"Checking AkiDB health at {AKIDB_HOST}:{AKIDB_PORT}")
+    """Check AX DB health."""
+    print(f"Checking AX DB health at {AKIDB_HOST}:{AKIDB_PORT}")
     return _grpcurl_request(AKIDB_HOST, AKIDB_PORT, "akidb.v1.Akidb", "Health", "{}")
 
 
 def insert_vectors(vectors: list[tuple[str, list[float], str]]) -> dict:
-    """Insert vectors into AkiDB.
+    """Insert vectors into AX DB.
 
     Args:
         vectors: List of (id, embedding, metadata_json) tuples
     """
-    print(f"Inserting {len(vectors)} vectors into AkiDB")
+    print(f"Inserting {len(vectors)} vectors into AX DB")
 
     # Build the InsertBatch request
     vector_list = []
@@ -185,8 +185,8 @@ def insert_vectors(vectors: list[tuple[str, list[float], str]]) -> dict:
 
 
 def search_vectors(query_embedding: list[float], top_k: int = 5) -> dict:
-    """Search for similar vectors in AkiDB."""
-    print(f"Searching AkiDB for top {top_k} results")
+    """Search for similar vectors in AX DB."""
+    print(f"Searching AX DB for top {top_k} results")
 
     request = {
         "collection": COLLECTION,
@@ -198,7 +198,7 @@ def search_vectors(query_embedding: list[float], top_k: int = 5) -> dict:
 
 
 def ingest_pdf(pdf_path: str) -> None:
-    """Ingest a PDF into AkiDB."""
+    """Ingest a PDF into AX DB."""
     # Parse PDF
     text = parse_pdf(pdf_path)
 
@@ -219,7 +219,7 @@ def ingest_pdf(pdf_path: str) -> None:
         })
         vectors.append((chunk_id, embedding, metadata))
 
-    # Insert into AkiDB in batches
+    # Insert into AX DB in batches
     batch_size = 50
     for i in range(0, len(vectors), batch_size):
         batch = vectors[i:i+batch_size]
@@ -229,14 +229,14 @@ def ingest_pdf(pdf_path: str) -> None:
 
 
 def query_akidb(query: str, top_k: int = 5) -> list[dict]:
-    """Query AkiDB with a text query."""
+    """Query AX DB with a text query."""
     print(f"Query: {query}")
 
     # Get query embedding
     query_embedding = get_embedding(query)
     print(f"Got query embedding ({len(query_embedding)} dims)")
 
-    # Search AkiDB
+    # Search AX DB
     result = search_vectors(query_embedding, top_k)
 
     print(f"\nSearch Results:")
@@ -271,18 +271,18 @@ def query_akidb(query: str, top_k: int = 5) -> list[dict]:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="AkiDB Query Tool")
+    parser = argparse.ArgumentParser(description="AX DB Query Tool")
     subparsers = parser.add_subparsers(dest="command", help="Commands")
 
     # Health check
-    health_parser = subparsers.add_parser("health", help="Check AkiDB health")
+    health_parser = subparsers.add_parser("health", help="Check AX DB health")
 
     # Ingest command
-    ingest_parser = subparsers.add_parser("ingest", help="Ingest a PDF into AkiDB")
+    ingest_parser = subparsers.add_parser("ingest", help="Ingest a PDF into AX DB")
     ingest_parser.add_argument("pdf_path", help="Path to PDF file")
 
     # Query command
-    query_parser = subparsers.add_parser("query", help="Query AkiDB")
+    query_parser = subparsers.add_parser("query", help="Query AX DB")
     query_parser.add_argument("query", help="Search query text")
     query_parser.add_argument("--top-k", type=int, default=5, help="Number of results")
 

@@ -173,7 +173,7 @@
   "templating": { "list": [] },
   "time": { "from": "now-6h", "to": "now" },
   "timezone": "browser",
-  "title": "AkiDB Agentic Knowledge Serving",
+  "title": "AX DB Agentic Knowledge Serving",
   "uid": "akidb-knowledge-serving",
   "version": 1
 }

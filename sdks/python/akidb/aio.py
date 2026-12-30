@@ -1,4 +1,4 @@
-"""Asyncio AkiDB client (grpc.aio).
+"""Asyncio AX DB client (grpc.aio).
 
 Same surface, retries (with jitter), observability hook, and typed errors/results
 as the synchronous :class:`akidb.client.AkiDBClient`, for asyncio applications:
@@ -46,7 +46,7 @@ from .errors import RETRYABLE_CODES, NotFoundError, map_grpc_error
 
 
 class AsyncAkiDBClient:
-    """Asynchronous client for the AkiDB vector + retrieval service."""
+    """Asynchronous client for the AX DB vector + retrieval service."""
 
     def __init__(
         self,

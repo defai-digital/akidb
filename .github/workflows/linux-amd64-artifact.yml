@@ -62,6 +62,8 @@ jobs:
           mkdir verify
           tar -xzf "akidb-linux-amd64-${GITHUB_SHA}.tar.gz" -C verify
           test "$(stat -c '%a' verify)" = "755"
+          verify/bin/ax-db --version
+          verify/bin/ax-db-r --version
           verify/bin/akidb --version
           verify/bin/akidb-server --version
           verify/bin/akidb-coordinator --version

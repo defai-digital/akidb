@@ -1,4 +1,4 @@
-//! Synthetic producer for the AkiDB-A platform example. Receive two verified
+//! Synthetic producer for the AX DB-A platform example. Receive two verified
 //! citation IDs on stdin and emit only the authorized snapshot as JSON.
 use akidb_s::rusqlite::{params, Connection, OpenFlags};
 use anyhow::{ensure, Context, Result};

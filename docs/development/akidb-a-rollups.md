@@ -1,4 +1,4 @@
-# AkiDB-A rollups
+# AX DB-A rollups
 
 **1.1.0-rc.4, optional** · A rollup stores totals for chosen dimensions, for
 example sales per region and day. Later questions read a few thousand stored

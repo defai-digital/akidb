@@ -1,4 +1,4 @@
-//! AkiDB Coordinator - Fan-out search coordination
+//! AX DB Coordinator - Fan-out search coordination
 //!
 //! The coordinator handles:
 //! - Routing queries to appropriate shards

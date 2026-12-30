@@ -1,6 +1,6 @@
-//! Backpressure Controller for AkiDB Latency-Aware Throttling
+//! Backpressure Controller for AX DB Latency-Aware Throttling
 //!
-//! Monitors AkiDB insert latency and pauses ingestion when
+//! Monitors AX DB insert latency and pauses ingestion when
 //! the database is under pressure.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -10,7 +10,7 @@ use tracing::{debug, info, warn};
 
 use crate::config::BackpressureConfig;
 
-/// Backpressure controller for AkiDB latency awareness
+/// Backpressure controller for AX DB latency awareness
 pub struct BackpressureController {
     /// Whether insert latency is applying backpressure.
     latency_active: AtomicBool,

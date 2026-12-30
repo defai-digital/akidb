@@ -1,11 +1,11 @@
 #!/bin/bash
-# SeaweedFS Setup Script for AkiDB
+# SeaweedFS Setup Script for AX DB
 # Sets up SeaweedFS for distributed storage
 
 set -e
 
 echo "=========================================="
-echo "SeaweedFS Setup for AkiDB"
+echo "SeaweedFS Setup for AX DB"
 echo "=========================================="
 
 # Configuration

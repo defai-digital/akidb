@@ -1,6 +1,6 @@
 //! Background task trait and types
 //!
-//! Defines the common interface for all background tasks in AkiDB.
+//! Defines the common interface for all background tasks in AX DB.
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};

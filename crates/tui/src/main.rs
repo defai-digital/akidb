@@ -1,6 +1,6 @@
 use clap::Parser;
 
-/// AkiDB TUI Dashboard - Monitor your AkiDB deployment
+/// AX DB TUI Dashboard - Monitor your AX DB deployment
 #[derive(Parser, Debug)]
 #[command(name = "akidb-tui")]
 #[command(author, version, about, long_about = None)]

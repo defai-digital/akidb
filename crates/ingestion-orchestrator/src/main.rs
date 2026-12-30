@@ -1,4 +1,4 @@
-//! AkiDB Ingestion Orchestrator Binary
+//! AX DB Ingestion Orchestrator Binary
 //!
 //! Runs the hybrid document processing pipeline.
 
@@ -20,7 +20,7 @@ async fn main() -> Result<()> {
         .with(tracing_subscriber::fmt::layer())
         .init();
 
-    info!("Starting AkiDB Ingestion Orchestrator");
+    info!("Starting AX DB Ingestion Orchestrator");
 
     // Load configuration
     let config = IngestionConfig::from_env()?;

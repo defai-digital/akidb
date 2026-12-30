@@ -77,7 +77,7 @@
       - port
       - "{{ akidb_wireguard_port | string }}"
       - comment
-      - "AkiDB WireGuard {{ item }}"
+      - "AX DB WireGuard {{ item }}"
   loop: "{{ groups['akidb_cluster'] | difference([inventory_hostname]) }}"
   register: akidb_ufw_rule
   changed_when: "'Rule added' in akidb_ufw_rule.stdout"
@@ -91,7 +91,7 @@
     group: root
     mode: "0600"
   no_log: true
-  notify: Restart AkiDB WireGuard
+  notify: Restart AX DB WireGuard
 
 - name: Enable and start WireGuard
   ansible.builtin.systemd_service:

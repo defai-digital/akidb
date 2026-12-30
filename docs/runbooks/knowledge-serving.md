@@ -1,13 +1,13 @@
 # Knowledge-Serving Cell Runbook
 
-This runbook operates the PostgreSQL-authoritative, full-replica AkiDB
+This runbook operates the PostgreSQL-authoritative, full-replica AX DB
 knowledge cell. It does not apply to the legacy independent-shard coordinator
 profile.
 
 ## Supported topology
 
 - Ubuntu 24.04 or newer on AMD64 with systemd.
-- Three independent full AkiDB replicas, each on its own local data volume.
+- Three independent full AX DB replicas, each on its own local data volume.
 - Two stateless AX knowledge gateways.
 - Managed HA PostgreSQL and durable S3 (SeaweedFS) in production.
 - The checked-in dependency role is a single-host qualification dependency,
@@ -28,7 +28,7 @@ be copied from a live peer.
 
 ## Disconnected local bundle mirror
 
-AkiDB can fetch a new logical bundle from a local digest-addressed mirror when
+AX DB can fetch a new logical bundle from a local digest-addressed mirror when
 an edge machine has no SeaweedFS route. This is a functional source profile,
 not a qualified Mac or Linux ARM64 knowledge cell. AX Fabric still owns the
 manifest and publication decision; a local file never chooses the active
@@ -70,7 +70,7 @@ for at most 15 minutes by default during a PostgreSQL outage. Configure
 `--max-control-stale-ms` (or Ansible
 `akidb_knowledge_gateway_max_control_stale_ms`) to set a different finite
 limit. The gateway then refuses to claim the cached generation is current;
-direct local AkiDB reads still identify the generation they actually served.
+direct local AX DB reads still identify the generation they actually served.
 
 ## Deployment
 
@@ -154,7 +154,7 @@ Rebuild the replica on a blank local volume. Do not waive the evidence barrier.
 Alert: `AkiDBKnowledgeControlCacheStale`.
 
 Existing active reads continue from the last verified gateway route snapshot
-and local AkiDB generations. New publication, activation, membership change,
+and local AX DB generations. New publication, activation, membership change,
 checkpoint progress, drain, and rollback are frozen. SeaweedFS and PostgreSQL
 outages must not remove the last known-good local generation. Restore the
 authority, verify checkpoints, then resume publication.
@@ -186,7 +186,7 @@ repair the staged generation; never modify an immutable bundle in place.
 
 Alert: `AkiDBKnowledgeDiskAdmissionRejected`.
 
-AkiDB estimates bundle, vector, graph, and build amplification before creating
+AX DB estimates bundle, vector, graph, and build amplification before creating
 the shadow generation and requires the configured post-build reserve. Run:
 
 ```bash
@@ -265,7 +265,7 @@ by blank rebuild, never by opening and mutating an unknown on-disk index.
 
 ## Backup and disaster recovery
 
-Back up canonical systems, not disposable AkiDB directories:
+Back up canonical systems, not disposable AX DB directories:
 
 ```bash
 export AKIDB_KNOWLEDGE_BACKUP_ID=backup-YYYYMMDD-HHMMSS

@@ -1,4 +1,4 @@
-# AkiDB Coordinator
+# AX DB Coordinator
 # Standalone Dockerfile for CI/CD pipelines
 #
 # Build: docker build -f deploy/docker/akidb-coordinator.Dockerfile -t akidb-coordinator:latest .
@@ -37,9 +37,9 @@ RUN test -f /build/target/release/akidb-coordinator
 # =============================================================================
 FROM debian:bookworm-slim
 
-LABEL org.opencontainers.image.title="AkiDB Coordinator"
-LABEL org.opencontainers.image.description="AkiDB distributed query coordinator"
-LABEL org.opencontainers.image.vendor="AkiDB"
+LABEL org.opencontainers.image.title="AX DB Coordinator"
+LABEL org.opencontainers.image.description="AX DB distributed query coordinator"
+LABEL org.opencontainers.image.vendor="AX DB"
 LABEL org.opencontainers.image.version="2.6.3"
 
 WORKDIR /app

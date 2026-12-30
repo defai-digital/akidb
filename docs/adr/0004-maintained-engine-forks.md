@@ -43,11 +43,11 @@ Each product depends on an engine it does not control.
 | AkiDB-A | DuckDB | npm `@duckdb/node-api` 2.0.0-r.1 and its platform packages |
 
 AkiDB-S switched its Turso dependency to the fork on 2026-12-19. Before the
-switch, the [fork qualification run](https://github.com/defai-digital/akidb/actions/runs/50339446681)
+switch, the [fork qualification run](https://github.com/defai-digital/ax-db/actions/runs/50339446681)
 built and tested the fork on Ubuntu 24.04, macOS 26 and Windows Server 2025,
 ran the macOS and Windows release qualification scripts, and checked that
 each receipt names the fork commit. On the switch commit itself, the
-[package run](https://github.com/defai-digital/akidb/actions/runs/50344653984)
+[package run](https://github.com/defai-digital/ax-db/actions/runs/50344653984)
 passed the 0.3.0 upgrade and rollback rehearsal, the legacy-feature check
 and packaging on all three platforms. The other rows are upstream registry
 releases.

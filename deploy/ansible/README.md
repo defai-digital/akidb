@@ -1,4 +1,4 @@
-# AkiDB Linux AMD64 Cluster Deployment
+# AX DB Linux AMD64 Cluster Deployment
 
 This directory provides two reproducible Ubuntu 24.04-or-newer AMD64 paths,
 plus isolated market-qualification playbooks:
@@ -50,7 +50,7 @@ The tradeoffs are deliberate:
   side-effect leader). This is not shard data replication;
 - the current coordinator does not propagate bearer token or workspace
   metadata to shards. Cluster mode therefore uses `auth.mode=disabled` only
-  on a WireGuard-only service network. Public interfaces never bind AkiDB
+  on a WireGuard-only service network. Public interfaces never bind AX DB
   ports. Coordinator authentication propagation is a production blocker, not
   a waived security requirement.
 
@@ -62,13 +62,13 @@ repeatable cloud baseline should be provisioned with Terraform or OpenTofu:
 ```text
 OpenTofu
 ├── VPC and private subnets
-├── dedicated AkiDB data VMs
+├── dedicated AX DB data VMs
 ├── local-NVMe data/WAL placement
 ├── firewall and load-balancer boundaries
 └── object-storage backup target
 
 Ansible
-├── immutable AkiDB release
+├── immutable AX DB release
 ├── systemd units and versioned configuration
 ├── rolling health gates
 └── rollback and qualification
@@ -115,7 +115,7 @@ Real host maps stay in gitignored `inventories/lab/`.
 
 ## Network and host model
 
-SSH uses each host's public (or management) IP. AkiDB data/control ports bind
+SSH uses each host's public (or management) IP. AX DB data/control ports bind
 only to a **trusted service plane**, never to `0.0.0.0` / the public NIC.
 
 Two service-plane modes are supported via `akidb_service_network_mode`:
@@ -153,7 +153,7 @@ akidb_service_network_interface: ens4      # optional UFW interface bind
 ```
 
 Preflight requires the overlay address to be present on a local interface.
-`network.yml` skips WireGuard, opens AkiDB ports only from `akidb_overlay_cidr`
+`network.yml` skips WireGuard, opens AX DB ports only from `akidb_overlay_cidr`
 (optionally on the private NIC), and verifies peer reachability over the
 backplane. Systemd units do **not** `Require=` WireGuard in this mode.
 
@@ -256,7 +256,7 @@ in [`docs/runbooks/knowledge-serving.md`](../../docs/runbooks/knowledge-serving.
 Bounded Ubuntu AMD64 evidence is recorded in
 [`docs/quality/linux-amd64-knowledge-cell-qualification.md`](../../docs/quality/linux-amd64-knowledge-cell-qualification.md).
 
-From `deploy/ansible`, with immutable AkiDB and gateway artifacts exported:
+From `deploy/ansible`, with immutable AX DB and gateway artifacts exported:
 
 ```bash
 ansible-galaxy collection install -r requirements.yml
@@ -381,7 +381,7 @@ Recommended order on a healthy knowledge cell:
 1. Convert and stage the public SIFT1M files under
    `/var/tmp/akidb-market-data/…` with
    `scripts/convert_ann_benchmarks_hdf5.py`.
-2. Run `knowledge-market-ann.yml` for the absolute AkiDB SIFT1M matrix.
+2. Run `knowledge-market-ann.yml` for the absolute AX DB SIFT1M matrix.
 3. Run `knowledge-market-recovery.yml` against that passed, persisted SIFT1M
    run for fsynced acknowledged-mutation, SIGKILL, automatic restart, and exact
    ANN recovery evidence.
@@ -390,7 +390,7 @@ Recommended order on a healthy knowledge cell:
 5. Run `knowledge-market-graph.yml` for the native G1/G2/G3 matrix on an
    isolated replica.
 
-### AkiDB SIFT1M
+### AX DB SIFT1M
 
 ```bash
 AKIDB_MARKET_RUN_ID=<unique-run-id> \
@@ -474,7 +474,7 @@ Qualification-only behavior:
   isolated container network;
 - records resolved container `RepoDigest` values, not tags alone;
 - removes containers and data directories after each engine;
-- always restores exact-generation AkiDB readiness;
+- always restores exact-generation AX DB readiness;
 - fails closed through `scripts/summarize_market_parity.py`.
 
 ### Native graph matrix
@@ -507,7 +507,7 @@ release decision live in
 - immutable artifacts, checksums, provenance, rolling activation, rollback
 
 Exit criterion: a second `network.yml` and `site.yml` run is idempotent, and
-no AkiDB service port is reachable on a public interface.
+no AX DB service port is reachable on a public interface.
 
 ### Phase 1 — functional multi-shard cluster (N=2 or N>=4)
 

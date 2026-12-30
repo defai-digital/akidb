@@ -1,9 +1,9 @@
-# AkiDB Ingestion Orchestrator
+# AX DB Ingestion Orchestrator
 
 The Ingestion Orchestrator is a hybrid Rust/Python document-processing pipeline
-for AkiDB on macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. It
+for AX DB on macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. It
 processes documents uploaded to SeaweedFS, extracts text, generates embeddings,
-and stores vectors in AkiDB.
+and stores vectors in AX DB.
 
 The NATS stream described here coordinates document-processing work. The upload
 gateway publishes an object-created event after it stores an upload, on
@@ -59,7 +59,7 @@ PostgreSQL owns generation activation/checkpoints; see the
 │            └──────────────┬──────────────┘                       │
 │                           ▼                                       │
 │            ┌─────────────────────────────┐                       │
-│            │    AkiDB gRPC Client        │                       │
+│            │    AX DB gRPC Client        │                       │
 │            └─────────────────────────────┘                       │
 └──────────────────────────────────────────────────────────────────┘
 ```
@@ -86,7 +86,7 @@ PostgreSQL owns generation activation/checkpoints; see the
   - Default threshold: 3 failures
   - Reset timeout: 30 seconds
 
-- **Backpressure**: Monitors AkiDB insert latency
+- **Backpressure**: Monitors AX DB insert latency
   - Threshold: 500ms
   - Pause duration: 5 seconds
   - Also monitors queue depth (high water: 10,000)
@@ -103,7 +103,7 @@ PostgreSQL owns generation activation/checkpoints; see the
 4. **Parsing**: Rust-native or Python sidecar
 5. **Chunking**: Sentence-boundary aware, tiktoken token counting
 6. **Embedding**: Qwen3-Embedding via ax-engine sidecar
-7. **Insertion**: AkiDB gRPC batch insert
+7. **Insertion**: AX DB gRPC batch insert
 
 ## Configuration
 
@@ -123,7 +123,7 @@ STORAGE_SECRET_KEY=akidb-secret-key
 STORAGE_BUCKET=akidb-documents
 STORAGE_REGION=us-east-1
 
-# AkiDB Configuration
+# AX DB Configuration
 AKIDB_ENDPOINT=http://localhost:50051
 AKIDB_TIMEOUT_MS=30000
 AKIDB_MAX_RETRIES=3
@@ -205,10 +205,10 @@ The orchestrator exposes Prometheus metrics on the configured port:
 | `akidb_ingestion_documents_failed_total` | Counter | Failed documents by format/stage |
 | `akidb_ingestion_chunks_created_total` | Counter | Chunks created |
 | `akidb_ingestion_embeddings_generated_total` | Counter | Embeddings generated |
-| `akidb_ingestion_vectors_inserted_total` | Counter | Vectors inserted into AkiDB |
+| `akidb_ingestion_vectors_inserted_total` | Counter | Vectors inserted into AX DB |
 | `akidb_ingestion_parse_latency_seconds` | Histogram | Parse latency by format |
 | `akidb_ingestion_embed_latency_seconds` | Histogram | Embedding latency |
-| `akidb_ingestion_insert_latency_seconds` | Histogram | AkiDB insert latency |
+| `akidb_ingestion_insert_latency_seconds` | Histogram | AX DB insert latency |
 | `akidb_ingestion_circuit_breaker_state` | Gauge | Circuit breaker state (0/1/2) |
 | `akidb_ingestion_backpressure_active` | Gauge | Backpressure active (0/1) |
 | `akidb_ingestion_memory_usage_percent` | Gauge | Memory usage percentage |
@@ -243,7 +243,7 @@ The dashboard includes:
 **Symptom**: Processing paused, backpressure_active = 1
 
 **Resolution**:
-1. Check AkiDB health: `curl http://localhost:50051/health`
+1. Check AX DB health: `curl http://localhost:50051/health`
 2. Check insert latency in Grafana
 3. Reduce ingestion rate or batch size
 

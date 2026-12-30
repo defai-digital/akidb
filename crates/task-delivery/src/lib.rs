@@ -1,10 +1,10 @@
-//! Cross-component task delivery envelope, recovery manifest and AkiDB-R
+//! Cross-component task delivery envelope, recovery manifest and AX DB-R
 //! retrieval adapter.
 //!
 //! This crate implements the wire contracts in
 //! `docs/development/task-envelope.md` and
-//! `docs/development/recovery-manifest.md`, and the AkiDB-R adapter described
-//! in ADR-0006. It depends only on the public gRPC interface of AkiDB-R.
+//! `docs/development/recovery-manifest.md`, and the AX DB-R adapter described
+//! in ADR-0006. It depends only on the public gRPC interface of AX DB-R.
 
 pub mod adapter;
 pub mod envelope;

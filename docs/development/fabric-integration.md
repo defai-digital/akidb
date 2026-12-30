@@ -1,8 +1,8 @@
 # AX Fabric integration verification
 
-AkiDB runs independently and is AX Fabric's preferred retrieval runtime.
+AX DB runs independently and is AX Fabric's preferred retrieval runtime.
 Fabric owns canonical source revisions, access-policy semantics, publication
-control and gateway receipts. AkiDB materializes rebuildable retrieval projections
+control and gateway receipts. AX DB materializes rebuildable retrieval projections
 and returns typed context, citations, diagnostics and serving-generation evidence.
 
 The `ax-fabric/packages/akidb*` packages are a different packaging boundary from

@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Optional SQL metadata index for AkiDB"
+description = "Optional SQL metadata index for AX DB"
 
 [features]
 default = []

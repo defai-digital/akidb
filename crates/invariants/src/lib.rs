@@ -1,6 +1,6 @@
-//! AkiDB Invariants - Debug assertions and runtime invariant checking
+//! AX DB Invariants - Debug assertions and runtime invariant checking
 //!
-//! This crate provides macros for asserting invariants in AkiDB code.
+//! This crate provides macros for asserting invariants in AX DB code.
 //!
 //! # Philosophy
 //!

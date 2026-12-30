@@ -1,10 +1,10 @@
-# AkiDB-S on Windows x64
+# AX DB-S on Windows x64
 
 ## 1.0.0 source
 
 Target Windows x64 with MSVC and a private directory on local NTFS. The
-[Windows workflow](https://github.com/defai-digital/akidb/actions/runs/49505935120)
-tested [`3ad2e9e`](https://github.com/defai-digital/akidb/commit/3ad2e9ed08c92ea2f53e5317423236ea4593b64d)
+[Windows workflow](https://github.com/defai-digital/ax-db/actions/runs/49505935120)
+tested [`3ad2e9e`](https://github.com/defai-digital/ax-db/commit/3ad2e9ed08c92ea2f53e5317423236ea4593b64d)
 on Windows Server 2025 x64 on 2026-12-15. Clippy passed with warnings
 denied. The native MSVC builds produced these results.
 
@@ -13,7 +13,7 @@ denied. The native MSVC builds produced these results.
 | Default, SQLite WAL and Turso MVCC | 132 | 24 | 1,548 | 18 |
 | Bundled SQLite only | 33 | 12 | 774 | 9 |
 
-The independent [package job](https://github.com/defai-digital/akidb/actions/runs/49505934134)
+The independent [package job](https://github.com/defai-digital/ax-db/actions/runs/49505934134)
 also checked the legacy feature, upgrades from 0.3.0 and rollback on both
 backends. Its diagnostic results are listed separately in the
 [platform record](GA.md#platform-evidence). The 1.0.0 source still needs
@@ -22,7 +22,7 @@ measurements below apply only to their recorded revisions.
 
 ### Concurrent first open
 
-A [later SQLite-only package test](https://github.com/defai-digital/akidb/actions/runs/49603011026/job/152751223143)
+A [later SQLite-only package test](https://github.com/defai-digital/ax-db/actions/runs/49603011026/job/152751223143)
 on `98f10bf` returned `InvalidPath` when eight writers opened a missing
 database. A file can appear after the first path lookup reports it
 missing. The old resolver returned the initial error even when the second
@@ -36,11 +36,11 @@ file. The earlier counts above describe their original revision.
 
 ## Published 1.0.0 downloads
 
-AkiDB-S 1.0.0 runs in one application process with multiple connections
-on local NTFS. Use the [Rust source](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-source.tar.gz)
-for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-windows-x64.zip)
+AX DB-S 1.0.0 runs in one application process with multiple connections
+on local NTFS. Use the [Rust source](https://github.com/defai-digital/ax-db/releases/download/v2.4.1/akidb-s-1.0.0-source.tar.gz)
+for embedding or the [Windows x64 diagnostics ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.4.1/akidb-s-1.0.0-windows-x64.zip)
 to check a machine without building Rust. The ZIP contains an unsigned
-MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.4.1/akidb-s-1.0.0-windows-x64.zip.sha256) before extraction.
+MSVC executable. Verify its [SHA-256 checksum](https://github.com/defai-digital/ax-db/releases/download/v2.4.1/akidb-s-1.0.0-windows-x64.zip.sha256) before extraction.
 
 For the ZIP, put stock `sqlite3.exe` on `PATH` and run the following
 commands from the extracted directory in PowerShell.
@@ -57,7 +57,7 @@ records five cycles per phase at minimum for both engines in the default build.
 
 ### Earlier beta results
 
-The [0.3.0 release job](https://github.com/defai-digital/akidb/actions/runs/49440137426)
+The [0.3.0 release job](https://github.com/defai-digital/ax-db/actions/runs/49440137426)
 used Windows Server 2025 x64. Its packaged executable recovered all 2,580
 acknowledged commits in 40 forced exits and checked 30 incomplete journal
 copies. Earlier Windows 11 results below identify the builds tested on
@@ -80,7 +80,7 @@ and reopens the copies to check their balances.
 Use x64 Rust for MSVC, the Visual Studio C++ build tools and a Windows SDK.
 The default build also needs x64 libclang. If the build cannot find it,
 set `LIBCLANG_PATH` to the directory containing `libclang.dll`.
-The MVCC source is included with AkiDB. The SQLite-only build omits
+The MVCC source is included with AX DB. The SQLite-only build omits
 the libclang requirement.
 
 For the functional checks, put Python 3.9 or later and stock x64
@@ -147,7 +147,7 @@ for the packaged executable.
 
 ## Earlier Windows 11 results
 
-These extended tests used [revision 0386409](https://github.com/defai-digital/akidb/commit/038640946ea876642eb082e74a9ecc404d23a21e).
+These extended tests used [revision 0386409](https://github.com/defai-digital/ax-db/commit/038640946ea876642eb082e74a9ecc404d23a21e).
 They cover the Windows path fixes and predate the 0.2.1 checkpoint fix.
 The manifest hashes below refer to that earlier build.
 

@@ -1,4 +1,4 @@
-"""AkiDB Document Parser Service.
+"""AX DB Document Parser Service.
 
 Handles complex document parsing (PDF, DOCX) that require Python libraries.
 Called by the Rust ingestion orchestrator via HTTP.

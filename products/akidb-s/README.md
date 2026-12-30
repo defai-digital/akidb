@@ -1,4 +1,6 @@
-# AkiDB-S
+# AX DB-S
+
+The optional `interfaces` feature builds `ax-db-s` and the original `akidb-s` command.
 
 **1.2.1 Rust library** · [Support scope and qualification](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
 
@@ -8,7 +10,7 @@ a server or a cloud account. Start with SQLite WAL for general-purpose task
 and application state. Select managed Turso MVCC explicitly for workloads
 that benefit from concurrent transactions on independent rows.
 
-![AkiDB-S architecture. The Rust application, or a preview Node.js binding, embeds the AkiDB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. Live writes stay in that process. The library does not call AkiDB-R or AkiDB-A. Registered snapshot reads reuse one pinned copy.](../../docs/images/akidb-s-architecture.svg)
+![AX DB-S architecture. The Rust application, or a preview Node.js binding, embeds the AX DB-S library. That library opens one engine for the file: SQLite WAL through akidb_s::open, or Turso MVCC through Database::open. Live writes stay in that process. The library does not call AX DB-R or AX DB-A. Registered snapshot reads reuse one pinned copy.](../../docs/images/akidb-s-architecture.svg)
 
 In 1.0, applications can require an existing database at startup, reserve
 the writer for cross-row decisions and restore a verified backup to a new
@@ -16,11 +18,11 @@ path. Managed migrations exclude active operations. Foreign keys still
 serialize managed writers. Measure [validation costs](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
 on your own schema.
 
-The [AkiDB v2.6.3 release](https://github.com/defai-digital/akidb/releases/tag/v2.6.3)
-contains the [AkiDB-S 1.2.1 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz)
-and its [SHA-256 checksum](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz.sha256).
+The [AX DB v2.6.3 release](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)
+contains the [AX DB-S 1.2.1 Rust source](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz)
+and its [SHA-256 checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz.sha256).
 For that historical archive, use the
-[rebuild helper](https://github.com/defai-digital/akidb/tree/main/scripts/legacy)
+[rebuild helper](https://github.com/defai-digital/ax-db/tree/main/scripts/legacy)
 to resolve its retired Git dependency. New builds can use this checkout directly.
 Use the [native diagnostic utilities](#platform-coverage) to test a machine.
 
@@ -28,7 +30,7 @@ Keep verified backups. Physical power interruption, shared storage and
 simultaneous MVCC access by separate processes remain outside the
 qualification scope.
 
-Build the optional [operator CLI and snapshot services](../../docs/development/product-interfaces.md#akidb-s) with the `interfaces` feature to verify backups or expose registered snapshot reads through CLI, MCP, and gRPC. Those reads reuse one read-only connection on a pinned copy. A later call can see Busy while a cancelled reader stops.
+Build the optional [operator CLI and snapshot services](../../docs/development/product-interfaces.md#ax-db-s) with the `interfaces` feature to verify backups or expose registered snapshot reads through CLI, MCP, and gRPC. Those reads reuse one read-only connection on a pinned copy. A later call can see Busy while a cancelled reader stops.
 
 ## Using SQL for agent state
 
@@ -154,7 +156,7 @@ This preview is outside the 1.0 support contract until it is qualified, and
 its API may change in 1.x minor releases. The delivery dispatcher, pause
 control and recovery fence are SQLite WAL only; `tasks::mvcc` covers the task
 transitions and delivery records. The cross-component SDK and a recovery
-manifest spanning AkiDB-R and AkiDB-A are not included yet.
+manifest spanning AX DB-R and AX DB-A are not included yet.
 
 ```rust
 use akidb_s::tasks::{self, Delivery, Transition};
@@ -276,9 +278,9 @@ assume that the app and the `akidb` checkout are sibling directories.
 When using an extracted source archive, point the dependency at its
 directory instead.
 
-For the earlier release, download the [0.3.0 Rust source](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz),
-verify its [checksum](https://github.com/defai-digital/akidb/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz.sha256)
-and follow the [0.3.0 instructions](https://github.com/defai-digital/akidb/blob/v2.3.0/products/akidb-s/README.md).
+For the earlier release, download the [0.3.0 Rust source](https://github.com/defai-digital/ax-db/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz),
+verify its [checksum](https://github.com/defai-digital/ax-db/releases/download/v2.3.0/akidb-s-0.3.0-source.tar.gz.sha256)
+and follow the [0.3.0 instructions](https://github.com/defai-digital/ax-db/blob/v2.3.0/products/akidb-s/README.md).
 
 ### Platform coverage
 
@@ -288,9 +290,9 @@ run the [qualification commands](#qualification) on your deployment target.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
-| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip.sha256) |
-| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/akidb/releases/download/v2.6.3/akidb-s-1.2.1-linux-amd64.zip.sha256) |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
 checksums and `qualification.json` for that binary. Put stock `sqlite3`
@@ -398,7 +400,7 @@ substantially increase commit latency. The default keeps the engines'
 normal `synchronous=FULL` behavior. All other platforms ignore this flag.
 
 `mvcc` builds the [embedded source](../../vendor/turso/UPSTREAM.md)
-included with AkiDB. Existing 0.8.4 MVCC files open unchanged. The
+included with AX DB. Existing 0.8.4 MVCC files open unchanged. The
 [patch list](../../vendor/turso/PATCHES.md) includes cleanup of expired
 database handles when an application opens many distinct files. Keep
 `vendor/turso` when copying a repository checkout. Standalone archives
@@ -408,7 +410,7 @@ built from this revision already include that directory.
 
 A preview N-API binding explicitly selects the managed MVCC `Database` API
 for Node.js 22+ (including Electron) from CommonJS or ESM. It is outside
-the qualified AkiDB-S 1.0 profile. `close()` closes sessions first, waits for admitted
+the qualified AX DB-S 1.0 profile. `close()` closes sessions first, waits for admitted
 native work and for a connection that is still opening, then releases the
 handle. See [node/README.md](node/README.md) for build steps, the API, value
 mapping and limits.
@@ -795,7 +797,7 @@ temporary copies. Storage work can block the executor thread.
 
 SQLite snapshots must pass both `integrity_check` and
 `foreign_key_check`. Turso 0.8.4 does not implement the latter check.
-For an MVCC backup with foreign keys, AkiDB-S converts a private copy of
+For an MVCC backup with foreign keys, AX DB-S converts a private copy of
 the staged backup to SQLite for validation. Allow space for another full
 copy and its journals. The published backup retains its MVCC format. A
 failed reference check or conversion leaves the requested path unused.
@@ -811,8 +813,8 @@ Keep scratch cleanup separate from the live database and its journals.
 
 Backup, restore, import, export and first-time creation stage their output in
 a hidden directory named `.akidb-s-staging-<random>` next to the destination.
-AkiDB-S removes the directory on success and on error. An abrupt process exit
-can leave it behind. A leftover directory is safe to delete once no AkiDB-S
+AX DB-S removes the directory on success and on error. An abrupt process exit
+can leave it behind. A leftover directory is safe to delete once no AX DB-S
 process is writing to that location.
 
 The tested interchange profile covers UTF-8 rowid tables, primary keys,
@@ -840,7 +842,7 @@ In 1.0, reopen the original path with `Database::open_existing`.
 
 Turso 0.8.4 can report a missing logical log header if the process stops
 after it empties the logical log but before it clears the WAL. For this
-specific error, AkiDB-S checks that the logical log exists and is empty,
+specific error, AX DB-S checks that the logical log exists and is empty,
 the WAL contains one complete checkpoint, and every page image already
 matches the main file. Only then does Turso complete recovery. An absent
 log, a torn header or a page mismatch cannot trigger this fallback. If

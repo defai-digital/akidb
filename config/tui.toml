@@ -1,4 +1,4 @@
-# AkiDB TUI Dashboard Configuration
+# AX DB TUI Dashboard Configuration
 
 # Refresh interval in milliseconds
 refresh_interval_ms = 500

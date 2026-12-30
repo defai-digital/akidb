@@ -1,4 +1,4 @@
-//! Crash-recovery qualification probe for the mutable AkiDB data plane.
+//! Crash-recovery qualification probe for the mutable AX DB data plane.
 //!
 //! The mutator fsyncs a small append-only acknowledgement journal before it
 //! advances an ID to its next state.  A separate verifier can therefore
@@ -32,11 +32,11 @@ const MAX_CYCLES: usize = 1_000_000;
 #[derive(Parser, Debug)]
 #[command(author, version, about)]
 struct Args {
-    /// AkiDB gRPC origin.
+    /// AX DB gRPC origin.
     #[arg(long, default_value = "http://127.0.0.1:50051")]
     server: String,
 
-    /// AkiDB collection.
+    /// AX DB collection.
     #[arg(long, default_value = "default")]
     collection: String,
 
@@ -628,7 +628,7 @@ async fn run_mutate(
     let mut client = connect(args).await?;
     let baseline = health(&mut client, &context).await?;
     if !baseline.healthy || !baseline.ready {
-        return Err("AkiDB must be healthy and ready before the mutation probe".into());
+        return Err("AX DB must be healthy and ready before the mutation probe".into());
     }
 
     let journal = Arc::new(Mutex::new(JournalWriter::create(
@@ -1046,7 +1046,7 @@ async fn run_verify(
     let health_before_cleanup = health(&mut client, &context).await?;
     let mut failures = Vec::new();
     if !health_before_cleanup.healthy || !health_before_cleanup.ready {
-        failures.push("AkiDB was not healthy and ready after recovery".to_string());
+        failures.push("AX DB was not healthy and ready after recovery".to_string());
     }
     if snapshot.header.baseline_active_vectors != expected_baseline_active_vectors {
         failures.push(format!(

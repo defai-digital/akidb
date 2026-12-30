@@ -70,7 +70,7 @@ pub async fn run(args: DoctorArgs) -> Result<()> {
             match client.health(authorize(HealthRequest {})?).await {
                 Ok(r) if r.get_ref().healthy && r.get_ref().ready =>
                     check(&mut checks, "server_readiness", "passed", ""),
-                _ => check(&mut checks, "server_readiness", "failed", "Check server readiness and authentication with akidb health --require-ready."),
+                _ => check(&mut checks, "server_readiness", "failed", "Check server readiness and authentication with the health command and --require-ready."),
             }
             match client.get_collection(authorize(GetCollectionRequest { name: args.connect.collection.clone() })?).await {
                 Ok(r) if r.get_ref().found => match r.into_inner().collection {
@@ -87,7 +87,7 @@ pub async fn run(args: DoctorArgs) -> Result<()> {
                 _ => check(&mut checks, "collection_compatibility", "failed", "Check collection access and server version."),
             }
         }
-        Err(_) => check(&mut checks, "server_connection", "failed", "Start AkiDB; check endpoint, TLS and authentication settings. Plaintext remote connections require explicit opt-in."),
+        Err(_) => check(&mut checks, "server_connection", "failed", "Start AX DB; check endpoint, TLS and authentication settings. Plaintext remote connections require explicit opt-in."),
     }
     let config = EmbeddingClientConfig {
         enabled: true,
@@ -108,7 +108,7 @@ pub async fn run(args: DoctorArgs) -> Result<()> {
     } else {
         let probe = tokio::task::spawn_blocking(move || {
             let client = AxEngineEmbedding::new(config)?;
-            client.embed("AkiDB diagnostic probe")
+            client.embed("AX DB diagnostic probe")
         })
         .await;
         let success = matches!(probe, Ok(Ok(_)));

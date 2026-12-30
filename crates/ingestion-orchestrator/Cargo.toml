@@ -3,7 +3,7 @@ name = "akidb-ingestion"
 version.workspace = true
 edition = "2021"
 rust-version.workspace = true
-description = "AkiDB Ingestion Orchestrator - Hybrid document processing pipeline"
+description = "AX DB Ingestion Orchestrator - Hybrid document processing pipeline"
 license = "Apache-2.0"
 repository.workspace = true
 
@@ -44,11 +44,11 @@ rusqlite = { version = "0.44", features = ["bundled"] }
 aws-sdk-s3 = { version = "1.144", default-features = false, features = ["default-https-client", "rt-tokio"] }
 aws-config = { version = "1.12", default-features = false, features = ["default-https-client", "rt-tokio", "credentials-process"] }
 
-# gRPC client for AkiDB
+# gRPC client for AX DB
 tonic.workspace = true
 prost.workspace = true
 
-# AkiDB gRPC types (generated client)
+# AX DB gRPC types (generated client)
 akidb-proto = { path = "../proto" }
 
 # Metrics

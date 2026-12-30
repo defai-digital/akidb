@@ -3,7 +3,7 @@
 This directory contains deployment manifests, templates, and scripts.
 
 - `compose/` - Docker Compose stacks and monitoring dashboards.
-- `docker/` - Dockerfiles for AkiDB services.
+- `docker/` - Dockerfiles for AX DB services.
 - `grafana/` - standalone monitoring dashboards.
 - `ansible/` - checksum-pinned Linux AMD64 cluster qualification, WireGuard
   overlay, rolling deployment, verification, and rollback for the independent

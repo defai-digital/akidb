@@ -1,4 +1,4 @@
-//! Node.js binding for the AkiDB-S managed MVCC API. The private adapter in
+//! Node.js binding for the AX DB-S managed MVCC API. The private adapter in
 //! `native.js` binds typed handles. `index.js` validates the public arguments
 //! and gives errors their codes.
 

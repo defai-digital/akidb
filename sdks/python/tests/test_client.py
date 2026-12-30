@@ -1,4 +1,4 @@
-"""Unit tests for the AkiDB Python client.
+"""Unit tests for the AX DB Python client.
 
 These mock the gRPC stub so they validate request construction, response parsing,
 retry/backoff, and error mapping without a running server.

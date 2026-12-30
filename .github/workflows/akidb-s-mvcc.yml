@@ -1,4 +1,4 @@
-name: AkiDB-S vendored MVCC
+name: AX DB-S vendored MVCC
 
 on:
   workflow_dispatch:
@@ -227,10 +227,10 @@ jobs:
             summary="$(cygpath -u "$summary")"
           fi
           {
-            echo "### AkiDB-S vendored MVCC qualification"
+            echo "### AX DB-S vendored MVCC qualification"
             echo ""
             echo "- Engine source: $source_id"
-            echo "- AkiDB commit: \`$AKIDB_COMMIT\`"
+            echo "- AX DB commit: \`$AKIDB_COMMIT\`"
             echo "- Runner: $RUNNER_OS_NAME $RUNNER_ARCH_NAME"
             echo "- Result: pass"
           } >> "$summary"

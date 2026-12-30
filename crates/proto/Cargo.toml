@@ -6,7 +6,7 @@ rust-version.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Generated protobuf and gRPC bindings for AkiDB"
+description = "Generated protobuf and gRPC bindings for AX DB"
 
 [dependencies]
 tonic.workspace = true

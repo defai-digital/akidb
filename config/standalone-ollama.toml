@@ -1,4 +1,4 @@
-# AkiDB Standalone Configuration, Ollama embeddings profile
+# AX DB Standalone Configuration, Ollama embeddings profile
 # Same as standalone.toml, but embeddings come from a local Ollama server
 # (ollama pull nomic-embed-text). LM Studio and llama.cpp also work: change
 # embedding.url and keep dimensions equal to the model's output size.

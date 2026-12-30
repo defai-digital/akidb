@@ -1,4 +1,4 @@
-name: AkiDB-S packages
+name: AX DB-S packages
 
 on:
   workflow_call:
@@ -82,7 +82,7 @@ jobs:
           codesign --verify --strict "$utility"
           test "$(lipo -archs "$utility")" = arm64
           xcrun vtool -show-build "$utility" | grep -E 'minos 26\.0$'
-      - name: Attest the AkiDB-S release files
+      - name: Attest the AX DB-S release files
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@v4
         with:

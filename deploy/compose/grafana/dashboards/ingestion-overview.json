@@ -453,7 +453,7 @@
   "time": {"from": "now-1h", "to": "now"},
   "timepicker": {},
   "timezone": "",
-  "title": "AkiDB Ingestion Pipeline",
+  "title": "AX DB Ingestion Pipeline",
   "uid": "akidb-ingestion",
   "version": 1,
   "weekStart": ""

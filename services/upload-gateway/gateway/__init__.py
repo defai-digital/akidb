@@ -1,4 +1,4 @@
-"""AkiDB Upload Gateway Service.
+"""AX DB Upload Gateway Service.
 
 Receives document uploads and publishes events to NATS for processing.
 """

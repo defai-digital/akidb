@@ -1,10 +1,10 @@
 //! Bounded property-graph and GraphRAG kernel qualification.
 //!
-//! This is deliberately not labelled an LDBC implementation: AkiDB exposes a
+//! This is deliberately not labelled an LDBC implementation: AX DB exposes a
 //! bounded retrieval graph rather than a general Cypher/GQL database.  The
 //! workload applies LDBC-style principles—known-answer queries, concurrent
 //! traversal, persistent reload, mutation integrity, and percentile latency—
-//! to the graph contract AkiDB actually ships.
+//! to the graph contract AX DB actually ships.
 
 use akidb_graph::{
     Direction, EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphMutationBatch, GraphNode,

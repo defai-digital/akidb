@@ -1,7 +1,7 @@
 ---
 - import_playbook: knowledge-preflight.yml
 
-- name: Stage the new AkiDB artifact without changing running replicas
+- name: Stage the new AX DB artifact without changing running replicas
   hosts: akidb_knowledge_replicas
   become: true
   gather_facts: false

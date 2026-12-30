@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package AkiDB-S source or tested diagnostics from a clean release checkout."""
+"""Package AX DB-S source or tested diagnostics from a clean release checkout."""
 
 import argparse
 import gzip
@@ -115,7 +115,7 @@ def check_binary(binary, target):
 def verify_kit(kit, target, digest, files):
     """Run the shipped executable only after validating every archived file."""
     name = "qualification.exe" if target == "windows-x64" else "qualification"
-    with tempfile.TemporaryDirectory(prefix="AkiDB-S kit ") as temp:
+    with tempfile.TemporaryDirectory(prefix="AX DB-S kit ") as temp:
         with zipfile.ZipFile(kit) as archive:
             require(
                 sorted(archive.namelist()) == sorted([name, *files]),
@@ -183,7 +183,7 @@ def main():
     command = (
         r".\qualification.exe" if args.target == "windows-x64" else "./qualification"
     )
-    instructions = f"""# AkiDB-S {version} diagnostics for {args.target}
+    instructions = f"""# AX DB-S {version} diagnostics for {args.target}
 
 This utility runs the default SQLite WAL and Turso MVCC probes on disposable
 local files. Install stock `sqlite3` on PATH for the interoperability checks.
@@ -202,7 +202,7 @@ the native file and to accept the exported SQLite snapshot.
 
 See `qualification.json` for results for this executable, including all four
 recovery phases and the four-writer checks. The Rust library and full test
-suite are in the [{stem} source](https://github.com/defai-digital/akidb/tree/{revision}/products/akidb-s).
+suite are in the [{stem} source](https://github.com/defai-digital/ax-db/tree/{revision}/products/akidb-s).
 """
     files = {
         "LICENSE": (REPO / "LICENSE").read_bytes(),

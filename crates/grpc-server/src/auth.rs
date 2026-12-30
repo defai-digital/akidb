@@ -478,7 +478,7 @@ pub struct AuthRuntime {
 impl AuthRuntime {
     /// Load or create a token according to config and bind address policy.
     pub fn bootstrap(config: AuthConfig, bind_host: &str) -> Result<Self, String> {
-        Self::bootstrap_with_source(config, bind_host, "AKIDB_AUTH_TOKEN", "AkiDB auth token")
+        Self::bootstrap_with_source(config, bind_host, "AKIDB_AUTH_TOKEN", "AX DB auth token")
     }
 
     /// Bootstrap the always-authenticated generation publication boundary
@@ -492,7 +492,7 @@ impl AuthRuntime {
             config,
             bind_host,
             "AKIDB_GENERATION_CONTROL_TOKEN",
-            "AkiDB generation-control token",
+            "AX DB generation-control token",
         )
     }
 

@@ -52,6 +52,8 @@ fi
 
 install -d "$staging_dir/bin"
 for binary in \
+  ax-db \
+  ax-db-r \
   akidb \
   akidb-server \
   akidb-coordinator \

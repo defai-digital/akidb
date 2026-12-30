@@ -47,7 +47,10 @@ die() { echo "FAIL - $1" >&2; exit 1; }
 AKIDB_INSTALL_DIR="$WORK/p1" sh "$ROOT/scripts/install.sh" >/dev/null
 [ "$("$WORK/p1/bin/akidb" --version)" = "akidb 9.9.9" ] || die "installed binary does not run"
 [ -d "$WORK/p1/versions/v9.9.9" ] || die "versioned directory missing"
-check "installs the latest release and links bin/akidb"
+for command in ax-db ax-db-r; do
+  [ "$("$WORK/p1/bin/$command" --version)" = "akidb 9.9.9" ] || die "broken alias $command"
+done
+check "links AX DB commands even for legacy archives"
 
 # 2. A bare version number resolves to the v-prefixed tag.
 AKIDB_VERSION=9.9.9 AKIDB_INSTALL_DIR="$WORK/p2" sh "$ROOT/scripts/install.sh" >/dev/null
@@ -68,7 +71,12 @@ if AKIDB_VERSION=v0.0.1 AKIDB_INSTALL_DIR="$WORK/p4" sh "$ROOT/scripts/install.s
 fi
 check "refuses an unknown version"
 
-# 5. Re-installing replaces the same version.
+# 5. Reinstalling switches the fallback links to the native commands.
+for command in ax-db ax-db-r; do
+  printf '#!/bin/sh\necho "%s 9.9.9"\n' "$command" >"$WORK/stage/bin/$command"
+  chmod +x "$WORK/stage/bin/$command"
+done
+tar -czf "$WORK/dl/akidb-$PLATFORM-abc1234.tar.gz" -C "$WORK/stage" .
 (cd "$WORK/dl" && {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum "akidb-$PLATFORM-abc1234.tar.gz"
@@ -78,7 +86,10 @@ check "refuses an unknown version"
 } >"akidb-$PLATFORM-abc1234.tar.gz.sha256")
 AKIDB_INSTALL_DIR="$WORK/p1" sh "$ROOT/scripts/install.sh" >/dev/null
 [ "$("$WORK/p1/bin/akidb" --version)" = "akidb 9.9.9" ] || die "reinstall broke the binary"
-check "reinstalling the same version works"
+for command in ax-db ax-db-r; do
+  [ "$("$WORK/p1/bin/$command" --version)" = "$command 9.9.9" ] || die "wrong binary for $command"
+done
+check "reinstalling uses the native AX DB commands"
 
 # 6. The Homebrew formula pins both archives and is valid Ruby.
 sh "$ROOT/scripts/render-homebrew-formula.sh" v9.9.9 >"$WORK/akidb.rb"

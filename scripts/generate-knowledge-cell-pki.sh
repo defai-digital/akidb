@@ -32,7 +32,7 @@ else
     -sha256 \
     -days 3650 \
     -key "$ca_key" \
-    -subj "/CN=AkiDB Knowledge Cell Lab CA" \
+    -subj "/CN=AX DB Knowledge Cell Lab CA" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -addext "subjectKeyIdentifier=hash" \

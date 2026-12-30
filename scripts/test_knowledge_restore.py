@@ -160,7 +160,7 @@ def main():
         args.sha256 = digest_file(args.archive)
         verify(args)
     print(
-        "PASS: real PostgreSQL dump and SeaweedFS objects restored into a blank AkiDB replica"
+        "PASS: real PostgreSQL dump and SeaweedFS objects restored into a blank AX DB replica"
     )
 
 

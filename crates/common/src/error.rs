@@ -1,11 +1,11 @@
-//! Error types for AkiDB
+//! Error types for AX DB
 
 use thiserror::Error;
 
-/// Result type alias for AkiDB operations
+/// Result type alias for AX DB operations
 pub type Result<T> = std::result::Result<T, AkiDbError>;
 
-/// Main error type for AkiDB
+/// Main error type for AX DB
 #[derive(Error, Debug)]
 pub enum AkiDbError {
     // Vector operations

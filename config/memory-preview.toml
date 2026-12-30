@@ -1,4 +1,4 @@
-# AkiDB authoritative Memory developer preview.
+# AX DB authoritative Memory developer preview.
 #
 # Start through ./scripts/akidb-memory-preview.sh so the principal token file is
 # created with mode 0600. This profile is experimental: bitemporal APIs exist

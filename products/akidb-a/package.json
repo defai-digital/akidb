@@ -8,7 +8,8 @@
     "node": ">=24.0.0"
   },
   "bin": {
-    "akidb-a": "bin/akidb-a.mjs"
+    "akidb-a": "bin/akidb-a.mjs",
+    "ax-db-a": "bin/akidb-a.mjs"
   },
   "files": [
     "index.mjs",

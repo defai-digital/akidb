@@ -1,4 +1,4 @@
-//! AkiDB gRPC Server
+//! AX DB gRPC Server
 //!
 //! Provides the gRPC API for vector operations and ingestion management.
 

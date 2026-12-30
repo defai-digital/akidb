@@ -1,5 +1,5 @@
 ---
-- name: Restart AkiDB shard
+- name: Restart AX DB shard
   ansible.builtin.systemd_service:
     name: akidb-server
     state: restarted

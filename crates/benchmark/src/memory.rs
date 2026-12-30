@@ -1,4 +1,4 @@
-//! Authoritative AkiDB Memory systems benchmark.
+//! Authoritative AX DB Memory systems benchmark.
 //!
 //! The benchmark uses the public gRPC MemoryService, commits deterministic
 //! active versions with synced durability, verifies projection visibility and
@@ -32,7 +32,7 @@ const RSS_SAMPLE_INTERVAL_MS: u64 = 100;
 #[derive(Parser, Debug, Clone)]
 #[command(author, version, about)]
 struct Args {
-    /// AkiDB gRPC origin.
+    /// AX DB gRPC origin.
     #[arg(long, default_value = "http://127.0.0.1:50051")]
     server: String,
 

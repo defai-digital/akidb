@@ -1,4 +1,4 @@
-//! AkiDB Vector Index - HNSW-based vector index abstraction
+//! AX DB Vector Index - HNSW-based vector index abstraction
 //!
 //! This crate provides a trait-based vector index abstraction with a real
 //! HNSW implementation via usearch and a mock implementation for tests.
