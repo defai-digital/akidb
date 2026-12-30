@@ -238,17 +238,27 @@ def run_mode(hours: int | None) -> str:
 def run_analytics(attempt: Path, target: str, seconds: int, hours: int | None) -> bytes:
     duration = ["--hours", str(hours)] if hours else ["--seconds", str(seconds)]
     command = ["node", ANALYTICS / "scripts/run-soak.mjs", *duration, "--output", attempt]
-    # Let the Node runner forward cancellation to its detached workload.
     with subprocess.Popen(command, cwd=ANALYTICS) as process:
         try:
             if process.wait(timeout=seconds + 180):
                 raise RuntimeError(f"analytics workload failed, see {attempt / 'soak.log'}")
         except (KeyboardInterrupt, subprocess.TimeoutExpired):
-            process.terminate()
-            try:
-                process.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                process.kill()
+            if process.poll() is None:
+                if sys.platform == "win32":
+                    # Terminating the Node runner directly leaves its workload alive.
+                    try:
+                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                       check=True, timeout=15)
+                    finally:
+                        if process.poll() is None:
+                            process.kill()
+                else:
+                    # Let the runner forward SIGTERM to its detached workload.
+                    process.terminate()
+                    try:
+                        process.wait(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
             raise
     receipt = (attempt / "soak.json").read_bytes()
     inspection, = json.loads((attempt / "inspection.json").read_bytes())["reports"]

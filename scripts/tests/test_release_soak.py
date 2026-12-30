@@ -182,6 +182,25 @@ class ReleaseSoak(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertFalse(list(Path(directory).iterdir()))
 
+    def test_windows_analytics_timeout_stops_the_launcher_and_workload(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(sys, "platform", "win32"),
+            patch.object(subprocess, "Popen") as popen,
+            patch.object(subprocess, "run") as run,
+        ):
+            process = popen.return_value.__enter__.return_value
+            process.pid = 12345
+            process.wait.side_effect = subprocess.TimeoutExpired("node", 195)
+            process.poll.side_effect = [None, 1]
+            with self.assertRaises(subprocess.TimeoutExpired):
+                soak.run_analytics(Path(directory), "win32-x64", 15, None)
+            run.assert_called_once_with(
+                ["taskkill", "/PID", "12345", "/T", "/F"], check=True, timeout=15
+            )
+            process.terminate.assert_not_called()
+            process.kill.assert_not_called()
+
     def test_changed_checkout_after_measurement_keeps_only_private_results(self):
         def measure(attempt, target, seconds, hours):
             self.assertEqual((target, seconds, hours), ("linux-x64", 86400, 24))
