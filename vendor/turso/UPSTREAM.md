@@ -14,7 +14,9 @@ It omits the upstream CLI, other language bindings, benchmarks, PostgreSQL
 code, CI and conformance harness. The workspace manifest lists just the
 imported members and drops unrelated path dependencies and profiles.
 The core manifest omits the benchmark targets. Rust source files retain the
-imported bytes. The embedded source ID follows the enclosing Git checkout.
+imported bytes. The embedded source ID follows the enclosing Git checkout. AkiDB updates the
+workspace dependency pins together with the consumer locks. Since import, the
+manifest has moved to parking_lot 0.13 and Antithesis SDK 0.4.
 
 Keep the base fixed. Review upstream advisories and backport required fixes
 with a regression test and a patch record in the same AkiDB change. Preserve

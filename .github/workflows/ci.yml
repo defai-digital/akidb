@@ -53,8 +53,9 @@ jobs:
             target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Check workspace formatting
+        # --all also formats path dependencies, including the imported Turso source.
+        run: cargo fmt -- --check
 
       - name: Clippy (portable path)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
