@@ -36,6 +36,7 @@ pub mod memory_compiler;
 pub mod memory_consolidation;
 pub mod memory_evidence_graph;
 pub mod memory_trajectory;
+mod validation;
 pub mod wal;
 
 pub use collection_key::CollectionKey;

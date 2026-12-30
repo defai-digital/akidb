@@ -6,6 +6,7 @@
 //! - Queue depth limits
 //! - Graceful degradation under load
 
+use crate::saturating_increment_u64;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
@@ -337,17 +338,6 @@ fn reserve_queue_slot(counter: &AtomicUsize, max_depth: usize) -> Result<usize, 
         let next = current.saturating_add(1);
         match counter.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
             Ok(_) => return Ok(next),
-            Err(actual) => current = actual,
-        }
-    }
-}
-
-fn saturating_increment_u64(counter: &AtomicU64) -> u64 {
-    let mut current = counter.load(Ordering::Relaxed);
-    loop {
-        let next = current.saturating_add(1);
-        match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return next,
             Err(actual) => current = actual,
         }
     }

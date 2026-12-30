@@ -4,6 +4,9 @@
 //! to various storage systems including local filesystem and S3-compatible
 //! object stores (like SeaweedFS).
 
+use super::s3_util::{
+    decode_xml_entities, encode_s3_object_key_path, http_gmt_date, sign_v2_request,
+};
 use akidb_common::config::SeaweedFsConfig;
 use akidb_common::{AkiDbError, Result};
 use async_trait::async_trait;
@@ -661,25 +664,11 @@ impl S3SnapshotBackend {
     }
 
     fn sign_request(&self, method: &str, path: &str, date: &str) -> String {
-        use base64::Engine;
-        use hmac::{Hmac, KeyInit, Mac};
-        use sha1::Sha1;
-
-        // AWS Signature Version 2 uses HMAC-SHA1 (not SHA256)
-        // String to sign format: HTTP-Verb + "\n" + Content-MD5 + "\n" + Content-Type + "\n" + Date + "\n" + CanonicalizedResource
-        let string_to_sign = format!("{}\n\n\n{}\n/{}{}", method, date, self.bucket, path);
-
-        let mut mac = Hmac::<Sha1>::new_from_slice(self.secret_key.as_bytes()).expect("HMAC init");
-        mac.update(string_to_sign.as_bytes());
-        let result = mac.finalize();
-
-        base64::engine::general_purpose::STANDARD.encode(result.into_bytes())
+        sign_v2_request(&self.secret_key, method, "", &self.bucket, path, date)
     }
 
     async fn put_object(&self, key: &str, data: &[u8]) -> Result<()> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_gmt_date();
         let path = Self::object_path(key);
         let signature = self.sign_request("PUT", &path, &date);
 
@@ -713,9 +702,7 @@ impl S3SnapshotBackend {
     }
 
     async fn get_object(&self, key: &str) -> Result<Vec<u8>> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_gmt_date();
         let path = Self::object_path(key);
         let signature = self.sign_request("GET", &path, &date);
 
@@ -757,9 +744,7 @@ impl S3SnapshotBackend {
     }
 
     async fn delete_object(&self, key: &str) -> Result<()> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_gmt_date();
         let path = Self::object_path(key);
         let signature = self.sign_request("DELETE", &path, &date);
 
@@ -797,9 +782,7 @@ impl S3SnapshotBackend {
     /// but URL was "/{bucket}?prefix=..." (no trailing slash), causing signature
     /// verification to fail on strict S3 implementations.
     async fn list_objects(&self, prefix: &str) -> Result<Vec<String>> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_gmt_date();
         // FIX BUG-HUNT-201: Use empty path for bucket-level ListObjects operation
         // Canonical resource becomes "/{bucket}" matching the URL path
         let path = "";
@@ -839,29 +822,20 @@ impl S3SnapshotBackend {
             .await
             .map_err(|e| AkiDbError::Internal(format!("Failed to read LIST response: {}", e)))?;
 
-        // Parse XML response to extract keys
-        // Simple parsing - look for <Key>...</Key> tags
-        let mut keys = Vec::new();
-        for part in body.split("<Key>") {
-            if let Some(end_idx) = part.find("</Key>") {
-                let key = &part[..end_idx];
-                // Decode common XML entities
-                let decoded_key = Self::decode_xml_entities(key);
-                keys.push(decoded_key);
-            }
-        }
+        let keys = Self::parse_list_objects_keys(&body);
 
         debug!("Listed {} objects with prefix {}", keys.len(), prefix);
         Ok(keys)
     }
 
-    /// Decode common XML entities in a string
-    fn decode_xml_entities(s: &str) -> String {
-        s.replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
+    fn parse_list_objects_keys(body: &str) -> Vec<String> {
+        let mut keys = Vec::new();
+        for part in body.split("<Key>").skip(1) {
+            if let Some(end_idx) = part.find("</Key>") {
+                keys.push(decode_xml_entities(&part[..end_idx]));
+            }
+        }
+        keys
     }
 }
 
@@ -1143,13 +1117,6 @@ impl SnapshotManager {
     }
 }
 
-fn encode_s3_object_key_path(key: &str) -> String {
-    key.split('/')
-        .map(|segment| urlencoding::encode(segment).into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1187,6 +1154,22 @@ mod tests {
             S3SnapshotBackend::object_path("snapshots/snap-1/nested/file.bin"),
             "/snapshots/snap-1/nested/file.bin"
         );
+    }
+
+    #[test]
+    fn test_s3_list_objects_keys_decodes_xml_entities_once() {
+        let xml = r#"<ListBucketResult>
+            <Contents><Key>snapshots/a&amp;b/file.bin</Key></Contents>
+            <Contents><Key>snapshots/a&amp;lt;b/&#39;quoted&#x27;.bin</Key></Contents>
+        </ListBucketResult>"#;
+        assert_eq!(
+            S3SnapshotBackend::parse_list_objects_keys(xml),
+            vec![
+                "snapshots/a&b/file.bin".to_string(),
+                "snapshots/a&lt;b/'quoted'.bin".to_string(),
+            ]
+        );
+        assert!(S3SnapshotBackend::parse_list_objects_keys("<ListBucketResult/>").is_empty());
     }
 
     #[test]

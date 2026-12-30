@@ -6,9 +6,9 @@
 //! is allowed to construct an authorized commit directly.
 
 use crate::error::{ContractResult, ContractViolation, ContractViolationKind};
+use crate::validation::{is_valid_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
 
@@ -1871,11 +1871,7 @@ fn validate_timestamp(field: &'static str, timestamp_ms: u64) -> ContractResult<
 }
 
 fn validate_sha256(field: &'static str, digest: &str) -> ContractResult<()> {
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_valid_sha256_hex(digest) {
         return Err(violation(
             field,
             format!("{field} must be a lowercase hexadecimal SHA-256 digest"),
@@ -1903,16 +1899,6 @@ fn push_component(target: &mut Vec<u8>, component: &[u8]) {
     let length = u32::try_from(component.len()).expect("validated component fits in u32");
     target.extend_from_slice(&length.to_be_bytes());
     target.extend_from_slice(component);
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut encoded = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    encoded
 }
 
 fn json_depth(value: &Value) -> usize {

@@ -885,26 +885,12 @@ fn generation_by_id_mut<'a>(
     record: &'a mut ServingStateRecord,
     generation_id: &str,
 ) -> ServingStateResult<&'a mut GenerationServingState> {
-    if record
-        .active
-        .as_ref()
-        .is_some_and(|generation| generation.manifest.generation_id == generation_id)
-    {
-        return Ok(record.active.as_mut().expect("active checked above"));
-    }
-    if record
-        .previous
-        .as_ref()
-        .is_some_and(|generation| generation.manifest.generation_id == generation_id)
-    {
-        return Ok(record.previous.as_mut().expect("previous checked above"));
-    }
-    if record
-        .staged
-        .as_ref()
-        .is_some_and(|generation| generation.manifest.generation_id == generation_id)
-    {
-        return Ok(record.staged.as_mut().expect("staged checked above"));
+    for slot in [&mut record.active, &mut record.previous, &mut record.staged] {
+        if let Some(generation) = slot.as_mut() {
+            if generation.manifest.generation_id == generation_id {
+                return Ok(generation);
+            }
+        }
     }
     Err(ServingStateError::GenerationMismatch {
         expected: "<locally retained generation>".to_string(),

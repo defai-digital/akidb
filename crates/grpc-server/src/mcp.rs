@@ -858,13 +858,7 @@ fn memory_content_json(content: Option<&MemoryContent>) -> Value {
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut encoded = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    encoded
+    hex::encode(Sha256::digest(bytes))
 }
 
 fn tool_status<I, S>(service: &AkiDbService<I, S>) -> String

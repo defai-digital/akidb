@@ -428,7 +428,7 @@ fn rand_simple() -> f64 {
     use std::time::SystemTime;
     let seed = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .subsec_nanos();
     ((seed as f64 * 1.1) % 1000.0) / 1000.0
 }

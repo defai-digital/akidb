@@ -363,11 +363,7 @@ pub(crate) fn validate_nonempty_text(
 }
 
 pub(crate) fn validate_sha256(field: &'static str, digest: &str) -> ContractResult<()> {
-    if digest.len() != 64
-        || !digest
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !crate::validation::is_valid_sha256_hex(digest) {
         return Err(violation(
             field,
             format!("{field} must be exactly 64 lowercase hexadecimal characters"),

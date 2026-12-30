@@ -9,6 +9,7 @@ pub mod error;
 pub mod json;
 pub mod metrics;
 pub mod scheduler;
+pub mod shutdown;
 pub mod types;
 
 pub use error::{AkiDbError, Result};

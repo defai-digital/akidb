@@ -353,62 +353,6 @@ fn finish_loading<T>(state: &mut LoadState<T>, result: Result<T, String>, capabi
     };
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::config::MIN_REFRESH_INTERVAL_MS;
-
-    #[test]
-    fn test_app_normalizes_zero_refresh_interval() {
-        let app = App::new(TuiConfig {
-            refresh_interval_ms: 0,
-            ..TuiConfig::default()
-        });
-
-        assert_eq!(app.config.refresh_interval_ms, MIN_REFRESH_INTERVAL_MS);
-        assert_eq!(
-            app.tick_rate,
-            Duration::from_millis(MIN_REFRESH_INTERVAL_MS)
-        );
-    }
-
-    #[test]
-    fn import_form_builds_validation_input_only() {
-        let mut form = ImportForm {
-            staging_id: "stage-1".to_string(),
-            object_id: "object-1".to_string(),
-            etag: "etag-1".to_string(),
-            size_bytes: "1024".to_string(),
-            collection: "default".to_string(),
-            duplicate_policy: "skip".to_string(),
-            ..ImportForm::default()
-        };
-        let input = form.input().unwrap();
-        assert_eq!(input.size_bytes, 1024);
-        form.duplicate_policy = "overwrite-everything".to_string();
-        assert!(form.input().is_err());
-    }
-
-    #[test]
-    fn failed_refresh_preserves_stale_data() {
-        let mut state = LoadState::Ready {
-            value: vec!["existing".to_string()],
-            observed_at: Instant::now(),
-            partial: false,
-        };
-        start_loading(&mut state);
-        finish_loading(
-            &mut state,
-            Err("Unavailable: offline".to_string()),
-            "test.read",
-        );
-        match state {
-            LoadState::Stale { value, .. } => assert_eq!(value, vec!["existing"]),
-            _ => panic!("expected stale state"),
-        }
-    }
-}
-
 /// Panel selection
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Panel {
@@ -815,5 +759,61 @@ impl MetricsHistory {
             .get(shard_id)
             .map(|v| v.as_slice())
             .unwrap_or(&[])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::MIN_REFRESH_INTERVAL_MS;
+
+    #[test]
+    fn test_app_normalizes_zero_refresh_interval() {
+        let app = App::new(TuiConfig {
+            refresh_interval_ms: 0,
+            ..TuiConfig::default()
+        });
+
+        assert_eq!(app.config.refresh_interval_ms, MIN_REFRESH_INTERVAL_MS);
+        assert_eq!(
+            app.tick_rate,
+            Duration::from_millis(MIN_REFRESH_INTERVAL_MS)
+        );
+    }
+
+    #[test]
+    fn import_form_builds_validation_input_only() {
+        let mut form = ImportForm {
+            staging_id: "stage-1".to_string(),
+            object_id: "object-1".to_string(),
+            etag: "etag-1".to_string(),
+            size_bytes: "1024".to_string(),
+            collection: "default".to_string(),
+            duplicate_policy: "skip".to_string(),
+            ..ImportForm::default()
+        };
+        let input = form.input().unwrap();
+        assert_eq!(input.size_bytes, 1024);
+        form.duplicate_policy = "overwrite-everything".to_string();
+        assert!(form.input().is_err());
+    }
+
+    #[test]
+    fn failed_refresh_preserves_stale_data() {
+        let mut state = LoadState::Ready {
+            value: vec!["existing".to_string()],
+            observed_at: Instant::now(),
+            partial: false,
+        };
+        start_loading(&mut state);
+        finish_loading(
+            &mut state,
+            Err("Unavailable: offline".to_string()),
+            "test.read",
+        );
+        match state {
+            LoadState::Stale { value, .. } => assert_eq!(value, vec!["existing"]),
+            _ => panic!("expected stale state"),
+        }
     }
 }

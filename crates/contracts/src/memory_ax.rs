@@ -5,12 +5,12 @@
 //! digests, never raw memory content or credentials. Neither contract can grant
 //! scope, assurance, authority, or policy permissions.
 
+use crate::validation::{is_valid_sha256_hex, sha256_hex};
 use crate::{
     MemoryCommitPlan, MemoryCompilerInput, MemoryOperation, MAX_MEMORY_EVIDENCE,
     MAX_MEMORY_ID_BYTES, MAX_MEMORY_SCOPE_BYTES,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use thiserror::Error;
 
@@ -442,20 +442,12 @@ fn validate_id(field: &str, value: &str, maximum: usize) -> AxMemoryContractResu
 }
 
 fn validate_sha256(field: &str, value: &str) -> AxMemoryContractResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_valid_sha256_hex(value) {
         return Err(AxMemoryContractError::InvalidRecord(format!(
             "{field} must be a lowercase hexadecimal SHA-256 digest"
         )));
     }
     Ok(())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
 }
 
 #[cfg(test)]

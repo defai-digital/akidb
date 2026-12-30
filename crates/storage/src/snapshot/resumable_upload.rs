@@ -2,10 +2,13 @@
 //!
 //! Implements multipart uploads with checkpoint persistence for crash recovery.
 
+use super::s3_util::{
+    encode_s3_object_key_path, encode_s3_query_value, extract_xml_value, http_gmt_date,
+    sign_v2_request,
+};
 use super::state_machine::{SnapshotStateMachine, SnapshotStateRecord, UploadCheckpoint};
 use crate::snapshot::backend::s3_upload_http_client;
 use crate::{AkiDbError, Result, StorageBackend};
-use base64::Engine;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -147,10 +150,8 @@ impl ResumableUploader {
     pub async fn initiate_upload(&self, object_key: &str) -> Result<String> {
         let path = format!("{}?uploads", Self::object_path(object_key));
         let url = format!("{}?uploads", self.object_url(object_key));
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
-        let signature = self.sign_request("POST", &path, &date);
+        let date = http_gmt_date();
+        let signature = self.sign_request("POST", "", &path, &date);
 
         let response = self
             .client
@@ -201,13 +202,10 @@ impl ResumableUploader {
             part_number,
             encode_s3_query_value(upload_id)
         );
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
-        let signature = self.sign_request("PUT", &path, &date);
-
         let mut last_error = None;
         for attempt in 0..self.config.max_chunk_retries {
+            let date = http_gmt_date();
+            let signature = self.sign_request("PUT", "", &path, &date);
             let result = self
                 .client
                 .put(&url)
@@ -297,10 +295,8 @@ impl ResumableUploader {
             self.object_url(object_key),
             encode_s3_query_value(upload_id)
         );
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
-        let signature = self.sign_request("POST", &path, &date);
+        let date = http_gmt_date();
+        let signature = self.sign_request("POST", "application/xml", &path, &date);
 
         let response = self
             .client
@@ -352,10 +348,8 @@ impl ResumableUploader {
             self.object_url(object_key),
             encode_s3_query_value(upload_id)
         );
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
-        let signature = self.sign_request("DELETE", &path, &date);
+        let date = http_gmt_date();
+        let signature = self.sign_request("DELETE", "", &path, &date);
 
         let response = self
             .client
@@ -517,52 +511,28 @@ impl ResumableUploader {
     }
 
     /// Sign an S3 request (AWS Signature Version 2)
-    fn sign_request(&self, method: &str, path: &str, date: &str) -> String {
-        use hmac::{Hmac, KeyInit, Mac};
-        use sha1::Sha1;
-
-        let string_to_sign = format!("{}\n\n\n{}\n/{}{}", method, date, self.bucket, path);
-        let mut mac = Hmac::<Sha1>::new_from_slice(self.secret_key.as_bytes()).expect("HMAC init");
-        mac.update(string_to_sign.as_bytes());
-        let result = mac.finalize();
-        base64::engine::general_purpose::STANDARD.encode(result.into_bytes())
+    fn sign_request(&self, method: &str, content_type: &str, path: &str, date: &str) -> String {
+        sign_v2_request(
+            &self.secret_key,
+            method,
+            content_type,
+            &self.bucket,
+            path,
+            date,
+        )
     }
 
     /// Parse upload ID from InitiateMultipartUpload response
     fn parse_upload_id(xml: &str) -> Result<String> {
-        // Simple parsing - look for <UploadId>...</UploadId>
-        if let Some(start) = xml.find("<UploadId>") {
-            let start = start + 10;
-            if let Some(end) = xml[start..].find("</UploadId>") {
-                return Ok(xml[start..start + end].to_string());
-            }
-        }
-        Err(AkiDbError::Internal(
-            "Failed to parse upload ID from response".to_string(),
-        ))
+        extract_xml_value(xml, "UploadId").ok_or_else(|| {
+            AkiDbError::Internal("Failed to parse upload ID from response".to_string())
+        })
     }
 
     /// Parse ETag from CompleteMultipartUpload response
     fn parse_etag(xml: &str) -> Option<String> {
-        if let Some(start) = xml.find("<ETag>") {
-            let start = start + 6;
-            if let Some(end) = xml[start..].find("</ETag>") {
-                return Some(xml[start..start + end].trim_matches('"').to_string());
-            }
-        }
-        None
+        extract_xml_value(xml, "ETag").map(|etag| etag.trim_matches('"').to_string())
     }
-}
-
-fn encode_s3_object_key_path(key: &str) -> String {
-    key.split('/')
-        .map(|segment| urlencoding::encode(segment).into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-fn encode_s3_query_value(value: &str) -> String {
-    urlencoding::encode(value).into_owned()
 }
 
 fn retry_backoff_secs(attempt: u32) -> u64 {
@@ -752,6 +722,10 @@ mod tests {
 
         let upload_id = ResumableUploader::parse_upload_id(xml).unwrap();
         assert_eq!(upload_id, "abc123");
+
+        let encoded = "<InitiateMultipartUploadResult><UploadId>id&amp;1</UploadId></InitiateMultipartUploadResult>";
+        assert_eq!(ResumableUploader::parse_upload_id(encoded).unwrap(), "id&1");
+        assert!(ResumableUploader::parse_upload_id("<InitiateMultipartUploadResult/>").is_err());
     }
 
     #[test]
@@ -765,6 +739,16 @@ mod tests {
 
         let etag = ResumableUploader::parse_etag(xml).unwrap();
         assert_eq!(etag, "abc123");
+
+        let encoded = "<CompleteMultipartUploadResult><ETag>&quot;abc&amp;1&quot;</ETag></CompleteMultipartUploadResult>";
+        assert_eq!(
+            ResumableUploader::parse_etag(encoded).as_deref(),
+            Some("abc&1")
+        );
+        assert_eq!(
+            ResumableUploader::parse_etag("<CompleteMultipartUploadResult/>"),
+            None
+        );
     }
 
     #[test]

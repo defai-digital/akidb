@@ -47,16 +47,35 @@ pub fn validate_collection(info: &CollectionInfo, dimensions: usize, model: &str
     Ok(())
 }
 
-fn check(checks: &mut Vec<Value>, name: &str, status: &str, action: &str) {
-    checks.push(json!({"check": name, "status": status, "action": action}));
+struct DoctorCheck {
+    check: &'static str,
+    status: &'static str,
+    action: &'static str,
 }
 
-fn report(checks: Vec<Value>) -> Value {
-    let ok = checks.iter().all(|c| c["status"] != "failed");
-    let all_verified = ok && checks.iter().all(|c| c["status"] == "passed");
+fn check(
+    checks: &mut Vec<DoctorCheck>,
+    name: &'static str,
+    status: &'static str,
+    action: &'static str,
+) {
+    checks.push(DoctorCheck {
+        check: name,
+        status,
+        action,
+    });
+}
+
+fn report(checks: &[DoctorCheck]) -> Value {
+    let ok = checks.iter().all(|c| c.status != "failed");
+    let all_verified = ok && checks.iter().all(|c| c.status == "passed");
+    let checks_json: Vec<Value> = checks
+        .iter()
+        .map(|c| json!({"check": c.check, "status": c.status, "action": c.action}))
+        .collect();
     json!({
         "schema_version": "akidb.doctor.v1", "cli_version": env!("CARGO_PKG_VERSION"),
-        "ok": ok, "all_verified": all_verified, "checks": checks,
+        "ok": ok, "all_verified": all_verified, "checks": checks_json,
     })
 }
 
@@ -137,17 +156,12 @@ pub async fn run(args: DoctorArgs) -> Result<()> {
             },
         );
     }
-    let result = report(checks);
+    let result = report(&checks);
     if args.json {
         println!("{}", serde_json::to_string_pretty(&result)?);
     } else {
-        for c in result["checks"].as_array().expect("checks array") {
-            println!(
-                "{}: {} {}",
-                c["check"].as_str().unwrap(),
-                c["status"].as_str().unwrap(),
-                c["action"].as_str().unwrap()
-            );
+        for c in &checks {
+            println!("{}: {} {}", c.check, c.status, c.action);
         }
     }
     if result["ok"] != true {
@@ -181,7 +195,7 @@ mod tests {
             "unverified",
             "Confirm manually.",
         );
-        let result = report(checks.clone());
+        let result = report(&checks);
         assert_eq!(result["ok"], true);
         assert_eq!(result["all_verified"], false);
         check(
@@ -190,6 +204,6 @@ mod tests {
             "failed",
             "Start the server.",
         );
-        assert_eq!(report(checks)["ok"], false);
+        assert_eq!(report(&checks)["ok"], false);
     }
 }

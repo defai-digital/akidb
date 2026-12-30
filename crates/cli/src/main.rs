@@ -764,7 +764,7 @@ async fn run_memory(args: MemoryArgs) -> anyhow::Result<()> {
             while let Some(record) = stream.message().await? {
                 let canonical_json =
                     serde_json::from_slice::<serde_json::Value>(&record.canonical_json)
-                        .unwrap_or_else(|_| json!({"base16": hex_bytes(&record.canonical_json)}));
+                        .unwrap_or_else(|_| json!({"base16": hex::encode(&record.canonical_json)}));
                 records.push(json!({
                     "record_type": record.record_type,
                     "record_id": record.record_id,
@@ -1029,15 +1029,6 @@ fn mutation_receipt_json(receipt: &akidb_proto::MemoryMutationReceipt) -> serde_
 
 fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
-}
-
-fn hex_bytes(bytes: &[u8]) -> String {
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write;
-        write!(&mut value, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    value
 }
 
 async fn run_ops(args: OpsArgs) -> anyhow::Result<()> {
