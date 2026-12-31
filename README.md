@@ -22,9 +22,12 @@ To update an existing checkout, run
 | AX DB-A · Analytics | `ax-db-a` | `akidb-a` |
 
 [Build or install the commands](docs/platform/INSTALL.md#ax-db-commands).
-Existing packages, SDK imports, `AKIDB_*` settings, data directories and
-gRPC service names stay compatible. Earlier releases retain their original
-filenames and commands. No data migration is required for the rename.
+
+**Using Docker?** Update your [AX DB-R image references](docs/platform/INSTALL.md#ax-db-r-container-images)
+to `ghcr.io/defai-digital/ax-db-server` and `ghcr.io/defai-digital/ax-db-coordinator`.
+The old image paths receive no further builds. SDK imports, `AKIDB_*` settings,
+data directories and gRPC service names stay compatible. Earlier releases
+retain their original filenames and commands. No data migration is required.
 
 ## Choose a product
 

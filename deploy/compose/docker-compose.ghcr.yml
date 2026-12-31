@@ -1,0 +1,10 @@
+# Overlay for the published AX DB-R images. Keep the existing network and volumes.
+services:
+  akidb-server:
+    build: !reset null
+    image: ghcr.io/defai-digital/ax-db-server:${AX_DB_IMAGE_TAG:-main}
+    platform: linux/amd64
+  akidb-coordinator:
+    build: !reset null
+    image: ghcr.io/defai-digital/ax-db-coordinator:${AX_DB_IMAGE_TAG:-main}
+    platform: linux/amd64

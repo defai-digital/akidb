@@ -17,8 +17,9 @@ recall operates independently of vector retrieval.
 
 ## Deployment direction
 
-Containers are the primary deployment target. The server and coordinator
-images target `linux/amd64`. Apple Silicon users can install the native
+Containers are the primary deployment target. The [server and coordinator
+images](../../docs/platform/INSTALL.md#ax-db-r-container-images) target
+`linux/amd64`. Apple Silicon users can install the native
 [macOS archive](../../docs/platform/INSTALL.md). A single-node container can
 use a local persistent volume. Distributed serving uses separate AX DB-R,
 SeaweedFS, PostgreSQL, and gateway services, with a local persistent volume

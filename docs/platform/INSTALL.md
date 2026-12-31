@@ -30,6 +30,32 @@ The analytics package provides both `ax-db-a` and `akidb-a`. The SQL
 `interfaces` feature builds both `ax-db-s` and `akidb-s`. The package
 names and source paths stay unchanged so existing dependencies resolve.
 
+## AX DB-R container images
+
+The Docker Build workflow publishes Linux AMD64 images to
+[GitHub Packages](https://github.com/orgs/defai-digital/packages?repo_name=ax-db).
+Replace the image path in your deployment and any registry allowlists.
+All paths in the table are relative to `ghcr.io/defai-digital/`.
+
+| Previous paths | New path |
+| --- | --- |
+| `akidb/akidb-server`, `ax-db/akidb-server` | `ax-db-server` |
+| `akidb/akidb-coordinator`, `ax-db/akidb-coordinator` | `ax-db-coordinator` |
+
+After both new packages are public, verify access from a deployment host.
+
+```sh
+docker pull --platform linux/amd64 ghcr.io/defai-digital/ax-db-server:main
+docker pull --platform linux/amd64 ghcr.io/defai-digital/ax-db-coordinator:main
+```
+
+`main` and `latest` move with successful builds. For a matched pair, select
+the same short commit tag from both new packages. For immutable deployments,
+pin each image by its own digest. Historical tags and digests remain at the
+old paths. Save the previous references for rollback before switching.
+Keep existing volumes, ports, service names and `AKIDB_*` settings.
+See the [Compose example](../../deploy/README.md#use-published-ax-db-r-images).
+
 ## AX DB-S for Rust
 
 Use the [1.2.1 Rust source in this checkout](../../products/akidb-s/README.md#install-and-run)

@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
     paths:
+      - '.github/workflows/docker-build.yml'
+      - 'deploy/compose/docker-compose.yml'
+      - 'deploy/compose/docker-compose.ghcr.yml'
       - 'crates/**'
       - 'products/akidb-s/Cargo.toml'
       - 'products/akidb-s/src/**'
@@ -14,6 +17,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - '.github/workflows/docker-build.yml'
+      - 'deploy/compose/docker-compose.yml'
+      - 'deploy/compose/docker-compose.ghcr.yml'
       - 'crates/**'
       - 'products/akidb-s/Cargo.toml'
       - 'products/akidb-s/src/**'
@@ -26,20 +32,32 @@ on:
       push_images:
         description: 'Push images to registry'
         required: false
-        default: 'false'
-
-env:
-  REGISTRY: ghcr.io
-  IMAGE_PREFIX: ${{ github.repository }}
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  # Build and test akidb-server Docker image
-  build-server:
-    name: Build akidb-server
+  build:
+    name: Build ax-db-${{ matrix.component }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - component: server
+            title: AX DB Server
+            description: AX DB-R vector database shard server
+          - component: coordinator
+            title: AX DB Coordinator
+            description: AX DB-R distributed query coordinator
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/ax-db-${{ matrix.component }}
+      OCI_METADATA: |
+        org.opencontainers.image.title=${{ matrix.title }}
+        org.opencontainers.image.description=${{ matrix.description }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.push_images) }}
     permissions:
       contents: read
       packages: write
@@ -49,124 +67,80 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Check the published image in Compose
+        working-directory: deploy/compose
+        env:
+          SERVICE: akidb-${{ matrix.component }}
+        run: |
+          export AX_DB_IMAGE_TAG="${GITHUB_SHA:0:7}"
+          # Fork builds still consume the upstream images in the checked-in overlay.
+          expected="ghcr.io/defai-digital/${IMAGE##*/}:$AX_DB_IMAGE_TAG"
+          docker compose -f docker-compose.yml -f docker-compose.ghcr.yml config --format json |
+            jq -e --arg service "$SERVICE" --arg image "$expected" '
+              .services[$service] | .image == $image and .platform == "linux/amd64" and .build == null'
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
       - name: Login to Container Registry
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@v4
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@v6
+        env:
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/akidb-server
+          images: ${{ env.IMAGE }}
+          labels: ${{ env.OCI_METADATA }}
+          annotations: ${{ env.OCI_METADATA }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr
             type=sha,prefix=
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build akidb-server
+      - name: Build ax-db-${{ matrix.component }}
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: deploy/docker/akidb-server.Dockerfile
-          push: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+          file: deploy/docker/akidb-${{ matrix.component }}.Dockerfile
+          push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          annotations: ${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha,scope=ax-db-${{ matrix.component }}
+          cache-to: type=gha,scope=ax-db-${{ matrix.component }},mode=max
           platforms: linux/amd64
 
       - name: Run Trivy vulnerability scanner
+        if: env.PUBLISH == 'true'
         uses: aquasecurity/trivy-action@master
         with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/akidb-server:${{ github.sha }}
+          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           format: 'sarif'
-          output: 'trivy-server-results.sarif'
-        if: github.event_name != 'pull_request'
+          output: 'trivy-${{ matrix.component }}-results.sarif'
         continue-on-error: true
 
       - name: Upload Trivy scan results
+        if: env.PUBLISH == 'true'
         uses: github/codeql-action/upload-sarif@v4
         with:
-          sarif_file: 'trivy-server-results.sarif'
-        if: github.event_name != 'pull_request'
-        continue-on-error: true
-
-  # Build and test akidb-coordinator Docker image
-  build-coordinator:
-    name: Build akidb-coordinator
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-      security-events: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
-
-      - name: Login to Container Registry
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v6
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/akidb-coordinator
-          tags: |
-            type=ref,event=branch
-            type=ref,event=pr
-            type=sha,prefix=
-            type=raw,value=latest,enable={{is_default_branch}}
-
-      - name: Build akidb-coordinator
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: deploy/docker/akidb-coordinator.Dockerfile
-          push: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-          platforms: linux/amd64
-
-      - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
-        with:
-          image-ref: ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/akidb-coordinator:${{ github.sha }}
-          format: 'sarif'
-          output: 'trivy-coordinator-results.sarif'
-        if: github.event_name != 'pull_request'
-        continue-on-error: true
-
-      - name: Upload Trivy scan results
-        uses: github/codeql-action/upload-sarif@v4
-        with:
-          sarif_file: 'trivy-coordinator-results.sarif'
-        if: github.event_name != 'pull_request'
+          sarif_file: 'trivy-${{ matrix.component }}-results.sarif'
+          category: ax-db-${{ matrix.component }}
         continue-on-error: true
 
   # Test docker-compose stack
   test-compose:
     name: Test Docker Compose
     runs-on: ubuntu-latest
-    needs: [build-server, build-coordinator]
+    needs: build
     if: github.event_name == 'pull_request'
 
     steps:

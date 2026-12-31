@@ -1,8 +1,8 @@
 # AX DB Server - CPU Build
 # Standalone Dockerfile for CI/CD pipelines
 #
-# Build: docker build -f deploy/docker/akidb-server.Dockerfile -t akidb-server:latest .
-# Run:   docker run -p 50051:50051 -p 9090:9090 akidb-server:latest
+# Build: docker build -f deploy/docker/akidb-server.Dockerfile -t ax-db-server:latest .
+# Run:   docker run -p 50051:50051 -p 9090:9090 ax-db-server:latest
 
 # =============================================================================
 # Stage 1: Build
@@ -66,6 +66,7 @@ FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="AX DB Server"
 LABEL org.opencontainers.image.description="AX DB vector database shard server"
+LABEL org.opencontainers.image.source="https://github.com/defai-digital/ax-db"
 LABEL org.opencontainers.image.vendor="AX DB"
 LABEL org.opencontainers.image.version="2.6.3"
 

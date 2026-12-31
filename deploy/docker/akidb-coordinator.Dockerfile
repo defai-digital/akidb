@@ -1,8 +1,8 @@
 # AX DB Coordinator
 # Standalone Dockerfile for CI/CD pipelines
 #
-# Build: docker build -f deploy/docker/akidb-coordinator.Dockerfile -t akidb-coordinator:latest .
-# Run:   docker run -p 50052:50052 -p 9091:9091 akidb-coordinator:latest
+# Build: docker build -f deploy/docker/akidb-coordinator.Dockerfile -t ax-db-coordinator:latest .
+# Run:   docker run -p 50052:50052 -p 9091:9091 ax-db-coordinator:latest
 
 # =============================================================================
 # Stage 1: Build
@@ -39,6 +39,7 @@ FROM debian:bookworm-slim
 
 LABEL org.opencontainers.image.title="AX DB Coordinator"
 LABEL org.opencontainers.image.description="AX DB distributed query coordinator"
+LABEL org.opencontainers.image.source="https://github.com/defai-digital/ax-db"
 LABEL org.opencontainers.image.vendor="AX DB"
 LABEL org.opencontainers.image.version="2.6.3"
 

@@ -57,7 +57,7 @@ GPU-accelerated vector indexes.
 | Shard and coordinator binaries | Supported | Supported |
 | Immutable single-node generation serving | Opt-in preview | Opt-in preview |
 | PostgreSQL-led full-replica knowledge cell | Unqualified | Three replicas within the measured scope below |
-| Docker images | No native arm64 image | Published Linux AMD64 images |
+| [Docker images](INSTALL.md#ax-db-r-container-images) | No native arm64 image | Published Linux AMD64 images |
 | Checksum-pinned Ansible artifact | Not applicable | Supported |
 | Four-Mac Thunderbolt evidence tooling | Historical experiment | Not applicable |
 
