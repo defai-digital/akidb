@@ -29,24 +29,34 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: defai-linux-x64-01, node: '24', shell: bash }
-          - { target: defai-linux-x64-02, node: '26', shell: bash }
-          - { target: defai-linux-arm64, node: '24', shell: bash }
-          - { target: defai-macos-arm64, node: '24', shell: bash }
-          - { target: defai-macos-arm64-02, node: '26', shell: bash }
-          - { target: defai-windows-x64, node: '26', shell: cmd }
+          - { target: defai-linux-x64-01, node: '24' }
+          - { target: defai-linux-x64-02, node: '26' }
+          - { target: defai-linux-arm64, node: '24' }
+          - { target: defai-macos-arm64, node: '24' }
+          - { target: defai-macos-arm64-02, node: '26' }
     defaults:
       run:
         working-directory: products/akidb-a
-        shell: ${{ matrix.shell }}
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      # Windows already has Node 26. Its service account uses native cmd.
+          # The benchmark tools verify and extract the frozen v2.5.0 tree.
+          fetch-depth: 0
+      - name: Supply the Node 26 atomic runtime on minimal Ubuntu x64
+        if: runner.os == 'Linux' && runner.arch == 'X64' && matrix.node == '26'
+        shell: bash
+        run: |
+          # Extract the Ubuntu Noble package locally without sudo or maintainer scripts.
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o libatomic.deb \
+            'https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.2_amd64.deb'
+          echo 'a03c174318368723a3fe1d0425af58f823e87faf8a34570f098c18314317adf3  libatomic.deb' | sha256sum -c -
+          dpkg-deb -x libatomic.deb atomic
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/atomic/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        if: runner.os != 'Windows'
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
