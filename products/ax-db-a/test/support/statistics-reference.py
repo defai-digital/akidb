@@ -114,13 +114,7 @@ def correlations():
             return [1 + sum(y < z for y in sample) + (sample.count(z) - 1) / 2 for z in sample]
 
         def pearson(left, right):
-            if hasattr(stats, "correlation"):
-                return stats.correlation(left, right)
-            # Compatibility with Python 3.8 and 3.9.
-            m = len(left)
-            cross = m * sum(u * v for u, v in zip(left, right)) - sum(left) * sum(right)
-            return cross / sqrt((m * sum(u*u for u in left) - sum(left)**2)
-                                * (m * sum(v*v for v in right) - sum(right)**2))
+            return stats.correlation(left, right)
 
         yield dict(x=x, y=y, n=len(a), pearson=pearson(a, b), spearman=pearson(ranks(a), ranks(b)))
 

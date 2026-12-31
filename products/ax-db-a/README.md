@@ -461,7 +461,7 @@ statistical estimates to independent calculations. It also reopens and
 updates the same derived SQLite state in both SDK versions.
 `check:upgrade` needs the Git history of v2.3.0 for the older count compiler.
 The [soak guide](https://github.com/defai-digital/ax-db/blob/main/docs/development/ax-db-a-soak.md)
-distinguishes a smoke check from the 24-hour qualification on each platform.
+distinguishes a smoke check from the 4-hour qualification on each platform.
 
 The short benchmark checks result parity. The [full baseline](https://github.com/defai-digital/ax-db/blob/main/docs/quality/ax-db-a-counts.md)
 compares three individual queries with one combined count at three scales.

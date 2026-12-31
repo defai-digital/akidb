@@ -21,7 +21,7 @@ The [AX DB-A release candidate](../quality/ax-db-a-1.1-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
 11 x64. Stable coverage requires
-[24-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
+[4-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
 
 For AX DB-S 1.2.1, see the [support contract and platform results](../../products/ax-db-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A

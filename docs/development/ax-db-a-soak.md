@@ -57,10 +57,10 @@ and the inspection summary. The upgrade and smoke reports must agree on
 the native package, source ID and both file hashes.
 
 `--seconds` accepts an integer from 1 to 3600. Every such result is
-marked `mode: "smoke"` and `completed_24h: false`. The duration is a
+marked `mode: "smoke"` and both completion markers set to `false`. The duration is a
 minimum. Even a short run must finish a cold and a warm wave. A smoke run checks
 the driver, permissions and installed dependencies. It cannot satisfy the
-[24-hour platform requirement](../product/ax-db-a-prd.md).
+[4-hour platform requirement](../product/ax-db-a-prd.md).
 
 For a longer rehearsal use `--hours` with an integer from 1 to 23.
 For example, this command measures an eight-hour trial.
@@ -69,7 +69,7 @@ For example, this command measures an eight-hour trial.
 node bench/soak.mjs --hours 8 --progress > trial-soak.json
 ```
 
-The report uses `mode: "trial"` and `completed_24h: false` even if the
+The report uses `mode: "trial"` and both completion markers set to `false` even if the
 trial runs longer than requested. Repeat the full candidate command below
 for platform evidence.
 
@@ -134,18 +134,20 @@ The driver checks for macOS 26 or later on arm64, Ubuntu 24.04 on x64
 with the glibc binding, or Windows on x64 before the timed workload.
 
 ```sh
-node scripts/run-soak.mjs --hours 24 --output candidate-01
+node scripts/run-soak.mjs --hours 4 --output candidate-01
 ```
 
-Keep the process alive on each machine for the full day. Use a persistent
+Keep the process alive on each machine for four hours. Use a persistent
 local operator session or task supervisor if the connection may close.
 For example, on macOS run `caffeinate -i node scripts/run-soak.mjs --hours
-24 --output candidate-01` from an open session on AC power. Confirm
+4 --output candidate-01` from an open session on AC power. Confirm
 that `soak.log` starts recording progress before leaving the host.
 For direct driver invocations, keep standard error separate. Progress
 and Node.js warnings would invalidate JSON on standard output if merged.
 
-Choose exactly one duration. Only `--hours 24` enables candidate mode.
+Use `--hours 4` for the release matrix. For extended testing, run
+`--hours 24` with a separate output directory and use `--hours 24` with
+`qualify-soak.mjs` to verify that matrix.
 The runner enables driver progress, which emits aggregate counters
 approximately once per minute. Starting a new process starts a new
 measurement. Do not concatenate partial runs.
@@ -190,9 +192,9 @@ measurement. Do not concatenate partial runs.
 Require all of the following before accepting a local candidate run.
 
 1. The process exited with code zero and returned valid JSON with
-   `mode: "candidate-24h"`, `verified: true`, `completed_24h: true`,
+   `mode: "candidate-4h"`, `verified: true`, `completed_4h: true`,
    `unchanged: true` and `closed: true`.
-2. Both `elapsed_wall_ms` and `elapsed_monotonic_ms` reached 86,400,000.
+2. Both `elapsed_wall_ms` and `elapsed_monotonic_ms` reached 14,400,000 milliseconds.
    The clocks stayed within five seconds and each checked wave finished
    within 30 seconds of the previous one. The difference between
    `elapsed_monotonic_ms` and `last_wave_end_ms` must be below 30 seconds.

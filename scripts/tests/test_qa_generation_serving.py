@@ -12,8 +12,8 @@ from unittest.mock import Mock, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "qa_generation_serving.py"
 with (
-    patch.object(sys, "path", sys.path.copy()),
-    patch.dict(sys.modules, grpc=Mock(), akidb=Mock()),
+    patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]),
+    patch.dict(sys.modules, grpc=Mock(protos_and_services=Mock(return_value=(Mock(), Mock())))),
 ):
     qa = runpy.run_path(str(SCRIPT))
 

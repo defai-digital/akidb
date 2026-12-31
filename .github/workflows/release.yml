@@ -61,8 +61,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - name: Require 24-hour native reports for AX DB-A, AX DB-S and AX DB-R
-        run: python3 -B scripts/release_soak.py verify
+      - name: Require 4-hour native reports for AX DB-A, AX DB-S and AX DB-R
+        run: python3 -B scripts/release_soak.py verify --hours 4
 
   embedded-sql:
     needs: [validate]

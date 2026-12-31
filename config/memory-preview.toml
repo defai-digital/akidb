@@ -1,6 +1,6 @@
 # AX DB authoritative Memory developer preview.
 #
-# Start through ./scripts/akidb-memory-preview.sh so the principal token file is
+# Start through ./scripts/ax-db-memory-preview.sh so the principal token file is
 # created with mode 0600. This profile is experimental: bitemporal APIs exist
 # for qualification, but this is not a production, system-of-record, HA, or
 # multi-workspace qualification.

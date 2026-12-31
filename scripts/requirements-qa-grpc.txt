@@ -1,0 +1,4 @@
+# Repository gRPC qualification only. Generate bindings from the canonical proto at runtime.
+grpcio==1.86.1
+grpcio-tools==1.86.1
+protobuf==7.37.1

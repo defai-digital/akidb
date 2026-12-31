@@ -8,7 +8,7 @@ and fresh credentials; this is not an outbound-network security sandbox.
 
 ```bash
 python3.12 -m venv /absolute/restore-venv
-/absolute/restore-venv/bin/pip install -e ./sdks/python boto3 zstandard
+/absolute/restore-venv/bin/pip install -r scripts/requirements-qa-grpc.txt boto3 zstandard
 cargo build -p ax-db-cli --features ax-db-server/generation-postgres
 /absolute/restore-venv/bin/python scripts/verify_knowledge_restore.py \
   --archive /absolute/backup.tar.gz \
@@ -52,7 +52,7 @@ on the controller before its existing audit-record step. Set `AKIDB_QA_PYTHON`,
 `AKIDB_RESTORE_SERVER_BIN`, and a new `AKIDB_KNOWLEDGE_RESTORE_EVIDENCE` path in
 addition to the backup ID, SHA256, and `AKIDB_KNOWLEDGE_BACKUP_DIR` containing
 the archive saved by the backup playbook. The controller must contain this checkout
-and its Python SDK. The real-service CI fixture uses:
+and the repository gRPC qualification dependencies. The real-service CI fixture uses:
 
 ```bash
 /absolute/restore-venv/bin/python scripts/test_knowledge_restore.py \

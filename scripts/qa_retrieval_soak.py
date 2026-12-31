@@ -7,7 +7,6 @@ import json
 import math
 import secrets
 import subprocess
-import sys
 import tempfile
 import time
 from collections import Counter
@@ -17,10 +16,9 @@ from pathlib import Path
 
 import grpc
 from qa_adoption import ROOT, free_port, isolated_environment
+from qa_grpc import load_qa_grpc
 
-sys.path.insert(0, str(ROOT / "sdks/python"))
-from akidb import akidb_pb2 as pb
-from akidb import akidb_pb2_grpc as rpc
+pb, rpc = load_qa_grpc()
 
 WORKSPACES = ("north", "south")
 DIMENSIONS = 8

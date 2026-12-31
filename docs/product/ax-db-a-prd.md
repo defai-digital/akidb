@@ -59,7 +59,7 @@ query evidence. Replay requires a retained session and fresh authorization.
 
 See the [candidate evidence](../quality/ax-db-a-1.1-rc.md) for platform and
 test boundaries. Production charts still follow their existing route.
-Stable promotion requires [24-hour runs](../development/ax-db-a-soak.md)
+Stable promotion requires [4-hour runs](../development/ax-db-a-soak.md)
 on the claimed platforms. Hosts supply source adapters and identity.
 Automatic cross-engine synchronization and a managed service remain
 outside the embedded candidate.
@@ -133,7 +133,7 @@ and do not change the 1.0 candidate.
 ### Release 1.1 requirements
 
 The 1.1 candidate includes these capabilities. Run the
-[24-hour qualification](../development/ax-db-a-soak.md) on a frozen SDK.
+[4-hour qualification](../development/ax-db-a-soak.md) on a frozen SDK.
 Existing SDK calls, models and results must keep working when a feature is
 unused. The [status table](#release-11-status) lists the tests still open.
 
@@ -268,7 +268,7 @@ The feature-specific measurements below ran on macOS arm64.
 | A23 | [Import](../development/ax-db-a-import.md) | None on this platform. |
 
 See the [candidate qualification record](../quality/ax-db-a-1.1-rc.md)
-for packaged checks. The 24-hour requirement remains open on all three
+for packaged checks. The 4-hour requirement remains open on all three
 native platforms.
 
 ## 7. Metric and source semantics
@@ -408,7 +408,7 @@ a dashboard or the metric SDK.
 | Statistics | Compare seeded fixtures against independent SQL, Python or R implementations. Report precision, recall and false positives for detection, and forecast error versus baselines. |
 | Snapshot checks (1.1) | At one and five million rows, target a p95 reduction of at least 60% for a reused check against validation on every query. Report equivalent SQL alongside. |
 | Pre-aggregation (1.1) | At one million fact rows and up to 10,000 rollup rows, target p95 at most 10% of the same uncached query on the facts with A20 active. Report build time, storage, the hit rate and slower cases. |
-| Release | Verify provenance, S snapshots, R evidence, owner integration and fallback. Run a 24-hour mixed workload per claimed platform without crashes, data contamination or unresolved severe failures. |
+| Release | Verify provenance, S snapshots, R evidence, owner integration and fallback. Run a 4-hour mixed workload per claimed platform without crashes, data contamination or unresolved severe failures. |
 
 Pin hardware, DuckDB version, input order, snapshot, concurrency, thread
 count and resource limits. Compare cold with cold and warm with warm. Run
@@ -429,8 +429,8 @@ Require native Windows x64 qualification before claiming stable coverage.
 | M0 · Baseline | Reproducible direct DuckDB comparisons, pinned inputs and versions, a documented result contract and known limitations. |
 | M1 · Core beta | A01–A08 pass. Start with one versioned metric and one reversible shadow chart. Complete policy, numerical, source and platform tests before beta. |
 | M2 · Release candidate | A09–A15 pass. Verify refresh and invalidation, diagnostics and statistics. Freeze the public API and publish operations guidance. |
-| M3 · Stable 1.0 | Verify the independent SDK, platform matrix, 24-hour runs, recovery and upgrade policy. Resolve severe defects. |
-| 1.1 · Adoption | Each shipped item among A19–A23 passes its tests on the claimed platforms. Keep [ADR-0002](../adr/0002-agentic-analytics.md) current for reused checks and rollups. Repeat the 24-hour run on the 1.1 candidate. |
+| M3 · Stable 1.0 | Verify the independent SDK, platform matrix, 4-hour runs, recovery and upgrade policy. Resolve severe defects. |
+| 1.1 · Adoption | Each shipped item among A19–A23 passes its tests on the claimed platforms. Keep [ADR-0002](../adr/0002-agentic-analytics.md) current for reused checks and rollups. Repeat the 4-hour run on the 1.1 candidate. |
 | M4 · Advanced | Evaluate A16–A18 separately, with independent accuracy and performance evidence. |
 
 ### Next qualification work
@@ -442,7 +442,7 @@ identities with each result.
 | Priority | Workstream | Acceptance evidence |
 | --- | --- | --- |
 | P0 | Improve noisy seasonal detection | Preserve the existing sales and meter fixtures. Use separate development data for threshold or method selection, then evaluate on held-out noise cases. Report point precision, recall and false alarms by noise and history length, plus separate onset and confirmation results for sustained shifts. The meter targets are 85% precision and 80% recall for effects of at least four noise standard deviations; report smaller effects without a target, because no detector can reach these targets on 2-sigma points. Keep the coverage gate for missing or undersized buckets. Evaluation harness: [noise evaluation](../quality/ax-db-a-noise-evaluation.md). |
-| P0 | Qualify platform stability | Collect continuous 24-hour reports from native Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. Verify the original reports using the matching checkout and the existing duration gate. Retain progress logs and any interrupted reports with the matching candidate identity. |
+| P0 | Qualify platform stability | Collect continuous 4-hour reports from native Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. Verify the original reports using the matching checkout and the existing duration gate. Retain progress logs and any interrupted reports with the matching candidate identity. |
 | P0 | Validate a saved AX BI KPI | Compare one registered count KPI against the authoritative chart on the same snapshot and row policy. Exercise authorized, empty and denied requests, then switch the shadow off and verify the authoritative response. Run the local rehearsal before a production trial on an approved chart. |
 
 Use synthetic and representative cases where the ordered drill-down misses an

@@ -12,7 +12,7 @@ retrieval checks.
 
 ## InsertBatch phase comparison
 
-With the [Python SDK](../../sdks/python/) installed, run the phase benchmark
+Install the [gRPC qualification dependencies](../../scripts/requirements-qa-grpc.txt) with `python -m pip install -r scripts/requirements-qa-grpc.txt`, then run the phase benchmark
 against an existing server binary:
 
 ```bash

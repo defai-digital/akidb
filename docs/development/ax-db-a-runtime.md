@@ -266,4 +266,4 @@ are in milliseconds.
 
 This workload measures a warm local rollup with bounded clients. It does
 not establish a production concurrency limit, a matched baseline comparison,
-the other dataset scales or the [24-hour platform gate](../product/ax-db-a-prd.md#10-proposed-qualification-and-performance-targets).
+the other dataset scales or the [4-hour platform gate](../product/ax-db-a-prd.md#10-proposed-qualification-and-performance-targets).

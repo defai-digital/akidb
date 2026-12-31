@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { isPinnedEngine, loadedNative, nativeSource, requireDurationTarget } from '../scripts/native-engine.mjs';
 import { qualificationManifest } from '../scripts/qualification-manifest.mjs';
+import { extendedHours, hour, releaseHours, soakMode } from '../scripts/soak-duration.mjs';
 import { limits, loadEngine, withDirect, withFixture } from '../test/support/duckdb.mjs';
 import { expected, host, request, seed, snapshot } from '../test/support/runs.mjs';
 import { analysisSeed, probeAnalysis } from './soak-analysis.mjs';
@@ -24,7 +25,7 @@ const period = 60_000;
 const pace = 100;
 const evidence = {
   workload: 'embedded-run-soak-v4', route: 'local DuckDB and private run materialization',
-  verified: false, completed_24h: false, capacity, wave_interval_ms: pace, probe_interval_ms: period,
+  verified: false, completed_4h: false, completed_24h: false, capacity, wave_interval_ms: pace, probe_interval_ms: period,
 };
 const counts = evidence.counts = {
   waves: 0, wave_grants: 0, wave_sql_reads: 0, probes: 0, expected_timeouts: 0,
@@ -47,8 +48,9 @@ function options() {
   assert.ok(hours.length + seconds.length === 1 && progress.length <= 1);
   if (hours.length) assert.ok(/^([1-9]|1\d|2[0-4])$/.test(hours[0]));
   else assert.ok(/^[1-9]\d{0,3}$/.test(seconds[0]) && Number(seconds[0]) <= 3600);
-  evidence.mode = hours[0] === '24' ? 'candidate-24h' : hours.length ? 'trial' : 'smoke';
-  evidence.requested_ms = hours.length ? Number(hours[0]) * 3_600_000 : Number(seconds[0]) * 1000;
+  const requestedHours = hours.length ? Number(hours[0]) : undefined;
+  evidence.mode = soakMode(requestedHours);
+  evidence.requested_ms = hours.length ? requestedHours * hour : Number(seconds[0]) * 1000;
   return progress.length === 1;
 }
 
@@ -379,7 +381,9 @@ async function run() {
         assert.deepEqual(evidence.before.files, initial.files);
         phase = 'native-engine';
         evidence.pinned_engine = isPinnedEngine(evidence.before.versions.native);
-        if (evidence.mode === 'candidate-24h') requireDurationTarget(evidence.machine, evidence.before.versions.native);
+        if ([soakMode(releaseHours), soakMode(extendedHours)].includes(evidence.mode)) {
+          requireDurationTarget(evidence.machine, evidence.before.versions.native);
+        }
         await soak(engine, file, read, progress);
       }));
   } finally {
@@ -391,7 +395,8 @@ async function run() {
   phase = 'manifest';
   assert.ok(evidence.unchanged && !interrupted);
   evidence.verified = true;
-  evidence.completed_24h = evidence.mode === 'candidate-24h' && evidence.requested_ms === 86_400_000;
+  evidence.completed_4h = evidence.mode === soakMode(releaseHours);
+  evidence.completed_24h = evidence.mode === soakMode(extendedHours);
 }
 
 try {

@@ -11,6 +11,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { isPinnedEngine } from '../scripts/native-engine.mjs';
 import { releaseDurations } from '../scripts/release-durations.mjs';
+import { extendedHours, hour, releaseHours, soakMode } from '../scripts/soak-duration.mjs';
 import pins from '../scripts/native-pins.json' with { type: 'json' };
 import lock from '../package-lock.json' with { type: 'json' };
 
@@ -45,6 +46,7 @@ test('soak runner retains evidence and never reuses an existing run directory', 
   assert.equal(success.status, 0, success.stderr);
   const receipt = await read(output, 'soak.json');
   assert.equal(receipt.mode, 'smoke');
+  assert.equal(receipt.completed_4h, false);
   assert.equal(receipt.completed_24h, false);
   const inspection = await read(output, 'inspection.json');
   assert.equal(inspection.platform_durations_verified, false);
@@ -153,11 +155,12 @@ test('soak inspection rejects internally contradictory duration and engine recei
   });
 
   await t.test('the offline matrix requires the exact pinned build on each native target', async () => {
-    async function fixture(name, platform, arch, os, target = platform + '-' + arch, rebuilt = false) {
-      const r = withActivity(864_000, 1_440);
-      r.mode = 'candidate-24h';
-      r.completed_24h = true;
-      r.requested_ms = r.elapsed_wall_ms = r.elapsed_monotonic_ms = 86_400_000;
+    async function fixture(name, platform, arch, os, target = platform + '-' + arch, rebuilt = false, hours = releaseHours) {
+      const r = withActivity(hours * 36_000, hours * 60);
+      r.mode = soakMode(hours);
+      r.completed_4h = hours === releaseHours;
+      r.completed_24h = hours === extendedHours;
+      r.requested_ms = r.elapsed_wall_ms = r.elapsed_monotonic_ms = hours * hour;
       r.finished = new Date(Date.parse(r.started) + r.requested_ms).toISOString();
       Object.assign(r.machine, { platform, arch, os });
       r.pinned_engine = !rebuilt;
@@ -178,8 +181,21 @@ test('soak inspection rejects internally contradictory duration and engine recei
     for (const files of [[mac, linux, win], [win, linux, mac]]) {
       const result = invoke(verifier, ...files);
       assert.equal(result.status, 0, result.stderr);
-      assert.equal(JSON.parse(result.stdout).platform_durations_verified, true);
+      const summary = JSON.parse(result.stdout);
+      assert.equal(summary.platform_durations_verified, true);
+      assert.equal(summary.duration_hours, releaseHours);
     }
+    const extended = await Promise.all([
+      fixture('extended-mac', 'darwin', 'arm64', 'macOS 26.0', undefined, false, extendedHours),
+      fixture('extended-linux', 'linux', 'x64', 'Ubuntu 24.04.1 LTS', undefined, false, extendedHours),
+      fixture('extended-win', 'win32', 'x64', 'Windows Server 2025', undefined, false, extendedHours),
+    ]);
+    const extendedResult = invoke(verifier, '--hours', String(extendedHours), ...extended);
+    assert.equal(extendedResult.status, 0, extendedResult.stderr);
+    assert.equal(JSON.parse(extendedResult.stdout).duration_hours, extendedHours);
+    assert.equal(invoke(verifier, ...extended).status, 1);
+    assert.equal(invoke(verifier, '--hours', String(extendedHours), mac, linux, win).status, 1);
+    assert.equal(invoke(verifier, mac, extended[1], win).status, 1);
     for (const other of [
       await fixture('wrong', 'linux', 'x64', 'Ubuntu 24.04', 'win32-x64'),
       await fixture('unsupported', 'linux', 'x64', 'Ubuntu 22.04'),

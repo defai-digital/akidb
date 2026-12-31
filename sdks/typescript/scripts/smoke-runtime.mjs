@@ -1,5 +1,4 @@
-// Exercise the built SDK against the CI server using a supported consumer
-// runtime, independently of the Node.js version required by the test runner.
+// Exercise the built SDK against the CI server outside the Vitest runner.
 import assert from 'node:assert/strict';
 import { AkiDBClient } from '../dist/index.js';
 

@@ -33,7 +33,7 @@ for required in vendor/turso/Cargo.toml vendor/turso/core/lib.rs vendor/turso/LI
   products/ax-db-a/test/ax-bi-charts.test.mjs products/ax-db-a/test/support/decimal-reference.py \
   products/ax-db-a/scripts/qualify-soak.mjs products/ax-db-a/scripts/qualification-manifest.mjs \
   products/ax-db-a/scripts/native-engine.mjs products/ax-db-a/scripts/native-pins.json products/ax-db-a/scripts/native-pins.py \
-  products/ax-db-a/scripts/release-durations.mjs \
+  products/ax-db-a/scripts/release-durations.mjs products/ax-db-a/scripts/soak-duration.mjs \
   products/ax-db-a/bench/soak.mjs products/ax-db-a/bench/soak-analysis.mjs \
   products/ax-db-a/src/rollup-advisor.mjs products/ax-db-a/examples/chart-shadow.mjs \
   products/ax-db-a/examples/platform.mjs products/ax-db-a/examples/platform-freshness.mjs \

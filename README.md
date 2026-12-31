@@ -26,10 +26,11 @@ To update an existing checkout, run
 **Using Docker?** Update your [AX DB-R image references](docs/platform/INSTALL.md#ax-db-r-container-images)
 to `ghcr.io/defai-digital/ax-db-server` and `ghcr.io/defai-digital/ax-db-coordinator`.
 The current source packages are `ax-db-a`, `ax-db-s`, `@ax-db/client` for
-TypeScript and `ax-db` for Python. Rust path dependencies and Node.js imports
-should use the new names. The Python import remains `akidb`. Existing
+TypeScript. Rust path dependencies and Node.js imports use these names. Existing
 `AKIDB_*` settings, data directories and gRPC service names remain compatible.
 Earlier GitHub releases retain their original filenames and commands.
+Client development targets JavaScript, TypeScript and Rust. The Python SDK
+is retired.
 
 ## Choose a product
 
@@ -42,7 +43,7 @@ Earlier GitHub releases retain their original filenames and commands.
 **[AkiDB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)**
 ships the AX DB-R tools, AX DB-S 1.2.1 Rust source and the standalone
 **AX DB-A 1.1.0-rc.4** SDK, CLI and [chart starter](#try-ax-db-a).
-The analytics SDK remains a release candidate pending 24-hour tests on
+The analytics SDK remains a release candidate pending 4-hour tests on
 each supported platform.
 See the [platform matrix](docs/platform/SUPPORT.md),
 [analytics qualification](docs/quality/ax-db-a-1.1-rc.md) and [SQL release checks](products/ax-db-s/GA.md).
@@ -264,18 +265,18 @@ See the [package guide](products/ax-db-a/README.md) and
 
 ```text
 products/
-  akidb-r/   Retrieval guide and release entry points
-  akidb-a/   DuckDB analytics package and its tests
-  akidb-s/   Embedded SQL library and engine qualification
+  ax-db-r/   Retrieval guide and release entry points
+  ax-db-a/   DuckDB analytics package and its tests
+  ax-db-s/   Embedded SQL library and engine qualification
 crates/      Rust workspace for the retrieval runtime and tooling
-sdks/        Python and TypeScript retrieval clients
+sdks/        JavaScript and TypeScript retrieval client
 services/    Document ingestion services
 docs/        Architecture, support, qualification, and operations
 scripts/     Validation, packaging, and benchmarks
 ```
 
-The root Rust workspace, `akidb` command, and existing SDK import paths
-are the AX DB-R build and integration entry points.
+Build retrieval from the root Rust workspace, run it with `ax-db`, or connect
+with `@ax-db/client`. Rust clients can use the canonical gRPC contract.
 
 </details>
 

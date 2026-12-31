@@ -10,7 +10,7 @@ from unittest.mock import patch
 BINARY = os.environ.get("AKIDB_RETRIEVAL_TEST_BINARY")
 
 
-@unittest.skipUnless(BINARY, "set AKIDB_RETRIEVAL_TEST_BINARY and install sdks/python")
+@unittest.skipUnless(BINARY, "set AKIDB_RETRIEVAL_TEST_BINARY and install scripts/requirements-qa-grpc.txt")
 class RetrievalSoakTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

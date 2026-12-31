@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from argparse import Namespace
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -15,25 +16,30 @@ import release_soak as soak
 OS = {"macos-arm64": "26.2", "linux-amd64": "ubuntu 24.04", "windows-x64": "10.0.26100"}
 
 
-def example(product, target):
+def example(product, target, hours=soak.RELEASE_HOURS):
+    seconds = hours * 3600
+    start = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
     version = soak.versions()[product]
     system, machine, rust_os, rust_arch = soak.HOSTS[target]
     lock = (soak.SQL if product == "akidb-s" else soak.ROOT) / "Cargo.lock"
     result = {
-        "schema": product + ".soak.v1", "mode": "candidate-24h", "verified": True,
-        "completed_24h": True, "requested_seconds": 86400, "elapsed_seconds": 86400.25,
+        "schema": product + ".soak.v1", "mode": soak.run_mode(hours), "verified": True,
+        "completed_4h": hours == soak.RELEASE_HOURS, "completed_24h": hours == soak.EXTENDED_HOURS,
+        "requested_seconds": seconds, "elapsed_seconds": seconds + 0.25,
         "system": system, "architecture": machine, "os_version": OS[target], "commit": "a" * 40,
-        "started_utc": "2026-01-01T00:00:00+00:00", "finished_utc": "2026-01-02T00:00:00.25+00:00",
+        "started_utc": start.isoformat(),
+        "finished_utc": (start + timedelta(seconds=seconds + 0.25)).isoformat(),
         "build": {"version": version, "lock_sha256": soak.sha256(lock),
                   "executable_sha256": "b" * 64},
     }
     if product == "akidb-r":
         if target == "macos-arm64":
             result["cpu"] = "Apple M2 Pro"
+        waves, probes = seconds * 10 // 3, seconds // 60
         result.update(
-            waves=288000, probes=1440, upserts=2880, deletes=1440,
-            isolation_checks=576000, vector_searches=576000, bm25_packs=288000,
-            graph_packs=288000, peak_rss_kib=64000, peak_data_bytes=40960, reopened=True,
+            waves=waves, probes=probes, upserts=2 * probes, deletes=probes,
+            isolation_checks=2 * waves, vector_searches=2 * waves, bm25_packs=waves,
+            graph_packs=waves, peak_rss_kib=64000, peak_data_bytes=40960, reopened=True,
             max_clock_drift_seconds=0.01, max_wave_gap_seconds=0.5,
             wave_ms={"p50": 3, "p95": 10, "p99": 15, "max": 20},
         )
@@ -43,9 +49,9 @@ def example(product, target):
         result["source_sha256"] = soak.source_hash(soak.SQL / "scripts/qualify-soak.py")
         result["workload"] = {
             "platform": rust_os, "architecture": rust_arch, "version": version,
-            "requested_seconds": 86400, "pause_ms": 20, "continuous": True,
+            "requested_seconds": seconds, "pause_ms": 20, "continuous": True,
             "profiles": [
-                {"profile": name, "seconds": 86400.1, "wall_seconds": 86400.1,
+                {"profile": name, "seconds": seconds + 0.1, "wall_seconds": seconds + 0.1,
                  "writers": 4, "commits": 400000, "reopened": [100000] * 4,
                  "reads": 100000, "validated_live_restores": 40000, "integrity": "ok",
                  "rollbacks": 20000, "immediate_rejections": 20000, "begin_retries": 0,
@@ -63,7 +69,7 @@ class ReleaseSoak(unittest.TestCase):
     def test_needs_all_eight_reports_and_full_analytics_verifier(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            with self.assertRaisesRegex(RuntimeError, "missing 24-hour evidence") as error:
+            with self.assertRaisesRegex(RuntimeError, "missing 4-hour evidence") as error:
                 soak.verify(root)
             self.assertEqual(str(error.exception).count(".json"), 8)
             analytics = []
@@ -78,16 +84,17 @@ class ReleaseSoak(unittest.TestCase):
                     else:
                         path.write_text(json.dumps(example(product, target)), encoding="utf-8")
             # The Node suite independently exercises the native DuckDB verifier.
-            result = {"platform_durations_verified": True, "reports": analytics}
+            result = {"platform_durations_verified": True, "duration_hours": soak.RELEASE_HOURS, "reports": analytics}
             with patch.object(soak, "git", return_value=""), patch.object(
                 subprocess, "check_output", return_value=json.dumps(result)
             ) as node:
                 summary = soak.verify(root)
                 self.assertEqual(len(summary["report_sha256"]), 8)
-                self.assertEqual(summary["duration_seconds"], 86400)
+                self.assertEqual(summary["duration_seconds"], soak.RELEASE_SECONDS)
                 command = node.call_args.args[0]
                 self.assertEqual(command[1].name, "qualify-soak.mjs")
-                self.assertEqual([p.stem for p in command[2:]], list(soak.TARGETS["akidb-a"]))
+                self.assertEqual(command[2:4], ["--hours", str(soak.RELEASE_HOURS)])
+                self.assertEqual([p.stem for p in command[4:]], list(soak.TARGETS["akidb-a"]))
                 analytics.reverse()
                 node.return_value = json.dumps(result)
                 with self.assertRaisesRegex(RuntimeError, "misnamed"):
@@ -104,12 +111,12 @@ class ReleaseSoak(unittest.TestCase):
         report = example("akidb-r", "macos-arm64")
         version = report["build"]["version"]
         for field, value in [
-            ("mode", "trial"), ("verified", False), ("completed_24h", 1),
-            ("requested_seconds", 3600), ("elapsed_seconds", 86399.99),
-            ("finished_utc", "2026-01-01T23:59:59+00:00"), ("max_wave_gap_seconds", 30),
+            ("mode", "trial"), ("verified", False), ("completed_4h", 1), ("completed_24h", True),
+            ("requested_seconds", 3600), ("elapsed_seconds", soak.RELEASE_SECONDS - 0.01),
+            ("finished_utc", "2026-01-01T03:59:59+00:00"), ("max_wave_gap_seconds", 30),
             ("max_clock_drift_seconds", 5), ("max_wave_gap_seconds", 0.1),
-            ("reopened", 1), ("waves", True), ("probes", 1439), ("graph_packs", 0),
-            ("isolation_checks", 1), ("bm25_packs", 1), ("deletes", 1441),
+            ("reopened", 1), ("waves", True), ("probes", 239), ("graph_packs", 0),
+            ("isolation_checks", 1), ("bm25_packs", 1), ("deletes", 241),
             ("wave_ms", {"p50": 2, "p95": 10, "p99": 4, "max": 13}),
             ("system", "Linux"), ("os_version", "27.1"), ("cpu", "Apple M1"), ("commit", "short"),
             ("build", {**report["build"], "lock_sha256": "a" * 64}),
@@ -120,7 +127,7 @@ class ReleaseSoak(unittest.TestCase):
                 self.assertRaises(RuntimeError),
             ):
                 soak.check_native(
-                    {**report, field: value}, "akidb-r", "macos-arm64", version, 86400
+                    {**report, field: value}, "akidb-r", "macos-arm64", version, soak.RELEASE_SECONDS
                 )
 
     def test_sql_rejects_mismatched_workload_or_build(self):
@@ -141,8 +148,16 @@ class ReleaseSoak(unittest.TestCase):
                 self.assertRaises(RuntimeError),
             ):
                 soak.check_native(
-                    {**report, field: value}, "akidb-s", "linux-amd64", version, 86400
+                    {**report, field: value}, "akidb-s", "linux-amd64", version, soak.RELEASE_SECONDS
                 )
+
+    def test_extended_reports_use_their_own_duration(self):
+        report = example("akidb-r", "macos-arm64", soak.EXTENDED_HOURS)
+        version = report["build"]["version"]
+        with patch.object(soak, "git", return_value=""):
+            soak.check_native(report, "akidb-r", "macos-arm64", version, soak.EXTENDED_SECONDS)
+            with self.assertRaisesRegex(RuntimeError, "incomplete duration"):
+                soak.check_native(report, "akidb-r", "macos-arm64", version, soak.RELEASE_SECONDS)
 
     def test_only_unchanged_inputs_from_an_ancestor_can_be_promoted(self):
         commit = "a" * 40
@@ -221,7 +236,7 @@ class ReleaseSoak(unittest.TestCase):
 
     def test_changed_checkout_after_measurement_keeps_only_private_results(self):
         def measure(attempt, target, seconds, hours):
-            self.assertEqual((target, seconds, hours), ("linux-x64", 86400, 24))
+            self.assertEqual((target, seconds, hours), ("linux-x64", soak.RELEASE_SECONDS, soak.RELEASE_HOURS))
             attempt.mkdir()
             raw = attempt / "soak.json"
             raw.write_bytes(b"{}")
@@ -238,7 +253,7 @@ class ReleaseSoak(unittest.TestCase):
             patch.object(soak, "run_analytics", side_effect=measure),
             patch("sys.stderr"),
         ):
-            args = Namespace(product="akidb-a", output=Path(directory), hours=24, seconds=None)
+            args = Namespace(product="akidb-a", output=Path(directory), hours=soak.RELEASE_HOURS, seconds=None)
             with self.assertRaisesRegex(RuntimeError, "inputs changed"):
                 soak.run(args)
             calls = [call.args for call in check.call_args_list]

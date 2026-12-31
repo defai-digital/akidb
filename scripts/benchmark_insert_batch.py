@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from qa_filtered_search import ROOT, free_port, stop_server
+from qa_grpc import load_qa_grpc
 
 PHASES = ("total_us", "rocksdb_us", "indexes_us", "sql_us")
 ANSI_COLOR = re.compile(r"\x1b\[[0-9;]*m")
@@ -31,7 +32,8 @@ def latency_summary(values):
 
 def run(args, binary, clients):
     import grpc
-    from akidb import akidb_pb2 as pb, akidb_pb2_grpc as rpc
+
+    pb, rpc = load_qa_grpc()
 
     rng = random.Random(42)
 

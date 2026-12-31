@@ -119,7 +119,7 @@ analysis plan uses the existing DuckDB owner.
 
 ## Qualification and evidence
 
-- [24-hour release checks for AX DB-A, AX DB-S and AX DB-R](runbooks/release-soak.md)
+- [4-hour release checks for AX DB-A, AX DB-S and AX DB-R](runbooks/release-soak.md)
 - [Ubuntu AMD64 Knowledge-Cell Qualification](quality/linux-amd64-knowledge-cell-qualification.md)
 - [Vector Quality Gates](quality/vector-quality.md)
 - [Feature QA Matrix](quality/feature-qa-matrix.md)

@@ -328,7 +328,7 @@ node bench/soak.mjs --seconds 600 --progress > duration.json 2> duration.log
 node scripts/qualify-soak.mjs --inspect duration.json
 ```
 
-Stable promotion still requires [24-hour native evidence](../development/ax-db-a-soak.md#run-a-candidate)
+Stable promotion now requires [4-hour native evidence](../development/ax-db-a-soak.md#run-a-candidate)
 on macOS arm64, Ubuntu AMD64 and Windows x64 for the same frozen candidate. Repeat the optional owner
 measurements under controlled load before using them for deployment decisions. Qualify production routing
 and any native engine replacement separately.

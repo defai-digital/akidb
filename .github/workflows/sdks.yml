@@ -1,4 +1,4 @@
-name: SDKs
+name: TypeScript SDK
 
 on:
   push:
@@ -27,80 +27,80 @@ permissions:
   contents: read
 
 jobs:
-  sdks:
-    # Exercise the live SDKs against the supported macOS 26 ARM64 server.
-    runs-on: macos-26
+  unit:
+    name: TypeScript SDK (Node ${{ matrix.node }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['24', '26']
+    defaults:
+      run:
+        working-directory: sdks/typescript
     steps:
       - uses: actions/checkout@v7
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.100.1
-
-      - name: Install protoc
-        run: brew install protobuf
-
-      - uses: actions/setup-python@v7
-        with:
-          python-version: '3.12'
-
       - uses: actions/setup-node@v7
         with:
-          node-version: '20'
+          node-version: ${{ matrix.node }}
+      - run: ../check-proto-drift.sh
+      - run: npm ci
+      - run: npm audit --audit-level=low
+        if: matrix.node == '24'
+      - run: npm run build
+      - run: npm test -- src/client.test.ts src/proto-drift.test.ts
 
-      - name: Record the Node.js 20 runtime for consumer compatibility
-        run: echo "AKIDB_SDK_NODE20=$(node -p 'process.execPath')" >> "$GITHUB_ENV"
-
+  live:
+    name: TypeScript SDK against native AX DB-R
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
-
-      - name: Proto drift check
-        run: ./sdks/check-proto-drift.sh
-
-      - name: Python generated binding drift check
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: typescript-sdk-live
+      - name: Install native dependencies
         run: |
-          python -m venv "$RUNNER_TEMP/akidb-proto-codegen"
-          "$RUNNER_TEMP/akidb-proto-codegen/bin/pip" install \
-            -r sdks/python/codegen-requirements.txt
-          AKIDB_PROTO_PYTHON="$RUNNER_TEMP/akidb-proto-codegen/bin/python" \
-            ./sdks/python/generate-proto.sh --check
-
-      - name: Build server
-        run: cargo build -p ax-db-cli
-
-      - name: Python SDK — install + unit tests
-        working-directory: sdks/python
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libclang-dev libssl-dev pkg-config protobuf-compiler
+      - name: Build server and SDK
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
-          pytest tests/test_client.py tests/test_aio.py tests/test_proto_drift.py -q
-
-      - name: TypeScript SDK — install + build + unit tests
-        working-directory: sdks/typescript
-        run: |
-          npm ci
-          npm audit --audit-level=low
-          npm run build
-          npm test -- src/client.test.ts src/proto-drift.test.ts
-
-      - name: Live integration tests (real server)
+          cargo build --locked -p ax-db-cli --bin ax-db
+          npm --prefix sdks/typescript ci
+          npm --prefix sdks/typescript run build
+      - name: Exercise the SDK against a real server
         run: |
           set -euo pipefail
-          TMP="$(mktemp -d)"; CFG="$TMP/akidb.toml"
-          sed -e "s#\./data/rocksdb#$TMP/rocksdb#" \
-              -e "s#\./data/wal#$TMP/wal#" \
+          scratch="$(mktemp -d)"
+          config="$scratch/ax-db.toml"
+          sed -e "s#\./data/rocksdb#$scratch/rocksdb#" \
+              -e "s#\./data/wal#$scratch/wal#" \
               -e "s/dimensions = 768/dimensions = 8/" \
-              config/default.toml > "$CFG"
-          ./target/debug/ax-db server --standalone --config "$CFG" --listen 127.0.0.1:51999 \
-            > "$TMP/server.log" 2>&1 &
-          SRV=$!
-          trap 'kill "$SRV" 2>/dev/null || true; rm -rf "$TMP"' EXIT
+              config/default.toml > "$config"
+          ./target/debug/ax-db server --standalone --config "$config" --listen 127.0.0.1:51999 \
+            > "$scratch/server.log" 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+            cat "$scratch/server.log"
+            rm -rf "$scratch"
+          }
+          trap cleanup EXIT
+          ready=false
           for _ in $(seq 1 80); do
-            if nc -z 127.0.0.1 51999 2>/dev/null; then echo "server up"; break; fi
+            if nc -z 127.0.0.1 51999 2>/dev/null; then
+              ready=true
+              break
+            fi
+            kill -0 "$server_pid" 2>/dev/null || break
             sleep 0.5
           done
+          test "$ready" = true
           export AKIDB_SERVER_ADDR=127.0.0.1:51999 AKIDB_TEST_DIM=8
-          (cd sdks/python && pytest tests/test_live.py -q)
-          (cd sdks/typescript && npm test -- src/live.test.ts)
-          (cd sdks/typescript && "$AKIDB_SDK_NODE20" scripts/smoke-runtime.mjs)
-          cat "$TMP/server.log"
+          npm --prefix sdks/typescript test -- src/live.test.ts
+          node sdks/typescript/scripts/smoke-runtime.mjs

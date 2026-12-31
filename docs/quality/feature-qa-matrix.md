@@ -50,7 +50,7 @@ or external deps):
 ```bash
 python3 scripts/qa_quality_knobs.py
 python3 scripts/qa_code_retrieval.py
-python3 scripts/entry_smoke_live.py   # needs grpcio / .venv-smoke
+python3 scripts/entry_smoke_live.py   # install scripts/requirements-qa-grpc.txt first
 ```
 
 ## Feature matrix checks

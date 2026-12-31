@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Docker-free live entry smoke against a real akidb server process.
 
-Starts `akidb-cli server --standalone` on loopback, inserts two workspace-scoped
+Starts `ax-db server --standalone` on loopback, inserts two workspace-scoped
 vectors via the gRPC stub, asserts isolation, and exercises BM25 TextSearch
 (graph_hybrid mode when edges present). Does not require embedding sidecar.
 
@@ -18,6 +18,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+from qa_grpc import load_qa_grpc
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = Path(
@@ -47,14 +49,12 @@ def wait_port(host: str, port: int, timeout: float = 60.0) -> bool:
 
 
 def main() -> int:
-    # Import generated stubs from the in-repo Python SDK.
-    sys.path.insert(0, str(ROOT / "sdks" / "python"))
     try:
         import grpc
-        from akidb import akidb_pb2 as pb
-        from akidb import akidb_pb2_grpc as pb_grpc
+
+        pb, pb_grpc = load_qa_grpc()
     except Exception as e:
-        print(f"FATAL: cannot import python grpc stubs: {e}", file=sys.stderr)
+        print(f"FATAL: install scripts/requirements-qa-grpc.txt: {e}", file=sys.stderr)
         return 2
 
     data = SCRATCH / "entry-smoke-data"

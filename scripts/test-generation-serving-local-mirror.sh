@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON="${AKIDB_QA_PYTHON:-$ROOT/sdks/python/.venv/bin/python}"
+PYTHON="${AKIDB_QA_PYTHON:-python3}"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 USER_SUPPLIED_BIN="${AKIDB_BIN:-}"
 AKIDB_BIN="${AKIDB_BIN:-$CARGO_TARGET_DIR/debug/akidb}"
@@ -23,8 +23,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if [[ ! -x "$PYTHON" ]]; then
-  echo "ERROR: Python environment with grpcio is missing: $PYTHON" >&2
+if ! "$PYTHON" -c 'import grpc_tools'; then
+  echo "ERROR: Repository gRPC tooling environment is missing: $PYTHON" >&2
   exit 1
 fi
 if [[ -z "$USER_SUPPLIED_BIN" ]]; then

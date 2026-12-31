@@ -322,7 +322,7 @@ test('real short receipt passes inspection but cannot satisfy the duration gate,
     assert.equal(verify(path).status, 1);
     assert.equal(verify(path, path, path).status, 1);
     for (const edit of [
-      r => { r.completed_24h = true; r.mode = 'candidate-24h'; r.requested_ms = 86_400_000; },
+      r => { r.completed_4h = true; r.mode = 'candidate-4h'; r.requested_ms = 14_400_000; },
       r => { r.after.sdk_sha256 = 'unrelated'; },
       r => { r.runtime.failed++; },
       r => { r.counts.rebuild_comparisons--; },

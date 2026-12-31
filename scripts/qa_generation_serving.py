@@ -12,7 +12,6 @@ import argparse
 import hashlib
 import json
 import os
-import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -21,10 +20,9 @@ from typing import Any
 
 import grpc
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdks" / "python"))
+from qa_grpc import load_qa_grpc
 
-from akidb import akidb_pb2 as pb
-from akidb import akidb_pb2_grpc as pb_grpc
+pb, pb_grpc = load_qa_grpc()
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = "workspace-a"

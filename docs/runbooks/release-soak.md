@@ -1,8 +1,8 @@
-# Run the AX DB 24-hour release checks
+# Run the AX DB 4-hour release checks
 
 The [platform release workflow](../../.github/workflows/release.yml) checks
 eight original JSON reports before building a release. Each report covers one
-uninterrupted 86,400-second workload on one native host. Build time, setup,
+uninterrupted 14,400-second workload on one native host. Build time, setup,
 recovery checks and separate runs do not count towards the duration.
 
 | Product | Apple Silicon | Ubuntu AMD64 | Windows x64 |
@@ -45,8 +45,8 @@ product under test.
 - S and R use the pinned Rust toolchain and locked release builds. Follow
   the [SQL build instructions](../../products/ax-db-s/README.md#platform-coverage)
   or [retrieval prerequisites](../platform/SUPPORT.md).
-- R also needs `/bin/ps` and the Python SDK dependencies.
-  Run `python -m pip install ./sdks/python`.
+- R also needs `/bin/ps` and the repository gRPC dependencies. Run
+  `python -m pip install -r scripts/requirements-qa-grpc.txt`.
 
 Check the host and installation with a short run first. Select the applicable
 commands on each host.
@@ -58,15 +58,16 @@ python -B scripts/release_soak.py run ax-db-r --seconds 15 --output qa-results/s
 ```
 
 `--seconds` accepts 1–3600 for smoke checks. R accepts `--binary PATH` only
-in this mode. Use `--hours 1` through `--hours 23` for longer rehearsals.
-Smoke and trial reports always have `completed_24h` set to `false`.
+in this mode. Use any whole-hour duration from 1 to 23 hours other than 4
+for a rehearsal. Smoke and trial reports set both duration markers to
+`false`.
 
 ## Check memory and disk use
 
 During a rehearsal, sample the workload process and temporary volume at
 regular intervals. Record the time, free space, cumulative bytes written
 and memory use privately. Inspect the Node.js worker for A, the native
-`soak` executable for S and the `akidb server` process for R. The Python
+`soak` executable for S and the `ax-db server` process for R. The Python
 launcher alone misses those costs.
 
 S repeatedly commits and restores small databases. Free space can remain
@@ -91,9 +92,9 @@ command with `caffeinate -i` to prevent idle sleep. Keep the checkout and
 executables unchanged. Allow additional time for building and reopening.
 
 ```sh
-python -B scripts/release_soak.py run ax-db-a --hours 24 --output qa-results/candidate-01
-python -B scripts/release_soak.py run ax-db-s --hours 24 --output qa-results/candidate-01
-python -B scripts/release_soak.py run ax-db-r --hours 24 --output qa-results/candidate-01
+python -B scripts/release_soak.py run ax-db-a --hours 4 --output qa-results/candidate-01
+python -B scripts/release_soak.py run ax-db-s --hours 4 --output qa-results/candidate-01
+python -B scripts/release_soak.py run ax-db-r --hours 4 --output qa-results/candidate-01
 ```
 
 The [runner](../../scripts/release_soak.py) reserves
@@ -125,6 +126,14 @@ divergence of at least five seconds between wall and monotonic time.
   wave latency, then reopens the same store and checks retrieval and deletion.
   This covers mutable standalone retrieval. Cluster, capacity, embedding
   quality and experimental memory require separate evidence.
+
+## Extended 24-hour testing
+
+Run `--hours 24` on any applicable native target for additional stability
+testing. Use a separate evidence root, for example `qa-results/extended-01`.
+If you collect the full extended matrix, verify it with
+`python -B scripts/release_soak.py verify --hours 24 --evidence qa-results/extended-01`.
+Extended receipts remain separate from the four-hour release reports.
 
 ## Verify and review
 

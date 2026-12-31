@@ -394,11 +394,10 @@ document pipeline described above.
 
 ### Connect a client
 
-- [Python SDK](../../sdks/python/README.md)
 - [TypeScript SDK](../../sdks/typescript/README.md)
-- Canonical gRPC API: [`crates/proto/proto/akidb.proto`](../../crates/proto/proto/akidb.proto)
+- Rust: use the [Tonic bindings](../../crates/proto/Cargo.toml) from the source workspace. Canonical gRPC API: [`crates/proto/proto/akidb.proto`](../../crates/proto/proto/akidb.proto)
 
-The SDKs cover vector CRUD, batch operations, collections, vector and text
+The JavaScript and TypeScript SDK covers vector CRUD, batch operations, collections, vector and text
 search, cluster state, and health. Dense and hybrid text retrieval use an
 embedding endpoint, while BM25-only and vector APIs can run without one.
 
@@ -504,7 +503,6 @@ SDK and proto-drift checks:
 
 ```bash
 ./sdks/check-proto-drift.sh
-(cd sdks/python && pytest tests/ -v)
 (cd sdks/typescript && npm ci && npm test)
 ```
 

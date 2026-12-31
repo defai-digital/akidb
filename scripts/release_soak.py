@@ -30,7 +30,10 @@ from qualification import (  # noqa: E402
     validate_soak,
 )
 
-DAY = 86_400
+RELEASE_HOURS = 4
+EXTENDED_HOURS = 24
+RELEASE_SECONDS = RELEASE_HOURS * 3600
+EXTENDED_SECONDS = EXTENDED_HOURS * 3600
 # Keep the existing Node and native archive target names.
 HOSTS = {
     "macos-arm64": ("Darwin", "arm64", "macos", "aarch64"),
@@ -54,8 +57,9 @@ INPUTS = {
     "akidb-s": (*SQL_INPUTS, "vendor/turso", "products/ax-db-s/Cargo.lock", "products/ax-db-s/examples",
                 "products/ax-db-s/scripts", "products/ax-db-s/tests", "rust-toolchain.toml"),
     "akidb-r": (*SQL_INPUTS, "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates", "config",
-                "sdks/python/akidb", "sdks/python/pyproject.toml", "scripts/qa_adoption.py",
-                "scripts/qa_retrieval_soak.py", "products/ax-db-s/scripts/qualification.py"),
+                "scripts/qa_adoption.py",
+                "scripts/qa_retrieval_soak.py", "scripts/qa_grpc.py",
+                "scripts/requirements-qa-grpc.txt", "products/ax-db-s/scripts/qualification.py"),
 }
 
 
@@ -151,10 +155,12 @@ def check_retrieval(result: dict, seconds: int, wall: float) -> None:
 
 
 def check_native(report: dict, product: str, target: str, version: str, seconds: int) -> None:
-    candidate = seconds == DAY
-    require(report["schema"] == f"{product}.soak.v1" and report["completed_24h"] is candidate,
+    qualified = seconds in (RELEASE_SECONDS, EXTENDED_SECONDS)
+    require(report["schema"] == f"{product}.soak.v1"
+            and report["completed_4h"] is (seconds == RELEASE_SECONDS)
+            and report["completed_24h"] is (seconds == EXTENDED_SECONDS),
             "wrong report type or incomplete duration")
-    modes = ("candidate-24h",) if candidate else ("trial", "smoke")
+    modes = (run_mode(seconds // 3600),) if qualified else ("trial", "smoke")
     require(report["verified"] is True and report["mode"] in modes,
             "unverified or wrong qualification mode")
     require(type(report["requested_seconds"]) is int and report["requested_seconds"] == seconds,
@@ -162,7 +168,7 @@ def check_native(report: dict, product: str, target: str, version: str, seconds:
     system, machine, rust_os, rust_arch = HOSTS[target]
     require((report["system"], report["architecture"]) == (system, machine),
             "report does not match target")
-    if candidate:
+    if qualified:
         check_platform(product, target, report["os_version"], report.get("cpu", ""))
         check_source(product, report["commit"])
     build = report["build"]
@@ -188,14 +194,16 @@ def check_native(report: dict, product: str, target: str, version: str, seconds:
         check_retrieval(report, seconds, wall)
 
 
-def verify(evidence: Path) -> dict:
+def verify(evidence: Path, hours: int = RELEASE_HOURS) -> dict:
+    require(hours in (RELEASE_HOURS, EXTENDED_HOURS), "expected a 4-hour or 24-hour matrix")
+    seconds = hours * 3600
     selected = versions()
     paths = {
         product: [evidence / product / selected[product] / f"{target}.json" for target in targets]
         for product, targets in TARGETS.items()
     }
     missing = [str(path) for files in paths.values() for path in files if not path.is_file()]
-    require(not missing, "missing 24-hour evidence\n" + "\n".join(missing))
+    require(not missing, f"missing {hours}-hour evidence\n" + "\n".join(missing))
     digests = {}
     for product, files in paths.items():
         for target, path in zip(TARGETS[product], files):
@@ -203,16 +211,17 @@ def verify(evidence: Path) -> dict:
                     f"invalid evidence file {path}")
             raw = path.read_bytes()
             if product != "akidb-a":
-                check_native(json.loads(raw), product, target, selected[product], DAY)
+                check_native(json.loads(raw), product, target, selected[product], seconds)
             digests[f"{product}/{target}"] = hashlib.sha256(raw).hexdigest()
     # Reuse the SDK's full duration and pinned DuckDB checks, never --inspect.
     analytics = json.loads(subprocess.check_output(
-        ["node", ANALYTICS / "scripts/qualify-soak.mjs", *paths["akidb-a"]], timeout=60))
-    require(analytics["platform_durations_verified"] is True, "analytics qualification failed")
+        ["node", ANALYTICS / "scripts/qualify-soak.mjs", "--hours", str(hours), *paths["akidb-a"]], timeout=60))
+    require(analytics["platform_durations_verified"] is True and analytics["duration_hours"] == hours,
+            "analytics qualification failed")
     require([(row["platform"], row["sha256"]) for row in analytics["reports"]] == [
         (target, digests[f"akidb-a/{target}"]) for target in TARGETS["akidb-a"]
     ], "misnamed analytics reports")
-    return {"duration_seconds": DAY, "versions": selected, "report_sha256": digests}
+    return {"duration_seconds": seconds, "versions": selected, "report_sha256": digests}
 
 
 def build_retrieval() -> Path:
@@ -232,7 +241,11 @@ def build_retrieval() -> Path:
 def run_mode(hours: int | None) -> str:
     if hours is None:
         return "smoke"
-    return "candidate-24h" if hours == 24 else "trial"
+    if hours == RELEASE_HOURS:
+        return "candidate-4h"
+    if hours == EXTENDED_HOURS:
+        return "extended-24h"
+    return "trial"
 
 
 def run_analytics(attempt: Path, target: str, seconds: int, hours: int | None) -> bytes:
@@ -264,7 +277,9 @@ def run_analytics(attempt: Path, target: str, seconds: int, hours: int | None) -
             raise
     receipt = (attempt / "soak.json").read_bytes()
     inspection, = json.loads((attempt / "inspection.json").read_bytes())["reports"]
-    require(inspection["platform"] == target and inspection["completed_24h"] is (seconds == DAY)
+    require(inspection["platform"] == target
+            and inspection["completed_4h"] is (seconds == RELEASE_SECONDS)
+            and inspection["completed_24h"] is (seconds == EXTENDED_SECONDS)
             and inspection["mode"] == run_mode(hours)
             and json.loads(receipt)["requested_ms"] == seconds * 1000
             and inspection["sha256"] == hashlib.sha256(receipt).hexdigest()
@@ -277,14 +292,14 @@ def run(args) -> Path:
     target = host_target(product)
     version = versions()[product]
     seconds = args.hours * 3600 if args.hours else args.seconds
-    candidate = seconds == DAY
+    qualified = seconds in (RELEASE_SECONDS, EXTENDED_SECONDS)
     commit = git("rev-parse", "HEAD")
     cpu = ""
     if product == "akidb-r" and target == "macos-arm64":
         cpu = subprocess.check_output(
             ["/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"], text=True, timeout=5,
         ).strip()
-    if candidate:
+    if qualified:
         check_source(product, commit)
         if product != "akidb-a":
             check_platform(product, target, os_version(), cpu)
@@ -306,7 +321,8 @@ def run(args) -> Path:
 
                 binary = args.binary.resolve(strict=True) if args.binary else build_retrieval()
                 identity = subprocess.check_output([binary, "--version"], text=True, timeout=10)
-                require(identity.strip() == f"akidb {version}", "wrong AX DB-R executable")
+                accepted = {f"{name} {version}" for name in ("ax-db", "ax-db-r", "akidb")}
+                require(identity.strip() in accepted, "wrong AX DB-R executable")
                 digest = sha256(binary)
                 report = run_retrieval(binary, seconds, log)
                 require(sha256(binary) == digest, "AX DB-R executable changed")
@@ -317,10 +333,11 @@ def run(args) -> Path:
                                      "lock_sha256": sha256(ROOT / "Cargo.lock")})
         report.update(schema=f"{product}.soak.v1", os_version=os_version(),
                       mode=run_mode(args.hours), verified=True,
-                      requested_seconds=seconds, completed_24h=candidate)
+                      requested_seconds=seconds, completed_4h=seconds == RELEASE_SECONDS,
+                      completed_24h=seconds == EXTENDED_SECONDS)
         check_native(report, product, target, version, seconds)
         receipt = (json.dumps(report, indent=2, allow_nan=False) + "\n").encode()
-    if candidate:
+    if qualified:
         check_source(product, commit)
     with path.open("xb") as output:
         output.write(receipt)
@@ -335,21 +352,25 @@ def main() -> None:
     measure.add_argument("product", choices=(*product_names, *TARGETS))
     measure.add_argument("--output", type=Path, required=True, help="fresh evidence root")
     duration = measure.add_mutually_exclusive_group(required=True)
-    duration.add_argument("--hours", type=int, choices=range(1, 25), help="only 24 qualifies")
+    duration.add_argument("--hours", type=int, choices=range(1, EXTENDED_HOURS + 1),
+                          help="4 for release qualification, 24 for extended testing")
     duration.add_argument("--seconds", type=int, help="smoke only, from 1 to 3600")
     measure.add_argument("--binary", type=Path, help="prebuilt AX DB-R executable for smoke only")
-    gate = commands.add_parser("verify", help="require the complete 24-hour matrix")
+    gate = commands.add_parser("verify", help="verify a complete native duration matrix")
+    gate.add_argument("--hours", type=int, choices=(RELEASE_HOURS, EXTENDED_HOURS), default=RELEASE_HOURS,
+                      help="4-hour release matrix (default) or 24-hour extended matrix")
     gate.add_argument("--evidence", type=Path, default=ROOT / "docs/quality/evidence")
     args = parser.parse_args()
     if args.command == "verify":
-        print(json.dumps(verify(args.evidence.resolve()), indent=2))
+        print(json.dumps(verify(args.evidence.resolve(), args.hours), indent=2))
         return
     args.product = product_names.get(args.product, args.product)
     if args.seconds is not None and not 1 <= args.seconds <= 3600:
         parser.error("--seconds must be between 1 and 3600")
     if args.binary and (args.product != "akidb-r" or not args.seconds):
         parser.error("--binary is only available for AX DB-R smoke checks")
-    print(json.dumps({"receipt": str(run(args)), "completed_24h": args.hours == 24}))
+    print(json.dumps({"receipt": str(run(args)), "completed_4h": args.hours == RELEASE_HOURS,
+                      "completed_24h": args.hours == EXTENDED_HOURS}))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON="${AKIDB_QA_PYTHON:-$ROOT/sdks/python/.venv/bin/python}"
+PYTHON="${AKIDB_QA_PYTHON:-python3}"
 SEAWEEDFS_IMAGE="${AKIDB_SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.47}"
 CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/tmp/akidb-generation-qa-target}"
 SERVER_BIN="${AKIDB_SERVER_BIN:-$CARGO_TARGET_DIR/debug/akidb-server}"
@@ -33,9 +33,9 @@ for command in docker curl openssl; do
     exit 1
   fi
 done
-if [[ ! -x "$PYTHON" ]]; then
-  echo "ERROR: Python SDK environment is missing: $PYTHON" >&2
-  echo 'Run: (cd sdks/python && python -m venv .venv && .venv/bin/pip install -e ".[dev]")' >&2
+if ! "$PYTHON" -c 'import grpc_tools'; then
+  echo "ERROR: Repository gRPC tooling environment is missing: $PYTHON" >&2
+  echo 'Run: python -m pip install -r scripts/requirements-qa-grpc.txt' >&2
   exit 1
 fi
 if ! docker info >/dev/null 2>&1; then

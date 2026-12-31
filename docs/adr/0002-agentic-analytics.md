@@ -161,7 +161,7 @@ the fork only through the ADR-0004 gates.
   `HUGEINT`, `DECIMAL(38, s)`) and decodes DuckDB type names. A different
   engine would need a new compiler and decoder, and new decimal reference
   checks.
-- The remaining 1.1 gate is three native 24-hour reports for this engine
+- The remaining 1.1 gate is three native 4-hour reports for this engine
   build. A new engine would also restart the reference, rollback and
   scale qualification.
 - No recorded miss is attributed to DuckDB itself. The stored-rollup path

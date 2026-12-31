@@ -5,7 +5,7 @@
 The [SDK and CLI](../../products/ax-db-a/README.md) support embedded,
 host-authorized analytics. The standalone distribution includes a Node.js
 tarball, chart starter ZIP, checksums, package receipt and development
-dependency inventory. Stable 1.0 requires a native 24-hour run on every
+dependency inventory. The original stable 1.0 plan called for a native 24-hour run on every
 claimed platform.
 
 To try the candidate, [download a tested chart starter](../development/ax-db-a-charts.md#download-a-tested-starter)

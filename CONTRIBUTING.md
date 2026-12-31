@@ -56,9 +56,9 @@ It tests contracts and setup, not semantic model quality. For a real-model
 check, follow the [standalone tutorial](docs/development/quickstart.md).
 
 For AX DB-R changes, run the affected crate's tests and the relevant integration
-tests. SDK or protocol changes require both SDK suites and
-`./sdks/check-proto-drift.sh`. Regenerate Python bindings using the provided
-generator. Cross-product changes involving Fabric also require a pinned
+tests. SDK or protocol changes require the TypeScript SDK suite and
+`./sdks/check-proto-drift.sh`. Internal gRPC qualification scripts read the
+canonical proto using the dependencies in `scripts/requirements-qa-grpc.txt`. Cross-product changes involving Fabric also require a pinned
 [Fabric compatibility check](docs/development/fabric-integration.md).
 See the [validation index](README.md#validation).
 

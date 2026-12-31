@@ -14,7 +14,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # PR updates supersede earlier PR checks. Each pushed revision can use idle runners
+  # while another revision finishes its long native qualification jobs.
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -69,13 +71,14 @@ jobs:
           sh scripts/tests/test_install.sh
 
   analytics:
-    name: AX DB-A (${{ matrix.os }})
+    name: AX DB-A ${{ matrix.suite }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26, windows-2025]
+        suite: [tests, packages]
     defaults:
       run:
         working-directory: products/ax-db-a
@@ -85,20 +88,24 @@ jobs:
           # Exercise pinned v2.3.0 and v2.5.0 source across upgrade and rollback.
           fetch-depth: 0
       - uses: actions/setup-node@v7
-        if: matrix.os == 'macos-26'
+        if: matrix.os == 'macos-26' && matrix.suite == 'tests'
         with:
           node-version: '26'
       - name: Exercise runtime cache keys and byte budgets under Node.js 26 coverage
-        if: matrix.os == 'macos-26'
+        if: matrix.os == 'macos-26' && matrix.suite == 'tests'
         run: node --test --experimental-test-coverage test/runtime.test.mjs
       - uses: actions/setup-node@v7
         with:
           node-version: '24'
       - run: npm test
+        if: matrix.suite == 'tests'
       - run: npm ci --ignore-scripts
       - run: npm run test:types
+        if: matrix.suite == 'tests'
       - run: npm run test:duckdb
+        if: matrix.suite == 'tests'
       - name: Check bounded sales benchmark tools without a model
+        if: matrix.suite == 'tests'
         run: >-
           node --test bench/capture/tools-b2.test.mjs bench/capture/tools-b3.test.mjs
           bench/capture/workflow.test.mjs bench/capture/audit.test.mjs bench/capture/entry.test.mjs
@@ -106,13 +113,17 @@ jobs:
         with:
           python-version: '3.12'
       - run: npm run test:reference
+        if: matrix.suite == 'tests'
       - name: Require both noisy meter targets on the full held-out split
+        if: matrix.suite == 'tests'
         shell: bash
         run: |
           node bench/noise-evaluation.mjs --require-targets > "$RUNNER_TEMP/analytics-noise.json"
           node -e 'const r = require(process.argv[1]); console.log(r.evaluated_candidate, r.targets)' "$RUNNER_TEMP/analytics-noise.json"
       - run: python3 -B bench/capture/test_generate.py
+        if: matrix.suite == 'tests'
       - name: Verify the installed SDK and starter
+        if: matrix.suite == 'packages'
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == macOS ]]; then
@@ -126,6 +137,7 @@ jobs:
           fi
           npm run test:pack -- --output dist
       - name: Match upgrade and smoke checks to the installed SDK
+        if: matrix.suite == 'packages'
         shell: bash
         run: |
           node bench/upgrade.mjs > dist/upgrade.json
@@ -147,16 +159,21 @@ jobs:
           assert.equal(upgrade.package_lock_sha256, smoke.before.package_lock_sha256);
           JS
       - run: npm run example
+        if: matrix.suite == 'packages'
       - run: npm run bench
+        if: matrix.suite == 'packages'
       - name: Verify matched DuckDB baselines and the agentic comparison report
+        if: matrix.suite == 'packages'
         shell: bash
         run: |
           node bench/acceleration.mjs --baseline > dist/agentic-baselines.json
           node bench/agentic.mjs --native dist/agentic-baselines.json > dist/agentic-comparison.json
       - run: npm run bench:dashboard -- --smoke
+        if: matrix.suite == 'packages'
       - run: npm run check:scale -- --full
+        if: matrix.suite == 'packages'
       - name: Include the package checks with the standalone client
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.suite == 'packages' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
           cd dist/starter
@@ -169,10 +186,10 @@ jobs:
           assert.equal(require('node:crypto').createHash('sha256').update(data).digest('hex'), receipt.sha256);
           JS
       - name: Keep the tested AX DB-A starter for evaluation
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: matrix.suite == 'packages' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: akidb-a-starter-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          name: ax-db-a-starter-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
           path: products/ax-db-a/dist/starter/
           if-no-files-found: error
           retention-days: 14
@@ -222,18 +239,6 @@ jobs:
             "$runner" "$policy" hot 4 10 20
             "$runner" "$policy" disjoint-audit-fk 4 10 20
           done
-      - name: Qualify Apple Silicon release builds and recovery
-        if: runner.os == 'macOS'
-        run: |
-          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
-          python3 scripts/qualify-macos.py --cycles 3 --output "$RUNNER_TEMP/akidb-s-macos.json"
-      - name: Keep the macOS qualification receipt
-        if: runner.os == 'macOS'
-        uses: actions/upload-artifact@v7
-        with:
-          name: akidb-s-macos-${{ github.sha }}
-          path: ${{ runner.temp }}/akidb-s-macos.json
-          if-no-files-found: error
       - name: Check isolation, backup, SQLite interoperability and recovery
         if: runner.os == 'Linux'
         shell: bash
@@ -270,6 +275,28 @@ jobs:
             and .backup_restore.sqlite_export.read_only == true
             and (.backup_restore.stock_sqlite_tool.stderr | contains("not a database"))
             and (.stock_sqlite_tool.stderr | contains("not a database"))' "$RUNNER_TEMP/turso-probe.json"
+
+  # This tool builds isolated release profiles and shares no build outputs with embedded-sql.
+  embedded-sql-macos-qualification:
+    name: Embedded SQL native qualification (macOS 26 ARM64)
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: products/ax-db-s
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - name: Qualify Apple Silicon release builds and recovery
+        run: |
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          python3 scripts/qualify-macos.py --cycles 3 --output "$RUNNER_TEMP/ax-db-s-macos.json"
+      - name: Keep the macOS qualification receipt
+        uses: actions/upload-artifact@v7
+        with:
+          name: ax-db-s-macos-${{ github.sha }}
+          path: ${{ runner.temp }}/ax-db-s-macos.json
+          if-no-files-found: error
 
   # Unit tests on every supported operating-system and architecture target.
   test:
@@ -333,7 +360,7 @@ jobs:
         env:
           AKIDB_RETRIEVAL_TEST_BINARY: target/debug/ax-db
         run: |
-          python -m pip install ./sdks/python
+          python -m pip install -r scripts/requirements-qa-grpc.txt
           python -B -m unittest discover -s scripts/tests -p 'test_qa_retrieval_soak.py' -v
           python -B scripts/release_soak.py run ax-db-r --seconds 15 \
             --binary "$AKIDB_RETRIEVAL_TEST_BINARY" --output "$RUNNER_TEMP/retrieval-smoke"
@@ -348,7 +375,7 @@ jobs:
         working-directory: products/ax-db-a
         run: |
           npm ci --ignore-scripts
-          cargo test --locked --manifest-path ../akidb-s/Cargo.toml --example analytics_snapshot
+          cargo test --locked --manifest-path ../ax-db-s/Cargo.toml --example analytics_snapshot
           npm run example:platform
 
   # Explicit macOS 26 Apple Silicon validation path for M2 or later hosts.
@@ -403,15 +430,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install Python gRPC runtime
-        working-directory: sdks/python
-        run: |
-          python -m venv .venv
-          .venv/bin/pip install -e .
+      - name: Install repository gRPC qualification dependencies
+        run: python -m pip install -r scripts/requirements-qa-grpc.txt
 
       - name: Run real SeaweedFS generation gate
         env:
           CARGO_TARGET_DIR: target
+          AKIDB_QA_PYTHON: python
         run: ./scripts/test-generation-serving-seaweedfs.sh
 
   # Phase 3 correctness gate: three independent blank replica volumes rebuild
@@ -479,7 +504,7 @@ jobs:
       - name: Install canonical restore verifier dependencies
         run: |
           python -m venv .venv-restore
-          .venv-restore/bin/pip install -e ./sdks/python boto3 zstandard
+          .venv-restore/bin/pip install -r scripts/requirements-qa-grpc.txt boto3 zstandard
 
       - name: Build the replica-enabled CLI
         run: cargo build -p ax-db-cli --features ax-db-server/generation-postgres
@@ -643,6 +668,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
+      fail-fast: false
       matrix:
         service: [doc-parser, upload-gateway]
     steps:

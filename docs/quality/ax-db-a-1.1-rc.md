@@ -49,7 +49,7 @@ Ubuntu AMD64 and Windows x64.
 ## Stable promotion
 
 Stable promotion requires matching
-[native 24-hour reports](../development/ax-db-a-soak.md) for Apple Silicon,
+[native 4-hour reports](../development/ax-db-a-soak.md) for Apple Silicon,
 Ubuntu AMD64 and Windows x64, tied to the candidate's SDK and driver digests.
 The current [stable packaging procedure](../development/ax-db-a-soak.md#bind-a-stable-release-to-its-reports)
 records all three report hashes. See the [local qualification report](ax-db-a-agentic-m4.md#current-sdk-and-release-checks)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Verify a canonical backup using isolated PostgreSQL, SeaweedFS, and a blank replica.
 
-Requires Docker, boto3, and the Python SDK's grpc runtime. No production endpoint
+Requires Docker, boto3, and the repository gRPC qualification dependencies. No production endpoint
 is accepted. The archive digest and local generation-postgres binary are explicit.
 """
 
@@ -434,9 +434,9 @@ def probe_replica(
 ):
     import grpc
 
-    sys.path.insert(0, str(ROOT / "sdks/python"))
-    from akidb import akidb_pb2 as pb
-    from akidb import akidb_pb2_grpc as rpc
+    from qa_grpc import load_qa_grpc
+
+    pb, rpc = load_qa_grpc()
 
     metadata = (
         ("authorization", f"Bearer {token}"),

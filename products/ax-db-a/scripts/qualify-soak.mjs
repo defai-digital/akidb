@@ -10,10 +10,11 @@ import { parseArgs } from 'node:util';
 import metadata from '../package.json' with { type: 'json' };
 import { durationTargets, isPinnedEngine, requireDurationTarget } from './native-engine.mjs';
 import { qualificationManifest } from './qualification-manifest.mjs';
+import { extendedHours, hour, releaseHours, soakMode } from './soak-duration.mjs';
 
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const encoded = value => digest(JSON.stringify(value));
-const hour = 3_600_000;
+const matrices = new Map([[soakMode(releaseHours), releaseHours], [soakMode(extendedHours), extendedHours]]);
 const { files, sdk_sha256: sdk } = qualificationManifest();
 
 const positiveInteger = value => Number.isSafeInteger(value) && value > 0;
@@ -85,15 +86,20 @@ function inspect(path) {
   assert.match(versions.sqlite, version);
 
   const duration = report.requested_ms;
-  const candidate = report.mode === 'candidate-24h';
+  const qualifiedHours = matrices.get(report.mode);
   const pinned = isPinnedEngine(versions.native, platform);
   assert.equal(report.pinned_engine, pinned);
-  if (candidate) requireDurationTarget(machine, versions.native);
   assert.ok(Number.isSafeInteger(duration) && duration > 0);
-  if (candidate) assert.equal(duration, 24 * hour);
-  else if (report.mode === 'trial') assert.ok(duration % hour === 0 && duration < 24 * hour);
-  else assert.ok(report.mode === 'smoke' && duration % 1000 === 0 && duration <= hour);
-  assert.equal(report.completed_24h, candidate);
+  if (qualifiedHours) {
+    assert.equal(duration, qualifiedHours * hour);
+    requireDurationTarget(machine, versions.native);
+  } else if (report.mode === 'trial') {
+    assert.ok(duration % hour === 0 && duration < extendedHours * hour && duration !== releaseHours * hour);
+  } else {
+    assert.ok(report.mode === 'smoke' && duration % 1000 === 0 && duration <= hour);
+  }
+  assert.equal(report.completed_4h, qualifiedHours === releaseHours);
+  assert.equal(report.completed_24h, qualifiedHours === extendedHours);
   for (const key of ['started', 'finished']) assert.equal(new Date(report[key]).toISOString(), report[key]);
   assert.equal(Date.parse(report.finished) - Date.parse(report.started), report.elapsed_wall_ms);
   assert.ok(positiveTime(report.elapsed_monotonic_ms));
@@ -158,13 +164,18 @@ function inspect(path) {
   });
   return { platform, os: machine.os, node: versions.node, mode: report.mode,
     native: versions.native, pinned_engine: pinned,
-    completed_24h: candidate, requests: runtime.completed, probes, sha256: digest(bytes) };
+    completed_4h: report.completed_4h, completed_24h: report.completed_24h, requests: runtime.completed, probes, sha256: digest(bytes) };
 }
 
 let step = 'arguments';
 try {
-  const { values, positionals } = parseArgs({ allowPositionals: true, options: { inspect: { type: 'boolean' } } });
-  assert.ok(positionals.length > 0);
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: { inspect: { type: 'boolean' }, hours: { type: 'string' } },
+  });
+  assert.ok(positionals.length > 0 && !(values.inspect && values.hours !== undefined));
+  const hours = values.hours ?? String(releaseHours);
+  assert.ok([String(releaseHours), String(extendedHours)].includes(hours));
   const engines = new Map();
   const reports = positionals.map((path, i) => {
     step = 'receipt ' + (i + 1);
@@ -178,13 +189,14 @@ try {
     assert.deepEqual(reports.map(r => r.platform).sort(), durationTargets);
     for (const report of reports) {
       step = report.platform;
-      assert.ok(report.completed_24h);
+      assert.equal(report.mode, soakMode(Number(hours)));
     }
   }
   console.log(JSON.stringify({ mode: values.inspect ? 'inspection' : 'duration-check',
-    sdk_sha256: sdk, platform_durations_verified: !values.inspect, reports }));
+    sdk_sha256: sdk, platform_durations_verified: !values.inspect,
+    duration_hours: values.inspect ? null : Number(hours), reports }));
 } catch {
   console.error(JSON.stringify({ error: 'SOAK_VERIFICATION_FAILED', step,
-    usage: 'node scripts/qualify-soak.mjs [--inspect] receipt.json ...' }));
+    usage: 'node scripts/qualify-soak.mjs [--inspect | --hours 4|24] receipt.json ...' }));
   process.exitCode = 1;
 }

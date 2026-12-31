@@ -5,7 +5,7 @@ A typed TypeScript client for [AX DB](../../README.md), local-first retrieval fo
 ## Install
 
 ```bash
-npm install   # from sdks/typescript
+npm ci        # from sdks/typescript
 npm run build
 ```
 
@@ -51,8 +51,8 @@ without a running server.
 
 ## Tests
 
-Use Node.js 24 for the development toolchain. CI also exercises the
-built SDK against the live server using Node.js 20.
+Use Node.js 24 or 26. CI runs unit tests on both versions and exercises the
+built SDK against a live AX DB-R server on Node.js 24.
 
 ```bash
 npm test

@@ -126,13 +126,12 @@ Use `cargo run -p ax-db-cli -- memory --help` and the relevant subcommand
 
 ## Incident replay and MCP
 
-Install the Python SDK and run the end-to-end incident ritual while the
-preview server is running:
+Install the JavaScript dependencies and run the incident replay while the
+preview server is running. The demo calls the Memory gRPC contract directly.
 
 ```bash
-python3 -m venv sdks/python/.venv
-sdks/python/.venv/bin/pip install -e sdks/python
-sdks/python/.venv/bin/python scripts/agentic_memory_incident_replay.py
+npm --prefix sdks/typescript ci
+node sdks/typescript/scripts/incident-replay.mjs
 ```
 
 The script commits incorrect guidance, retains the recall that would have led
@@ -218,7 +217,7 @@ The repository includes:
   paired bootstrap intervals, and permutation tests;
 - `scripts/agentic_memory_import.py` for inspect-first, checksum-bound
   conversion from the supported import formats; and
-- `scripts/agentic_memory_incident_replay.py` for the product ritual.
+- `sdks/typescript/scripts/incident-replay.mjs` for the incident replay.
 
 The evaluator never invents a competitor result. No-memory, hybrid-RAG, or
 direct-competitor reports must come from real runnable systems under a
@@ -312,17 +311,11 @@ cargo test -p ax-db-storage
 cargo test -p ax-db-grpc
 cargo test -p ax-db-cli
 cargo test -p ax-db-benchmark
-(cd sdks/python && pytest tests/ -v)
+npm --prefix sdks/typescript ci
+npm --prefix sdks/typescript test
 pytest scripts/tests -v
 ./sdks/check-proto-drift.sh
-(cd sdks/python && \
-  AKIDB_PROTO_PYTHON=/path/to/pinned-codegen-venv/bin/python \
-  ./generate-proto.sh --check)
 ```
-
-Create that isolated environment from
-`sdks/python/codegen-requirements.txt`; the runtime SDK environment is
-deliberately independent of the pinned generator.
 
 Run `cargo test --workspace` before committing a candidate. A clean Linux
 AMD64 evidence run must use the qualification script and exact committed
