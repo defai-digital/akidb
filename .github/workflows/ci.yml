@@ -664,11 +664,57 @@ jobs:
 
       - name: Audit installed Python dependencies
         working-directory: services/${{ matrix.service }}
+        env:
+          SERVICE: ${{ matrix.service }}
         run: |
           # Capture tested versions before installing the audit tool.
           pip freeze --exclude-editable > "$RUNNER_TEMP/service-dependencies.txt"
           pip install pip-audit==2.10.1
-          pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/service-dependencies.txt"
+          audit_args=()
+          # pdfplumber currently resolves Pillow 13.0.0. CVE-2026-137940 /
+          # GHSA-rr9w-vmjp-9cg9 is an ImageMath SIGFPE, and doc-parser never
+          # calls ImageMath. Ignore that one advisory only for this service
+          # while 13.0.0 is still the newest unyanked final release. Any other
+          # finding still fails. Once pip resolves a newer Pillow, this block
+          # stops matching; delete it and pin the fixed release.
+          if [ "$SERVICE" = "doc-parser" ] && grep -Eiq '^pillow==13\.0\.0([[:space:]]|$)' "$RUNNER_TEMP/service-dependencies.txt"; then
+            if ! pillow_fixed="$(python - <<'PY'
+          import json
+          import urllib.request
+          from packaging.version import Version
+
+          installed = Version("13.0.0")
+          with urllib.request.urlopen("https://pypi.org/pypi/pillow/json", timeout=30) as response:
+              releases = json.load(response)["releases"]
+          newer = False
+          for name, files in releases.items():
+              try:
+                  version = Version(name)
+              except ValueError:
+                  continue
+              if version.is_prerelease or version <= installed:
+                  continue
+              if any(not item.get("yanked") for item in files):
+                  newer = True
+                  break
+          print("yes" if newer else "no")
+          PY
+          )"; then
+              echo "Pillow release check failed. Failing closed instead of ignoring CVE-2026-137940."
+              exit 1
+            fi
+            if [ "$pillow_fixed" = "yes" ]; then
+              echo "An unyanked Pillow release newer than 13.0.0 is on PyPI, but pillow==13.0.0 is installed. Pin the fixed release in services/doc-parser and delete this CVE-2026-137940 ignore."
+              exit 1
+            fi
+            if [ "$pillow_fixed" != "no" ]; then
+              echo "Unexpected Pillow release check result: ${pillow_fixed}"
+              exit 1
+            fi
+            echo "Ignoring CVE-2026-137940 while Pillow 13.0.0 is the newest unyanked final release."
+            audit_args+=(--ignore-vuln CVE-2026-137940)
+          fi
+          pip-audit --disable-pip --no-deps -r "$RUNNER_TEMP/service-dependencies.txt" "${audit_args[@]}"
 
       - name: Run ruff
         working-directory: services/${{ matrix.service }}
