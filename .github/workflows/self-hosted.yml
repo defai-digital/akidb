@@ -1,0 +1,72 @@
+name: AX DB-A self-hosted tests
+
+# The runner group admits only this file at refs/heads/main for this public repo.
+# Never add pull_request_target, caller-supplied refs or untrusted artifacts.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ax-db-self-hosted-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  analytics:
+    if: >-
+      github.repository == 'defai-digital/ax-db' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: AX DB-A (${{ matrix.target }}, Node ${{ matrix.node }})
+    runs-on:
+      group: defai-private
+      labels: ${{ matrix.target }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: defai-linux-x64-01, node: '24', shell: bash }
+          - { target: defai-linux-x64-02, node: '26', shell: bash }
+          - { target: defai-linux-arm64, node: '24', shell: bash }
+          - { target: defai-macos-arm64, node: '24', shell: bash }
+          - { target: defai-macos-arm64-02, node: '26', shell: bash }
+          - { target: defai-windows-x64, node: '26', shell: cmd }
+    defaults:
+      run:
+        working-directory: products/akidb-a
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      # Windows already has Node 26. Its service account uses native cmd.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: runner.os != 'Windows'
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: Check runtime and checkout
+        env:
+          NODE_MAJOR: ${{ matrix.node }}
+        run: >-
+          node -e "const assert = require('node:assert/strict');
+          assert.equal(process.versions.node.split('.')[0], process.env.NODE_MAJOR);
+          assert.equal(require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim(), process.env.GITHUB_SHA);
+          console.log(process.platform, process.arch, process.version)"
+      - name: Unit tests without optional dependencies
+        run: npm test
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check TypeScript contracts
+        run: npm run test:types
+      - name: Test the native DuckDB engine
+        run: npm run test:duckdb
+      - name: Test benchmark capture tools
+        run: >-
+          node --test bench/capture/tools-b2.test.mjs bench/capture/tools-b3.test.mjs
+          bench/capture/workflow.test.mjs bench/capture/audit.test.mjs bench/capture/entry.test.mjs
