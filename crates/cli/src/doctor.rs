@@ -3,10 +3,10 @@
 
 use std::path::PathBuf;
 
+use anyhow::{bail, Result};
 use ax_db_common::config::EmbeddingClientConfig;
 use ax_db_embedding::{ax_engine::AxEngineEmbedding, EmbeddingService};
 use ax_db_proto::{CollectionInfo, GetCollectionRequest, HealthRequest};
-use anyhow::{bail, Result};
 use serde_json::{json, Value};
 
 use crate::index::{authorize, connect, ConnectArgs};

@@ -193,6 +193,48 @@ mod tests {
     }
 
     #[test]
+    fn uppercase_acronym_excludes_caseless_scripts_and_long_words() {
+        assert!(is_short_uppercase_acronym("USD"));
+        assert!(is_short_uppercase_acronym("ID"));
+        assert!(!is_short_uppercase_acronym("Customer"));
+        assert!(!is_short_uppercase_acronym("ABCDEFGHI"));
+        assert!(!is_short_uppercase_acronym("1234"));
+        assert!(!is_short_uppercase_acronym("名前"));
+    }
+
+    #[test]
+    fn strong_header_signal_handles_empty_punctuation_and_known_labels() {
+        assert!(!has_strong_header_signal(""));
+        assert!(!has_strong_header_signal("   "));
+        assert!(has_strong_header_signal("user_id"));
+        assert!(has_strong_header_signal("created-at"));
+        assert!(has_strong_header_signal("Customer Name"));
+        assert!(!has_strong_header_signal("Alice"));
+    }
+
+    #[test]
+    fn header_row_handles_column_counts_numeric_and_caseless_scripts() {
+        let strong = vec![Some("Name".to_string()), Some("Amount".to_string())];
+        let numeric_row = vec![Some("Alice".to_string()), Some("42".to_string())];
+        assert!(is_likely_header_row(&strong, 2, Some(&numeric_row)));
+        assert!(is_likely_header_row(&strong, 2, None));
+
+        // Single-column header allowed only when col_count <= 1.
+        let single = vec![Some("Name".to_string())];
+        assert!(is_likely_header_row(&single, 1, None));
+        assert!(!is_likely_header_row(&single, 2, None));
+
+        // Numeric cells disqualify a row as header.
+        assert!(!is_likely_header_row(&numeric_row, 2, None));
+
+        // Non-strong headers (including CJK scripts) require a non-header next row.
+        let cjk_headers = vec![Some("名前".to_string()), Some("数量".to_string())];
+        let cjk_data = vec![Some("東京".to_string()), Some("100".to_string())];
+        assert!(is_likely_header_row(&cjk_headers, 2, Some(&cjk_data)));
+        assert!(!is_likely_header_row(&cjk_headers, 2, None));
+    }
+
+    #[test]
     fn caseless_script_headers_are_detected_with_numeric_next_row() {
         let headers = row(&[Some("名前"), Some("年齢")]);
         let values = row(&[Some("太郎"), Some("30")]);

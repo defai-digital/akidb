@@ -369,8 +369,8 @@ fn now_ms() -> Result<u64, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ax_db_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
     use async_trait::async_trait;
+    use ax_db_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
     use tempfile::TempDir;
 
     const BUNDLE: &[u8] =

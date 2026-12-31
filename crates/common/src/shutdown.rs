@@ -4,6 +4,7 @@
 //! semantics remain consistent across binaries.
 
 use std::future::Future;
+#[cfg(unix)]
 use std::sync::Arc;
 use std::time::Duration;
 use tracing::{info, warn};

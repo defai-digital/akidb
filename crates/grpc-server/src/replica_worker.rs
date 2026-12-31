@@ -1711,10 +1711,10 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use async_trait::async_trait;
     use ax_db_faiss::{SearchParams, VectorIndex};
     use ax_db_graph::GraphIndex;
     use ax_db_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
-    use async_trait::async_trait;
     use tempfile::TempDir;
 
     use crate::{

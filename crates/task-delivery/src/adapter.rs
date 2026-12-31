@@ -45,13 +45,13 @@
 //! it maps to `Uncertain` and the AX DB-S dispatcher blocks it for review.
 
 use crate::envelope::Envelope;
+use async_trait::async_trait;
 use ax_db_contracts::document::validate_document_bounds;
 use ax_db_proto::akidb_client::AkidbClient;
 use ax_db_proto::{
     DocumentChunk, GetDocumentRequest, GetDocumentResponse, ReplaceDocumentRequest,
     ReplaceDocumentResponse,
 };
-use async_trait::async_trait;
 use prost::Message;
 use tonic::transport::Channel;
 use tonic::{Code, Status};

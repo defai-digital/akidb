@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use anyhow::{bail, Context, Result};
 use ax_db_common::config::EmbeddingClientConfig;
 use ax_db_embedding::ax_engine::AxEngineEmbedding;
 use ax_db_embedding::EmbeddingService;
@@ -25,7 +26,6 @@ use ax_db_proto::{
     DocumentChunk, GetDocumentRequest, GetDocumentResponse, ReplaceDocumentRequest,
     TextSearchRequest,
 };
-use anyhow::{bail, Context, Result};
 use prost::Message;
 use serde_json::json;
 use sha2::{Digest, Sha256};

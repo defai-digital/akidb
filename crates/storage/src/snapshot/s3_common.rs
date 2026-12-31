@@ -21,8 +21,9 @@ pub(super) fn sign_s3_v2(
     method: &str,
     path: &str,
     date: &str,
+    content_type: &str,
 ) -> String {
-    let string_to_sign = format!("{method}\n\n\n{date}\n/{bucket}{path}");
+    let string_to_sign = format!("{method}\n\n{content_type}\n{date}\n/{bucket}{path}");
     let mut mac =
         Hmac::<Sha1>::new_from_slice(secret_key.as_bytes()).expect("HMAC accepts any key");
     mac.update(string_to_sign.as_bytes());
@@ -38,7 +39,7 @@ pub(super) fn authorization_header(
     path: &str,
     date: &str,
 ) -> String {
-    let signature = sign_s3_v2(secret_key, bucket, method, path, date);
+    let signature = sign_s3_v2(secret_key, bucket, method, path, date, "");
     format!("AWS {access_key}:{signature}")
 }
 
@@ -56,7 +57,7 @@ pub(super) fn encode_s3_query_value(value: &str) -> String {
 }
 
 /// Extract the text content of the first `<tag>...</tag>` element and decode
-/// common XML character entities once.
+/// named and numeric XML character references once.
 pub(super) fn extract_xml_value(xml: &str, tag: &str) -> Option<String> {
     let start_tag = format!("<{tag}>");
     let end_tag = format!("</{tag}>");
@@ -67,7 +68,7 @@ pub(super) fn extract_xml_value(xml: &str, tag: &str) -> Option<String> {
     Some(decode_xml_entities(&xml[value_start..value_start + end]))
 }
 
-/// Decode common XML entities without recursively decoding newly produced text.
+/// Decode XML character references without recursively decoding newly produced text.
 pub(super) fn decode_xml_entities(value: &str) -> String {
     let mut decoded = String::with_capacity(value.len());
     let mut rest = value;
@@ -96,13 +97,29 @@ pub(super) fn decode_xml_entities(value: &str) -> String {
             "&gt;" => decoded.push('>'),
             "&quot;" => decoded.push('"'),
             "&apos;" => decoded.push('\''),
-            _ => decoded.push_str(entity),
+            _ => match decode_numeric_entity(&rest[1..entity_end]) {
+                Some(character) => decoded.push(character),
+                None => decoded.push_str(entity),
+            },
         }
         rest = &rest[entity_end + 1..];
     }
 
     decoded.push_str(rest);
     decoded
+}
+
+fn decode_numeric_entity(body: &str) -> Option<char> {
+    let digits = body.strip_prefix('#')?;
+    let codepoint = if let Some(hex) = digits
+        .strip_prefix('x')
+        .or_else(|| digits.strip_prefix('X'))
+    {
+        u32::from_str_radix(hex, 16).ok()?
+    } else {
+        digits.parse::<u32>().ok()?
+    };
+    char::from_u32(codepoint)
 }
 
 #[cfg(test)]
@@ -117,6 +134,7 @@ mod tests {
             "GET",
             "/photos/puppy.jpg",
             "Tue, 27 Mar 2007 19:36:42 +0000",
+            "",
         );
         assert_eq!(sig, "bWq2s1WEIj+Ydj0vQ697zp+IXMU=");
         assert_eq!(
@@ -130,6 +148,19 @@ mod tests {
             ),
             "AWS AKIAIOSFODNN7EXAMPLE:bWq2s1WEIj+Ydj0vQ697zp+IXMU="
         );
+    }
+
+    #[test]
+    fn sign_s3_v2_includes_the_multipart_content_type() {
+        let signature = sign_s3_v2(
+            "test-key",
+            "test-bucket",
+            "POST",
+            "/snapshots/db.bin?uploadId=abc",
+            "Tue, 27 Mar 2007 19:36:42 GMT",
+            "application/xml",
+        );
+        assert_eq!(signature, "2CuTt8hOwIh/ervH9dMdOdjkpow=");
     }
 
     #[test]
@@ -147,6 +178,11 @@ mod tests {
         assert_eq!(decode_xml_entities("a & b &amp; c"), "a & b & c");
         assert_eq!(decode_xml_entities("&amp;lt;"), "&lt;");
         assert_eq!(decode_xml_entities("trailing &"), "trailing &");
+        assert_eq!(decode_xml_entities("&#38;#x26;&#x2f;&#39;"), "&#x26;/'");
+        assert_eq!(
+            decode_xml_entities("&#99999999; &unknown;"),
+            "&#99999999; &unknown;"
+        );
         assert_eq!(
             extract_xml_value("<ETag>&quot;abc&amp;123&quot;</ETag>", "ETag"),
             Some("\"abc&123\"".to_string())

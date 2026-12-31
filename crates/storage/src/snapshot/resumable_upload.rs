@@ -295,7 +295,15 @@ impl ResumableUploader {
             encode_s3_query_value(upload_id)
         );
         let date = http_date_now();
-        let signature = self.sign_request("POST", &path, &date);
+        let content_type = "application/xml";
+        let signature = sign_s3_v2(
+            &self.secret_key,
+            &self.bucket,
+            "POST",
+            &path,
+            &date,
+            content_type,
+        );
 
         let response = self
             .client
@@ -305,7 +313,7 @@ impl ResumableUploader {
                 "Authorization",
                 format!("AWS {}:{}", self.access_key, signature),
             )
-            .header("Content-Type", "application/xml")
+            .header("Content-Type", content_type)
             .body(xml)
             .timeout(std::time::Duration::from_secs(
                 self.config.chunk_timeout_secs,
@@ -511,7 +519,7 @@ impl ResumableUploader {
 
     /// Sign an S3 request (AWS Signature Version 2)
     fn sign_request(&self, method: &str, path: &str, date: &str) -> String {
-        sign_s3_v2(&self.secret_key, &self.bucket, method, path, date)
+        sign_s3_v2(&self.secret_key, &self.bucket, method, path, date, "")
     }
 
     /// Parse upload ID from InitiateMultipartUpload response
