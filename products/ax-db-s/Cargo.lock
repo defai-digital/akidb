@@ -57,37 +57,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ax-db-s"
-version = "1.2.1"
-dependencies = [
- "anyhow",
- "async-lock",
- "base64 0.23.1",
- "clap",
- "futures-executor",
- "futures-timer",
- "futures-util",
- "percent-encoding",
- "prost",
- "protoc-bin-vendored",
- "rmcp",
- "rusqlite",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "thiserror",
- "tokio",
- "tokio-stream",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
- "turso",
- "turso_parser",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -242,6 +211,37 @@ name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+
+[[package]]
+name = "ax-db-s"
+version = "1.2.1"
+dependencies = [
+ "anyhow",
+ "async-lock",
+ "base64 0.23.1",
+ "clap",
+ "futures-executor",
+ "futures-timer",
+ "futures-util",
+ "percent-encoding",
+ "prost",
+ "protoc-bin-vendored",
+ "rmcp",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-stream",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+ "turso",
+ "turso_parser",
+ "windows-sys 0.101.0",
+]
 
 [[package]]
 name = "axum"
@@ -662,7 +662,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1617,7 +1617,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2285,7 +2285,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2617,7 +2617,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3007,7 +3007,7 @@ dependencies = [
  "twox-hash",
  "uncased",
  "uuid",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
