@@ -42,7 +42,8 @@ All paths in the table are relative to `ghcr.io/defai-digital/`.
 | `akidb/akidb-server`, `ax-db/akidb-server` | `ax-db-server` |
 | `akidb/akidb-coordinator`, `ax-db/akidb-coordinator` | `ax-db-coordinator` |
 
-After both new packages are public, verify access from a deployment host.
+The four previous packages have been removed. Old tags and digest pins
+cannot be pulled from those paths. Verify both new images before redeploying.
 
 ```sh
 docker pull --platform linux/amd64 ghcr.io/defai-digital/ax-db-server:main
@@ -50,9 +51,10 @@ docker pull --platform linux/amd64 ghcr.io/defai-digital/ax-db-coordinator:main
 ```
 
 `main` and `latest` move with successful builds. For a matched pair, select
-the same short commit tag from both new packages. For immutable deployments,
-pin each image by its own digest. Historical tags and digests remain at the
-old paths. Save the previous references for rollback before switching.
+the same short commit tag from both new packages. The first pair is
+[`92138e4`](https://github.com/defai-digital/ax-db/commit/92138e4b0ee3ed5c9c1bfdb32b64a7536db3c24c).
+For immutable deployments, pin each new image by its own digest. If you
+need an older build for rollback, archive your local copy before upgrading.
 Keep existing volumes, ports, service names and `AKIDB_*` settings.
 See the [Compose example](../../deploy/README.md#use-published-ax-db-r-images).
 
