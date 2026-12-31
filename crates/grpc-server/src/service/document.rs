@@ -97,14 +97,14 @@ impl<I: VectorIndex + 'static, S: StorageBackend + 'static> AkiDbService<I, S> {
         ] {
             validate_hash(field, value).map_err(|e| Status::invalid_argument(e.to_string()))?;
         }
-        if req.source_uri.is_empty()
-            || req.source_uri.len() > 8192
-            || url::Url::parse(&req.source_uri).is_err()
-        {
+        if req.source_uri.is_empty() || req.source_uri.len() > 8192 {
             return Err(Status::invalid_argument(
                 "source_uri must be an absolute URI of at most 8192 bytes",
             ));
         }
+        let parsed_source_uri = url::Url::parse(&req.source_uri).map_err(|_| {
+            Status::invalid_argument("source_uri must be an absolute URI of at most 8192 bytes")
+        })?;
         if req.expected_revision.len() > 64 {
             return Err(Status::invalid_argument("invalid expected revision"));
         }
@@ -209,8 +209,7 @@ impl<I: VectorIndex + 'static, S: StorageBackend + 'static> AkiDbService<I, S> {
                     "legacy document exceeds the atomic replacement bound",
                 ));
             }
-            let uri = url::Url::parse(&req.source_uri).expect("validated URI");
-            let legacy_uri = uri
+            let legacy_uri = parsed_source_uri
                 .to_file_path()
                 .ok()
                 .map(|p| format!("file://{}", p.display()));

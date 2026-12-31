@@ -25,6 +25,16 @@ struct PendingWebhook {
 const MAX_RETRIES: u32 = 3;
 /// Retry backoff base delay
 const RETRY_BACKOFF_BASE_MS: u64 = 1000;
+/// Maximum retry backoff delay (caps exponential growth so Instant addition never overflows)
+const MAX_RETRY_BACKOFF_MS: u64 = 60_000;
+
+fn retry_backoff(attempts: u32) -> Duration {
+    let multiplier = 1u64.checked_shl(attempts).unwrap_or(u64::MAX);
+    let backoff_ms = RETRY_BACKOFF_BASE_MS
+        .saturating_mul(multiplier)
+        .min(MAX_RETRY_BACKOFF_MS);
+    Duration::from_millis(backoff_ms)
+}
 /// Maximum queue size for pending webhooks
 const MAX_QUEUE_SIZE: usize = 1000;
 /// Default timeout for webhook requests
@@ -415,22 +425,16 @@ impl WebhookSender {
                     stats.retries += 1;
                 }
 
-                let backoff_ms = RETRY_BACKOFF_BASE_MS * 2u64.pow(attempts);
                 deferred.push_back(PendingWebhook {
                     payload,
                     attempts: attempts + 1,
-                    ready_at: Instant::now() + Duration::from_millis(backoff_ms),
+                    ready_at: Instant::now() + retry_backoff(attempts),
                 });
             }
         }
 
-        if !deferred.is_empty() {
+        if let Some(next_ready) = deferred.iter().map(|item| item.ready_at).min() {
             // Earliest ready_at among deferred items; wake once for that time.
-            let next_ready = deferred
-                .iter()
-                .map(|item| item.ready_at)
-                .min()
-                .expect("deferred non-empty");
             {
                 let mut pending = self.pending.write();
                 for item in deferred {
@@ -887,5 +891,24 @@ mod tests {
             .collect();
 
         assert_eq!(task_ids, vec!["newest", "middle"]);
+    }
+
+    #[test]
+    fn test_retry_backoff_grows_exponentially_and_caps_without_overflow() {
+        assert_eq!(retry_backoff(0), Duration::from_millis(1_000));
+        assert_eq!(retry_backoff(1), Duration::from_millis(2_000));
+        assert_eq!(retry_backoff(2), Duration::from_millis(4_000));
+        assert_eq!(
+            retry_backoff(54),
+            Duration::from_millis(MAX_RETRY_BACKOFF_MS)
+        );
+        assert_eq!(
+            retry_backoff(64),
+            Duration::from_millis(MAX_RETRY_BACKOFF_MS)
+        );
+        assert_eq!(
+            retry_backoff(u32::MAX),
+            Duration::from_millis(MAX_RETRY_BACKOFF_MS)
+        );
     }
 }

@@ -3,6 +3,7 @@
 //! This module provides latency estimation for queries based on current system state,
 //! allowing clients to make informed decisions about query timeouts and degraded modes.
 
+use crate::saturating_increment_u64;
 use parking_lot::RwLock;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -397,17 +398,6 @@ impl SloEstimator {
     /// Get configuration
     pub fn config(&self) -> &SloConfig {
         &self.config
-    }
-}
-
-fn saturating_increment_u64(counter: &AtomicU64) -> u64 {
-    let mut current = counter.load(Ordering::Relaxed);
-    loop {
-        let next = current.saturating_add(1);
-        match counter.compare_exchange_weak(current, next, Ordering::Relaxed, Ordering::Relaxed) {
-            Ok(_) => return next,
-            Err(actual) => current = actual,
-        }
     }
 }
 
