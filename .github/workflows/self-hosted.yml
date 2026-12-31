@@ -6,12 +6,23 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      task:
+        description: Run analytics CI or qualify retrieval on Apple Silicon
+        type: choice
+        options: [analytics, retrieval-preflight, retrieval-4h]
+        default: analytics
+      mac_runner:
+        description: Runner for retrieval preflight or qualification
+        type: choice
+        options: [defai-macos-arm64-02, defai-macos-arm64]
+        default: defai-macos-arm64-02
 
 permissions:
   contents: read
 
 concurrency:
-  group: ax-db-self-hosted-${{ github.ref }}
+  group: ax-db-self-hosted-${{ github.ref }}${{ (inputs.task == 'retrieval-preflight' || inputs.task == 'retrieval-4h') && '-retrieval' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -19,7 +30,7 @@ jobs:
     if: >-
       github.repository == 'defai-digital/ax-db' &&
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.task == 'analytics'))
     name: AX DB-A (${{ matrix.target }}, Node ${{ matrix.node }})
     runs-on:
       group: defai-private
@@ -96,3 +107,56 @@ jobs:
         run: >-
           node --test bench/capture/tools-b2.test.mjs bench/capture/tools-b3.test.mjs
           bench/capture/workflow.test.mjs bench/capture/audit.test.mjs bench/capture/entry.test.mjs
+
+  retrieval-qualification:
+    if: >-
+      github.repository == 'defai-digital/ax-db' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.task == 'retrieval-preflight' || inputs.task == 'retrieval-4h')
+    name: AX DB-R Apple Silicon ${{ inputs.task }}
+    runs-on:
+      group: defai-private
+      labels: ${{ inputs.mac_runner == 'defai-macos-arm64' && 'defai-macos-arm64' || 'defai-macos-arm64-02' }}
+    timeout-minutes: 350
+    steps:
+      - name: Check native platform and build prerequisites
+        shell: bash
+        run: |
+          os="$(sw_vers -productVersion)"
+          chip="$(/usr/sbin/sysctl -n machdep.cpu.brand_string)"
+          printf 'macOS %s on %s (%s)\n' "$os" "$chip" "$(uname -m)"
+          test "$(uname -m)" = arm64
+          test "${os%%.*}" = 26
+          [[ "$chip" =~ ^Apple\ M([2-9]|[1-9][0-9]+)($|[[:space:]]) ]]
+          command -v protoc
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.task == 'retrieval-4h'
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        if: inputs.task == 'retrieval-4h'
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
+        if: inputs.task == 'retrieval-4h'
+      - name: Collect the original four-hour report
+        if: inputs.task == 'retrieval-4h'
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python -m venv "$RUNNER_TEMP/qualification-venv"
+          qa_python="$RUNNER_TEMP/qualification-venv/bin/python"
+          "$qa_python" -m pip install -r scripts/requirements-qa-grpc.txt
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/ax-db-release-target"
+          caffeinate -i "$qa_python" -B scripts/release_soak.py run ax-db-r \
+            --hours 4 --output "$RUNNER_TEMP/ax-db-qualification"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.task == 'retrieval-4h'
+        with:
+          name: native-ax-db-r-macos-arm64-4h-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ax-db-qualification/*/*/*.json
+          if-no-files-found: error
+          retention-days: 14

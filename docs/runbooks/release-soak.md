@@ -135,6 +135,22 @@ If you collect the full extended matrix, verify it with
 `python -B scripts/release_soak.py verify --hours 24 --evidence qa-results/extended-01`.
 Extended receipts remain separate from the four-hour release reports.
 
+## Use GitHub Actions runners
+
+Dispatch [AX DB native qualification](../../.github/workflows/native-qualification.yml)
+from `main` for smoke checks or four-hour reports. It uses standard runners
+for Analytics and SQL on all three platforms and for Retrieval on Ubuntu.
+Pin the release candidate before dispatching four-hour jobs. The workflow
+uploads only the original report and retains its product and version paths.
+Review the workflow record and downloaded file before using it as evidence.
+
+Standard GitHub-hosted Apple Silicon runners use M1. For Retrieval on
+Apple Silicon, use a Mac with macOS 26 and M2 or newer. The trusted
+[self-hosted workflow](../../.github/workflows/self-hosted.yml) accepts
+`retrieval-preflight` to verify the OS, chip and build prerequisites and
+`retrieval-4h` to collect a report. Both qualification workflows run on
+demand. The tag workflow still verifies the assembled reports before release.
+
 ## Verify and review
 
 Collect the eight unchanged JSON files under one root, preserving each

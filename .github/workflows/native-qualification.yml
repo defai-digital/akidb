@@ -1,0 +1,92 @@
+name: AX DB native qualification
+
+on:
+  workflow_dispatch:
+    inputs:
+      product:
+        description: Product to qualify
+        type: choice
+        options: [all, ax-db-a, ax-db-s, ax-db-r]
+        default: all
+      duration:
+        description: Run a smoke check or collect four-hour evidence
+        type: choice
+        options: [smoke, 4h]
+        default: smoke
+      platform:
+        description: Native platform (AX DB-R is available on hosted Ubuntu only)
+        type: choice
+        options: [all, ubuntu-24.04, macos-26, windows-2025]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-qualification-${{ github.sha }}-${{ inputs.product }}-${{ inputs.platform }}-${{ inputs.duration }}
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    if: github.repository == 'defai-digital/ax-db' && github.ref == 'refs/heads/main'
+    name: ${{ matrix.product }} on ${{ matrix.os }} (${{ inputs.duration }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        product: ${{ fromJSON(inputs.product == 'ax-db-a' && '["ax-db-a"]' || inputs.product == 'ax-db-s' && '["ax-db-s"]' || inputs.product == 'ax-db-r' && '["ax-db-r"]' || '["ax-db-a","ax-db-s","ax-db-r"]') }}
+        os: ${{ fromJSON(inputs.platform == 'ubuntu-24.04' && '["ubuntu-24.04"]' || inputs.platform == 'macos-26' && '["macos-26"]' || inputs.platform == 'windows-2025' && '["windows-2025"]' || '["ubuntu-24.04","macos-26","windows-2025"]') }}
+        exclude:
+          - {product: ax-db-r, os: macos-26} # The standard arm64 runner is M1. Retrieval requires M2 or newer.
+          - {product: ax-db-r, os: windows-2025}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        if: matrix.product == 'ax-db-a'
+        with:
+          node-version: '24'
+      - name: Install locked analytics dependencies
+        if: matrix.product == 'ax-db-a'
+        run: npm --prefix products/ax-db-a ci --ignore-scripts --include=dev --include=optional
+      - uses: dtolnay/rust-toolchain@1.100.1
+        if: matrix.product != 'ax-db-a'
+      - name: Install native build dependencies
+        if: runner.os == 'Linux' && matrix.product != 'ax-db-a'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake libclang-dev libssl-dev pkg-config protobuf-compiler sqlite3
+      - uses: ./.github/actions/ax-db-s-windows
+        if: runner.os == 'Windows' && matrix.product == 'ax-db-s'
+        with:
+          profile: default
+      - name: Install retrieval qualification dependencies
+        if: matrix.product == 'ax-db-r'
+        run: python -m pip install -r scripts/requirements-qa-grpc.txt
+      - name: Measure the reviewed revision
+        shell: bash
+        env:
+          PRODUCT: ${{ matrix.product }}
+          DURATION: ${{ inputs.duration }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          root="$RUNNER_TEMP/ax-db-qualification"
+          if [[ "$DURATION" == 4h ]]; then
+            flags=(--hours 4)
+          else
+            flags=(--seconds 30)
+          fi
+          python -B scripts/release_soak.py run "$PRODUCT" "${flags[@]}" --output "$root"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.product }}-${{ matrix.os }}-${{ inputs.duration }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ax-db-qualification/*/*/*.json
+          if-no-files-found: error
+          retention-days: 14
