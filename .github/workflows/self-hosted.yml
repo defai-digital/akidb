@@ -32,6 +32,7 @@ jobs:
           - { target: defai-linux-x64-01, node: '24' }
           - { target: defai-linux-x64-02, node: '26' }
           - { target: defai-linux-arm64, node: '24' }
+          - { target: defai-linux-arm64-02, node: '26' }
           - { target: defai-macos-arm64, node: '24' }
           - { target: defai-macos-arm64-02, node: '26' }
     defaults:
@@ -45,17 +46,32 @@ jobs:
           ref: ${{ github.sha }}
           # The benchmark tools verify and extract the frozen v2.5.0 tree.
           fetch-depth: 0
-      - name: Supply the Node 26 atomic runtime on minimal Ubuntu x64
-        if: runner.os == 'Linux' && runner.arch == 'X64' && matrix.node == '26'
+      - name: Supply the Node 26 atomic runtime on minimal Ubuntu
+        if: runner.os == 'Linux' && matrix.node == '26'
         shell: bash
         run: |
           # Extract the Ubuntu Noble package locally without sudo or maintainer scripts.
           cd "$RUNNER_TEMP"
+          case "$RUNNER_ARCH" in
+            X64)
+              mirror=https://archive.ubuntu.com/ubuntu
+              arch=amd64
+              multiarch=x86_64-linux-gnu
+              sha256=a03c174318368723a3fe1d0425af58f823e87faf8a34570f098c18314317adf3
+              ;;
+            ARM64)
+              mirror=https://ports.ubuntu.com/ubuntu-ports
+              arch=arm64
+              multiarch=aarch64-linux-gnu
+              sha256=35d7ecdc48adf16588aaff2e502e1ad524adc122bdeb2a77671582b33f6ef5e6
+              ;;
+            *) exit 1 ;;
+          esac
           curl -fsSL --retry 3 -o libatomic.deb \
-            'https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.2_amd64.deb'
-          echo 'a03c174318368723a3fe1d0425af58f823e87faf8a34570f098c18314317adf3  libatomic.deb' | sha256sum -c -
+            "$mirror/pool/main/g/gcc-14/libatomic1_14.2.0-4ubuntu2~24.04.2_${arch}.deb"
+          echo "$sha256  libatomic.deb" | sha256sum -c -
           dpkg-deb -x libatomic.deb atomic
-          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/atomic/usr/lib/x86_64-linux-gnu" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/atomic/usr/lib/$multiarch" >> "$GITHUB_ENV"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: ${{ matrix.node }}
