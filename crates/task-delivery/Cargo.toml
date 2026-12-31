@@ -12,6 +12,7 @@ description = "AX DB task delivery envelope and AX DB-R retrieval adapter (ADR-0
 akidb-contracts = { path = "../contracts" }
 akidb-proto = { path = "../proto" }
 async-trait.workspace = true
+hex.workspace = true
 hmac.workspace = true
 prost.workspace = true
 serde.workspace = true

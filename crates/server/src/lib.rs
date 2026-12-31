@@ -76,152 +76,15 @@ const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(10);
 
 static RUSTLS_CRYPTO_PROVIDER: OnceLock<Result<(), &'static str>> = OnceLock::new();
 
-/// Installs the Unix stop-signal handlers immediately and returns a future
-/// that completes on the first signal together with the installed streams.
-///
-/// The handlers are installed when this function is called, not when the
-/// returned future is first polled, so a signal delivered right after the
-/// listener starts accepting connections is still handled. The second value
-/// holds the same streams so the second-signal watcher can reuse them.
-#[cfg(unix)]
-fn first_stop_signal() -> (
-    impl std::future::Future<Output = ()> + Send + 'static,
-    Arc<tokio::sync::Mutex<StopSignalStreams>>,
-) {
-    let streams = Arc::new(tokio::sync::Mutex::new(StopSignalStreams::install()));
-    let first = wait_for_stop_signal(Arc::clone(&streams));
-    (first, streams)
-}
-
-/// Already-installed Unix stop-signal streams shared by the first-signal
-/// waiter and the second-signal watcher.
-#[cfg(unix)]
-struct StopSignalStreams {
-    interrupt: Option<tokio::signal::unix::Signal>,
-    terminate: Option<tokio::signal::unix::Signal>,
-}
-
-#[cfg(unix)]
-impl StopSignalStreams {
-    fn install() -> Self {
-        let interrupt = match tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::interrupt(),
-        ) {
-            Ok(signal) => Some(signal),
-            Err(error) => {
-                warn!(%error, "failed to install SIGINT handler; SIGINT will not stop the server");
-                None
-            }
-        };
-        let terminate = match tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::terminate(),
-        ) {
-            Ok(signal) => Some(signal),
-            Err(error) => {
-                warn!(%error, "failed to install SIGTERM handler; SIGTERM will not stop the server");
-                None
-            }
-        };
-        Self {
-            interrupt,
-            terminate,
-        }
-    }
-}
-
-#[cfg(unix)]
-async fn wait_for_stream(signal: &mut Option<tokio::signal::unix::Signal>) {
-    match signal {
-        Some(signal) => {
-            let _ = signal.recv().await;
-        }
-        None => std::future::pending::<()>().await,
-    }
-}
-
-/// Waits for the next stop signal on the already-installed Unix streams.
-#[cfg(unix)]
-async fn wait_for_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
-    let mut streams = streams.lock().await;
-    let StopSignalStreams {
-        interrupt,
-        terminate,
-    } = &mut *streams;
-    tokio::select! {
-        _ = wait_for_stream(interrupt) => info!("received SIGINT; shutting down"),
-        _ = wait_for_stream(terminate) => info!("received SIGTERM; shutting down"),
-    }
-}
-
-/// On non-Unix platforms the Ctrl+C handler stays lazy and is installed when
-/// the returned future is first polled.
-#[cfg(not(unix))]
-async fn shutdown_signal() {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-        warn!(%error, "failed to install SIGINT handler; SIGINT will not stop the server");
-        std::future::pending::<()>().await;
-    }
-    info!("received SIGINT; shutting down");
-}
-
-#[cfg(not(unix))]
-fn first_stop_signal() -> (impl std::future::Future<Output = ()> + Send + 'static, ()) {
-    let first = async {
-        shutdown_signal().await;
-    };
-    (first, ())
-}
-
-#[cfg(not(unix))]
-async fn wait_for_second_stop_signal(_streams: ()) {
-    shutdown_signal().await;
-}
-
-#[cfg(unix)]
-async fn wait_for_second_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
-    wait_for_stop_signal(streams).await;
-}
-
-/// Starts a detached watchdog thread that forces the process to exit after
-/// `deadline`. Forced exit is equivalent to the SIGKILL a supervisor would
-/// send, so durable state must already tolerate it.
-fn arm_forced_exit(deadline: Duration) {
-    let spawned = std::thread::Builder::new()
-        .name("shutdown-watchdog".to_string())
-        .spawn(move || {
-            std::thread::sleep(deadline);
-            tracing::error!(
-                ?deadline,
-                "shutdown did not finish within the deadline; forcing process exit"
-            );
-            std::process::exit(1);
-        });
-    if let Err(error) = spawned {
-        warn!(%error, "failed to start shutdown watchdog; forced exit is disabled");
-    }
-}
-
 /// Completes on the first stop signal after arming the forced-exit watchdog
-/// for the drain bound plus the exit grace. A second stop signal during the
-/// drain logs a warning and exits the process without waiting. If SIGINT and
-/// SIGTERM both arrive before the first is handled, the other one counts as
-/// that second signal.
-///
-/// On Unix the SIGINT and SIGTERM handlers are installed when this function is
-/// called, before the caller binds its listener. On other platforms the Ctrl+C
-/// handler is installed when the returned future is first polled. Must be
-/// called inside the Tokio runtime.
+/// for the drain bound plus the exit grace.
 fn stop_signal() -> impl std::future::Future<Output = ()> + Send + 'static {
-    let (first, second) = first_stop_signal();
-    async move {
-        first.await;
-        arm_forced_exit(SHUTDOWN_DRAIN_TIMEOUT + SHUTDOWN_EXIT_GRACE);
-        tokio::spawn(async move {
-            wait_for_second_stop_signal(second).await;
-            warn!("second stop signal received; exiting without waiting for the drain");
-            std::process::exit(1);
-        });
-    }
+    akidb_common::shutdown::stop_signal(
+        SHUTDOWN_DRAIN_TIMEOUT,
+        SHUTDOWN_EXIT_GRACE,
+        "received SIGINT; shutting down",
+        "received SIGTERM; shutting down",
+    )
 }
 
 /// Serves `router` until `signal` completes, then waits at most `drain` for
@@ -2328,7 +2191,7 @@ mod tests {
         // tests that run in parallel. stop_signal calls first_stop_signal
         // synchronously; exercising first_stop_signal avoids arming the
         // forced-exit watchdog and the second-signal exit.
-        let (signal, streams) = first_stop_signal();
+        let (signal, streams) = akidb_common::shutdown::first_stop_signal();
         {
             // Without both handlers the SIGTERM below would kill the whole
             // test binary instead of failing this test.
@@ -2336,7 +2199,7 @@ mod tests {
                 .try_lock()
                 .expect("nothing holds the streams before the first poll");
             assert!(
-                installed.interrupt.is_some() && installed.terminate.is_some(),
+                installed.has_handlers(),
                 "SIGINT and SIGTERM handlers should be installed by first_stop_signal"
             );
         }

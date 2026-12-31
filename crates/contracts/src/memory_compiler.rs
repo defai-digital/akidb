@@ -5,13 +5,14 @@
 //! activation fields. The Memory service must independently validate and
 //! authorize every resulting canonical mutation.
 
+use crate::is_strictly_sorted_unique;
 use crate::{
     canonical_content_sha256, EpistemicFormation, MemoryContent, MemoryKind, MemoryScope,
     MAX_MEMORY_ACTIVE_HEADS, MAX_MEMORY_EVIDENCE, MAX_MEMORY_ID_BYTES, MAX_MEMORY_TEXT_BYTES,
     MEMORY_SCHEMA_VERSION,
 };
+use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
@@ -779,26 +780,12 @@ fn validate_text(field: &str, value: &str, maximum: usize) -> MemoryCompilerResu
 }
 
 fn validate_sha256(field: &str, value: &str) -> MemoryCompilerResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_lowercase_sha256_hex(value) {
         return Err(MemoryCompilerError::InvalidInput(format!(
             "{field} must be a lowercase hexadecimal SHA-256 digest"
         )));
     }
     Ok(())
-}
-
-fn is_strictly_sorted_unique(values: &[String]) -> bool {
-    values
-        .windows(2)
-        .all(|window| window[0].as_bytes() < window[1].as_bytes())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
 }
 
 #[cfg(test)]

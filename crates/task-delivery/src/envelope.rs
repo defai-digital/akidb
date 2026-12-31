@@ -66,7 +66,7 @@ impl Envelope {
 
     /// Plain SHA-256 of the payload bytes, as 64 lowercase hex characters.
     pub fn payload_sha256(&self) -> String {
-        hex_encode(&Sha256::digest(self.payload.as_bytes()))
+        hex::encode(Sha256::digest(self.payload.as_bytes()))
     }
 
     /// SHA-256 of the v1 envelope domain tag and the identity fields in spec
@@ -130,17 +130,7 @@ fn tagged_digest(tag: &str, fields: &[&str]) -> String {
         hasher.update(len.to_be_bytes());
         hasher.update(field.as_bytes());
     }
-    hex_encode(&hasher.finalize())
-}
-
-fn hex_encode(bytes: &[u8]) -> String {
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for &byte in bytes {
-        out.push(HEX[(byte >> 4) as usize] as char);
-        out.push(HEX[(byte & 0x0f) as usize] as char);
-    }
-    out
+    hex::encode(hasher.finalize())
 }
 
 #[cfg(test)]

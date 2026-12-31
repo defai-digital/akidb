@@ -5,12 +5,13 @@
 //! assurance, authority, credentials, or a commit instruction. The service
 //! must separately authorize any reinforcement or lifecycle mutation.
 
+use crate::is_strictly_sorted_unique;
 use crate::{
     canonical_content_sha256, MemoryContent, MemoryKind, MemoryScope, MAX_MEMORY_EVIDENCE,
     MAX_MEMORY_ID_BYTES,
 };
+use akidb_common::hash::sha256_hex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use thiserror::Error;
 
@@ -504,16 +505,6 @@ fn validate_id(field: &str, value: &str) -> MemoryConsolidationResult<()> {
         )));
     }
     Ok(())
-}
-
-fn is_strictly_sorted_unique(values: &[String]) -> bool {
-    values
-        .windows(2)
-        .all(|window| window[0].as_bytes() < window[1].as_bytes())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
 }
 
 #[cfg(test)]

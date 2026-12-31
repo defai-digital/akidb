@@ -4,6 +4,9 @@
 //! to various storage systems including local filesystem and S3-compatible
 //! object stores (like SeaweedFS).
 
+use super::s3_common::{
+    authorization_header, decode_xml_entities, encode_s3_object_key_path, http_date_now,
+};
 use akidb_common::config::SeaweedFsConfig;
 use akidb_common::{AkiDbError, Result};
 use async_trait::async_trait;
@@ -660,28 +663,21 @@ impl S3SnapshotBackend {
         )
     }
 
-    fn sign_request(&self, method: &str, path: &str, date: &str) -> String {
-        use base64::Engine;
-        use hmac::{Hmac, KeyInit, Mac};
-        use sha1::Sha1;
-
-        // AWS Signature Version 2 uses HMAC-SHA1 (not SHA256)
-        // String to sign format: HTTP-Verb + "\n" + Content-MD5 + "\n" + Content-Type + "\n" + Date + "\n" + CanonicalizedResource
-        let string_to_sign = format!("{}\n\n\n{}\n/{}{}", method, date, self.bucket, path);
-
-        let mut mac = Hmac::<Sha1>::new_from_slice(self.secret_key.as_bytes()).expect("HMAC init");
-        mac.update(string_to_sign.as_bytes());
-        let result = mac.finalize();
-
-        base64::engine::general_purpose::STANDARD.encode(result.into_bytes())
+    fn auth_header(&self, method: &str, path: &str, date: &str) -> String {
+        authorization_header(
+            &self.access_key,
+            &self.secret_key,
+            &self.bucket,
+            method,
+            path,
+            date,
+        )
     }
 
     async fn put_object(&self, key: &str, data: &[u8]) -> Result<()> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_date_now();
         let path = Self::object_path(key);
-        let signature = self.sign_request("PUT", &path, &date);
+        let auth = self.auth_header("PUT", &path, &date);
 
         let url = self.object_url(key);
 
@@ -689,10 +685,7 @@ impl S3SnapshotBackend {
             .upload_client
             .put(&url)
             .header("Date", &date)
-            .header(
-                "Authorization",
-                format!("AWS {}:{}", self.access_key, signature),
-            )
+            .header("Authorization", auth)
             .body(data.to_vec())
             .timeout(s3_upload_timeout(data.len()))
             .send()
@@ -713,11 +706,9 @@ impl S3SnapshotBackend {
     }
 
     async fn get_object(&self, key: &str) -> Result<Vec<u8>> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_date_now();
         let path = Self::object_path(key);
-        let signature = self.sign_request("GET", &path, &date);
+        let auth = self.auth_header("GET", &path, &date);
 
         let url = self.object_url(key);
 
@@ -725,10 +716,7 @@ impl S3SnapshotBackend {
             .client
             .get(&url)
             .header("Date", &date)
-            .header(
-                "Authorization",
-                format!("AWS {}:{}", self.access_key, signature),
-            )
+            .header("Authorization", auth)
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("S3 GET failed: {}", e)))?;
@@ -757,11 +745,9 @@ impl S3SnapshotBackend {
     }
 
     async fn delete_object(&self, key: &str) -> Result<()> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_date_now();
         let path = Self::object_path(key);
-        let signature = self.sign_request("DELETE", &path, &date);
+        let auth = self.auth_header("DELETE", &path, &date);
 
         let url = self.object_url(key);
 
@@ -769,10 +755,7 @@ impl S3SnapshotBackend {
             .client
             .delete(&url)
             .header("Date", &date)
-            .header(
-                "Authorization",
-                format!("AWS {}:{}", self.access_key, signature),
-            )
+            .header("Authorization", auth)
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("S3 DELETE failed: {}", e)))?;
@@ -797,13 +780,11 @@ impl S3SnapshotBackend {
     /// but URL was "/{bucket}?prefix=..." (no trailing slash), causing signature
     /// verification to fail on strict S3 implementations.
     async fn list_objects(&self, prefix: &str) -> Result<Vec<String>> {
-        let date = chrono::Utc::now()
-            .format("%a, %d %b %Y %H:%M:%S GMT")
-            .to_string();
+        let date = http_date_now();
         // FIX BUG-HUNT-201: Use empty path for bucket-level ListObjects operation
         // Canonical resource becomes "/{bucket}" matching the URL path
         let path = "";
-        let signature = self.sign_request("GET", path, &date);
+        let auth = self.auth_header("GET", path, &date);
 
         // S3 ListObjects API - use prefix parameter
         let url = format!(
@@ -817,10 +798,7 @@ impl S3SnapshotBackend {
             .client
             .get(&url)
             .header("Date", &date)
-            .header(
-                "Authorization",
-                format!("AWS {}:{}", self.access_key, signature),
-            )
+            .header("Authorization", auth)
             .send()
             .await
             .map_err(|e| AkiDbError::Internal(format!("S3 LIST failed: {}", e)))?;
@@ -845,23 +823,14 @@ impl S3SnapshotBackend {
         for part in body.split("<Key>") {
             if let Some(end_idx) = part.find("</Key>") {
                 let key = &part[..end_idx];
-                // Decode common XML entities
-                let decoded_key = Self::decode_xml_entities(key);
+                // Decode common XML entities once
+                let decoded_key = decode_xml_entities(key);
                 keys.push(decoded_key);
             }
         }
 
         debug!("Listed {} objects with prefix {}", keys.len(), prefix);
         Ok(keys)
-    }
-
-    /// Decode common XML entities in a string
-    fn decode_xml_entities(s: &str) -> String {
-        s.replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
     }
 }
 
@@ -1141,13 +1110,6 @@ impl SnapshotManager {
 
         Ok(())
     }
-}
-
-fn encode_s3_object_key_path(key: &str) -> String {
-    key.split('/')
-        .map(|segment| urlencoding::encode(segment).into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
 }
 
 #[cfg(test)]

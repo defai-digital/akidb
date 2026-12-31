@@ -102,3 +102,9 @@ pub use memory_trajectory::{
     REFERENCE_TRAJECTORY_COMPILER_ARTIFACT_ID,
 };
 pub use wal::WalContract;
+
+pub(crate) fn is_strictly_sorted_unique(values: &[String]) -> bool {
+    values
+        .windows(2)
+        .all(|window| window[0].as_bytes() < window[1].as_bytes())
+}

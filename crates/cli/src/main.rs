@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use akidb_common::hash::{hex_encode, sha256_hex};
 use akidb_graph::{
     Direction, EdgeKind, GraphIndex, GraphNodeId, NativeGraphIndex, NeighborRequest,
 };
@@ -19,7 +20,6 @@ use akidb_proto::{
 };
 use akidb_storage::RocksDbBackend;
 use serde_json::json;
-use sha2::{Digest, Sha256};
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
 use tonic::Request;
@@ -764,7 +764,7 @@ async fn run_memory(args: MemoryArgs) -> anyhow::Result<()> {
             while let Some(record) = stream.message().await? {
                 let canonical_json =
                     serde_json::from_slice::<serde_json::Value>(&record.canonical_json)
-                        .unwrap_or_else(|_| json!({"base16": hex_bytes(&record.canonical_json)}));
+                        .unwrap_or_else(|_| json!({"base16": hex_encode(&record.canonical_json)}));
                 records.push(json!({
                     "record_type": record.record_type,
                     "record_id": record.record_id,
@@ -1025,19 +1025,6 @@ fn mutation_receipt_json(receipt: &akidb_proto::MemoryMutationReceipt) -> serde_
         "duplicate": receipt.duplicate,
         "version_state": receipt.version_state,
     })
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
-fn hex_bytes(bytes: &[u8]) -> String {
-    let mut value = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        use std::fmt::Write;
-        write!(&mut value, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    value
 }
 
 async fn run_ops(args: OpsArgs) -> anyhow::Result<()> {

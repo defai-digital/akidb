@@ -1,6 +1,6 @@
 //! gRPC client for fetching cluster state from coordinator.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use std::{fs, path::PathBuf};
 
 use akidb_proto::akidb_client::AkidbClient;
@@ -13,7 +13,7 @@ use akidb_proto::{
 };
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::{Channel, Endpoint};
-use tracing::{debug, warn};
+use tracing::debug;
 
 use crate::app::{
     ClusterState, CoordinatorInfo, MetricsState, NodeStatus as AppNodeStatus, ShardInfo,
@@ -459,21 +459,6 @@ impl CoordinatorClient {
     /// Get the address this client is connected to
     pub fn address(&self) -> &str {
         &self.address
-    }
-}
-
-/// Try to connect to coordinator, returning None if connection fails
-pub async fn try_connect(address: &str, timeout: Duration) -> Option<CoordinatorClient> {
-    match tokio::time::timeout(timeout, CoordinatorClient::connect(address)).await {
-        Ok(Ok(client)) => Some(client),
-        Ok(Err(e)) => {
-            warn!("Failed to connect to coordinator at {}: {}", address, e);
-            None
-        }
-        Err(_) => {
-            warn!("Connection to coordinator at {} timed out", address);
-            None
-        }
     }
 }
 

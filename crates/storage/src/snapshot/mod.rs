@@ -84,6 +84,7 @@
 mod backend;
 mod cleanup;
 mod resumable_upload;
+mod s3_common;
 mod state_machine;
 
 // Re-export main types from backend

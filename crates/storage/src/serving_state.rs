@@ -5,13 +5,13 @@
 //! invariants executable before remote publication is introduced.
 
 use crate::{AkiDbError, BatchOperation, StorageBackend};
+use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use akidb_contracts::{
     ContractViolation, KnowledgeGenerationManifest, KnowledgeMutation, KnowledgeScope,
     ReplicaCheckpoint, ReplicaState, KNOWLEDGE_SCHEMA_VERSION, MAX_SAFE_JSON_INTEGER,
 };
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::sync::Arc;
 use thiserror::Error;
@@ -885,26 +885,26 @@ fn generation_by_id_mut<'a>(
     record: &'a mut ServingStateRecord,
     generation_id: &str,
 ) -> ServingStateResult<&'a mut GenerationServingState> {
-    if record
+    if let Some(generation) = record
         .active
-        .as_ref()
-        .is_some_and(|generation| generation.manifest.generation_id == generation_id)
+        .as_mut()
+        .filter(|generation| generation.manifest.generation_id == generation_id)
     {
-        return Ok(record.active.as_mut().expect("active checked above"));
+        return Ok(generation);
     }
-    if record
+    if let Some(generation) = record
         .previous
-        .as_ref()
-        .is_some_and(|generation| generation.manifest.generation_id == generation_id)
+        .as_mut()
+        .filter(|generation| generation.manifest.generation_id == generation_id)
     {
-        return Ok(record.previous.as_mut().expect("previous checked above"));
+        return Ok(generation);
     }
-    if record
+    if let Some(generation) = record
         .staged
-        .as_ref()
-        .is_some_and(|generation| generation.manifest.generation_id == generation_id)
+        .as_mut()
+        .filter(|generation| generation.manifest.generation_id == generation_id)
     {
-        return Ok(record.staged.as_mut().expect("staged checked above"));
+        return Ok(generation);
     }
     Err(ServingStateError::GenerationMismatch {
         expected: "<locally retained generation>".to_string(),
@@ -1141,11 +1141,7 @@ fn validate_timestamp(field: &'static str, value: u64) -> ServingStateResult<()>
 }
 
 fn validate_sha256(field: &str, value: &str) -> ServingStateResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_lowercase_sha256_hex(value) {
         return Err(ServingStateError::CorruptState(format!(
             "{field} must be 64 lowercase hexadecimal characters"
         )));
@@ -1155,8 +1151,7 @@ fn validate_sha256(field: &str, value: &str) -> ServingStateResult<()> {
 
 fn mutation_fingerprint(mutation: &KnowledgeMutation) -> ServingStateResult<String> {
     let bytes = serde_json::to_vec(mutation)?;
-    let digest = Sha256::digest(bytes);
-    Ok(digest.iter().map(|byte| format!("{byte:02x}")).collect())
+    Ok(sha256_hex(&bytes))
 }
 
 fn decode_marker(bytes: &[u8]) -> ServingStateResult<MutationMarker> {

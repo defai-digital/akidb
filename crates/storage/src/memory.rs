@@ -7,6 +7,7 @@
 //! disposable and advances only through the canonical ordered outbox.
 
 use crate::{AkiDbError, BatchOperation, StorageBackend};
+use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use akidb_contracts::{
     canonical_content_sha256, memory_deletion_plan_sha256, ContractViolation, DecisionAuthority,
     DerivationRecord, EpistemicFormation, EvidenceRecord, IdempotencyRecord, MemoryAssertion,
@@ -24,7 +25,7 @@ use akidb_contracts::{
 use hmac::{Hmac, KeyInit, Mac};
 use parking_lot::Mutex;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
@@ -7334,11 +7335,7 @@ fn validate_text(field: &str, value: &str, maximum: usize) -> LedgerResult<()> {
 }
 
 fn validate_sha256(field: &str, value: &str) -> LedgerResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_lowercase_sha256_hex(value) {
         return Err(MemoryLedgerError::InvalidRequest(format!(
             "{field} must be a lowercase hexadecimal SHA-256 digest"
         )));
@@ -7397,16 +7394,6 @@ fn decode_record<T: DeserializeOwned>(bytes: &[u8], label: &str) -> LedgerResult
 
 fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", Uuid::now_v7().simple())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut encoded = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    encoded
 }
 
 fn operation_name(operation: MemoryOperation) -> &'static [u8] {

@@ -73,6 +73,7 @@ version = "2.6.3"
 dependencies = [
  "async-trait",
  "grovedb-bincode",
+ "hex",
  "lazy_static",
  "parking_lot 0.13.0",
  "prometheus",
@@ -98,7 +99,6 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "thiserror 1.0.69",
  "unicode-normalization",
  "url",
@@ -394,6 +394,7 @@ dependencies = [
  "akidb-proto",
  "akidb-storage",
  "async-trait",
+ "hex",
  "hmac",
  "prost",
  "serde",

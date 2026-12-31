@@ -56,6 +56,8 @@ pub struct AdminState {
     pub registered_tasks: RwLock<HashMap<String, RegisteredTask>>,
     /// Webhook configuration
     pub webhook_config: RwLock<Option<WebhookConfig>>,
+    /// Reusable HTTP client for webhook notifications
+    webhook_client: reqwest::Client,
     /// Snapshot trigger callback
     pub snapshot_trigger: Option<SnapshotTrigger>,
     /// Snapshot state callback
@@ -84,12 +86,21 @@ pub struct RegisteredTask {
 impl AdminState {
     /// Create new admin state
     pub fn new(governor: Arc<ResourceGovernor>) -> Self {
+        let webhook_client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(10))
+            .build()
+            .unwrap_or_else(|e| {
+                warn!(error = %e, "Failed to build bounded webhook HTTP client, falling back to default");
+                reqwest::Client::new()
+            });
         Self {
             governor,
             task_history: RwLock::new(Vec::new()),
             max_history_entries: 1000,
             registered_tasks: RwLock::new(HashMap::new()),
             webhook_config: RwLock::new(None),
+            webhook_client,
             snapshot_trigger: None,
             snapshot_state: None,
             rebuild_trigger: None,
@@ -151,8 +162,8 @@ impl AdminState {
                 return;
             }
 
-            let client = reqwest::Client::new();
-            let result = client
+            let result = self
+                .webhook_client
                 .post(&config.url)
                 .json(&serde_json::json!({
                     "event": format!("{:?}", event),

@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use akidb_common::config::ImportPlanConfig;
+use akidb_common::hash::sha256_hex;
 use akidb_common::scheduler::{TaskExecution, TaskState};
 use akidb_storage::{SnapshotManager, SnapshotMetadata};
 use parking_lot::RwLock;
-use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
 use tracing::warn;
 use uuid::Uuid;
@@ -474,20 +474,26 @@ impl ManagementService for ManagementServiceImpl {
                 .unwrap_or(i64::MAX / 1000)
                 .saturating_mul(1000),
         );
-        let source_fingerprint = sha256_hex(&format!(
-            "{}\0{}\0{}\0{}",
-            source.staging_id, source.object_id, source.etag, source.size_bytes
-        ));
+        let source_fingerprint = sha256_hex(
+            format!(
+                "{}\0{}\0{}\0{}",
+                source.staging_id, source.object_id, source.etag, source.size_bytes
+            )
+            .as_bytes(),
+        );
         let plan_id = Uuid::new_v4().to_string();
-        let plan_hash = sha256_hex(&format!(
-            "{}\0{}\0{}\0{}\0{}\0{}",
-            plan_id,
-            source_fingerprint,
-            ctx.workspace_id,
-            collection.name,
-            req.duplicate_policy,
-            expires_at_ms
-        ));
+        let plan_hash = sha256_hex(
+            format!(
+                "{}\0{}\0{}\0{}\0{}\0{}",
+                plan_id,
+                source_fingerprint,
+                ctx.workspace_id,
+                collection.name,
+                req.duplicate_policy,
+                expires_at_ms
+            )
+            .as_bytes(),
+        );
 
         let plan = ManagementPlan {
             plan_id,
@@ -835,10 +841,6 @@ fn sanitize_text(value: &str) -> String {
         .filter(|character| !character.is_control())
         .take(MAX_SAFE_TEXT)
         .collect()
-}
-
-fn sha256_hex(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
 }
 
 fn now_ms() -> i64 {

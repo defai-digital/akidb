@@ -14,10 +14,11 @@ bincode.workspace = true
 serde_json.workspace = true
 uuid.workspace = true
 tracing.workspace = true
+hex.workspace = true
 sha2.workspace = true
 chrono.workspace = true
 async-trait.workspace = true
-tokio = { workspace = true, features = ["time", "sync"] }
+tokio = { workspace = true, features = ["rt", "time", "sync", "signal"] }
 parking_lot.workspace = true
 prometheus.workspace = true
 url.workspace = true

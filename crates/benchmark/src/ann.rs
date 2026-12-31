@@ -1383,11 +1383,14 @@ fn latency_report(values: &[Duration]) -> LatencyReport {
         p50_ms: as_ms(percentile(&sorted, 0.50)),
         p95_ms: as_ms(percentile(&sorted, 0.95)),
         p99_ms: as_ms(percentile(&sorted, 0.99)),
-        max_ms: as_ms(*sorted.last().unwrap()),
+        max_ms: as_ms(*sorted.last().unwrap_or(&Duration::ZERO)),
     }
 }
 
 fn percentile(values: &[Duration], quantile: f64) -> Duration {
+    if values.is_empty() {
+        return Duration::ZERO;
+    }
     let index = ((values.len() as f64 * quantile).ceil() as usize)
         .saturating_sub(1)
         .min(values.len() - 1);

@@ -7,6 +7,7 @@
 use crate::auth::{memory_auth_context, AuthorizedMemoryContext, MemoryScopeSelector};
 use crate::metrics::metrics;
 use akidb_common::config::MemoryServiceConfig;
+use akidb_common::hash::sha256_hex;
 use akidb_contracts::{
     DecisionAuthority, EpistemicFormation, MemoryContent as DomainContent,
     MemoryDeletionPlan as DomainDeletionPlan, MemoryDeletionSelector as DomainDeletionSelector,
@@ -50,7 +51,6 @@ use akidb_storage::{
 use parking_lot::Mutex;
 use prost::Message;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -3191,16 +3191,6 @@ fn server_build_id() -> String {
 
 fn new_policy_decision_id() -> String {
     format!("policy_{}", Uuid::now_v7().simple())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut encoded = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    encoded
 }
 
 #[cfg(test)]
