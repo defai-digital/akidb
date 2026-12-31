@@ -41,7 +41,7 @@ Each coordinator process gets:
 - `--advertise` set to the service-plane address clients use
 
 Ansible renders these from `groups['akidb_coordinators']` in
-`roles/coordinator/templates/akidb-coordinator.service.j2`.
+`roles/coordinator/templates/ax-db-coordinator.service.j2`.
 
 Side-effect leadership (future compaction ownership) uses:
 

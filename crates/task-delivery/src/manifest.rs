@@ -5,7 +5,7 @@
 //!
 //! ## Host recovery rule
 //!
-//! The host must call `akidb_s::tasks::finish_recovery` only with the
+//! The host must call `ax_db_s::tasks::finish_recovery` only with the
 //! recovery generation of a manifest that [`verify`] accepted. A missing
 //! component or destination entry, a count disagreement or a bad HMAC is then
 //! what blocks recovery step 6. This crate cannot depend on the separate

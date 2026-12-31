@@ -37,7 +37,7 @@ jobs:
           - { target: defai-macos-arm64-02, node: '26' }
     defaults:
       run:
-        working-directory: products/akidb-a
+        working-directory: products/ax-db-a
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

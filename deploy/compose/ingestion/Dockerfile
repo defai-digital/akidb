@@ -19,8 +19,8 @@ RUN apt-get update && apt-get install -y \
 # Copy workspace files
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ ./crates/
-COPY products/akidb-s/Cargo.toml ./products/akidb-s/
-COPY products/akidb-s/src/ ./products/akidb-s/src/
+COPY products/ax-db-s/Cargo.toml ./products/ax-db-s/
+COPY products/ax-db-s/src/ ./products/ax-db-s/src/
 
 # Build release binary
 RUN cargo build --release --locked -p ax-db-ingestion
@@ -39,7 +39,7 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy binary
-COPY --from=builder /app/target/release/akidb-ingestion /app/
+COPY --from=builder /app/target/release/ax-db-ingestion /app/
 
 # Create state directory
 RUN mkdir -p /var/lib/akidb && \
@@ -53,4 +53,4 @@ EXPOSE 9093
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     CMD curl -fsS http://localhost:9093/health || exit 1
 
-ENTRYPOINT ["/app/akidb-ingestion"]
+ENTRYPOINT ["/app/ax-db-ingestion"]

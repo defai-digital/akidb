@@ -51,7 +51,7 @@
 
 - name: Render the isolated L2 benchmark configuration
   ansible.builtin.template:
-    src: akidb-market-ann.toml.j2
+    src: ax-db-market-ann.toml.j2
     dest: "{{ akidb_market_config_path }}"
     owner: root
     group: "{{ akidb_group }}"
@@ -59,7 +59,7 @@
 
 - name: Install the isolated benchmark unit
   ansible.builtin.template:
-    src: akidb-market-benchmark.service.j2
+    src: ax-db-market-benchmark.service.j2
     dest: /etc/systemd/system/akidb-market-benchmark.service
     owner: root
     group: root

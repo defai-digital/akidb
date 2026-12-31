@@ -75,10 +75,10 @@
     - akidb
     - akidb-server
     - akidb-coordinator
-    - akidb-bench
-    - akidb-ann-bench
-    - akidb-graph-bench
-    - akidb-recovery-probe
+    - ax-db-bench
+    - ax-db-ann-bench
+    - ax-db-graph-bench
+    - ax-db-recovery-probe
   register: akidb_release_binaries
 
 - name: Require executable release binaries

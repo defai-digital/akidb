@@ -7,9 +7,9 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'crates/**'
-      - 'products/akidb-s/Cargo.toml'
+      - 'products/ax-db-s/Cargo.toml'
       - 'vendor/turso/**'
-      - 'products/akidb-s/src/**'
+      - 'products/ax-db-s/src/**'
       - 'scripts/package-linux-amd64.sh'
       - '.github/workflows/linux-amd64-artifact.yml'
   workflow_dispatch:
@@ -57,21 +57,21 @@ jobs:
       - name: Verify checksum and contents
         run: |
           cd dist
-          sha256sum --check "akidb-linux-amd64-${GITHUB_SHA}.tar.gz.sha256"
-          tar -tzf "akidb-linux-amd64-${GITHUB_SHA}.tar.gz"
+          sha256sum --check "ax-db-linux-amd64-${GITHUB_SHA}.tar.gz.sha256"
+          tar -tzf "ax-db-linux-amd64-${GITHUB_SHA}.tar.gz"
           mkdir verify
-          tar -xzf "akidb-linux-amd64-${GITHUB_SHA}.tar.gz" -C verify
+          tar -xzf "ax-db-linux-amd64-${GITHUB_SHA}.tar.gz" -C verify
           test "$(stat -c '%a' verify)" = "755"
           verify/bin/ax-db --version
           verify/bin/ax-db-r --version
-          verify/bin/akidb --version
-          verify/bin/akidb-server --version
-          verify/bin/akidb-coordinator --version
-          verify/bin/akidb-bench --version
-          verify/bin/akidb-ann-bench --version
-          verify/bin/akidb-graph-bench --version
-          verify/bin/akidb-recovery-probe --version
-          sudo -u nobody verify/bin/akidb-server --version
+          verify/bin/ax-db --version
+          verify/bin/ax-db-server --version
+          verify/bin/ax-db-coordinator --version
+          verify/bin/ax-db-bench --version
+          verify/bin/ax-db-ann-bench --version
+          verify/bin/ax-db-graph-bench --version
+          verify/bin/ax-db-recovery-probe --version
+          sudo -u nobody verify/bin/ax-db-server --version
           test -f verify/LICENSE
           test -f verify/README.md
           python3 - <<'PY'
@@ -88,14 +88,14 @@ jobs:
       - name: Attest build provenance
         uses: actions/attest-build-provenance@v4
         with:
-          subject-path: dist/akidb-linux-amd64-${{ github.sha }}.tar.gz
+          subject-path: dist/ax-db-linux-amd64-${{ github.sha }}.tar.gz
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: akidb-linux-amd64-${{ github.sha }}
+          name: ax-db-linux-amd64-${{ github.sha }}
           path: |
-            dist/akidb-linux-amd64-${{ github.sha }}.tar.gz
-            dist/akidb-linux-amd64-${{ github.sha }}.tar.gz.sha256
+            dist/ax-db-linux-amd64-${{ github.sha }}.tar.gz
+            dist/ax-db-linux-amd64-${{ github.sha }}.tar.gz.sha256
           if-no-files-found: error
           retention-days: 30

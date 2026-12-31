@@ -4,7 +4,7 @@
 //! AX DB keeps vector/BM25/graph retrieval in the core path and uses this layer
 //! to answer exact structured filters over chunk metadata.
 
-use akidb_s::rusqlite;
+use ax_db_s::rusqlite;
 use rusqlite::{params, params_from_iter, types::Value as SqlValue, Connection};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -218,7 +218,7 @@ impl SqliteMetadataIndex {
         if path == Path::new(":memory:") {
             return Self::in_memory();
         }
-        Self::from_connection(akidb_s::open(path)?)
+        Self::from_connection(ax_db_s::open(path)?)
     }
 
     /// Create an in-memory SQLite metadata index.

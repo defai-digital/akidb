@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Market-aligned correctness KPI harness for AX DB.
 
-Latency-only tools (akidb-bench) prove speed, not correctness. This harness
+Latency-only tools (ax-db-bench) prove speed, not correctness. This harness
 follows the evaluation style used by ANN-Benchmarks / VectorDBBench / IR gates:
 
   * exact ground-truth neighbors (brute-force cosine)

@@ -114,7 +114,7 @@
 
 - name: Render versioned full-replica configuration
   ansible.builtin.template:
-    src: akidb-knowledge.toml.j2
+    src: ax-db-knowledge.toml.j2
     dest: "{{ akidb_config_root }}/releases/{{ akidb_knowledge_release_id }}/akidb-knowledge.toml"
     owner: root
     group: "{{ akidb_group }}"
@@ -140,7 +140,7 @@
 
 - name: Install knowledge-replica systemd unit
   ansible.builtin.template:
-    src: akidb-knowledge-replica.service.j2
+    src: ax-db-knowledge-replica.service.j2
     dest: /etc/systemd/system/akidb-knowledge-replica.service
     owner: root
     group: root

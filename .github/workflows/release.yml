@@ -40,10 +40,10 @@ jobs:
           observed = os.environ["RELEASE_TAG"]
           if observed != expected:
               raise SystemExit(f"release tag {observed!r} must equal Cargo version tag {expected!r}")
-          sql = tomllib.loads(Path("products/akidb-s/Cargo.toml").read_text())["package"]["version"]
+          sql = tomllib.loads(Path("products/ax-db-s/Cargo.toml").read_text())["package"]["version"]
           # The three components have independent versions within a platform tag.
-          analytics = json.loads(Path("products/akidb-a/package.json").read_text())["version"]
-          lock = json.loads(Path("products/akidb-a/package-lock.json").read_text())
+          analytics = json.loads(Path("products/ax-db-a/package.json").read_text())["version"]
+          lock = json.loads(Path("products/ax-db-a/package-lock.json").read_text())
           if analytics != lock["version"] or analytics != lock["packages"][""]["version"]:
               raise SystemExit("AX DB-A version and lockfile must agree")
           if not re.fullmatch(r"\d+\.\d+\.\d+(?:-[a-z0-9.-]+)?", analytics):
@@ -70,7 +70,7 @@ jobs:
       contents: read
       id-token: write
       attestations: write
-    uses: ./.github/workflows/akidb-s-packages.yml
+    uses: ./.github/workflows/ax-db-s-packages.yml
 
   analytics:
     name: Verify standalone AX DB-A package
@@ -94,7 +94,7 @@ jobs:
           python-version: '3.12'
       - name: Test and pack the SDK without publishing to a registry
         id: pack
-        working-directory: products/akidb-a
+        working-directory: products/ax-db-a
         env:
           VERSION: ${{ needs.validate.outputs.analytics_version }}
         run: |
@@ -111,7 +111,7 @@ jobs:
           fi
           npm run test:pack -- --release --output dist
           cd dist
-          stem="akidb-a-${VERSION}"
+          stem="ax-db-a-${VERSION}"
           sha256sum --check SHA256SUMS
           mv SHA256SUMS "$stem.tgz.sha256"
           mv development.cdx.json "$stem.development.cdx.json"
@@ -138,11 +138,11 @@ jobs:
           echo "bundle_sha256=$bundle" >> "$GITHUB_OUTPUT"
       - uses: actions/attest-build-provenance@v4
         with:
-          subject-path: products/akidb-a/dist/akidb-a-*
+          subject-path: products/ax-db-a/dist/ax-db-a-*
       - uses: actions/upload-artifact@v7
         with:
-          name: akidb-a-${{ github.sha }}
-          path: products/akidb-a/dist/akidb-a-*
+          name: ax-db-a-${{ github.sha }}
+          path: products/ax-db-a/dist/ax-db-a-*
           if-no-files-found: error
 
   build:
@@ -160,11 +160,11 @@ jobs:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-24.04
             package_script: scripts/package-linux-amd64.sh
-            archive_prefix: akidb-linux-amd64
+            archive_prefix: ax-db-linux-amd64
           - target: aarch64-apple-darwin
             os: macos-26
             package_script: scripts/package-macos-arm64.sh
-            archive_prefix: akidb-macos-arm64
+            archive_prefix: ax-db-macos-arm64
     steps:
       - uses: actions/checkout@v7
 
@@ -234,28 +234,28 @@ jobs:
           for binary in \
             ax-db \
             ax-db-r \
-            akidb \
-            akidb-server \
-            akidb-coordinator \
-            akidb-bench \
-            akidb-ann-bench \
-            akidb-graph-bench \
-            akidb-recovery-probe
+            ax-db-server \
+            ax-db-coordinator \
+            ax-db-bench \
+            ax-db-ann-bench \
+            ax-db-graph-bench \
+            ax-db-recovery-probe \
+            ax-db-memory-bench
           do
             test -x "verify/bin/${binary}"
             "verify/bin/${binary}" --version
           done
           test -f verify/LICENSE
           test -f verify/README.md
-          test -f verify/products/akidb-s/GA.md
-          test -f verify/products/akidb-s/MACOS.md
-          test -f verify/products/akidb-s/WINDOWS.md
-          python3 -B verify/products/akidb-s/scripts/qualify-soak.py --help >/dev/null
-          python3 -B verify/products/akidb-s/scripts/qualify-upgrade.py --help >/dev/null
-          python3 -B verify/products/akidb-s/scripts/qualify-macos.py --help >/dev/null
-          python3 -B verify/products/akidb-s/scripts/qualify-windows.py --help >/dev/null
-          npm --prefix verify/products/akidb-a test
-          cargo test --locked --manifest-path verify/products/akidb-s/Cargo.toml
+          test -f verify/products/ax-db-s/GA.md
+          test -f verify/products/ax-db-s/MACOS.md
+          test -f verify/products/ax-db-s/WINDOWS.md
+          python3 -B verify/products/ax-db-s/scripts/qualify-soak.py --help >/dev/null
+          python3 -B verify/products/ax-db-s/scripts/qualify-upgrade.py --help >/dev/null
+          python3 -B verify/products/ax-db-s/scripts/qualify-macos.py --help >/dev/null
+          python3 -B verify/products/ax-db-s/scripts/qualify-windows.py --help >/dev/null
+          npm --prefix verify/products/ax-db-a test
+          cargo test --locked --manifest-path verify/products/ax-db-s/Cargo.toml
           python3 - <<'PY'
           import json
           import os
@@ -299,9 +299,9 @@ jobs:
         run: |
           set -euo pipefail
           (
-            cd "akidb-a-${GITHUB_SHA}"
-            stem="akidb-a-${ANALYTICS_VERSION}"
-            files=(akidb-a-*)
+            cd "ax-db-a-${GITHUB_SHA}"
+            stem="ax-db-a-${ANALYTICS_VERSION}"
+            files=(ax-db-a-*)
             test "${#files[@]}" -eq 6
             bundle="$(sha256sum "$stem.tgz" "$stem.tgz.sha256" "$stem.receipt.json" \
               "$stem.development.cdx.json" "$stem-starter.zip" "$stem-starter.zip.sha256" \
@@ -319,11 +319,11 @@ jobs:
             bytes="$(wc -c < "$stem.tgz")"
             tar -xOzf "$stem.tgz" package/package.json |
               jq -e --arg v "$ANALYTICS_VERSION" \
-                '.name == "akidb-a" and .version == $v and .bin["akidb-a"] == "bin/akidb-a.mjs"'
+                '.name == "ax-db-a" and .version == $v and .bin["ax-db-a"] == "bin/ax-db-a.mjs"'
             jq -e --arg v "$ANALYTICS_VERSION" --arg commit "$GITHUB_SHA" --arg sha "$sha" \
               --arg file "$stem.tgz" --arg sri "$integrity" --argjson bytes "$bytes" \
               --slurpfile inventory "$stem.development.cdx.json" \
-              '.name == "akidb-a" and .version == $v and .commit == $commit and .sha256 == $sha
+              '.name == "ax-db-a" and .version == $v and .commit == $commit and .sha256 == $sha
                and .filename == $file and .integrity == $sri and .size == $bytes
                and (.node | test("^v[0-9]+[.][0-9]+[.][0-9]+$") and (.[1:] | split(".")[0] | tonumber >= 24))
                and (.sdk_sha256 | type == "string" and test("\\A[0-9a-f]{64}\\z"))
@@ -342,12 +342,12 @@ jobs:
                and .components > 0 and .components == ($inventory[0].components | length)' "$stem.receipt.json"
           )
           for name in linux-amd64 macos-arm64; do
-            stem="akidb-${name}-${GITHUB_SHA}"
+            stem="ax-db-${name}-${GITHUB_SHA}"
             (cd "$stem" && sha256sum --check "$stem.tar.gz.sha256")
           done
           for name in linux-amd64 macos-arm64 windows-x64; do
-            kit="akidb-s-${name}-${GITHUB_SHA}"
-            archive="akidb-s-${SQL_VERSION}-$name.zip"
+            kit="ax-db-s-${name}-${GITHUB_SHA}"
+            archive="ax-db-s-${SQL_VERSION}-$name.zip"
             (cd "$kit" && sha256sum --check "$archive.sha256")
             unzip -p "$kit/$archive" qualification.json |
               jq -e --arg target "$name" --arg sha "$GITHUB_SHA" --arg v "$SQL_VERSION" \
@@ -366,8 +366,8 @@ jobs:
                  .validated_live_restores > 0 and .commits == (.reopened | add))' \
               "sql-soak-${name}-${GITHUB_SHA}/soak-results.json"
           done
-          cd "akidb-s-linux-amd64-${GITHUB_SHA}"
-          sha256sum --check "akidb-s-${SQL_VERSION}-source.tar.gz.sha256"
+          cd "ax-db-s-linux-amd64-${GITHUB_SHA}"
+          sha256sum --check "ax-db-s-${SQL_VERSION}-source.tar.gz.sha256"
 
       - name: Compose release notes
         id: notes
@@ -390,9 +390,9 @@ jobs:
             echo
             echo "AX DB-R retrieves cited context for agents. AX DB-A analyzes authorized snapshots with DuckDB. AX DB-S embeds transactional SQL in Rust applications with Turso MVCC or SQLite WAL."
             echo
-            sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-s"
+            sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/ax-db-s"
             assets="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-            sql="akidb-s-${SQL_VERSION}"
+            sql="ax-db-s-${SQL_VERSION}"
             echo "### AX DB-S ${SQL_VERSION}"
             echo
             echo "[Download the Rust source](${assets}/${sql}-source.tar.gz) · [SHA-256](${assets}/${sql}-source.tar.gz.sha256) · [Rust guide](${sql_guide}/README.md) · [Windows x64](${sql_guide}/WINDOWS.md) · [Apple Silicon](${sql_guide}/MACOS.md)"
@@ -411,16 +411,16 @@ jobs:
               echo "| ${platform} | [ZIP](${assets}/${sql}-${platform}.zip) · [SHA-256](${assets}/${sql}-${platform}.zip.sha256) |"
             done
             echo
-            analytics="akidb-a-${ANALYTICS_VERSION}"
+            analytics="ax-db-a-${ANALYTICS_VERSION}"
             echo "### AX DB-A ${ANALYTICS_VERSION}"
             echo
-            echo "[Chart starter ZIP](${assets}/${analytics}-starter.zip) · [SHA-256](${assets}/${analytics}-starter.zip.sha256) · [Setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/development/akidb-a-charts.md)"
+            echo "[Chart starter ZIP](${assets}/${analytics}-starter.zip) · [SHA-256](${assets}/${analytics}-starter.zip.sha256) · [Setup guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/development/ax-db-a-charts.md)"
             echo
             echo "[Node.js package](${assets}/${analytics}.tgz) · [SHA-256](${assets}/${analytics}.tgz.sha256) · [Verification](${assets}/${analytics}.receipt.json) · [Development SBOM](${assets}/${analytics}.development.cdx.json)"
             echo
             echo "Use Node.js 24 or later. Extract the starter in an empty directory, run \`npm ci --ignore-scripts --include=optional\` and then \`npm test\`. Expect USD 90.10 from three paid orders."
             echo
-            echo "See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/akidb-a/README.md) and [qualification record](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/quality/akidb-a-1.1-rc.md) before deploying this candidate."
+            echo "See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/ax-db-a/README.md) and [qualification record](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/quality/ax-db-a-1.1-rc.md) before deploying this candidate."
             echo
             echo "### AX DB-R platform archives"
             echo
@@ -428,8 +428,8 @@ jobs:
             echo
             echo "| Target | Archive |"
             echo "| --- | --- |"
-            echo "| macOS Apple Silicon | \`akidb-macos-arm64-*.tar.gz\` |"
-            echo "| Linux AMD64 | \`akidb-linux-amd64-*.tar.gz\` |"
+            echo "| macOS Apple Silicon | \`ax-db-macos-arm64-*.tar.gz\` |"
+            echo "| Linux AMD64 | \`ax-db-linux-amd64-*.tar.gz\` |"
             echo
             echo "### Install the AX DB-R CLI"
             echo
@@ -462,15 +462,15 @@ jobs:
           name: ${{ github.ref_name }}
           body_path: ${{ runner.temp }}/release-notes.md
           files: |
-            akidb-*/akidb-*.tar.gz
-            akidb-*/akidb-*.tar.gz.sha256
-            akidb-s-*/akidb-s-*.zip
-            akidb-s-*/akidb-s-*.zip.sha256
-            akidb-a-*/akidb-a-*.tgz
-            akidb-a-*/akidb-a-*.tgz.sha256
-            akidb-a-*/akidb-a-*-starter.zip
-            akidb-a-*/akidb-a-*-starter.zip.sha256
-            akidb-a-*/akidb-a-*.receipt.json
-            akidb-a-*/akidb-a-*.development.cdx.json
+            ax-db-*/ax-db-*.tar.gz
+            ax-db-*/ax-db-*.tar.gz.sha256
+            ax-db-s-*/ax-db-s-*.zip
+            ax-db-s-*/ax-db-s-*.zip.sha256
+            ax-db-a-*/ax-db-a-*.tgz
+            ax-db-a-*/ax-db-a-*.tgz.sha256
+            ax-db-a-*/ax-db-a-*-starter.zip
+            ax-db-a-*/ax-db-a-*-starter.zip.sha256
+            ax-db-a-*/ax-db-a-*.receipt.json
+            ax-db-a-*/ax-db-a-*.development.cdx.json
           fail_on_unmatched_files: true
           make_latest: true

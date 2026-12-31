@@ -73,7 +73,7 @@ python3 scripts/assemble-four-mac-input.py \
 
 Run the cell benchmark against the existing four-Mac endpoint. The runner does
 not start or mutate local services; it writes a benchmark artifact with the same
-schema as `akidb-bench --output-json`:
+schema as `ax-db-bench --output-json`:
 
 ```bash
 OUTPUT=docs/reports/four-mac-benchmark-YYYYMMDD.json \

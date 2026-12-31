@@ -45,7 +45,7 @@
 
 - name: Install shard systemd unit
   ansible.builtin.template:
-    src: akidb-server.service.j2
+    src: ax-db-server.service.j2
     dest: /etc/systemd/system/akidb-server.service
     owner: root
     group: root

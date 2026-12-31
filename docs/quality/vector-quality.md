@@ -169,8 +169,8 @@ Each artifact includes:
 
 ## Publishing Rule
 
-Do not publish a recall or semantic-relevance claim from `akidb-bench` alone.
-Use `akidb-bench` for latency and throughput, and use these QA scripts for
+Do not publish a recall or semantic-relevance claim from `ax-db-bench` alone.
+Use `ax-db-bench` for latency and throughput, and use these QA scripts for
 quality claims. For a full **ingest + Get + retrieval KPI table** (missing data,
 wrong payload, ghost IDs), use
 [correctness-kpi.md](correctness-kpi.md) / `scripts/qa_correctness_kpi.py`.

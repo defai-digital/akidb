@@ -8,8 +8,8 @@ on:
       - 'deploy/compose/docker-compose.yml'
       - 'deploy/compose/docker-compose.ghcr.yml'
       - 'crates/**'
-      - 'products/akidb-s/Cargo.toml'
-      - 'products/akidb-s/src/**'
+      - 'products/ax-db-s/Cargo.toml'
+      - 'products/ax-db-s/src/**'
       - 'deploy/docker/**'
       - 'deploy/compose/ingestion/Dockerfile'
       - 'Cargo.toml'
@@ -21,8 +21,8 @@ on:
       - 'deploy/compose/docker-compose.yml'
       - 'deploy/compose/docker-compose.ghcr.yml'
       - 'crates/**'
-      - 'products/akidb-s/Cargo.toml'
-      - 'products/akidb-s/src/**'
+      - 'products/ax-db-s/Cargo.toml'
+      - 'products/ax-db-s/src/**'
       - 'deploy/docker/**'
       - 'deploy/compose/ingestion/Dockerfile'
       - 'Cargo.toml'
@@ -110,7 +110,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          file: deploy/docker/akidb-${{ matrix.component }}.Dockerfile
+          file: deploy/docker/ax-db-${{ matrix.component }}.Dockerfile
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

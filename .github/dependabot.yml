@@ -37,7 +37,7 @@ updates:
       - dependency-name: "libsqlite3-sys"
 
   - package-ecosystem: cargo
-    directory: /products/akidb-s
+    directory: /products/ax-db-s
     schedule:
       interval: weekly
       day: monday
@@ -57,7 +57,7 @@ updates:
       - dependency-name: "turso_parser"
 
   - package-ecosystem: npm
-    directory: /products/akidb-a
+    directory: /products/ax-db-a
     schedule:
       interval: weekly
       day: monday

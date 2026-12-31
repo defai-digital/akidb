@@ -6,7 +6,7 @@ Use the portable retrieval runtime on Apple Silicon or Ubuntu AMD64.
 Container images and measured full-replica deployments cover Linux AMD64.
 See [platform support](../platform/SUPPORT.md) for operating systems and
 delivery limits. For embedded SQL, use the separate
-[backup and recovery guide](../../products/akidb-s/README.md#migration-and-recovery).
+[backup and recovery guide](../../products/ax-db-s/README.md#migration-and-recovery).
 
 ## Runtime Profiles
 

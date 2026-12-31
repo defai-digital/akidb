@@ -189,17 +189,17 @@ if [[ "${AKIDB_SKIP_BUILD:-0}" != "1" ]]; then
     if [[ "$BUILD_PROFILE" == "release" ]]; then
       CARGO_INCREMENTAL=0 cargo build --locked --release \
         --bin akidb-server \
-        --bin akidb-memory-bench
+        --bin ax-db-memory-bench
     else
       CARGO_INCREMENTAL=0 cargo build --locked \
         --bin akidb-server \
-        --bin akidb-memory-bench
+        --bin ax-db-memory-bench
     fi
   )
 fi
 
 SERVER_BIN="$PROJECT_ROOT/target/$BUILD_PROFILE/akidb-server"
-BENCHMARK_BIN="$PROJECT_ROOT/target/$BUILD_PROFILE/akidb-memory-bench"
+BENCHMARK_BIN="$PROJECT_ROOT/target/$BUILD_PROFILE/ax-db-memory-bench"
 if [[ ! -x "$SERVER_BIN" || ! -x "$BENCHMARK_BIN" ]]; then
   printf '%s server and memory benchmark binaries are required\n' "$BUILD_PROFILE" >&2
   exit 1

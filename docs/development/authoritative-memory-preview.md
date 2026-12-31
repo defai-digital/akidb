@@ -42,7 +42,7 @@ Knowledge Serving profiles remain separate.
 From the repository root:
 
 ```bash
-./scripts/akidb-memory-preview.sh
+./scripts/ax-db-memory-preview.sh
 ```
 
 The launcher creates separate legacy and authoritative-principal bearer token
@@ -142,7 +142,7 @@ changed, and then reproduces the incident snapshot exactly.
 For MCP:
 
 ```bash
-./scripts/akidb-memory-preview.sh --mcp
+./scripts/ax-db-memory-preview.sh --mcp
 ```
 
 This profile binds the principal credential and fixed scope to the MCP

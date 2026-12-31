@@ -42,13 +42,13 @@ install -d "$staging_dir/bin"
 for binary in \
   ax-db \
   ax-db-r \
-  akidb \
-  akidb-server \
-  akidb-coordinator \
-  akidb-bench \
-  akidb-ann-bench \
-  akidb-graph-bench \
-  akidb-recovery-probe
+  ax-db-server \
+  ax-db-coordinator \
+  ax-db-bench \
+  ax-db-ann-bench \
+  ax-db-graph-bench \
+  ax-db-recovery-probe \
+  ax-db-memory-bench
 do
   minimum_os="$(otool -l "target/release/$binary" | awk '$1 == "minos" && !seen++ { print $2 }')"
   if [[ "$minimum_os" != "26.0" ]]; then
@@ -56,6 +56,11 @@ do
     exit 1
   fi
   install -m 0755 "target/release/$binary" "$staging_dir/bin/$binary"
+done
+# Existing cluster deployments use the legacy server and benchmark paths.
+ln -s ax-db "$staging_dir/bin/akidb"
+for binary in server coordinator bench ann-bench graph-bench recovery-probe memory-bench; do
+  ln -s "ax-db-$binary" "$staging_dir/bin/akidb-$binary"
 done
 install -m 0644 LICENSE "$staging_dir/LICENSE"
 install -m 0644 README.md "$staging_dir/README.md"
@@ -83,7 +88,7 @@ if [[ -z "$cargo_version" ]]; then
 fi
 
 source_epoch="${SOURCE_DATE_EPOCH:-$(git show -s --format=%ct HEAD)}"
-archive_name="akidb-macos-arm64-${release_id}.tar.gz"
+archive_name="ax-db-macos-arm64-${release_id}.tar.gz"
 archive_path="$output_dir/$archive_name"
 
 printf '%s\n' \

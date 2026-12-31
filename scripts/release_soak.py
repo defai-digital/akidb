@@ -18,8 +18,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SQL = ROOT / "products/akidb-s"
-ANALYTICS = ROOT / "products/akidb-a"
+SQL = ROOT / "products/ax-db-s"
+ANALYTICS = ROOT / "products/ax-db-a"
 sys.path.insert(0, str(SQL / "scripts"))
 from qualification import (  # noqa: E402
     require,
@@ -47,15 +47,15 @@ TARGETS = {
     "akidb-s": tuple(HOSTS),
     "akidb-r": ("macos-arm64", "linux-amd64"),
 }
-SQL_INPUTS = ("products/akidb-s/Cargo.toml", "products/akidb-s/build.rs",
-              "products/akidb-s/src", "products/akidb-s/proto")
+SQL_INPUTS = ("products/ax-db-s/Cargo.toml", "products/ax-db-s/build.rs",
+              "products/ax-db-s/src", "products/ax-db-s/proto")
 INPUTS = {
-    "akidb-a": ("products/akidb-a",),
-    "akidb-s": (*SQL_INPUTS, "vendor/turso", "products/akidb-s/Cargo.lock", "products/akidb-s/examples",
-                "products/akidb-s/scripts", "products/akidb-s/tests", "rust-toolchain.toml"),
+    "akidb-a": ("products/ax-db-a",),
+    "akidb-s": (*SQL_INPUTS, "vendor/turso", "products/ax-db-s/Cargo.lock", "products/ax-db-s/examples",
+                "products/ax-db-s/scripts", "products/ax-db-s/tests", "rust-toolchain.toml"),
     "akidb-r": (*SQL_INPUTS, "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "crates", "config",
                 "sdks/python/akidb", "sdks/python/pyproject.toml", "scripts/qa_adoption.py",
-                "scripts/qa_retrieval_soak.py", "products/akidb-s/scripts/qualification.py"),
+                "scripts/qa_retrieval_soak.py", "products/ax-db-s/scripts/qualification.py"),
 }
 
 
@@ -222,10 +222,10 @@ def build_retrieval() -> Path:
     else:
         env["CXXFLAGS"] = env.get("CXXFLAGS", "") + " -include cstdint"
     output = subprocess.check_output(
-        ["cargo", "build", "--locked", "--release", "-p", "ax-db-cli",
+        ["cargo", "build", "--locked", "--release", "-p", "ax-db-cli", "--bin", "ax-db",
          "--message-format=json-render-diagnostics"], cwd=ROOT, env=env, timeout=3600)
     binary, = (Path(row["executable"]) for row in map(json.loads, output.splitlines())
-               if row.get("executable") and row["target"]["name"] == "akidb")
+               if row.get("executable") and row["target"]["name"] == "ax-db")
     return binary
 
 
@@ -331,7 +331,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     measure = commands.add_parser("run", help="exercise one product on the current native host")
-    measure.add_argument("product", choices=TARGETS)
+    product_names = {f"ax-db-{product[-1]}": product for product in TARGETS}
+    measure.add_argument("product", choices=(*product_names, *TARGETS))
     measure.add_argument("--output", type=Path, required=True, help="fresh evidence root")
     duration = measure.add_mutually_exclusive_group(required=True)
     duration.add_argument("--hours", type=int, choices=range(1, 25), help="only 24 qualifies")
@@ -343,6 +344,7 @@ def main() -> None:
     if args.command == "verify":
         print(json.dumps(verify(args.evidence.resolve()), indent=2))
         return
+    args.product = product_names.get(args.product, args.product)
     if args.seconds is not None and not 1 <= args.seconds <= 3600:
         parser.error("--seconds must be between 1 and 3600")
     if args.binary and (args.product != "akidb-r" or not args.seconds):

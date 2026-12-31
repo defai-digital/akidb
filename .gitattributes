@@ -5,11 +5,11 @@ docs/quality/evidence/akidb-s/*/*.json -text
 docs/quality/evidence/akidb-r/*/*.json -text
 
 # Use identical SDK and soak driver bytes on each runner.
-products/akidb-a/** text eol=lf
-products/akidb-s/**/*.rs text eol=lf
-products/akidb-s/scripts/*.py text eol=lf
-products/akidb-s/Cargo.toml text eol=lf
-products/akidb-s/Cargo.lock text eol=lf
+products/ax-db-a/** text eol=lf
+products/ax-db-s/**/*.rs text eol=lf
+products/ax-db-s/scripts/*.py text eol=lf
+products/ax-db-s/Cargo.toml text eol=lf
+products/ax-db-s/Cargo.lock text eol=lf
 /Cargo.lock text eol=lf
 
 # RocksDB reads these fixture files byte for byte.

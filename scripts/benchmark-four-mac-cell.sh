@@ -52,7 +52,7 @@ if [ "$SKIP_BUILD" != "1" ]; then
     cargo build "${CARGO_PROFILE_ARGS[@]}" -p ax-db-benchmark
 fi
 
-BENCH_BIN="${AKIDB_BENCH_BIN:-$BIN_DIR/akidb-bench}"
+BENCH_BIN="${AKIDB_BENCH_BIN:-$BIN_DIR/ax-db-bench}"
 if [ ! -x "$BENCH_BIN" ]; then
     echo "ERROR: benchmark binary is not executable: $BENCH_BIN"
     exit 1

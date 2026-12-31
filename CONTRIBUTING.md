@@ -16,7 +16,7 @@ an expected passage or returns an incorrect citation. Include:
 - minimal reproduction commands, expected result and actual result
 - a small synthetic or redistributable fixture, when possible.
 
-For AX DB-R, run `akidb doctor --json` for a content-free prerequisite report on a build
+For AX DB-R, run `ax-db doctor --json` for a content-free prerequisite report on a build
 that includes the command. It does not upload anything. Inspect any attachment
 before sharing it. Do not post tokens, private documents, raw production logs,
 private paths, or a database dump. A reproduction using synthetic data is enough.
@@ -29,16 +29,16 @@ without including sensitive details.
 ## Build and test
 
 AX DB-S has a separate Rust workspace. From the repository root run
-`cargo test --locked --manifest-path products/akidb-s/Cargo.toml`.
-See the [AX DB-S release checklist](products/akidb-s/GA.md),
-[feature combinations and engine probes](products/akidb-s/README.md#qualification),
-[Apple Silicon recovery checks](products/akidb-s/MACOS.md#reproduce)
-and [Windows x64 checks](products/akidb-s/WINDOWS.md#reproduce).
+`cargo test --locked --manifest-path products/ax-db-s/Cargo.toml`.
+See the [AX DB-S release checklist](products/ax-db-s/GA.md),
+[feature combinations and engine probes](products/ax-db-s/README.md#qualification),
+[Apple Silicon recovery checks](products/ax-db-s/MACOS.md#reproduce)
+and [Windows x64 checks](products/ax-db-s/WINDOWS.md#reproduce).
 
 The repository pins Rust 1.100.1 in `rust-toolchain.toml`; CI and the container
 images use the same version.
 
-For AX DB-A, run the [Node.js, TypeScript and DuckDB checks](products/akidb-a/README.md#testing).
+For AX DB-A, run the [Node.js, TypeScript and DuckDB checks](products/ax-db-a/README.md#testing).
 Check results and permissions before comparing execution time.
 
 AX DB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
@@ -48,7 +48,7 @@ AX DB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
 cargo check --workspace
 cargo test -p ax-db-cli
 cargo build -p ax-db-cli
-python3 scripts/qa_adoption.py --binary target/debug/akidb
+python3 scripts/qa_adoption.py --binary target/debug/ax-db
 ```
 
 The adoption smoke uses a real server and a deterministic local test embedder.

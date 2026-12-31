@@ -1,5 +1,5 @@
 [package]
-default-run = "akidb"
+default-run = "ax-db"
 name = "ax-db-cli"
 version.workspace = true
 edition.workspace = true

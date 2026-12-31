@@ -4,7 +4,7 @@
 Unify how an application follows a task across them. The proposed integration
 protocol below has yet to ship as a cross-component SDK. Its AkiDB-S slice
 is in preview as
-[`akidb_s::tasks`](../../products/akidb-s/README.md#task-protocol-preview):
+[`ax_db_s::tasks`](../../products/ax-db-s/README.md#task-protocol-preview):
 fenced transitions and delivery records on SQLite WAL and managed MVCC, and
 a local dispatcher and recovery fence on SQLite WAL. See the [product requirements](../product/agentic-data-platform.md)
 for the use case and acceptance tests.
@@ -19,10 +19,10 @@ sending a reply outside the transaction.
 
 | Current boundary | Authority | What can be rebuilt |
 | --- | --- | --- |
-| [AkiDB-S](../../products/akidb-s/README.md) | The host owns its local SQL tables and their backups. One process may use several connections. | With the 1.0 source the application can restore a verified snapshot to a new path and reconcile later activity. |
-| [AkiDB-R standalone](../../products/akidb-r/README.md#two-ways-the-data-lives) | Local RocksDB holds the writable retrieval records. The optional Memory preview has its own ledger. | Retrieval indexes derive from their records. Memory projections derive from the retained ledger. |
+| [AkiDB-S](../../products/ax-db-s/README.md) | The host owns its local SQL tables and their backups. One process may use several connections. | With the 1.0 source the application can restore a verified snapshot to a new path and reconcile later activity. |
+| [AkiDB-R standalone](../../products/ax-db-r/README.md#two-ways-the-data-lives) | Local RocksDB holds the writable retrieval records. The optional Memory preview has its own ledger. | Retrieval indexes derive from their records. Memory projections derive from the retained ledger. |
 | [AkiDB-R published knowledge](../architecture/knowledge-serving.md) | AX Fabric and SeaweedFS own source artifacts. PostgreSQL coordinates publication, activation and progress. | Replicas can rebuild local indexes from the published data. |
-| [AkiDB-A](../../products/akidb-a/README.md) | The host authorizes the input, supplies DuckDB and owns the resulting data. | Regenerate a report from the same input snapshot and query. |
+| [AkiDB-A](../../products/ax-db-a/README.md) | The host authorizes the input, supplies DuckDB and owns the resulting data. | Regenerate a report from the same input snapshot and query. |
 
 The components keep separate APIs, versions and file formats. The AkiDB-R
 SQL metadata adapter belongs to retrieval. Its distributed publication
@@ -59,10 +59,10 @@ can admit write skew across different rows. For rules spanning multiple
 rows, reserve the writer before reading on every participating path. The
 1.0.0 source exposes `WritePolicy::Immediate` on a shared handle. A foreign
 key anywhere in the main schema already serializes managed writers.
-Follow [ADR-0005](0005-akidb-s-engine-selection.md) to select SQLite WAL for
+Follow [ADR-0005](0005-ax-db-s-engine-selection.md) to select SQLite WAL for
 general local task state and reserve MVCC for measured independent-row
 concurrency.
-See [transactions and isolation](../../products/akidb-s/README.md#transactions-and-isolation).
+See [transactions and isolation](../../products/ax-db-s/README.md#transactions-and-isolation).
 
 ### Deliver and observe
 

@@ -1,5 +1,5 @@
 [project]
-name = "akidb-upload-gateway"
+name = "ax-db-upload-gateway"
 version = "0.1.0"
 description = "Upload gateway service for AX DB ingestion pipeline"
 readme = "README.md"

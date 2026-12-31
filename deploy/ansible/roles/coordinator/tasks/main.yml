@@ -9,7 +9,7 @@
 
 - name: Install coordinator systemd unit
   ansible.builtin.template:
-    src: akidb-coordinator.service.j2
+    src: ax-db-coordinator.service.j2
     dest: /etc/systemd/system/akidb-coordinator.service
     owner: root
     group: root

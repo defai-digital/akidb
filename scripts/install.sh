@@ -20,7 +20,7 @@ VERSION="${AKIDB_VERSION:-latest}"
 PREFIX="${AKIDB_INSTALL_DIR:-${HOME:-}/.akidb}"
 
 fail() {
-  echo "akidb install: $*" >&2
+  echo "ax-db install: $*" >&2
   exit 1
 }
 
@@ -32,7 +32,7 @@ case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) PLATFORM="macos-arm64" ;;
   Linux-x86_64 | Linux-amd64) PLATFORM="linux-amd64" ;;
   *)
-    fail "unsupported platform $(uname -s)-$(uname -m). See https://github.com/${REPO}/blob/main/products/akidb-r/README.md#build for source builds."
+    fail "unsupported platform $(uname -s)-$(uname -m). See https://github.com/${REPO}/blob/main/products/ax-db-r/README.md#build for source builds."
     ;;
 esac
 
@@ -63,8 +63,13 @@ case "$TAG" in
   *[!A-Za-z0-9._-]*) fail "unexpected release tag '${TAG}'" ;;
 esac
 
-ARCHIVE_URL="$(grep -o "\"browser_download_url\": *\"[^\"]*/akidb-${PLATFORM}-[A-Za-z0-9._-]*\\.tar\\.gz\"" "$WORK/release.json" |
-  head -n 1 | sed 's/.*: *"\(.*\)"/\1/')"
+archive_url() {
+  grep -o "\"browser_download_url\": *\"[^\"]*/$1-${PLATFORM}-[A-Za-z0-9._-]*\\.tar\\.gz\"" "$WORK/release.json" |
+  head -n 1 | sed 's/.*: *"\(.*\)"/\1/'
+}
+
+ARCHIVE_URL="$(archive_url ax-db)"
+[ -n "$ARCHIVE_URL" ] || ARCHIVE_URL="$(archive_url akidb)"
 [ -n "$ARCHIVE_URL" ] || fail "release ${TAG} has no ${PLATFORM} archive"
 ARCHIVE_NAME="${ARCHIVE_URL##*/}"
 
@@ -90,13 +95,15 @@ TARGET="${VERSIONS}/${TAG}"
 mkdir -p "$VERSIONS" "${PREFIX}/bin"
 STAGE="$(mktemp -d "${VERSIONS}/.${TAG}.XXXXXX")"
 tar -xzf "$WORK/$ARCHIVE_NAME" -C "$STAGE"
-[ -x "$STAGE/bin/akidb" ] || {
+entrypoint=ax-db
+[ -x "$STAGE/bin/$entrypoint" ] || entrypoint=akidb
+[ -x "$STAGE/bin/$entrypoint" ] || {
   rm -rf "$STAGE"
-  fail "archive does not contain bin/akidb"
+  fail "archive does not contain a retrieval executable"
 }
-"$STAGE/bin/akidb" --version >/dev/null 2>&1 || {
+"$STAGE/bin/$entrypoint" --version >/dev/null 2>&1 || {
   rm -rf "$STAGE"
-  fail "the downloaded akidb binary does not run on this machine"
+  fail "the downloaded $entrypoint binary does not run on this machine"
 }
 
 rm -rf "$TARGET"
@@ -105,7 +112,7 @@ chmod 755 "$TARGET"
 for command in ax-db ax-db-r akidb; do
   # Older releases only ship the original executable.
   binary="$command"
-  [ -x "$TARGET/bin/$binary" ] || binary=akidb
+  [ -x "$TARGET/bin/$binary" ] || binary="$entrypoint"
   ln -sfn "../versions/${TAG}/bin/$binary" "${PREFIX}/bin/$command"
 done
 

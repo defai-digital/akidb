@@ -12,7 +12,7 @@ npm run build
 ## Usage
 
 ```ts
-import { AkiDBClient } from '@akidb/client';
+import { AkiDBClient } from '@ax-db/client';
 
 const client = new AkiDBClient({
   target: 'localhost:50051',

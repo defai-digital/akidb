@@ -22,18 +22,18 @@ without starting the other components.
 
 | Need | Available building block | Application responsibility |
 | --- | --- | --- |
-| Task and session state | [AX DB-S](../../products/akidb-s/README.md) provides Rust transactions, backups and SQLite interchange. SQLite WAL is the recommended engine; [select MVCC](../adr/0005-akidb-s-engine-selection.md) for measured concurrent independent-row writes. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
-| Knowledge and citations | [AX DB-R](../../products/akidb-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
+| Task and session state | [AX DB-S](../../products/ax-db-s/README.md) provides Rust transactions, backups and SQLite interchange. SQLite WAL is the recommended engine; [select MVCC](../adr/0005-ax-db-s-engine-selection.md) for measured concurrent independent-row writes. | Define the schema, claim work, save resumable state and decide what to retry. An engine checkpoint deals with database files. |
+| Knowledge and citations | [AX DB-R](../../products/ax-db-r/README.md) returns passages and source references in a context pack. | Authorize retrieval, verify sources where supported and retain the versions used for a decision. |
 | Long-term memory | The [Memory developer preview](../development/authoritative-memory-preview.md) has a versioned ledger and bounded BM25 recall in one workspace per process. | Opt in explicitly. Memory has separate credentials and retention rules. Its recall path is independent of vector search. |
-| Metrics and reports | [AX DB-A](../../products/akidb-a/README.md) generates DuckDB count rollups. The [candidate](../quality/akidb-a-1.1-rc.md) also supports registered metrics, run histories, profiles, statistics and evidence checks. | Authorize a complete snapshot, model and budget. Supply the DuckDB executor or use the [local runner](../development/akidb-a-catalog.md). |
+| Metrics and reports | [AX DB-A](../../products/ax-db-a/README.md) generates DuckDB count rollups. The [candidate](../quality/ax-db-a-1.1-rc.md) also supports registered metrics, run histories, profiles, statistics and evidence checks. | Authorize a complete snapshot, model and budget. Supply the DuckDB executor or use the [local runner](../development/ax-db-a-catalog.md). |
 
 [AX DB v2.5.0](https://github.com/defai-digital/ax-db/releases/tag/v2.5.0)
-contains the [AX DB-S 1.0.1 Rust library](../../products/akidb-s/GA.md)
-and the [AX DB-A 1.1.0-rc.1 SDK and CLI](../../products/akidb-a/README.md).
+contains the [AX DB-S 1.0.1 Rust library](../../products/ax-db-s/GA.md)
+and the [AX DB-A 1.1.0-rc.1 SDK and CLI](../../products/ax-db-a/README.md).
 The Python and TypeScript clients in `sdks/` target
 AX DB-R.
 
-In this checkout, the [three-component example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+In this checkout, the [three-component example](../development/ax-db-a-runs.md#5-check-a-report-across-the-three-components)
 checks a small part of the workflow. A host stages authorized, committed
 S facts for A and validates two R references separately. The two data
 sources keep independent observation times and version identifiers.
@@ -77,8 +77,8 @@ replace them with a shared query layer.
 
 | Priority | Work | Status |
 | --- | --- | --- |
-| P0 | Promote AX DB-A 1.1 to stable. Collect three native 24-hour reports and meet the noisy seasonal detection targets. | Open. The soak runner passes its smoke check, but the 24-hour reports need macOS, Ubuntu and Windows machines. The meter targets now apply to effects of at least four noise standard deviations, because even an oracle reaches only about 66% recall once 2-sigma spikes count. Within that scope the [synthetic noise evaluation](../quality/akidb-a-noise-evaluation.md) meets 85% precision on held-out series but reaches 60.55% recall against the 80% target. Short histories limit the current detector. See the [qualification plan](akidb-a-prd.md#next-qualification-work). |
-| P0 | Ship the shared task protocol from ADR-0001. | In preview as `akidb_s::tasks`, with a local delivery dispatcher, pause control and a recovery fence on SQLite WAL, and `akidb_s::tasks::mvcc` for managed Turso MVCC. [ADR-0006](../adr/0006-cross-component-task-sdk.md) adds previews of the cross-component pieces: a shared delivery envelope, the AX DB-A task feed (`openTaskFeed`), the AX DB-R adapter and recovery manifest v1 (`crates/task-delivery`), and a recovery generation and write epoch kept outside AX DB-S backups. |
+| P0 | Promote AX DB-A 1.1 to stable. Collect three native 24-hour reports and meet the noisy seasonal detection targets. | Open. The soak runner passes its smoke check, but the 24-hour reports need macOS, Ubuntu and Windows machines. The meter targets now apply to effects of at least four noise standard deviations, because even an oracle reaches only about 66% recall once 2-sigma spikes count. Within that scope the [synthetic noise evaluation](../quality/ax-db-a-noise-evaluation.md) meets 85% precision on held-out series but reaches 60.55% recall against the 80% target. Short histories limit the current detector. See the [qualification plan](ax-db-a-prd.md#next-qualification-work). |
+| P0 | Ship the shared task protocol from ADR-0001. | In preview as `ax_db_s::tasks`, with a local delivery dispatcher, pause control and a recovery fence on SQLite WAL, and `ax_db_s::tasks::mvcc` for managed Turso MVCC. [ADR-0006](../adr/0006-cross-component-task-sdk.md) adds previews of the cross-component pieces: a shared delivery envelope, the AX DB-A task feed (`openTaskFeed`), the AX DB-R adapter and recovery manifest v1 (`crates/task-delivery`), and a recovery generation and write epoch kept outside AX DB-S backups. |
 | P0 | Keep AX DB-A evidence and replay receipts in a host-owned store such as AX DB-S. | AX DB-A can export a signed receipt, and a later process can import it for replay or evidence lookup. |
 | P1 | Add an AX DB-S snapshot source adapter for AX DB-A. AX DB-A reads verified snapshots, never live files. | `stageAkidbSSnapshot` stages registered SELECTs from an offline AX DB-S backup or export into the host's DuckDB connection. It refuses live WAL files. |
 | P1 | Add incremental refresh (A14), comparing each result to a full rebuild. | `openRunMaterialization` covers run metrics and `openMetricMaterialization` covers registered count, sum, average and ratio-of-sums metrics on fact-table dimensions. Set `verify_every` to compare incremental refreshes with a full rebuild at run time. Distinct counts, extremes, window metrics and relationship dimensions are not incremental. |
@@ -93,7 +93,7 @@ Each would hide which owner and cutoff produced an answer.
 ## Later work and limits
 
 Prioritize the recoverable task and evidence trail before expanding the SDK.
-Evaluate AX Code and AutomatosX as consumers. The [AX DB-A requirements](akidb-a-prd.md)
+Evaluate AX Code and AutomatosX as consumers. The [AX DB-A requirements](ax-db-a-prd.md)
 start with a versioned definition of run success rate. Cost reporting
 requires authorized usage records, units, pricing versions and a rule for
 attributing retries. A count of runs alone cannot establish cost.

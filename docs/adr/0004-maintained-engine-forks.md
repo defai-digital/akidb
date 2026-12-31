@@ -16,7 +16,7 @@ adoption gates. Those products still use pinned upstream releases.
    fixes with regression coverage, review upstream advisories and record
    changes in [PATCHES.md](../../vendor/turso/PATCHES.md). Keep new consumers
    on the public AkiDB-S interfaces. SQLite WAL remains the starting point
-   for new applications under [ADR-0005](0005-akidb-s-engine-selection.md).
+   for new applications under [ADR-0005](0005-ax-db-s-engine-selection.md).
 3. **Retire the dependency.** Before removing MVCC support, demonstrate a
    supported replacement for existing workloads, including concurrent writes,
    conflicts and recovery. Test migration from real 1.x backups to the new
@@ -27,7 +27,7 @@ adoption gates. Those products still use pinned upstream releases.
 
 This replaces the "retain upstream DuckDB" and "exclude a database fork"
 statements in [ADR-0002](0002-agentic-analytics.md) and the
-[AkiDB-A requirements](../product/akidb-a-prd.md). The product boundaries in
+[AkiDB-A requirements](../product/ax-db-a-prd.md). The product boundaries in
 [ADR-0001](0001-agentic-data-platform.md) and the interfaces in
 [ADR-0003](0003-product-interfaces.md) are unchanged.
 
@@ -56,7 +56,7 @@ releases.
 | --- | --- | --- | --- |
 | Turso | [`vendor/turso`](../../vendor/turso/UPSTREAM.md) | `v0.8.4`, the commit the crates.io release was built from | Upstream fixes and hot-path changes adapted to 0.8.4, each with a test or a measurement |
 | SQLite | [`defai-digital/sqlite`](https://github.com/defai-digital/sqlite), branch `akidb-s/perf` | 3.55.0 | Correctness fixes and hot-path changes |
-| DuckDB | `defai-digital/duckdb` (private), branch `perf/catalog-duplicate-check` | v2.0.0 | Window operator and string scan changes for partitioned run histories, measured in the [M4 recovery checks](../quality/akidb-a-agentic-m4.md) |
+| DuckDB | `defai-digital/duckdb` (private), branch `perf/catalog-duplicate-check` | v2.0.0 | Window operator and string scan changes for partitioned run histories, measured in the [M4 recovery checks](../quality/ax-db-a-agentic-m4.md) |
 | RocksDB | `defai-digital/rocksdb` (private), branch `akidb-r/main` | `v11.8.1`, the release the `rocksdb` 0.25 crate bundles | Fork notes only; no patches yet |
 
 Only the vendored MVCC engine carries AkiDB patches in product builds. AkiDB-S's SQLite, AkiDB-R and
@@ -103,9 +103,9 @@ A product switches its dependency to the fork only when all of these hold.
   this includes native Node.js binaries for each supported platform, because
   the upstream packages ship prebuilt.
 - The product's existing release checks pass on the fork build: the
-  [SQL release checks](../../products/akidb-s/GA.md) for SQLite and Turso,
+  [SQL release checks](../../products/ax-db-s/GA.md) for SQLite and Turso,
   the AkiDB-R recovery and retrieval suites for RocksDB, and the
-  [analytics qualification](../quality/akidb-a-1.1-rc.md) for DuckDB.
+  [analytics qualification](../quality/ax-db-a-1.1-rc.md) for DuckDB.
 - Qualification receipts identify the engine by the fork commit. The
   analytics receipts currently accept only the locked upstream library, so
   that check has to name the fork build before a fork result counts.

@@ -2,9 +2,8 @@
 
 The release workflow builds, tests, and attests the AX DB-R archives for
 macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See [platform support](SUPPORT.md)
-for deployment options. The v2.6.3 archives also contain the
-[AX DB-A package](../../products/akidb-a/README.md) and
-[AX DB-S 1.2.1 Rust source](../../products/akidb-s/README.md) under `products/`.
+for deployment options. The archives also contain AX DB-A and AX DB-S under
+`products/`. The v2.6.3 archives use the original subdirectory names.
 Choose just the component you need. The installer sets up the AX DB-R
 command. Applications add AX DB-S and AX DB-A separately.
 
@@ -19,16 +18,16 @@ To try each command from the repository root with current source:
 ```sh
 cargo run --locked -p ax-db-cli --bin ax-db -- --help
 cargo run --locked -p ax-db-cli --bin ax-db-r -- --help
-cargo run --locked --manifest-path products/akidb-s/Cargo.toml --features interfaces --bin ax-db-s -- --help
-npm --prefix products/akidb-a ci --ignore-scripts
+cargo run --locked --manifest-path products/ax-db-s/Cargo.toml --features interfaces --bin ax-db-s -- --help
+npm --prefix products/ax-db-a ci --ignore-scripts
 client=$(mktemp -d)
-npm install --ignore-scripts --prefix "$client" "$PWD/products/akidb-a"
+npm install --ignore-scripts --prefix "$client" "$PWD/products/ax-db-a"
 "$client/node_modules/.bin/ax-db-a" --help
 ```
 
 The analytics package provides both `ax-db-a` and `akidb-a`. The SQL
 `interfaces` feature builds both `ax-db-s` and `akidb-s`. The package
-names and source paths stay unchanged so existing dependencies resolve.
+names are now `ax-db-a` and `ax-db-s`, and their source directories use those names.
 
 ## AX DB-R container images
 
@@ -60,10 +59,10 @@ See the [Compose example](../../deploy/README.md#use-published-ax-db-r-images).
 
 ## AX DB-S for Rust
 
-Use the [1.2.1 Rust source in this checkout](../../products/akidb-s/README.md#install-and-run)
-as a path dependency. Run `cargo test --locked --manifest-path products/akidb-s/Cargo.toml`
-at the repository root. Review the [platform evidence](../../products/akidb-s/GA.md#platform-evidence)
-and [pre-upgrade backup procedure](../../products/akidb-s/README.md#upgrading-from-030)
+Use the [1.2.1 Rust source in this checkout](../../products/ax-db-s/README.md#install-and-run)
+as a path dependency. Run `cargo test --locked --manifest-path products/ax-db-s/Cargo.toml`
+at the repository root. Review the [platform evidence](../../products/ax-db-s/GA.md#platform-evidence)
+and [pre-upgrade backup procedure](../../products/ax-db-s/README.md#upgrading-from-030)
 before opening an existing file.
 
 ### Standalone source and diagnostics
@@ -71,18 +70,18 @@ before opening an existing file.
 The v2.2.0 tag failed a macOS checkpoint recovery
 test before publication. If you built that tag from source, keep the
 database and its journals together and follow the
-[recovery guidance](../../products/akidb-s/README.md#interrupted-checkpoints).
+[recovery guidance](../../products/ax-db-s/README.md#interrupted-checkpoints).
 
 For embedded SQL alone, download the [standalone source package](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz).
 Verify the checksum, extract it and follow the [1.2.1 Cargo examples](https://github.com/defai-digital/ax-db/blob/v2.6.3/products/akidb-s/README.md#install-and-run)
-from `akidb-s-1.2.1/`. The [Windows build guide](../../products/akidb-s/WINDOWS.md)
+from `akidb-s-1.2.1/`. The [Windows build guide](../../products/ax-db-s/WINDOWS.md)
 covers MSVC prerequisites and both feature sets.
 
 Back up the database directory with all writers stopped. Before upgrading
-from 0.2.1, adapt your application to the [managed connection API](../../products/akidb-s/README.md#upgrading-from-021).
+from 0.2.1, adapt your application to the [managed connection API](../../products/ax-db-s/README.md#upgrading-from-021).
 The database formats are unchanged.
 
-To test without a Rust toolchain, choose a [diagnostic ZIP](../../products/akidb-s/README.md#platform-coverage).
+To test without a Rust toolchain, choose a [diagnostic ZIP](../../products/ax-db-s/README.md#platform-coverage).
 Each ZIP includes the native utility, a JSON report, checksums and `RUN.md`.
 The install script below installs the AX DB-R CLI on macOS or Linux.
 
@@ -103,7 +102,7 @@ Expand-Archive -LiteralPath $file -DestinationPath akidb-s-diagnostics
 ## AX DB-A for Node.js
 
 Use Node.js 24 or later. For a working example, [download and verify
-the chart starter](../development/akidb-a-charts.md#download-a-tested-starter).
+the chart starter](../development/ax-db-a-charts.md#download-a-tested-starter).
 To add the SDK to an existing application, download the
 [1.1.0-rc.4 tarball](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
 and [matching checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
@@ -114,10 +113,10 @@ npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.4.tgz
 ```
 
 Applications with their own read executor can install the SDK alone.
-For the [local CLI](../development/akidb-a-catalog.md), install the pinned
+For the [local CLI](../development/ax-db-a-catalog.md), install the pinned
 peer with `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
 Use only trusted, local snapshots. Review the [candidate qualification
-record](../quality/akidb-a-1.1-rc.md) before integrating.
+record](../quality/ax-db-a-1.1-rc.md) before integrating.
 
 ## Install script
 
@@ -142,7 +141,7 @@ re-pointing the link.
 
 For an air-gapped host, download the archive and `.sha256` on another machine,
 verify with `shasum -a 256 -c`, copy both over, and extract with
-`tar -xzf`. The archive's `bin/akidb` is the only binary most users need; the
+`tar -xzf`. Run `bin/ax-db` from a current archive or `bin/akidb` from v2.6.3; the
 server, MCP server, and CLI are subcommands of it.
 
 ## Homebrew formula
@@ -151,7 +150,7 @@ server, MCP server, and CLI are subcommands of it.
 with both archive URLs and their published SHA-256 values:
 
 ```bash
-scripts/render-homebrew-formula.sh v2.6.3 > Formula/akidb.rb
+scripts/render-homebrew-formula.sh v2.6.3 > Formula/ax-db.rb
 ```
 
 Run it after the release workflow finishes, then commit the result to the

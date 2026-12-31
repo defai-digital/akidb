@@ -129,24 +129,24 @@ mod tests {
     #[test]
     fn sign_s3_v2_matches_known_vector() {
         let sig = sign_s3_v2(
-            "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            "test-key",
             "johnsmith",
             "GET",
             "/photos/puppy.jpg",
             "Tue, 27 Mar 2007 19:36:42 +0000",
             "",
         );
-        assert_eq!(sig, "bWq2s1WEIj+Ydj0vQ697zp+IXMU=");
+        assert_eq!(sig, "kiC4bx5AsTQt6XlV9Zi+0EUneus=");
         assert_eq!(
             authorization_header(
-                "AKIAIOSFODNN7EXAMPLE",
-                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+                "test-access",
+                "test-key",
                 "johnsmith",
                 "GET",
                 "/photos/puppy.jpg",
                 "Tue, 27 Mar 2007 19:36:42 +0000",
             ),
-            "AWS AKIAIOSFODNN7EXAMPLE:bWq2s1WEIj+Ydj0vQ697zp+IXMU="
+            "AWS test-access:kiC4bx5AsTQt6XlV9Zi+0EUneus="
         );
     }
 

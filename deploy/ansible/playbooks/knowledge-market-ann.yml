@@ -222,7 +222,7 @@
               {{
                 [
                   akidb_install_root ~ '/releases/' ~ akidb_release_id
-                    ~ '/bin/akidb-ann-bench',
+                    ~ '/bin/ax-db-ann-bench',
                   '--server',
                   'https://' ~ akidb_overlay_address ~ ':'
                     ~ (akidb_knowledge_server_port | string),
@@ -356,7 +356,7 @@
             argv:
               - >-
                 {{ akidb_install_root }}/releases/{{ akidb_release_id
-                }}/bin/akidb-ann-bench
+                }}/bin/ax-db-ann-bench
               - --server
               - >-
                 https://{{ akidb_overlay_address }}:{{

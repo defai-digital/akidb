@@ -6,8 +6,8 @@ on:
     paths:
       - 'sdks/**'
       - 'crates/**'
-      - 'products/akidb-s/Cargo.toml'
-      - 'products/akidb-s/src/**'
+      - 'products/ax-db-s/Cargo.toml'
+      - 'products/ax-db-s/src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'config/**'
@@ -16,8 +16,8 @@ on:
     paths:
       - 'sdks/**'
       - 'crates/**'
-      - 'products/akidb-s/Cargo.toml'
-      - 'products/akidb-s/src/**'
+      - 'products/ax-db-s/Cargo.toml'
+      - 'products/ax-db-s/src/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'config/**'
@@ -91,7 +91,7 @@ jobs:
               -e "s#\./data/wal#$TMP/wal#" \
               -e "s/dimensions = 768/dimensions = 8/" \
               config/default.toml > "$CFG"
-          ./target/debug/akidb server --standalone --config "$CFG" --listen 127.0.0.1:51999 \
+          ./target/debug/ax-db server --standalone --config "$CFG" --listen 127.0.0.1:51999 \
             > "$TMP/server.log" 2>&1 &
           SRV=$!
           trap 'kill "$SRV" 2>/dev/null || true; rm -rf "$TMP"' EXIT

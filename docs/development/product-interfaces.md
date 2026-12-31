@@ -2,9 +2,9 @@
 
 | Product | Command | MCP over stdio | gRPC |
 | --- | --- | --- | --- |
-| AX DB-R | `akidb` | `akidb mcp` for retrieval | `akidb server`, with the [retrieval contract](../../crates/proto/proto/akidb.proto) |
-| AX DB-A | `akidb-a` | `akidb-a mcp` for governed analytics | `akidb-a serve`, with [AnalyticsService](../../products/akidb-a/src/proto/analytics.proto) |
-| AX DB-S | `akidb-s` | `akidb-s mcp` for registered state reads | `akidb-s serve`, with [SnapshotService](../../products/akidb-s/proto/snapshot.proto) |
+| AX DB-R | `ax-db` | `ax-db mcp` for retrieval | `ax-db server`, with the [retrieval contract](../../crates/proto/proto/akidb.proto) |
+| AX DB-A | `ax-db-a` | `ax-db-a mcp` for governed analytics | `ax-db-a serve`, with [AnalyticsService](../../products/ax-db-a/src/proto/analytics.proto) |
+| AX DB-S | `ax-db-s` | `ax-db-s mcp` for registered state reads | `ax-db-s serve`, with [SnapshotService](../../products/ax-db-s/proto/snapshot.proto) |
 
 The AX DB-A package includes gRPC. Build the AX DB-S command, MCP and
 gRPC adapters from the source archive with the `interfaces` feature. Use the [support matrix](../platform/SUPPORT.md)
@@ -13,11 +13,11 @@ for release packages and platform coverage.
 ## AX DB-A
 
 Prepare a DuckDB snapshot and policy using the
-[local analytics tutorial](akidb-a-catalog.md#try-it-locally).
-From a source checkout, run `npm ci --prefix products/akidb-a`.
+[local analytics tutorial](ax-db-a-catalog.md#try-it-locally).
+From a source checkout, run `npm ci --prefix products/ax-db-a`.
 An installed SDK needs the optional gRPC peers
 `@grpc/grpc-js@1.14.7` and `@grpc/proto-loader@0.8.1`, plus
-the DuckDB peer listed in [package.json](../../products/akidb-a/package.json).
+the DuckDB peer listed in [package.json](../../products/ax-db-a/package.json).
 
 Set `AKIDB_A_GRPC_TOKEN` to a secret of 32 to 256 printable ASCII
 characters without spaces. Supply it in the `authorization` metadata
@@ -26,7 +26,7 @@ one policy. The listener defaults to `127.0.0.1:7412`; `--listen`
 accepts IPv4 or IPv6 loopback.
 
 ```sh
-node products/akidb-a/bin/akidb-a.mjs serve --database sales.duckdb --policy policy.json
+node products/ax-db-a/bin/ax-db-a.mjs serve --database sales.duckdb --policy policy.json
 ```
 
 Generate a client from the linked proto, or call the service with
@@ -34,7 +34,7 @@ Generate a client from the linked proto, or call the service with
 
 ```sh
 grpcurl -plaintext \
-  -proto products/akidb-a/src/proto/analytics.proto \
+  -proto products/ax-db-a/src/proto/analytics.proto \
   -H "authorization: Bearer $AKIDB_A_GRPC_TOKEN" \
   -d '{"metrics":["sales"]}' 127.0.0.1:7412 \
   akidb.analytics.v1.AnalyticsService/QueryMetrics
@@ -45,7 +45,7 @@ results or `ProfileDimension` for a permitted profile. The result
 contains the SDK schema, source identity and evidence. Model-dependent
 keys appear in a Protobuf Struct. Read exact numeric strings using the
 associated SDK types. Pass gRPC deadlines and use the policy to bound
-server work. See the [local MCP guide](akidb-a-mcp.md) for the stdio
+server work. See the [local MCP guide](ax-db-a-mcp.md) for the stdio
 configuration.
 
 ## AX DB-S
@@ -54,22 +54,22 @@ Build the command with SQLite and the optional adapters for inspecting
 SQLite snapshots and backups.
 
 ```sh
-cd products/akidb-s
-cargo build --locked --no-default-features --features bundled,interfaces --bin akidb-s
+cd products/ax-db-s
+cargo build --locked --no-default-features --features bundled,interfaces --bin ax-db-s
 ```
 
 Add `mvcc` to the feature list to verify or restore native Turso backups.
 The Rust embedded API and the Node binding build independently.
 
 Create a standalone SQLite copy with the
-[backup or export API](../../products/akidb-s/README.md#migration-and-recovery).
+[backup or export API](../../products/ax-db-s/README.md#migration-and-recovery).
 For a native MVCC backup, choose `--engine mvcc` for verification and
 restore. For snapshot queries from MVCC data, use `export_sqlite`.
 Restore publishes a fresh destination.
 
 ```sh
-target/debug/akidb-s verify-backup --engine sqlite --backup state.sqlite
-target/debug/akidb-s restore --engine sqlite --backup state.sqlite --output restored.sqlite
+target/debug/ax-db-s verify-backup --engine sqlite --backup state.sqlite
+target/debug/ax-db-s restore --engine sqlite --backup state.sqlite --output restored.sqlite
 ```
 
 An operator supplies the snapshot and a JSON policy. Each query is a
@@ -90,12 +90,12 @@ bound values are caller input. A policy for an application that has a
 ```
 
 ```sh
-target/debug/akidb-s list-queries --snapshot state.sqlite --policy reads.json
+target/debug/ax-db-s list-queries --snapshot state.sqlite --policy reads.json
 printf '%s\n' '{"name":"task_status","params":[{"kind":"integer","value":"7"}]}' |
-  target/debug/akidb-s query --snapshot state.sqlite --policy reads.json
+  target/debug/ax-db-s query --snapshot state.sqlite --policy reads.json
 ```
 
-For MCP, launch `akidb-s mcp --snapshot state.sqlite --policy reads.json`
+For MCP, launch `ax-db-s mcp --snapshot state.sqlite --policy reads.json`
 with absolute paths in your client's subprocess configuration. Use
 `list_queries` and `query_snapshot`. CLI and MCP use tagged values.
 Integers are decimal strings, blobs are base64 strings, real values
@@ -107,7 +107,7 @@ For gRPC, set `AKIDB_S_GRPC_TOKEN` with the same token requirements as
 AX DB-A. The listener defaults to `127.0.0.1:7413`.
 
 ```sh
-target/debug/akidb-s serve --snapshot state.sqlite --policy reads.json
+target/debug/ax-db-s serve --snapshot state.sqlite --policy reads.json
 grpcurl -plaintext -proto proto/snapshot.proto \
   -H "authorization: Bearer $AKIDB_S_GRPC_TOKEN" \
   -d '{"name":"task_status","params":[{"integer":"7"}]}' 127.0.0.1:7413 \
@@ -135,9 +135,9 @@ builds. The interface suite checks native MVCC backup and restore,
 snapshot export, registered queries, MCP, and gRPC.
 
 ```sh
-npm --prefix products/akidb-a run test:duckdb
-npm --prefix products/akidb-a run test:pack
-cargo test --manifest-path products/akidb-s/Cargo.toml --locked --all-features
-cargo test --manifest-path products/akidb-s/Cargo.toml --locked \
+npm --prefix products/ax-db-a run test:duckdb
+npm --prefix products/ax-db-a run test:pack
+cargo test --manifest-path products/ax-db-s/Cargo.toml --locked --all-features
+cargo test --manifest-path products/ax-db-s/Cargo.toml --locked \
   --no-default-features --features bundled,interfaces --test interfaces
 ```

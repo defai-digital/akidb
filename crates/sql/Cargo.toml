@@ -17,7 +17,7 @@ serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
-akidb-s = { path = "../../products/akidb-s", default-features = false, features = ["bundled"] }
+ax-db-s = { path = "../../products/ax-db-s", default-features = false, features = ["bundled"] }
 postgres = { version = "0.19", features = ["with-serde_json-1"], optional = true }
 
 [dev-dependencies]

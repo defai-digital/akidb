@@ -41,9 +41,9 @@ later in an isolated environment. Install only the dependencies for the
 product under test.
 
 - A needs Node.js 24 or later and the pinned native DuckDB peer.
-  Run `npm --prefix products/akidb-a ci --ignore-scripts --include=dev --include=optional`.
+  Run `npm --prefix products/ax-db-a ci --ignore-scripts --include=dev --include=optional`.
 - S and R use the pinned Rust toolchain and locked release builds. Follow
-  the [SQL build instructions](../../products/akidb-s/README.md#platform-coverage)
+  the [SQL build instructions](../../products/ax-db-s/README.md#platform-coverage)
   or [retrieval prerequisites](../platform/SUPPORT.md).
 - R also needs `/bin/ps` and the Python SDK dependencies.
   Run `python -m pip install ./sdks/python`.
@@ -52,9 +52,9 @@ Check the host and installation with a short run first. Select the applicable
 commands on each host.
 
 ```sh
-python -B scripts/release_soak.py run akidb-a --seconds 15 --output qa-results/smoke-01
-python -B scripts/release_soak.py run akidb-s --seconds 30 --output qa-results/smoke-01
-python -B scripts/release_soak.py run akidb-r --seconds 15 --output qa-results/smoke-01
+python -B scripts/release_soak.py run ax-db-a --seconds 15 --output qa-results/smoke-01
+python -B scripts/release_soak.py run ax-db-s --seconds 30 --output qa-results/smoke-01
+python -B scripts/release_soak.py run ax-db-r --seconds 15 --output qa-results/smoke-01
 ```
 
 `--seconds` accepts 1–3600 for smoke checks. R accepts `--binary PATH` only
@@ -91,9 +91,9 @@ command with `caffeinate -i` to prevent idle sleep. Keep the checkout and
 executables unchanged. Allow additional time for building and reopening.
 
 ```sh
-python -B scripts/release_soak.py run akidb-a --hours 24 --output qa-results/candidate-01
-python -B scripts/release_soak.py run akidb-s --hours 24 --output qa-results/candidate-01
-python -B scripts/release_soak.py run akidb-r --hours 24 --output qa-results/candidate-01
+python -B scripts/release_soak.py run ax-db-a --hours 24 --output qa-results/candidate-01
+python -B scripts/release_soak.py run ax-db-s --hours 24 --output qa-results/candidate-01
+python -B scripts/release_soak.py run ax-db-r --hours 24 --output qa-results/candidate-01
 ```
 
 The [runner](../../scripts/release_soak.py) reserves
@@ -109,10 +109,10 @@ fresh output root. Never splice reports or reuse a failed attempt.
 All three workloads reject a progress gap of 30 seconds or more or a
 divergence of at least five seconds between wall and monotonic time.
 
-- **A** uses the [embedded mixed workload](../development/akidb-a-soak.md)
+- **A** uses the [embedded mixed workload](../development/ax-db-a-soak.md)
   and its SDK, workload and native engine digests. The runner preserves the
   original v4 report byte for byte.
-- **S** runs [four SQL profiles](../../products/akidb-s/GA.md#sustained-load)
+- **S** runs [four SQL profiles](../../products/ax-db-s/GA.md#sustained-load)
   concurrently with a 20 ms writer pause. Each writer must keep committing.
   Each observer must keep reading and completing live restores. Reopened
   counters must match every acknowledged commit. The separate 72-hour
@@ -150,8 +150,8 @@ the same relative paths. From the proposed release checkout, run
 uses this command even when the analytics package is a prerelease.
 
 Duration is one release condition. Before promoting A to stable, run
-`node products/akidb-a/bench/noise-evaluation.mjs --require-targets`.
-The release job requires the full [held-out evaluation](../quality/akidb-a-noise-evaluation.md)
+`node products/ax-db-a/bench/noise-evaluation.mjs --require-targets`.
+The release job requires the full [held-out evaluation](../quality/ax-db-a-noise-evaluation.md)
 to reach 85% precision and 80% recall for effects of at least four noise
 standard deviations. Also check platform CI, recovery, upgrade and rollback,
 package installation, provenance and outstanding severe issues before release.

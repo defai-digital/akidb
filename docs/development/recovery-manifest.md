@@ -146,7 +146,7 @@ Dispatch stays paused throughout, so pending deliveries remain pending and
 are sent after step 6. Reconciliation must come before the manifest,
 because `verify` refuses blocked deliveries and compares delivered counts.
 
-The host must call `akidb_s::tasks::finish_recovery` only with the generation
+The host must call `ax_db_s::tasks::finish_recovery` only with the generation
 of a manifest that `verify` accepted. A missing entry, a disagreement or a bad
 HMAC therefore blocks step 6. The `task-delivery` crate cannot depend on the
 separate `akidb-s` workspace, so enforcing that order is the host's job.

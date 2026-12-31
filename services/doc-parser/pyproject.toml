@@ -1,5 +1,5 @@
 [project]
-name = "akidb-doc-parser"
+name = "ax-db-doc-parser"
 version = "0.1.0"
 description = "Document parsing service for AX DB ingestion pipeline"
 readme = "README.md"

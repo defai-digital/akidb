@@ -11,7 +11,7 @@ the boundaries in [ADR-0002](0002-agentic-analytics.md) and
 ## Context
 
 The AkiDB-S slice of the ADR-0001 protocol is in preview as
-[`akidb_s::tasks`](../../products/akidb-s/README.md#task-protocol-preview).
+[`ax_db_s::tasks`](../../products/ax-db-s/README.md#task-protocol-preview).
 It commits fenced transitions, audit events and pending deliveries on SQLite
 WAL or managed MVCC. On SQLite WAL it adds a local dispatcher, an operator
 pause, a recovery pause and a lease fence. AkiDB-A already consumes
@@ -49,7 +49,7 @@ Each destination provides an adapter with two operations:
 | `lookup(workspace_id, operation_id)` | `Delivered`, `Absent` or `Conflict`, with the destination position | Answers from the destination's own durable state so an `Uncertain` delivery can be reconciled. |
 
 These outcomes map onto the existing `SendOutcome` and `DeliveryAck` in
-`akidb_s::tasks`, so `dispatch` remains the only sender.
+`ax_db_s::tasks`, so `dispatch` remains the only sender.
 
 - **AkiDB-R adapter.** Upserts approved facts through the public gRPC API.
   It records `operation_id` and the payload digest with the chunk's source
@@ -61,7 +61,7 @@ These outcomes map onto the existing `SendOutcome` and `DeliveryAck` in
 
 ### Packaging
 
-Ship thin clients, not a service: a Rust crate that wraps `akidb_s::tasks`
+Ship thin clients, not a service: a Rust crate that wraps `ax_db_s::tasks`
 and the AkiDB-R adapter, and a Node module that implements the AkiDB-A
 feed adapter. Each client depends only on the public interface of the
 component it calls. The SDK version is separate from the component
@@ -118,16 +118,16 @@ Any missing entry or disagreement blocks step 6.
 | Part | Where | Status |
 | --- | --- | --- |
 | Envelope v1 and test vectors | [task-envelope.md](../development/task-envelope.md) | Done |
-| External recovery generation | `RecoveryControl` in `akidb_s::tasks` (SQLite WAL API) | Done. The control also records the task write epoch before each send, so a restore that loses state a destination has seen stays paused without a recovery. The MVCC preview still keeps the generation in the database. |
+| External recovery generation | `RecoveryControl` in `ax_db_s::tasks` (SQLite WAL API) | Done. The control also records the task write epoch before each send, so a restore that loses state a destination has seen stays paused without a recovery. The MVCC preview still keeps the generation in the database. |
 | AkiDB-A feed adapter | `openTaskFeed` in `akidb-a` | Done |
 | AkiDB-R adapter | `crates/task-delivery` | Done |
-| Recovery manifest v1 | `manifest` in `crates/task-delivery`, [recovery-manifest.md](../development/recovery-manifest.md); per-destination counts and `resolve_blocked_delivery` in `akidb_s::tasks` | Done |
+| Recovery manifest v1 | `manifest` in `crates/task-delivery`, [recovery-manifest.md](../development/recovery-manifest.md); per-destination counts and `resolve_blocked_delivery` in `ax_db_s::tasks` | Done |
 
 ## Acceptance tests
 
 Each item below has a test: the crash-per-step and restore tests in
-`products/akidb-s/tests/tasks.rs`, the replay and conflict tests in
-`products/akidb-a/test/task-feed.test.mjs` and `crates/task-delivery`, the
+`products/ax-db-s/tests/tasks.rs`, the replay and conflict tests in
+`products/ax-db-a/test/task-feed.test.mjs` and `crates/task-delivery`, the
 rebuilt-feed and revoked-grant test in `task-feed.test.mjs`, and the
 manifest tests in `crates/task-delivery/tests/manifest.rs`. The
 `finish_recovery` gate on the manifest is the host's call order; AkiDB-S

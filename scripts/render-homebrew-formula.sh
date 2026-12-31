@@ -1,7 +1,7 @@
 #!/bin/sh
 # Print a Homebrew formula for a published AX DB release.
 #
-#   scripts/render-homebrew-formula.sh v2.4.1 > Formula/akidb.rb
+#   scripts/render-homebrew-formula.sh v2.4.1 > Formula/ax-db.rb
 #
 # Run it after the release workflow has published the archives, then commit the
 # output to the tap repository. It reads the archive URLs from the release and
@@ -35,7 +35,7 @@ curl -fsSL "${API}/releases/tags/${TAG}" -o "$WORK/release.json" ||
   fail "could not read release ${TAG}"
 
 archive_url() {
-  grep -o "\"browser_download_url\": *\"[^\"]*/akidb-$1-[A-Za-z0-9._-]*\\.tar\\.gz\"" "$WORK/release.json" |
+  grep -o "\"browser_download_url\": *\"[^\"]*/$1-$2-[A-Za-z0-9._-]*\\.tar\\.gz\"" "$WORK/release.json" |
     head -n 1 | sed 's/.*: *"\(.*\)"/\1/'
 }
 
@@ -43,8 +43,10 @@ checksum() {
   curl -fsSL "$1.sha256" | cut -d' ' -f1 | head -n 1
 }
 
-MAC_URL="$(archive_url macos-arm64)"
-LINUX_URL="$(archive_url linux-amd64)"
+MAC_URL="$(archive_url ax-db macos-arm64)"
+[ -n "$MAC_URL" ] || MAC_URL="$(archive_url akidb macos-arm64)"
+LINUX_URL="$(archive_url ax-db linux-amd64)"
+[ -n "$LINUX_URL" ] || LINUX_URL="$(archive_url akidb linux-amd64)"
 [ -n "$MAC_URL" ] || fail "release ${TAG} has no macos-arm64 archive"
 [ -n "$LINUX_URL" ] || fail "release ${TAG} has no linux-amd64 archive"
 MAC_SHA="$(checksum "$MAC_URL")"
@@ -57,7 +59,7 @@ for value in "$MAC_SHA" "$LINUX_SHA"; do
 done
 
 cat <<RUBY
-class Akidb < Formula
+class AxDb < Formula
   desc "Local-first retrieval for private AI that returns cited, token-budgeted context for agents"
   homepage "https://github.com/${REPO}"
   version "${TAG#v}"
@@ -80,18 +82,18 @@ class Akidb < Formula
   end
 
   def install
-    bin.install "bin/akidb"
-    %w[ax-db ax-db-r].each do |command|
+    entrypoint = File.exist?("bin/ax-db") ? "ax-db" : "akidb"
+    %w[ax-db ax-db-r akidb].each do |command|
       if File.exist?("bin/#{command}")
         bin.install "bin/#{command}"
       else
-        bin.install_symlink "akidb" => command
+        bin.install_symlink entrypoint => command
       end
     end
   end
 
   test do
-    assert_match version.to_s, shell_output("#{bin}/akidb --version")
+    assert_match version.to_s, shell_output("#{bin}/ax-db --version")
   end
 end
 RUBY

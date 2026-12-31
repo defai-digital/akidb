@@ -172,7 +172,7 @@ akidb-linux-amd64-<git-sha>.tar.gz.sha256
 ```
 
 The archive contains `akidb`, `akidb-server`, `akidb-coordinator`,
-`akidb-bench`, `akidb-ann-bench`, `akidb-graph-bench`, and a build manifest.
+`ax-db-bench`, `ax-db-ann-bench`, `ax-db-graph-bench`, and a build manifest.
 The Linux AMD64 server is compiled with the optional `generation-postgres`
 control surface; it remains disabled at runtime unless generation serving is
 explicitly configured. The package script defaults to the Ubuntu LTS GCC/G++
@@ -402,7 +402,7 @@ AKIDB_MARKET_CONFIRM=yes-isolate-one-qualification-replica \
 ansible-playbook playbooks/knowledge-market-ann.yml
 ```
 
-Isolates one replica, loads the public SIFT1M matrix through `akidb-ann-bench`,
+Isolates one replica, loads the public SIFT1M matrix through `ax-db-ann-bench`,
 writes point reports, always restores generation readiness, and summarizes with
 `scripts/summarize_market_ann.py`.
 
@@ -424,7 +424,7 @@ AKIDB_RECOVERY_CONFIRM=yes-sigkill-isolated-market-replica \
 ansible-playbook playbooks/knowledge-market-recovery.yml
 ```
 
-`akidb-recovery-probe` fsyncs an acknowledgement journal after deterministic
+`ax-db-recovery-probe` fsyncs an acknowledgement journal after deterministic
 insert, update, and delete responses. After Ansible sends SIGKILL to the exact
 isolated service main process, the verifier rejects any acknowledged state
 regression, bounds in-flight ambiguity to one operation per worker, removes

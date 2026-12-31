@@ -8,23 +8,23 @@ license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "akidb-bench"
+name = "ax-db-bench"
 path = "src/main.rs"
 
 [[bin]]
-name = "akidb-ann-bench"
+name = "ax-db-ann-bench"
 path = "src/ann.rs"
 
 [[bin]]
-name = "akidb-graph-bench"
+name = "ax-db-graph-bench"
 path = "src/graph.rs"
 
 [[bin]]
-name = "akidb-recovery-probe"
+name = "ax-db-recovery-probe"
 path = "src/recovery.rs"
 
 [[bin]]
-name = "akidb-memory-bench"
+name = "ax-db-memory-bench"
 path = "src/memory.rs"
 
 [dependencies]

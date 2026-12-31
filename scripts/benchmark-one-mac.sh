@@ -104,7 +104,7 @@ OUTPUT="$OUTPUT_DIR/one-mac-${DIMENSIONS}d-${VECTORS}v-c${CONCURRENCY}-${STAMP}.
 ID_PREFIX="one-mac-${STAMP}-$$"
 
 echo "=== Running one-Mac benchmark ==="
-"$BIN_DIR/akidb-bench" \
+"$BIN_DIR/ax-db-bench" \
     --server "http://127.0.0.1:$GRPC_PORT" \
     --dimension "$DIMENSIONS" \
     --num-vectors "$VECTORS" \

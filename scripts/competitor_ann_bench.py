@@ -4,7 +4,7 @@
 This is a qualification driver, not a vendor wrapper used by AX DB at runtime.
 It deliberately uses the same fvecs/ivecs inputs, exact Recall@K calculation,
 warm-up, measurement rounds, concurrency, and result-integrity checks as
-``akidb-ann-bench``.
+``ax-db-ann-bench``.
 """
 
 from __future__ import annotations

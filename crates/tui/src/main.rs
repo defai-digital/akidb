@@ -2,7 +2,7 @@ use clap::Parser;
 
 /// AX DB TUI Dashboard - Monitor your AX DB deployment
 #[derive(Parser, Debug)]
-#[command(name = "akidb-tui")]
+#[command(name = env!("CARGO_BIN_NAME"))]
 #[command(author, version, about, long_about = None)]
 struct Cli {
     #[command(flatten)]

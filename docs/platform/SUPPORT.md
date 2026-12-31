@@ -7,9 +7,9 @@ contain several packages with different version numbers and test coverage.
 
 | Product | What ships in v2.6.3 | Platform scope |
 | --- | --- | --- |
-| [AX DB-R](../../products/akidb-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AX DB-A 1.1.0-rc.4](../../products/akidb-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
-| [AX DB-S 1.2.1](../../products/akidb-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/akidb-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/akidb-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
+| [AX DB-R](../../products/ax-db-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
+| [AX DB-A 1.1.0-rc.4](../../products/ax-db-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
+| [AX DB-S 1.2.1](../../products/ax-db-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/ax-db-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/ax-db-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
@@ -17,13 +17,13 @@ The AX DB-A package includes loopback `akidb-a serve`. Build the optional
 AX DB-S `interfaces` feature from the source archive for `akidb-s serve`.
 See [command and service interfaces](../development/product-interfaces.md).
 
-The [AX DB-A release candidate](../quality/akidb-a-1.1-rc.md) has separate
+The [AX DB-A release candidate](../quality/ax-db-a-1.1-rc.md) has separate
 Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
 11 x64. Stable coverage requires
-[24-hour evidence](../development/akidb-a-soak.md) on each claimed platform.
+[24-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
 
-For AX DB-S 1.2.1, see the [support contract and platform results](../../products/akidb-s/GA.md#platform-evidence).
+For AX DB-S 1.2.1, see the [support contract and platform results](../../products/ax-db-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.

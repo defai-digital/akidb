@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
-    "package_akidb_s", Path(__file__).resolve().parents[1] / "package-akidb-s.py"
+    "package_akidb_s", Path(__file__).resolve().parents[1] / "package-ax-db-s.py"
 )
 package = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(package)

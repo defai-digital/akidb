@@ -103,7 +103,7 @@
               {{
                 [
                   akidb_install_root ~ '/releases/' ~ akidb_release_id
-                    ~ '/bin/akidb-graph-bench',
+                    ~ '/bin/ax-db-graph-bench',
                   '--data-dir', graph_data_root ~ '/' ~ item.tier,
                   '--workspace', 'qualification',
                   '--documents', item.documents | string,

@@ -1,0 +1,24 @@
+{
+  "name": "ax-db-s",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "files": [
+    "index.js",
+    "native.js",
+    "index.d.ts",
+    "ax-db-s.*.node",
+    "README.md",
+    "LICENSE",
+    "TURSO-LICENSE.md"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}

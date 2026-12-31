@@ -9,10 +9,10 @@ for the scope of the earlier deployment.
 
 | Lane | Automation | Evidence status |
 | --- | --- | --- |
-| A — AkiDB SIFT1M matrix | `knowledge-market-ann.yml` + `akidb-ann-bench` + `summarize_market_ann.py` | Ready to run on the isolated lab; not a checked-in release pass |
-| A — mutable crash recovery | `knowledge-market-recovery.yml` + `akidb-recovery-probe` + `summarize_market_recovery.py` | Automated fsynced-ack/SIGKILL/restart gate; not yet a checked-in release pass |
+| A — AkiDB SIFT1M matrix | `knowledge-market-ann.yml` + `ax-db-ann-bench` + `summarize_market_ann.py` | Ready to run on the isolated lab; not a checked-in release pass |
+| A — mutable crash recovery | `knowledge-market-recovery.yml` + `ax-db-recovery-probe` + `summarize_market_recovery.py` | Automated fsynced-ack/SIGKILL/restart gate; not yet a checked-in release pass |
 | A — Milvus / Weaviate parity | `knowledge-market-competitors.yml` + `competitor_ann_bench.py` + `summarize_market_parity.py` | Ready to run on pinned images; not a checked-in release pass |
-| B — native graph matrix | `knowledge-market-graph.yml` + `akidb-graph-bench` + `summarize_market_graph.py` | Ready to run; G1–G3 not a checked-in market pass |
+| B — native graph matrix | `knowledge-market-graph.yml` + `ax-db-graph-bench` + `summarize_market_graph.py` | Ready to run; G1–G3 not a checked-in market pass |
 | C — knowledge-serving cell | knowledge-site / load / failure playbooks | Bounded Ubuntu AMD64 cell already qualified separately at 100k × 768; full market soak and scale matrix still open |
 
 Related but separate from this market gate:
@@ -157,7 +157,7 @@ For every dataset, run at least:
 - a 60-second post-import quiescence window; and
 - three complete 10,000-query measurement rounds per point.
 
-Use `akidb-ann-bench` to record:
+Use `ax-db-ann-bench` to record:
 
 - exact Recall@K;
 - successful and failed requests;
@@ -239,7 +239,7 @@ narrows its published scale or workload claim.
 
 ### Native graph kernel
 
-`akidb-graph-bench` materializes a deterministic persistent topology:
+`ax-db-graph-bench` materializes a deterministic persistent topology:
 
 ```text
 Document --contains--> Chunk --mentions--> Entity
@@ -376,7 +376,7 @@ recovery, and no stale route.
 - cross-tenant leakage: exactly 0 in every phase.
 
 The mutable crash gate is stronger than a health-only restart check.
-`akidb-recovery-probe` fsyncs a client-side journal after each successful
+`ax-db-recovery-probe` fsyncs a client-side journal after each successful
 insert, update, or delete response. The server is then SIGKILLed while those
 operations are active. After systemd automatic restart, every allocated ID is
 checked against its last acknowledged state. A state may advance by only the
@@ -455,13 +455,13 @@ evidence keeps the candidate in `not-ready` state.
 | Tool | Role |
 | --- | --- |
 | `scripts/convert_ann_benchmarks_hdf5.py` | Convert official ANN-Benchmarks HDF5 to streaming `fvecs`/`ivecs` with SHA-256 manifests |
-| `akidb-ann-bench` | Exact-ground-truth AkiDB ANN driver (in the Linux AMD64 release archive) |
+| `ax-db-ann-bench` | Exact-ground-truth AkiDB ANN driver (in the Linux AMD64 release archive) |
 | `scripts/summarize_market_ann.py` | Fail-closed summary for a complete AkiDB market ANN evidence set |
-| `akidb-recovery-probe` | Fsynced acknowledged-mutation journal and post-crash state verifier |
+| `ax-db-recovery-probe` | Fsynced acknowledged-mutation journal and post-crash state verifier |
 | `scripts/summarize_market_recovery.py` | Fail-closed SIGKILL, automatic restart, durability, and ANN regression summary |
 | `scripts/competitor_ann_bench.py` | Qualification-only Milvus / Weaviate driver using the same SIFT files |
 | `scripts/summarize_market_parity.py` | Fail-closed three-engine parity verdict |
-| `akidb-graph-bench` | Known-answer native graph matrix driver |
+| `ax-db-graph-bench` | Known-answer native graph matrix driver |
 | `scripts/summarize_market_graph.py` | Fail-closed graph-matrix summary |
 | `deploy/ansible/playbooks/knowledge-market-ann.yml` | Isolate one replica, run SIFT1M, always restore the cell |
 | `deploy/ansible/playbooks/knowledge-market-recovery.yml` | Reuse a passed SIFT1M run, SIGKILL during writes, verify durable recovery, always restore the cell |
@@ -502,13 +502,13 @@ ansible-playbook playbooks/knowledge-market-ann.yml
 
 The playbook stages the same immutable candidate on the server and driver,
 isolates one replica into a dedicated market data directory, runs the full
-SIFT1M point matrix through `akidb-ann-bench`, always restores generation
+SIFT1M point matrix through `ax-db-ann-bench`, always restores generation
 readiness, and writes a fail-closed summary with `summarize_market_ann.py`.
 
 For a single manual point against an already isolated L2 server:
 
 ```bash
-akidb-ann-bench \
+ax-db-ann-bench \
   --server https://10.77.0.13:50061 \
   --dataset-name sift-128-euclidean \
   --train-fvecs /var/tmp/akidb-market-data/sift1m-fvecs/train.fvecs \
@@ -588,7 +588,7 @@ closed on the relative QPS, P99, build-time, and storage gates.
 Run the native graph G1 gate:
 
 ```bash
-akidb-graph-bench \
+ax-db-graph-bench \
   --data-dir /qualification/graph-g1 \
   --documents 10000 \
   --chunks-per-document 4 \

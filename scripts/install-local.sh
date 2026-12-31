@@ -22,4 +22,4 @@ done
 echo "Installed ax-db, ax-db-r and akidb in $BIN_DIR"
 echo "Ensure $BIN_DIR is on PATH, then:"
 echo "  ax-db server --standalone --config config/default.toml"
-echo "Or use: $SCRIPT_DIR/akidb-start.sh"
+echo "Or use: $SCRIPT_DIR/ax-db-start.sh"

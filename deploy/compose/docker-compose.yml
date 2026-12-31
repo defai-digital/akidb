@@ -325,7 +325,7 @@ services:
   akidb-server:
     build:
       context: ../..
-      dockerfile: deploy/docker/akidb-server.Dockerfile
+      dockerfile: deploy/docker/ax-db-server.Dockerfile
     user: "1000:1000"
     # The service drains in-flight RPCs for up to 30 s after SIGTERM and
     # forces exit 10 s later. Docker's default of 10 s would kill it mid-drain.
@@ -364,7 +364,7 @@ services:
   akidb-coordinator:
     build:
       context: ../..
-      dockerfile: deploy/docker/akidb-coordinator.Dockerfile
+      dockerfile: deploy/docker/ax-db-coordinator.Dockerfile
     user: "1000:1000"
     # The service drains in-flight RPCs for up to 30 s after SIGTERM and
     # forces exit 10 s later. Docker's default of 10 s would kill it mid-drain.

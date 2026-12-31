@@ -92,14 +92,40 @@ done
 check "reinstalling uses the native AX DB commands"
 
 # 6. The Homebrew formula pins both archives and is valid Ruby.
-sh "$ROOT/scripts/render-homebrew-formula.sh" v9.9.9 >"$WORK/akidb.rb"
-grep -q 'version "9.9.9"' "$WORK/akidb.rb" || die "formula version missing"
-[ "$(grep -c 'sha256 "[0-9a-f]\{64\}"' "$WORK/akidb.rb")" = 2 ] || die "formula must pin two checksums"
+sh "$ROOT/scripts/render-homebrew-formula.sh" v9.9.9 >"$WORK/ax-db.rb"
+grep -q 'version "9.9.9"' "$WORK/ax-db.rb" || die "formula version missing"
+[ "$(grep -c 'sha256 "[0-9a-f]\{64\}"' "$WORK/ax-db.rb")" = 2 ] || die "formula must pin two checksums"
 if command -v ruby >/dev/null 2>&1; then
-  ruby -c "$WORK/akidb.rb" >/dev/null || die "formula is not valid Ruby"
+  ruby -c "$WORK/ax-db.rb" >/dev/null || die "formula is not valid Ruby"
 fi
 if sh "$ROOT/scripts/render-homebrew-formula.sh" 9.9.9 >/dev/null 2>&1; then
   die "an untagged version was accepted"
 fi
 check "renders a pinned, valid Homebrew formula"
+# 7. Prefer the canonical artifact even when the release contains both names.
+rm "$WORK/stage/bin/akidb"
+for p in macos-arm64 linux-amd64; do
+  tar -czf "$WORK/dl/ax-db-$p-abc1234.tar.gz" -C "$WORK/stage" .
+  (cd "$WORK/dl" && {
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "ax-db-$p-abc1234.tar.gz"
+    else
+      shasum -a 256 "ax-db-$p-abc1234.tar.gz"
+    fi
+  } >"ax-db-$p-abc1234.tar.gz.sha256")
+done
+for json in "$WORK/api/releases/latest" "$WORK/api/releases/tags/v9.9.9"; do
+  sed '/"assets": \[/a\
+    {"browser_download_url": "file://AXDB_FIXTURE_ROOT/dl/ax-db-macos-arm64-abc1234.tar.gz"},\
+    {"browser_download_url": "file://AXDB_FIXTURE_ROOT/dl/ax-db-linux-amd64-abc1234.tar.gz"},
+  ' "$json" | sed "s|AXDB_FIXTURE_ROOT|$WORK|g" >"$json.new"
+  mv "$json.new" "$json"
+done
+AKIDB_INSTALL_DIR="$WORK/p5" sh "$ROOT/scripts/install.sh" >/dev/null
+[ "$(readlink "$WORK/p5/bin/akidb")" = "../versions/v9.9.9/bin/ax-db" ] || die "legacy command does not link to canonical binary"
+[ "$("$WORK/p5/bin/ax-db-r" --version)" = "ax-db-r 9.9.9" ] || die "canonical retrieval alias failed"
+sh "$ROOT/scripts/render-homebrew-formula.sh" v9.9.9 >"$WORK/ax-db.rb"
+[ "$(grep -c '/ax-db-.*tar.gz"' "$WORK/ax-db.rb")" = 2 ] || die "formula did not choose AX DB archives"
+grep -q '^class AxDb < Formula$' "$WORK/ax-db.rb" || die "formula class does not match ax-db"
+check "prefers AX DB archives and can install without legacy binaries"
 echo "all install script checks passed"

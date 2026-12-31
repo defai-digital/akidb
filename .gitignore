@@ -1,9 +1,9 @@
 # Rust
 /target/
-/products/akidb-s/target/
-/products/akidb-s/node/target/
-/products/akidb-s/node/node_modules/
-/products/akidb-s/node/*.node
+/products/ax-db-s/target/
+/products/ax-db-s/node/target/
+/products/ax-db-s/node/node_modules/
+/products/ax-db-s/node/*.node
 **/*.rs.bk
 
 # IDE
@@ -83,8 +83,8 @@ known_hosts.old
 
 # Build artifacts
 /deploy/bin/
-/products/akidb-a/node_modules/
-/products/akidb-a/*.tgz
+/products/ax-db-a/node_modules/
+/products/ax-db-a/*.tgz
 *.tar.gz
 *.zip
 dist/
@@ -103,3 +103,11 @@ dist/
 
 # Local smoke venv
 .venv-smoke/
+
+# Build outputs from checkouts before the AX DB directory rename.
+/products/akidb-s/target/
+/products/akidb-s/node/target/
+/products/akidb-s/node/node_modules/
+/products/akidb-s/node/*.node
+/products/akidb-a/node_modules/
+/products/akidb-a/*.tgz

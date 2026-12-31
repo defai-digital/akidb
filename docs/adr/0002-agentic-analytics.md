@@ -3,10 +3,10 @@
 **Decision** · Keep DuckDB as the engine and keep the host's execution
 boundary. [ADR-0004](0004-maintained-engine-forks.md) moves the engine
 from the upstream release to a maintained fork once it is qualified. Develop metric semantics, source adapters, statistical methods
-and typed analysis tools in AkiDB-A. The [PRD](../product/akidb-a-prd.md)
+and typed analysis tools in AkiDB-A. The [PRD](../product/ax-db-a-prd.md)
 defines the milestones. AkiDB v2.3.0 shipped `compileCountRollup`
 as the only packaged analytics entry point.
-The [release candidate in v2.4.1](../quality/akidb-a-rc.md) retains the compiler
+The [release candidate in v2.4.1](../quality/ax-db-a-rc.md) retains the compiler
 and supplies two typed query routes, bounded statistics and optional local
 acceleration.
 
@@ -48,7 +48,7 @@ flowchart TD
    the typed rows. Report changes as contributions or associations unless
    a separately validated causal design supports a stronger claim.
 
-The [run route](../development/akidb-a-runs.md) fixes the dataset to
+The [run route](../development/ax-db-a-runs.md) fixes the dataset to
 `main.agent_runs`. The host grants one complete snapshot per request. A single statement checks
 revisions and aggregates the eligible population. An owner with a tight
 memory budget may pin that snapshot for several sequential scans,
@@ -56,7 +56,7 @@ partitioned by run ID. Merge exact counts before rounding and discard
 all partial results on any failure. This trades extra scans for less
 working memory.
 
-The [registered route](../development/akidb-a-catalog.md) starts with
+The [registered route](../development/ax-db-a-catalog.md) starts with
 current facts at a declared grain. Only the host registers a model. Each
 grant must bind the same immutable object and pin all related tables.
 Before applying caller filters, check key uniqueness across the authorized
@@ -66,10 +66,10 @@ divide signed aggregate pairs once, after aggregation. The local CLI
 supplies one fixed policy and a read-only owner for one JSON request.
 
 `verifyRunEvidence` verifies metadata, document digests and byte slices
-after aggregation. The [local integration example](../development/akidb-a-runs.md#5-check-a-report-across-the-three-components)
+after aggregation. The [local integration example](../development/ax-db-a-runs.md#5-check-a-report-across-the-three-components)
 shows how the application resolves run membership, snapshot identity and
 current document access. An application remains responsible for source
-delivery. Each [statistical operator](../development/akidb-a-statistics.md)
+delivery. Each [statistical operator](../development/ax-db-a-statistics.md)
 accepts a bounded authorized array. Its result describes the method and
 assumptions. The host carries the snapshot identity through the analysis.
 
@@ -106,10 +106,10 @@ ambiguous result and reconcile with its owner. Compare each visible version
 with a full rebuild at its own cutoff after cancellation, failure or restart.
 Treat cached and materialized results as disposable.
 
-In the candidate, the [runtime](../development/akidb-a-runtime.md)
+In the candidate, the [runtime](../development/ax-db-a-runtime.md)
 stores serialized rows within a per-instance byte budget. Reuse requires
 an explicit grant from the owner on every call. Keep active slots reserved
-until an interrupted owner actually drains. The [refresh store](../development/akidb-a-refresh.md)
+until an interrupted owner actually drains. The [refresh store](../development/ax-db-a-refresh.md)
 uses a private SQLite file for one run chart. It commits contributions,
 counts and the current source manifest together. Its creation protocol
 requires local hard links. Applications with other storage capabilities
@@ -120,12 +120,12 @@ can use the full-snapshot route.
 Two further kinds of reuse follow the same rules. Both need an explicit
 `reuse` grant, and `authorize` still runs on every request.
 
-- A [successful snapshot check](../development/akidb-a-runtime.md#reuse-snapshot-checks-11)
+- A [successful snapshot check](../development/ax-db-a-runtime.md#reuse-snapshot-checks-11)
   may be reused for the same model, workspace, row constraints, principal,
   policy version, snapshot, source version and data revision. Row constraints
   belong in the identity because uniqueness depends on the rows examined.
   The runtime stores only that the check passed.
-- A [rollup](../development/akidb-a-rollups.md) is a disposable table in the
+- A [rollup](../development/ax-db-a-rollups.md) is a disposable table in the
   host's database, named by the same identity. The host builds it in one
   transaction and keeps the receipt. The planner uses it only when it can
   prove the same answer, and otherwise reads the facts.

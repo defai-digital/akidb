@@ -68,7 +68,7 @@ def isolated_environment() -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--binary", type=Path, default=ROOT / "target/debug/akidb")
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/debug/ax-db")
     parser.add_argument("--embedding-url", help="Optional real loopback embeddings endpoint")
     parser.add_argument("--embedding-model", default="nomic-embed-text")
     parser.add_argument("--dimensions", type=int, default=768)

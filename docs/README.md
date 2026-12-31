@@ -13,18 +13,18 @@ planned unified experience, including task recovery and audit.
 
 | I want to | Start here |
 | --- | --- |
-| Save task state and commit related changes together | [AX DB-S embedded SQL for Rust](../products/akidb-s/README.md) |
-| Return cited knowledge to an agent | [AX DB-R retrieval](../products/akidb-r/README.md) and [first context pack](development/quickstart.md) |
+| Save task state and commit related changes together | [AX DB-S embedded SQL for Rust](../products/ax-db-s/README.md) |
+| Return cited knowledge to an agent | [AX DB-R retrieval](../products/ax-db-r/README.md) and [first context pack](development/quickstart.md) |
 | Evaluate a versioned memory ledger | [AX DB-R Memory developer preview](development/authoritative-memory-preview.md) |
-| Count outcomes over an authorized data set | [AX DB-A DuckDB rollups](../products/akidb-a/README.md) |
-| Report success rates and profile runs from a snapshot | [AX DB-A run SDK](development/akidb-a-runs.md) and [local example](../products/akidb-a/examples/agent-runs.mjs) |
-| Define metrics or query an orders snapshot | [Dataset and CLI tutorial](development/akidb-a-catalog.md) |
-| Try an installed chart client and check compatibility | [Chart starter and integration limits](development/akidb-a-charts.md) |
-| Compare periods, detect unusual values or quantify a change | [Statistical methods and limitations](development/akidb-a-statistics.md) |
-| Diagnose a change or score a seasonal series | [Analysis session](images/analysis-workflow.svg), [statistics](development/akidb-a-statistics.md#profile-and-assess-an-authorized-series), and [MCP tools](development/akidb-a-mcp.md) |
-| Let an agent query named metrics without SQL | [AX DB-A MCP server](development/akidb-a-mcp.md) |
+| Count outcomes over an authorized data set | [AX DB-A DuckDB rollups](../products/ax-db-a/README.md) |
+| Report success rates and profile runs from a snapshot | [AX DB-A run SDK](development/ax-db-a-runs.md) and [local example](../products/ax-db-a/examples/agent-runs.mjs) |
+| Define metrics or query an orders snapshot | [Dataset and CLI tutorial](development/ax-db-a-catalog.md) |
+| Try an installed chart client and check compatibility | [Chart starter and integration limits](development/ax-db-a-charts.md) |
+| Compare periods, detect unusual values or quantify a change | [Statistical methods and limitations](development/ax-db-a-statistics.md) |
+| Diagnose a change or score a seasonal series | [Analysis session](images/analysis-workflow.svg), [statistics](development/ax-db-a-statistics.md#profile-and-assess-an-authorized-series), and [MCP tools](development/ax-db-a-mcp.md) |
+| Let an agent query named metrics without SQL | [AX DB-A MCP server](development/ax-db-a-mcp.md) |
 | Serve named metrics or a pinned snapshot read | [Command and service interfaces](development/product-interfaces.md) |
-| Use verified knowledge with an outcome report | [Local AX DB-S, AX DB-R and AX DB-A example](development/akidb-a-runs.md#5-check-a-report-across-the-three-components) |
+| Use verified knowledge with an outcome report | [Local AX DB-S, AX DB-R and AX DB-A example](development/ax-db-a-runs.md#5-check-a-report-across-the-three-components) |
 
 ## Get started and contribute
 
@@ -38,7 +38,7 @@ planned unified experience, including task recovery and audit.
 
 Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results.
-The [architecture diagram](images/akidb-s-architecture.svg) shows the library
+The [architecture diagram](images/ax-db-s-architecture.svg) shows the library
 choosing SQLite WAL or Turso MVCC. Live writes stay in the embedding process.
 The 1.2.1 source can also serve registered reads of a pinned SQLite snapshot
 over the CLI, MCP, and loopback gRPC. That listener does not open the live
@@ -48,22 +48,22 @@ includes AX DB-S 1.2.1 source and three native diagnostics packages.
 
 | Task | Guide |
 | --- | --- |
-| Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/akidb-s/GA.md) |
-| Download a 1.2.1 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/akidb-s/README.md#platform-coverage) |
-| Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/akidb-s/README.md#install-and-run) |
-| Call the managed MVCC API from Node.js 22+ | [Preview binding](../products/akidb-s/README.md#nodejs-binding-preview). Closing the database waits for admitted work. |
-| Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/akidb-s/README.md#upgrading-from-021) |
-| Rehearse an upgrade and restore the previous release's backup | [Upgrading from 0.3.0](../products/akidb-s/README.md#upgrading-from-030) |
-| Measure foreign key checks when batching unrelated updates | [Transaction costs in 0.4.0-dev.1](../products/akidb-s/QUALIFICATION.md#managed-foreign-keys-in-040-dev1) |
-| Measure throughput and tail latency for contended immediate batches | [Managed immediate batch workload](../products/akidb-s/QUALIFICATION.md#managed-immediate-batches) |
-| Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/akidb-s/README.md#transactions-and-isolation) |
-| Convert files, verify backups and restore a snapshot | [Migration and recovery](../products/akidb-s/README.md#migration-and-recovery) |
+| Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/ax-db-s/GA.md) |
+| Download a 1.2.1 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/ax-db-s/README.md#platform-coverage) |
+| Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/ax-db-s/README.md#install-and-run) |
+| Call the managed MVCC API from Node.js 22+ | [Preview binding](../products/ax-db-s/README.md#nodejs-binding-preview). Closing the database waits for admitted work. |
+| Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/ax-db-s/README.md#upgrading-from-021) |
+| Rehearse an upgrade and restore the previous release's backup | [Upgrading from 0.3.0](../products/ax-db-s/README.md#upgrading-from-030) |
+| Measure foreign key checks when batching unrelated updates | [Transaction costs in 0.4.0-dev.1](../products/ax-db-s/QUALIFICATION.md#managed-foreign-keys-in-040-dev1) |
+| Measure throughput and tail latency for contended immediate batches | [Managed immediate batch workload](../products/ax-db-s/QUALIFICATION.md#managed-immediate-batches) |
+| Handle conflicts, foreign keys, and transaction rollback | [Transactions and isolation](../products/ax-db-s/README.md#transactions-and-isolation) |
+| Convert files, verify backups and restore a snapshot | [Migration and recovery](../products/ax-db-s/README.md#migration-and-recovery) |
 | Serve registered reads of a pinned snapshot | [CLI, MCP, and gRPC](development/product-interfaces.md#ax-db-s) |
-| Reopen an MVCC database after an interrupted checkpoint | [Keep the main file and both journals together](../products/akidb-s/README.md#interrupted-checkpoints) |
-| Run concurrent readers, writers and live restores | [Sustained load checks](../products/akidb-s/GA.md#sustained-load) |
-| Review Apple Silicon results, limits, and reproduction steps | [macOS qualification](../products/akidb-s/MACOS.md) |
-| Build and verify SQLite WAL and Turso MVCC on Windows 11 x64 | [Windows qualification](../products/akidb-s/WINDOWS.md) |
-| Compare the four SQL engines originally evaluated | [Engine evaluation](../products/akidb-s/QUALIFICATION.md) |
+| Reopen an MVCC database after an interrupted checkpoint | [Keep the main file and both journals together](../products/ax-db-s/README.md#interrupted-checkpoints) |
+| Run concurrent readers, writers and live restores | [Sustained load checks](../products/ax-db-s/GA.md#sustained-load) |
+| Review Apple Silicon results, limits, and reproduction steps | [macOS qualification](../products/ax-db-s/MACOS.md) |
+| Build and verify SQLite WAL and Turso MVCC on Windows 11 x64 | [Windows qualification](../products/ax-db-s/WINDOWS.md) |
+| Compare the four SQL engines originally evaluated | [Engine evaluation](../products/ax-db-s/QUALIFICATION.md) |
 
 ## AX DB-R design and status
 
@@ -77,10 +77,10 @@ includes AX DB-S 1.2.1 source and three native diagnostics packages.
 
 ## AX DB-A analytics
 
-AX DB v2.6.3 includes an [installable SDK and local CLI](../products/akidb-a/README.md#installation)
-and a [chart starter](development/akidb-a-charts.md#download-a-tested-starter).
+AX DB v2.6.3 includes an [installable SDK and local CLI](../products/ax-db-a/README.md#installation)
+and a [chart starter](development/ax-db-a-charts.md#download-a-tested-starter).
 **AX DB-A 1.1.0-rc.4** retains the count compiler shipped in v2.3.0.
-The [architecture diagram](images/akidb-a-architecture.svg) shows the SDK
+The [architecture diagram](images/ax-db-a-architecture.svg) shows the SDK
 sending read-only SQL to DuckDB. DuckDB does not open the other two engines.
 The candidate adds diagnosis sessions, seasonal discovery, a bounded
 Theil–Sen trend, population gates, claim graphs and replay. `akidb-a serve`
@@ -90,22 +90,22 @@ exposes the same named metrics on loopback gRPC. See the
 
 | Topic | Guide |
 | --- | --- |
-| Declare grain, metrics, dimensions, permissions and joins | [Catalog and CLI](development/akidb-a-catalog.md) |
-| Resolve retries and verify citations | [Run metrics](development/akidb-a-runs.md) |
-| Interpret estimates and precision | [Statistics](development/akidb-a-statistics.md) |
-| Limit queueing, manage a cache and rehearse rollback | [Runtime](development/akidb-a-runtime.md) |
-| Publish updates and rebuild after a gap | [Incremental refresh](development/akidb-a-refresh.md) |
-| Ask for named metrics over MCP | [MCP server](development/akidb-a-mcp.md) |
+| Declare grain, metrics, dimensions, permissions and joins | [Catalog and CLI](development/ax-db-a-catalog.md) |
+| Resolve retries and verify citations | [Run metrics](development/ax-db-a-runs.md) |
+| Interpret estimates and precision | [Statistics](development/ax-db-a-statistics.md) |
+| Limit queueing, manage a cache and rehearse rollback | [Runtime](development/ax-db-a-runtime.md) |
+| Publish updates and rebuild after a gap | [Incremental refresh](development/ax-db-a-refresh.md) |
+| Ask for named metrics over MCP | [MCP server](development/ax-db-a-mcp.md) |
 | Serve named metrics on loopback | [Analytics gRPC](development/product-interfaces.md#ax-db-a) |
-| Import a dbt or Ossie draft | [Semantic import](development/akidb-a-import.md) |
-| Answer from stored totals on a larger table | [Optional rollups](development/akidb-a-rollups.md) |
-| Compare the pinned agentic baseline | [M0 measurements](quality/akidb-a-agentic-m0.md) |
-| Check session results and contribution ranking cost | [M1 validation](quality/akidb-a-agentic-m1.md) |
-| Grade frozen answers, evidence, and noisy controls | [M2 preview results](quality/akidb-a-verified-preview.md), [protocol and limitations](quality/akidb-a-agentic-m2.md) |
-| Evaluate the release candidate | [Qualification](quality/akidb-a-1.1-rc.md), [duration checks](development/akidb-a-soak.md) |
-| Compare measurements | [Count baseline](quality/akidb-a-counts.md), [uncached overhead](quality/akidb-a-overhead.md), [SF1 and SF10](quality/akidb-a-tpch.md) |
+| Import a dbt or Ossie draft | [Semantic import](development/ax-db-a-import.md) |
+| Answer from stored totals on a larger table | [Optional rollups](development/ax-db-a-rollups.md) |
+| Compare the pinned agentic baseline | [M0 measurements](quality/ax-db-a-agentic-m0.md) |
+| Check session results and contribution ranking cost | [M1 validation](quality/ax-db-a-agentic-m1.md) |
+| Grade frozen answers, evidence, and noisy controls | [M2 preview results](quality/ax-db-a-verified-preview.md), [protocol and limitations](quality/ax-db-a-agentic-m2.md) |
+| Evaluate the release candidate | [Qualification](quality/ax-db-a-1.1-rc.md), [duration checks](development/ax-db-a-soak.md) |
+| Compare measurements | [Count baseline](quality/ax-db-a-counts.md), [uncached overhead](quality/ax-db-a-overhead.md), [SF1 and SF10](quality/ax-db-a-tpch.md) |
 
-The [Agentic Analytics Engine PRD](product/akidb-a-prd.md) covers semantic
+The [Agentic Analytics Engine PRD](product/ax-db-a-prd.md) covers semantic
 metrics, cross-engine evidence, exploratory statistics, performance and
 typed tools. [ADR-0002](adr/0002-agentic-analytics.md) explains how the
 analysis plan uses the existing DuckDB owner.

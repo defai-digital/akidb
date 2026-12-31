@@ -29,4 +29,4 @@ cargo build --release -p ax-db-cli
 
 echo ""
 echo "=== macOS Apple Silicon build complete ==="
-echo "Binary: target/release/akidb"
+echo "Binary: target/release/ax-db"

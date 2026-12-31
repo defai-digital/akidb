@@ -1,0 +1,262 @@
+name: AX DB-S vendored MVCC
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly on Monday at 03:00 UTC.
+    - cron: '0 3 * * 1'
+  push:
+    branches: [main]
+    paths:
+      - 'vendor/turso/**'
+      - 'products/ax-db-s/scripts/**'
+      - 'products/ax-db-s/node/Cargo.*'
+      - 'products/ax-db-s/Cargo.toml'
+      - 'products/ax-db-s/Cargo.lock'
+      - '.github/workflows/ax-db-s-mvcc.yml'
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: akidb-s-mvcc-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    name: vendored MVCC (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26, windows-2025]
+    defaults:
+      run:
+        working-directory: products/ax-db-s
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        if: runner.os != 'Windows'
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
+
+      - name: Install Rust (Windows)
+        if: runner.os == 'Windows'
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev sqlite3 jq
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Set up stock SQLite and libclang (Windows)
+        if: runner.os == 'Windows'
+        uses: ./.github/actions/ax-db-s-windows
+        with:
+          profile: default
+
+      - name: Verify jq is available
+        run: |
+          command -v jq
+          jq --version
+
+      - name: Verify vendored engine paths in Rust and Node
+        run: |
+          mkdir -p target/vendor-qualification
+          python3 -B scripts/verify-vendor.py | tee target/vendor-qualification/turso-packages.json
+
+      - name: Check the standalone source package
+        if: runner.os == 'Linux'
+        run: |
+          python3 -B ../../scripts/package-ax-db-s.py source --output "$RUNNER_TEMP/sql-source"
+          cd "$RUNNER_TEMP/sql-source"
+          sha256sum --check ./*.sha256
+          tar -xzf ./*-source.tar.gz
+          cd akidb-s-*/
+          python3 -B scripts/verify-vendor.py > "$RUNNER_TEMP/archive-vendor.json"
+          cmp "$RUNNER_TEMP/archive-vendor.json" "$GITHUB_WORKSPACE/products/ax-db-s/target/vendor-qualification/turso-packages.json"
+          cargo check --offline --locked
+
+      - name: Run clippy
+        run: cargo clippy --all-targets --all-features --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --all-features --locked
+
+      - name: Build the qualification example
+        run: cargo build --example qualification --locked
+
+      - name: Exercise the Turso transaction workloads
+        run: |
+          cargo build --example managed_hotpath --locked
+          runner="${CARGO_TARGET_DIR:-target}/debug/examples/managed_hotpath"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            runner="$runner.exe"
+          fi
+          for policy in automatic immediate automatic-session immediate-session; do
+            "$runner" "$policy" disjoint 4 10 20
+            "$runner" "$policy" hot 4 10 20
+            "$runner" "$policy" disjoint-audit-fk 4 10 20
+          done
+
+      - name: Run the Turso probe, recovery and benchmark checks
+        run: |
+          out="target/vendor-qualification"
+          mkdir -p "$out"
+          runner="${CARGO_TARGET_DIR:-target}/debug/examples/qualification"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            runner="$runner.exe"
+            # The Windows composite action provides the pinned stock SQLite CLI.
+            sqlite3_path="$(cygpath -u "$AKIDB_S_SQLITE3")"
+            test -f "$sqlite3_path"
+          fi
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            # The macOS qualifier uses the system SQLite CLI.
+            test -x /usr/bin/sqlite3
+            export AKIDB_S_SQLITE3=/usr/bin/sqlite3
+          fi
+          "$runner" turso probe | tee "$out/probe.json"
+          jq -e '.adjacent_keys == "committed" and .same_key == "write"
+            and .disjoint_writes_after_reading_both_rows == "committed"
+            and .backup_restore.status == "pass" and .backup_restore.sqlite_export.status == "pass"
+            and .backup_restore.sqlite_export.read_only == true
+            and (.backup_restore.stock_sqlite_tool.stderr | contains("not a database"))
+            and (.stock_sqlite_tool.stderr | contains("not a database"))' "$out/probe.json"
+          for phase in pending commit committed checkpoint; do
+            result="$out/recovery-$phase.json"
+            "$runner" turso recover "$phase" | tee "$result"
+            jq -e --arg phase "$phase" '
+              (if $phase == "checkpoint" or .operation_completion_witness then 1 else 0 end) as $extra
+              | .phase == $phase and .integrity == "ok"
+                and .acknowledged_commits_recovered == (64 + $extra)
+                and .acknowledged_rows_recovered == (128 * (1 + $extra))
+                and .uncommitted_changes_visible == false and .post_recovery_write == "pass"
+                and ($phase != "committed" or
+                  (.operation_completion_witness and (.verified_journal_prefix_bytes | length) == 3))
+            ' "$result"
+          done
+          "$runner" turso benchmark 4 20 | tee "$out/benchmark.json"
+          jq -e 'length == 3 and all(.[]; .writes.committed == 80)
+            and .[2].workload == "Mixed" and .[2].reads.committed == 20' "$out/benchmark.json"
+
+      - name: Qualify Apple Silicon release builds and recovery
+        if: runner.os == 'macOS'
+        run: |
+          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          python3 scripts/qualify-macos.py --cycles 3 \
+            --output target/vendor-qualification/macos.json
+
+      - name: Run the Windows release checks (default profile)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $options = @('--locked', '--target', 'x86_64-pc-windows-msvc', '--features', 'interfaces')
+          cargo clippy @options --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test @options --release --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build @options --release --example qualification
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' }
+          $binary = Join-Path $target 'x86_64-pc-windows-msvc/release/examples/qualification.exe'
+          $out = Join-Path 'target' 'vendor-qualification'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $receipt = Join-Path $out 'windows.json'
+          python scripts/qualify-windows.py --profile default --binary "$binary" --sqlite3 "$env:AKIDB_S_SQLITE3" --output "$receipt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Write the qualification receipt
+        env:
+          AKIDB_COMMIT: ${{ github.sha }}
+          RUNNER_OS_NAME: ${{ runner.os }}
+          RUNNER_ARCH_NAME: ${{ runner.arch }}
+        run: |
+          out="target/vendor-qualification"
+          source_id="$(jq -er '.source' "$out/turso-packages.json")"
+          receipt="target/akidb-s-mvcc-receipt.json"
+          jq -n \
+            --arg vendor_source "$source_id" \
+            --arg akidb_commit "$AKIDB_COMMIT" \
+            --arg runner_os "$RUNNER_OS_NAME" \
+            --arg runner_arch "$RUNNER_ARCH_NAME" \
+            --arg rustc "$(rustc --version)" \
+            --slurpfile turso_packages "$out/turso-packages.json" \
+            --slurpfile probe "$out/probe.json" \
+            --slurpfile recover_pending "$out/recovery-pending.json" \
+            --slurpfile recover_commit "$out/recovery-commit.json" \
+            --slurpfile recover_committed "$out/recovery-committed.json" \
+            --slurpfile recover_checkpoint "$out/recovery-checkpoint.json" \
+            --slurpfile benchmark "$out/benchmark.json" \
+            '{
+              result: "pass",
+              vendor_source: $vendor_source,
+              akidb_commit: $akidb_commit,
+              runner_os: $runner_os,
+              runner_arch: $runner_arch,
+              rustc: $rustc,
+              turso_packages: $turso_packages[0],
+              probe: $probe[0],
+              recovery: {
+                pending: $recover_pending[0],
+                commit: $recover_commit[0],
+                committed: $recover_committed[0],
+                checkpoint: $recover_checkpoint[0]
+              },
+              benchmark: $benchmark[0]
+            }' > "$receipt"
+          jq -e . "$receipt" > /dev/null
+          summary="$GITHUB_STEP_SUMMARY"
+          if command -v cygpath > /dev/null 2>&1; then
+            summary="$(cygpath -u "$summary")"
+          fi
+          {
+            echo "### AX DB-S vendored MVCC qualification"
+            echo ""
+            echo "- Engine source: $source_id"
+            echo "- AX DB commit: \`$AKIDB_COMMIT\`"
+            echo "- Runner: $RUNNER_OS_NAME $RUNNER_ARCH_NAME"
+            echo "- Result: pass"
+          } >> "$summary"
+
+      - name: Check the release receipts against the vendored source digest
+        run: |
+          expected="$(jq -er '.source' target/vendor-qualification/turso-packages.json)"
+          receipt=""
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            receipt="target/vendor-qualification/macos.json"
+          elif [[ "$RUNNER_OS" == "Windows" ]]; then
+            receipt="target/vendor-qualification/windows.json"
+          fi
+          if [[ -n "$receipt" ]]; then
+            test -f "$receipt"
+            jq -e --arg expected "$expected" '
+              (.turso_sources | type == "array" and length > 0)
+              and all(.turso_sources[]; . == $expected)
+            ' "$receipt" > /dev/null
+          fi
+
+      - name: Upload the qualification receipt
+        uses: actions/upload-artifact@v7
+        with:
+          name: akidb-s-mvcc-${{ matrix.os }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            products/ax-db-s/target/akidb-s-mvcc-receipt.json
+            products/ax-db-s/target/vendor-qualification/*.json
+          if-no-files-found: error

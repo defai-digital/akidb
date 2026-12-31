@@ -13,7 +13,7 @@ This gate answers product questions that latency-only tools cannot:
 | Garbage / ghost results | `unreadable_result_id_rate`, `duplicate_result_rate`, `short_result_rate` |
 | Partial multi-shard coverage | `partial_response_rate`, `query_failure_rate` |
 
-It is intentionally separate from `akidb-bench` (throughput) and is **not** a
+It is intentionally separate from `ax-db-bench` (throughput) and is **not** a
 substitute for the public SIFT1M market matrix in
 [market-readiness-qualification.md](market-readiness-qualification.md).
 
@@ -90,11 +90,11 @@ Writes under `qa-results/` (gitignored):
 
 | Tool | Proves |
 | --- | --- |
-| `akidb-bench` | Insert/search speed only |
+| `ax-db-bench` | Insert/search speed only |
 | `qa_vector_quality.py` | Recall/nDCG on synthetic vectors |
 | `qa_correctness_kpi.py` | **Full correctness KPI table** (ingest + Get + recall + integrity) |
 | `qa_text_retrieval.py` | Semantic text path with embeddings |
-| `akidb-ann-bench` + market playbooks | Public-dataset market Lane A |
+| `ax-db-ann-bench` + market playbooks | Public-dataset market Lane A |
 
 For a release claim about “no missing data / correct retrieval,” attach the
 `correctness-kpi-*.json` artifact (and market SIFT evidence when claiming public
