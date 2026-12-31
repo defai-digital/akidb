@@ -1,6 +1,6 @@
 {
   "name": "@ax-db/client",
-  "version": "2.6.3",
+  "version": "3.0.0",
   "description": "TypeScript SDK for AX DB: local-first retrieval for private AI that returns cited, token-budgeted context for agents",
   "license": "Apache-2.0",
   "type": "module",

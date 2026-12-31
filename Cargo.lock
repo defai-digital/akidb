@@ -18,16 +18,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ax-db-s"
-version = "1.2.1"
-dependencies = [
- "rusqlite",
- "tempfile",
- "thiserror 2.0.21",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -600,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-benchmark"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-graph",
  "ax-db-proto",
@@ -622,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-cli"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "ax-db-common",
@@ -650,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-common"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "async-trait",
  "grovedb-bincode",
@@ -673,7 +663,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-contracts"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-common",
  "hex",
@@ -687,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-coordinator"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "ax-db-common",
@@ -718,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-embedding"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-common",
  "parking_lot 0.13.0",
@@ -732,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-faiss"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-common",
  "ax-db-invariants",
@@ -753,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-graph"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-common",
  "ax-db-storage",
@@ -767,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-grpc"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "async-trait",
  "aws-config",
@@ -807,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-ingestion"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -854,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-invariants"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "proptest",
  "tracing",
@@ -862,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-proto"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "prost",
  "tonic",
@@ -872,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-retrieval"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-common",
  "ax-db-faiss",
@@ -882,8 +872,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ax-db-s"
+version = "1.2.1"
+dependencies = [
+ "rusqlite",
+ "tempfile",
+ "thiserror 2.0.21",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "ax-db-server"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-common",
  "ax-db-contracts",
@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-sql"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "ax-db-s",
  "postgres",
@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-storage"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "async-trait",
  "ax-db-common",
@@ -957,7 +957,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-task-delivery"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "async-trait",
  "ax-db-contracts",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-tui"
-version = "2.6.3"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "ax-db-proto",
