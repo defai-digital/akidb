@@ -27,8 +27,25 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  unsupported-platform:
+    if: >-
+      github.repository == 'defai-digital/ax-db' &&
+      github.ref == 'refs/heads/main' &&
+      inputs.product == 'ax-db-r' &&
+      (inputs.platform == 'macos-26' || inputs.platform == 'windows-2025')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Explain the supported Retrieval runners
+        run: |
+          echo "::error::Select ubuntu-24.04 or all for hosted AX DB-R qualification. Use an eligible self-hosted runner for Apple Silicon."
+          exit 1
+
   qualify:
-    if: github.repository == 'defai-digital/ax-db' && github.ref == 'refs/heads/main'
+    if: >-
+      github.repository == 'defai-digital/ax-db' &&
+      github.ref == 'refs/heads/main' &&
+      !(inputs.product == 'ax-db-r' && (inputs.platform == 'macos-26' || inputs.platform == 'windows-2025'))
     name: ${{ matrix.product }} on ${{ matrix.os }} (${{ inputs.duration }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
@@ -42,21 +59,21 @@ jobs:
           - {product: ax-db-r, os: macos-26} # The standard arm64 runner is M1. Retrieval requires M2 or newer.
           - {product: ax-db-r, os: windows-2025}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         if: matrix.product == 'ax-db-a'
         with:
           node-version: '24'
       - name: Install locked analytics dependencies
         if: matrix.product == 'ax-db-a'
         run: npm --prefix products/ax-db-a ci --ignore-scripts --include=dev --include=optional
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@be52e43a62bf64eb2a436df752ae83cd2f34e88b # 1.100.1
         if: matrix.product != 'ax-db-a'
       - name: Install native build dependencies
         if: runner.os == 'Linux' && matrix.product != 'ax-db-a'
@@ -84,7 +101,7 @@ jobs:
             flags=(--seconds 30)
           fi
           python -B scripts/release_soak.py run "$PRODUCT" "${flags[@]}" --output "$root"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: native-${{ matrix.product }}-${{ matrix.os }}-${{ inputs.duration }}-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ax-db-qualification/*/*/*.json
