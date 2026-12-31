@@ -11,7 +11,7 @@ use crate::{
     MAX_MEMORY_ACTIVE_HEADS, MAX_MEMORY_EVIDENCE, MAX_MEMORY_ID_BYTES, MAX_MEMORY_TEXT_BYTES,
     MEMORY_SCHEMA_VERSION,
 };
-use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;

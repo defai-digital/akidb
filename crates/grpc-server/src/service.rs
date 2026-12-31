@@ -17,21 +17,21 @@ use crate::proto::{
     SearchResult, TextSearchRequest, UpdateRequest, UpdateResponse, UpdateStatus, Vector,
     VisibilityInfo,
 };
-use akidb_common::config::{AclConfig, FilterMode, FilterSettings};
-use akidb_common::crash_point::crash_point;
-use akidb_common::{AkiDbError, InternalId, VectorId};
-use akidb_faiss::{SearchParams, VectorIndex};
-use akidb_graph::{
+use ax_db_common::config::{AclConfig, FilterMode, FilterSettings};
+use ax_db_common::crash_point::crash_point;
+use ax_db_common::{AkiDbError, InternalId, VectorId};
+use ax_db_faiss::{SearchParams, VectorIndex};
+use ax_db_graph::{
     EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphMutationBatch, GraphNode, GraphNodeId,
     GraphStats, NodeKind, RelatedChunksRequest,
 };
-use akidb_retrieval::{
+use ax_db_retrieval::{
     expand_to_parents, mmr_ranked, pack, plan_query, Bm25Index, Citation, HybridFuser,
     LexicalOverlapReranker, MatchedChunk, MmrItem, PackerConfig, PlannerInput, PlannerTrace,
     RerankItem, Reranker, RetrievalMode, ScoredId, TOKEN_COUNTER_CONSERVATIVE_V1,
 };
-use akidb_sql::{MetadataQuery, MetadataSqlIndex, SqlMetadataRecord};
-use akidb_storage::{IdMapping, StorageBackend, StoredVectorEntry};
+use ax_db_sql::{MetadataQuery, MetadataSqlIndex, SqlMetadataRecord};
+use ax_db_storage::{IdMapping, StorageBackend, StoredVectorEntry};
 use dashmap::DashSet;
 use parking_lot::RwLock;
 use std::collections::{HashMap, HashSet};
@@ -609,7 +609,7 @@ where
     /// Chunk nodes are removed in a first pass so stale projection edges cannot
     /// survive an interrupted vector/graph write. All active chunks are then
     /// projected again. Domain nodes that are not owned by a chunk are kept.
-    pub fn rebuild_graph_index(&self) -> Result<usize, akidb_graph::GraphError> {
+    pub fn rebuild_graph_index(&self) -> Result<usize, ax_db_graph::GraphError> {
         let Some(graph) = &self.graph_index else {
             return Ok(0);
         };
@@ -690,7 +690,7 @@ where
         index: Arc<I>,
         id_mapping: Arc<IdMapping<S>>,
         collection: impl Into<String>,
-        slo_config: &akidb_common::config::SloConfig,
+        slo_config: &ax_db_common::config::SloConfig,
     ) -> Self {
         // Convert from ms to us
         let slo_threshold_us = slo_config.reference.target_p95_ms * 1000;
@@ -2407,7 +2407,7 @@ where
         if metadata.is_empty() {
             return String::new();
         }
-        match akidb_common::json::object_field(metadata.as_bytes(), key) {
+        match ax_db_common::json::object_field(metadata.as_bytes(), key) {
             Ok(Some(serde_json::Value::String(s))) => s,
             Ok(Some(other)) => other.to_string(),
             _ => String::new(),
@@ -2428,7 +2428,7 @@ where
     }
 
     /// Current index statistics (active/total/tombstoned vectors, dimensions).
-    pub fn index_stats(&self) -> akidb_faiss::IndexStats {
+    pub fn index_stats(&self) -> ax_db_faiss::IndexStats {
         self.index.stats()
     }
 
@@ -2609,7 +2609,7 @@ where
     }
 
     fn validate_mutable_id(id: &str) -> Result<(), &'static str> {
-        if id.starts_with(akidb_contracts::document::DOCUMENT_CHUNK_PREFIX) {
+        if id.starts_with(ax_db_contracts::document::DOCUMENT_CHUNK_PREFIX) {
             return Err("managed document chunks require ReplaceDocument");
         }
         Ok(())
@@ -2652,7 +2652,7 @@ where
         metadata: &[u8],
         created_at_ms: u64,
         updated_at_ms: u64,
-    ) -> Result<(), akidb_sql::SqlMetadataError> {
+    ) -> Result<(), ax_db_sql::SqlMetadataError> {
         sql_index.upsert_record(&self.sql_metadata_record(
             vector_id,
             internal_id,
@@ -2960,7 +2960,7 @@ where
             // A filter that the adapter cannot push down is a caller-input
             // problem, so it must not be reported as a server fault: the same
             // filter is accepted (and post-filtered) in dense mode.
-            akidb_sql::SqlMetadataError::InvalidQuery(reason) => Status::invalid_argument(format!(
+            ax_db_sql::SqlMetadataError::InvalidQuery(reason) => Status::invalid_argument(format!(
                 "metadata filter is not supported by structured retrieval: {reason}"
             )),
             other => Status::internal(format!("SQL metadata retrieval failed: {other}")),
@@ -3073,7 +3073,7 @@ where
     }
 
     fn parent_id_from_metadata(metadata: &str) -> Option<String> {
-        match akidb_common::json::object_field(metadata.as_bytes(), "parent_id") {
+        match ax_db_common::json::object_field(metadata.as_bytes(), "parent_id") {
             Ok(Some(serde_json::Value::String(id))) if !id.is_empty() => Some(id),
             _ => None,
         }
@@ -3360,7 +3360,7 @@ where
         graph: &dyn GraphIndex,
         chunk_node_id: &GraphNodeId,
         vector_id: &VectorId,
-    ) -> Result<Option<Vec<GraphEdgeId>>, akidb_graph::GraphError> {
+    ) -> Result<Option<Vec<GraphEdgeId>>, ax_db_graph::GraphError> {
         let Some(node) = graph.get_node(chunk_node_id)? else {
             return Ok(None);
         };
@@ -3395,7 +3395,7 @@ where
         vector_id: &VectorId,
         metadata: &[u8],
         previous_metadata: Option<&[u8]>,
-    ) -> Result<(), akidb_graph::GraphError> {
+    ) -> Result<(), ax_db_graph::GraphError> {
         let Some(graph) = &self.graph_index else {
             return Ok(());
         };
@@ -3796,7 +3796,7 @@ where
         &self,
         vector_id: &VectorId,
         metadata: Option<&[u8]>,
-    ) -> Result<(), akidb_graph::GraphError> {
+    ) -> Result<(), ax_db_graph::GraphError> {
         let Some(graph) = &self.graph_index else {
             return Ok(());
         };
@@ -4521,10 +4521,10 @@ where
 mod tests {
     use super::*;
     use crate::proto::Query;
-    use akidb_common::InternalId;
-    use akidb_faiss::MockIndex;
-    use akidb_sql::SqliteMetadataIndex;
-    use akidb_storage::RocksDbBackend;
+    use ax_db_common::InternalId;
+    use ax_db_faiss::MockIndex;
+    use ax_db_sql::SqliteMetadataIndex;
+    use ax_db_storage::RocksDbBackend;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tempfile::TempDir;
     use tonic::Code;
@@ -4548,16 +4548,16 @@ mod tests {
             3
         }
 
-        fn upsert_record(&self, record: &SqlMetadataRecord) -> akidb_sql::Result<()> {
+        fn upsert_record(&self, record: &SqlMetadataRecord) -> ax_db_sql::Result<()> {
             if record.vector_id == "reject-sql" {
-                return Err(akidb_sql::SqlMetadataError::InvalidQuery(
+                return Err(ax_db_sql::SqlMetadataError::InvalidQuery(
                     "injected row failure".into(),
                 ));
             }
             self.sqlite.upsert_record(record)
         }
 
-        fn upsert_records(&self, records: &[SqlMetadataRecord]) -> akidb_sql::Result<()> {
+        fn upsert_records(&self, records: &[SqlMetadataRecord]) -> ax_db_sql::Result<()> {
             if records.len() == self.preferred_upsert_batch_size() {
                 self.full_batches.fetch_add(1, Ordering::Relaxed);
             }
@@ -4588,19 +4588,19 @@ mod tests {
             self.sqlite.upsert_records(&records)
         }
 
-        fn delete_record(&self, collection: &str, vector_id: &str) -> akidb_sql::Result<()> {
+        fn delete_record(&self, collection: &str, vector_id: &str) -> ax_db_sql::Result<()> {
             self.sqlite.delete_record(collection, vector_id)
         }
 
-        fn clear_collection(&self, collection: &str) -> akidb_sql::Result<()> {
+        fn clear_collection(&self, collection: &str) -> ax_db_sql::Result<()> {
             self.sqlite.clear_collection(collection)
         }
 
-        fn query_ids(&self, query: &MetadataQuery) -> akidb_sql::Result<Vec<String>> {
+        fn query_ids(&self, query: &MetadataQuery) -> ax_db_sql::Result<Vec<String>> {
             self.sqlite.query_ids(query)
         }
 
-        fn stats(&self) -> akidb_sql::Result<akidb_sql::SqlMetadataStats> {
+        fn stats(&self) -> ax_db_sql::Result<ax_db_sql::SqlMetadataStats> {
             self.sqlite.stats()
         }
     }
@@ -6136,7 +6136,7 @@ mod tests {
         let storage = Arc::new(RocksDbBackend::open(dir.path()).unwrap());
         let id_mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
         let index = Arc::new(MockIndex::new(2, 16));
-        let graph = Arc::new(akidb_graph::NativeGraphIndex::new(storage));
+        let graph = Arc::new(ax_db_graph::NativeGraphIndex::new(storage));
         let service = AkiDbService::new(index, id_mapping, "test")
             .with_graph_index(graph)
             .with_embedding_provider(Arc::new(FixedEmbedder));
@@ -6238,7 +6238,7 @@ mod tests {
         let storage = Arc::new(RocksDbBackend::open(dir.path()).unwrap());
         let id_mapping = Arc::new(IdMapping::new(storage.clone(), "test"));
         let index = Arc::new(MockIndex::new(2, 16));
-        let graph = Arc::new(akidb_graph::NativeGraphIndex::new(storage));
+        let graph = Arc::new(ax_db_graph::NativeGraphIndex::new(storage));
         let service = AkiDbService::new(index, id_mapping, "test").with_graph_index(graph.clone());
 
         for (workspace, id) in [("ws-a", "chunk-a"), ("ws-b", "chunk-b")] {
@@ -6274,8 +6274,8 @@ mod tests {
 
         let evidence_edge = graph
             .neighbors(
-                akidb_graph::NeighborRequest::new(document_a.clone())
-                    .with_direction(akidb_graph::Direction::Out),
+                ax_db_graph::NeighborRequest::new(document_a.clone())
+                    .with_direction(ax_db_graph::Direction::Out),
             )
             .unwrap()
             .remove(0)

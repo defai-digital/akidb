@@ -17,7 +17,7 @@ use crate::proto::{
     TaskExecutionRecord, TaskScheduleInfo, TaskStatus, TriggerRebuildRequest,
     TriggerRebuildResponse, TriggerSnapshotRequest, TriggerSnapshotResponse, WebhookEvent,
 };
-use akidb_common::scheduler::{
+use ax_db_common::scheduler::{
     ResourceGovernor, ResourceRequirements, ResourceSummary, TaskExecution, TaskSchedule, TaskState,
 };
 use parking_lot::RwLock;
@@ -781,7 +781,7 @@ fn resource_summary_to_proto(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_common::scheduler::{ResourceGovernorConfig, SimpleMetricsSource};
+    use ax_db_common::scheduler::{ResourceGovernorConfig, SimpleMetricsSource};
 
     fn create_raw_test_state() -> AdminState {
         let metrics = Arc::new(SimpleMetricsSource::new());

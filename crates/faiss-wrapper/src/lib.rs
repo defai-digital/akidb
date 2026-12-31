@@ -42,7 +42,7 @@ pub use tombstone::TombstoneBitset;
 pub use mock::{MockIndex, MockIndexConfig};
 
 /// Re-export common types
-pub use akidb_common::{AkiDbError, InternalId, Result, SearchResult, Vector, VectorId};
+pub use ax_db_common::{AkiDbError, InternalId, Result, SearchResult, Vector, VectorId};
 
 pub(crate) fn allocate_internal_id(next_id: &std::sync::atomic::AtomicI64) -> Result<i64> {
     next_id

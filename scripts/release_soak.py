@@ -222,7 +222,7 @@ def build_retrieval() -> Path:
     else:
         env["CXXFLAGS"] = env.get("CXXFLAGS", "") + " -include cstdint"
     output = subprocess.check_output(
-        ["cargo", "build", "--locked", "--release", "-p", "akidb-cli",
+        ["cargo", "build", "--locked", "--release", "-p", "ax-db-cli",
          "--message-format=json-render-diagnostics"], cwd=ROOT, env=env, timeout=3600)
     binary, = (Path(row["executable"]) for row in map(json.loads, output.splitlines())
                if row.get("executable") and row["target"]["name"] == "akidb")

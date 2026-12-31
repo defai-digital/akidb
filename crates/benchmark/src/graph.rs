@@ -6,12 +6,12 @@
 //! traversal, persistent reload, mutation integrity, and percentile latency—
 //! to the graph contract AX DB actually ships.
 
-use akidb_graph::{
+use ax_db_graph::{
     Direction, EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphMutationBatch, GraphNode,
     GraphNodeId, NativeGraphIndex, NeighborRequest, NodeKind, PathExistsRequest,
     RelatedChunksRequest, TwoHopRequest,
 };
-use akidb_storage::RocksDbBackend;
+use ax_db_storage::RocksDbBackend;
 use clap::Parser;
 use serde::Serialize;
 use std::collections::HashSet;

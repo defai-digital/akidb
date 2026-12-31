@@ -22,8 +22,8 @@ pub enum GraphError {
     Unavailable(String),
 }
 
-impl From<akidb_common::AkiDbError> for GraphError {
-    fn from(value: akidb_common::AkiDbError) -> Self {
+impl From<ax_db_common::AkiDbError> for GraphError {
+    fn from(value: ax_db_common::AkiDbError) -> Self {
         GraphError::Storage(value.to_string())
     }
 }

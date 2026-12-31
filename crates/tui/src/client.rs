@@ -3,9 +3,9 @@
 use std::time::Instant;
 use std::{fs, path::PathBuf};
 
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::management_service_client::ManagementServiceClient;
-use akidb_proto::{
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::management_service_client::ManagementServiceClient;
+use ax_db_proto::{
     GetClusterStateRequest, GetManagementCapabilitiesRequest, ListAuditEventsRequest,
     ListCollectionsRequest, ListManagementOperationsRequest, ListSnapshotsRequest,
     ManagementOperationState, ManagementOperationType, NodeStatus, PlanImportRequest, PlanSeverity,

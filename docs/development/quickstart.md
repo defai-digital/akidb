@@ -14,7 +14,7 @@ For a source build, follow the [native prerequisites](../platform/SUPPORT.md)
 and run the following commands.
 
 ```bash
-cargo build --release -p akidb-cli
+cargo build --release -p ax-db-cli
 export PATH="$PWD/target/release:$PATH"
 ```
 

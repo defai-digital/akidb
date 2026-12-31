@@ -9,7 +9,7 @@ use crate::{
     MemoryCommitPlan, MemoryCompilerInput, MemoryOperation, MAX_MEMORY_EVIDENCE,
     MAX_MEMORY_ID_BYTES, MAX_MEMORY_SCOPE_BYTES,
 };
-use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use thiserror::Error;

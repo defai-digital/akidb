@@ -3,16 +3,16 @@
 //! Measures per-query latency of the real hybrid path — dense ANN (usearch HNSW)
 //! + lexical (BM25) + RRF fusion — over N indexed documents. Reports P50/P95/P99.
 //!
-//! Run: `cargo run -p akidb-retrieval --release --example latency_bench`
+//! Run: `cargo run -p ax-db-retrieval --release --example latency_bench`
 //! For the full SLO scale: set `AKIDB_BENCH_N=1000000 AKIDB_BENCH_DIM=768`.
 //!
 //! Defaults to 100k x 256-dim for a quick real measurement.
 
 use std::time::Instant;
 
-use akidb_common::VectorId;
-use akidb_faiss::{HnswConfig, HnswIndex, SearchParams, VectorIndex};
-use akidb_retrieval::{Bm25Index, HybridFuser, ScoredId};
+use ax_db_common::VectorId;
+use ax_db_faiss::{HnswConfig, HnswIndex, SearchParams, VectorIndex};
+use ax_db_retrieval::{Bm25Index, HybridFuser, ScoredId};
 
 struct Lcg(u64);
 impl Lcg {

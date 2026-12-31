@@ -12,22 +12,22 @@
 
 use std::sync::Arc;
 
-use akidb_common::{InternalId, VectorId};
-use akidb_faiss::{HnswConfig, HnswIndex};
-use akidb_graph::{
+use ax_db_common::{InternalId, VectorId};
+use ax_db_faiss::{HnswConfig, HnswIndex};
+use ax_db_graph::{
     Direction, EdgeKind, GraphEdge, GraphIndex, GraphNode, GraphNodeId, NativeGraphIndex,
     NeighborRequest, NodeKind,
 };
-use akidb_grpc::auth::auth_context;
-use akidb_grpc::proto::akidb_server::Akidb;
-use akidb_grpc::proto::{
+use ax_db_grpc::auth::auth_context;
+use ax_db_grpc::proto::akidb_server::Akidb;
+use ax_db_grpc::proto::{
     tag_filter::FilterType, tag_value::Value as TagVal, DeleteRequest, InsertBatchRequest,
     InsertRequest, TagCondition, TagFilter, TagOperator, TagValue, TextSearchRequest,
     UpdateRequest, Vector,
 };
-use akidb_grpc::{AkiDbService, EmbeddingProvider};
-use akidb_sql::{MetadataSqlIndex, SqliteMetadataIndex};
-use akidb_storage::{IdMapping, RocksDbBackend};
+use ax_db_grpc::{AkiDbService, EmbeddingProvider};
+use ax_db_sql::{MetadataSqlIndex, SqliteMetadataIndex};
+use ax_db_storage::{IdMapping, RocksDbBackend};
 use tonic::{Code, Request};
 
 const DIMS: usize = 3;
@@ -1704,14 +1704,14 @@ async fn test_rebuild_lexical_index_removes_stale_in_memory_text() {
 
     id_mapping
         .upsert_with_vector(
-            &akidb_common::VectorId::new("stale"),
-            akidb_common::InternalId(1),
+            &ax_db_common::VectorId::new("stale"),
+            ax_db_common::InternalId(1),
             &[1.0, 0.0, 0.0],
             b"{}",
         )
         .unwrap();
     id_mapping
-        .store_text(&akidb_common::VectorId::new("stale"), "needle old text")
+        .store_text(&ax_db_common::VectorId::new("stale"), "needle old text")
         .unwrap();
     assert_eq!(svc.rebuild_lexical_index(), 1);
 
@@ -1746,7 +1746,7 @@ async fn test_rebuild_lexical_index_removes_stale_in_memory_text() {
     assert_eq!(before.results[0].id, "stale");
 
     id_mapping
-        .delete_text(&akidb_common::VectorId::new("stale"))
+        .delete_text(&ax_db_common::VectorId::new("stale"))
         .unwrap();
     assert_eq!(svc.rebuild_lexical_index(), 0);
 
@@ -1791,7 +1791,7 @@ async fn test_rebuild_lexical_index_removes_stale_in_memory_text() {
 
 #[tokio::test]
 async fn failed_lexical_rebuild_preserves_the_existing_projection() {
-    use akidb_storage::StorageBackend;
+    use ax_db_storage::StorageBackend;
 
     let dir = tempfile::tempdir().unwrap();
     let storage = Arc::new(RocksDbBackend::open(dir.path()).unwrap());
@@ -1825,7 +1825,7 @@ async fn failed_lexical_rebuild_preserves_the_existing_projection() {
     storage.put(invalid_key, &[0xff]).unwrap();
     assert!(matches!(
         service.try_rebuild_lexical_index(),
-        Err(akidb_common::AkiDbError::SerializationError(_))
+        Err(ax_db_common::AkiDbError::SerializationError(_))
     ));
     let preserved = service.text_search(request()).await.unwrap().into_inner();
     assert_eq!(preserved.results[0].id, "a-existing");
@@ -1845,11 +1845,11 @@ async fn test_rebuild_lexical_index_skips_deleted_vectors_with_stale_text() {
     let index = Arc::new(HnswIndex::new(HnswConfig::new(DIMS)).unwrap());
     let svc = AkiDbService::new(index, id_mapping.clone(), "test");
 
-    let stale_id = akidb_common::VectorId::new("deleted-doc");
+    let stale_id = ax_db_common::VectorId::new("deleted-doc");
     id_mapping
         .upsert_with_vector(
             &stale_id,
-            akidb_common::InternalId(1),
+            ax_db_common::InternalId(1),
             &[1.0, 0.0, 0.0],
             b"{}",
         )
@@ -2533,7 +2533,7 @@ async fn graph_filters_before_the_expansion_limit_and_reports_truncation() {
             ..Default::default()
         })
     };
-    let ids = |response: &akidb_grpc::proto::SearchResponse| {
+    let ids = |response: &ax_db_grpc::proto::SearchResponse| {
         response
             .results
             .iter()
@@ -2596,7 +2596,7 @@ async fn graph_filters_before_the_expansion_limit_and_reports_truncation() {
     assert!(underfilled.context_pack_v1.unwrap().candidate_limited);
     assert!(underfilled.diagnostics.is_none());
 
-    let svc = svc.with_filter_settings(akidb_common::config::FilterSettings {
+    let svc = svc.with_filter_settings(ax_db_common::config::FilterSettings {
         max_postfilter_candidates: 1,
         ..Default::default()
     });

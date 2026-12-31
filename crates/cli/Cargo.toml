@@ -1,6 +1,6 @@
 [package]
 default-run = "akidb"
-name = "akidb-cli"
+name = "ax-db-cli"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,20 +15,20 @@ path = "src/main.rs"
 
 [features]
 default = []
-generation-s3 = ["akidb-server/generation-s3"]
-generation-postgres = ["generation-s3", "akidb-server/generation-postgres"]
+generation-s3 = ["ax-db-server/generation-s3"]
+generation-postgres = ["generation-s3", "ax-db-server/generation-postgres"]
 
 [dependencies]
-akidb-contracts = { path = "../contracts" }
-akidb-common = { path = "../common" }
-akidb-coordinator = { path = "../coordinator" }
-akidb-embedding = { path = "../embedding" }
-akidb-graph = { path = "../graph" }
-akidb-proto = { path = "../proto" }
-akidb-retrieval = { path = "../retrieval" }
-akidb-server = { path = "../server" }
-akidb-storage = { path = "../storage" }
-akidb-tui = { path = "../tui" }
+ax-db-contracts = { path = "../contracts" }
+ax-db-common = { path = "../common" }
+ax-db-coordinator = { path = "../coordinator" }
+ax-db-embedding = { path = "../embedding" }
+ax-db-graph = { path = "../graph" }
+ax-db-proto = { path = "../proto" }
+ax-db-retrieval = { path = "../retrieval" }
+ax-db-server = { path = "../server" }
+ax-db-storage = { path = "../storage" }
+ax-db-tui = { path = "../tui" }
 
 anyhow.workspace = true
 clap = { version = "4.5", features = ["derive"] }

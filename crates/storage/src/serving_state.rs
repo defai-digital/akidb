@@ -5,8 +5,8 @@
 //! invariants executable before remote publication is introduced.
 
 use crate::{AkiDbError, BatchOperation, StorageBackend};
-use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
-use akidb_contracts::{
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
+use ax_db_contracts::{
     ContractViolation, KnowledgeGenerationManifest, KnowledgeMutation, KnowledgeScope,
     ReplicaCheckpoint, ReplicaState, KNOWLEDGE_SCHEMA_VERSION, MAX_SAFE_JSON_INTEGER,
 };
@@ -1229,7 +1229,7 @@ fn push_component(key: &mut Vec<u8>, value: &[u8]) {
 mod tests {
     use super::*;
     use crate::{Result as StorageResult, RocksDbBackend};
-    use akidb_contracts::{
+    use ax_db_contracts::{
         ImmutableObjectReference, KnowledgeBundleCompression, KnowledgeBundleFormat,
         KnowledgeOperation,
     };

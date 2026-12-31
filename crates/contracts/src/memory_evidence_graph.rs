@@ -8,7 +8,7 @@
 
 use crate::is_strictly_sorted_unique;
 use crate::{MemoryScope, MAX_MEMORY_ID_BYTES, MEMORY_SCHEMA_VERSION};
-use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use thiserror::Error;

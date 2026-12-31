@@ -13,7 +13,7 @@
 
 use std::collections::HashMap;
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 
 use crate::packer::{Citation, Passage};
 

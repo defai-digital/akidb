@@ -65,4 +65,4 @@ pub use tags::{
 pub use webhook::{WebhookConfig, WebhookEventType, WebhookPayload, WebhookSender, WebhookStats};
 
 /// Generated protobuf types
-pub use akidb_proto as proto;
+pub use ax_db_proto as proto;

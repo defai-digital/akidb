@@ -18,289 +18,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "akidb-benchmark"
-version = "2.6.3"
-dependencies = [
- "akidb-graph",
- "akidb-proto",
- "akidb-storage",
- "clap",
- "hex",
- "indicatif",
- "rand 0.10.5",
- "rand_distr",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "tokio",
- "tonic",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "akidb-cli"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-contracts",
- "akidb-coordinator",
- "akidb-embedding",
- "akidb-graph",
- "akidb-proto",
- "akidb-retrieval",
- "akidb-server",
- "akidb-storage",
- "akidb-tui",
- "anyhow",
- "clap",
- "hex",
- "libc",
- "prost",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "tokio",
- "toml",
- "tonic",
- "url",
-]
-
-[[package]]
-name = "akidb-common"
-version = "2.6.3"
-dependencies = [
- "async-trait",
- "grovedb-bincode",
- "hex",
- "lazy_static",
- "parking_lot 0.13.0",
- "prometheus",
- "sad-chrono",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "toml",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "akidb-contracts"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "hex",
- "proptest",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "unicode-normalization",
- "url",
-]
-
-[[package]]
-name = "akidb-coordinator"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-embedding",
- "akidb-invariants",
- "akidb-proto",
- "anyhow",
- "clap",
- "dashmap",
- "futures",
- "http-body-util",
- "hyper",
- "hyper-util",
- "parking_lot 0.13.0",
- "prometheus",
- "prost",
- "reqwest",
- "sad-chrono",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "toml",
- "tonic",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "akidb-embedding"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "parking_lot 0.13.0",
- "reqwest",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "akidb-faiss"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-invariants",
- "criterion",
- "hex",
- "mockall",
- "parking_lot 0.13.0",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "usearch",
- "uuid",
-]
-
-[[package]]
-name = "akidb-graph"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-storage",
- "libc",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 1.0.69",
- "tracing",
-]
-
-[[package]]
-name = "akidb-grpc"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-contracts",
- "akidb-coordinator",
- "akidb-faiss",
- "akidb-graph",
- "akidb-proto",
- "akidb-retrieval",
- "akidb-sql",
- "akidb-storage",
- "async-trait",
- "aws-config",
- "aws-sdk-s3",
- "dashmap",
- "fs2",
- "hex",
- "hmac",
- "libc",
- "parking_lot 0.13.0",
- "percent-encoding",
- "prometheus",
- "prost",
- "reqwest",
- "rustls-tokio-postgres",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tokio-postgres",
- "tonic",
- "tracing",
- "url",
- "uuid",
-]
-
-[[package]]
-name = "akidb-ingestion"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-proto",
- "akidb-storage",
- "anyhow",
- "async-nats",
- "aws-config",
- "aws-sdk-s3",
- "axum 0.7.9",
- "base64 0.22.1",
- "criterion",
- "csv",
- "dotenvy",
- "futures",
- "hex",
- "indexmap",
- "mockall",
- "percent-encoding",
- "prometheus",
- "prost",
- "quick-xml",
- "rand 0.10.5",
- "reqwest",
- "rusqlite",
- "rustls",
- "sad-chrono",
- "scraper",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 2.0.21",
- "tiktoken-rs",
- "tokio",
- "tokio-test",
- "tonic",
- "tracing",
- "tracing-subscriber",
- "unicode-segmentation",
- "uuid",
- "wiremock",
- "zip",
-]
-
-[[package]]
-name = "akidb-invariants"
-version = "2.6.3"
-dependencies = [
- "proptest",
- "tracing",
-]
-
-[[package]]
-name = "akidb-proto"
-version = "2.6.3"
-dependencies = [
- "prost",
- "tonic",
- "tonic-prost",
- "tonic-prost-build",
-]
-
-[[package]]
-name = "akidb-retrieval"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-faiss",
- "serde",
- "serde_json",
- "tracing",
-]
-
-[[package]]
 name = "akidb-s"
 version = "1.2.1"
 dependencies = [
@@ -308,125 +25,6 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "akidb-server"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-contracts",
- "akidb-embedding",
- "akidb-faiss",
- "akidb-graph",
- "akidb-grpc",
- "akidb-proto",
- "akidb-sql",
- "akidb-storage",
- "bytes",
- "clap",
- "http-body-util",
- "hyper",
- "hyper-util",
- "rustls",
- "sad-chrono",
- "tokio",
- "toml",
- "tonic",
- "tonic-health",
- "tonic-reflection",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "akidb-sql"
-version = "2.6.3"
-dependencies = [
- "akidb-s",
- "postgres",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "akidb-storage"
-version = "2.6.3"
-dependencies = [
- "akidb-common",
- "akidb-contracts",
- "akidb-invariants",
- "async-trait",
- "base64 0.22.1",
- "bytes",
- "hex",
- "hmac",
- "parking_lot 0.13.0",
- "proptest",
- "reqwest",
- "roaring",
- "rocksdb",
- "sad-chrono",
- "serde",
- "serde_json",
- "sha1",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "unicode-normalization",
- "url",
- "urlencoding",
- "uuid",
- "zstd",
-]
-
-[[package]]
-name = "akidb-task-delivery"
-version = "2.6.3"
-dependencies = [
- "akidb-contracts",
- "akidb-faiss",
- "akidb-grpc",
- "akidb-proto",
- "akidb-storage",
- "async-trait",
- "hex",
- "hmac",
- "prost",
- "serde",
- "serde_json",
- "sha2 0.11.3",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tonic",
- "url",
-]
-
-[[package]]
-name = "akidb-tui"
-version = "2.6.3"
-dependencies = [
- "akidb-proto",
- "anyhow",
- "clap",
- "crossterm",
- "prost",
- "ratatui",
- "sad-chrono",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
- "tokio-util",
- "toml",
- "tonic",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -998,6 +596,408 @@ dependencies = [
  "aws-smithy-types",
  "rustc_version",
  "tracing",
+]
+
+[[package]]
+name = "ax-db-benchmark"
+version = "2.6.3"
+dependencies = [
+ "ax-db-graph",
+ "ax-db-proto",
+ "ax-db-storage",
+ "clap",
+ "hex",
+ "indicatif",
+ "rand 0.10.5",
+ "rand_distr",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "tonic",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "ax-db-cli"
+version = "2.6.3"
+dependencies = [
+ "anyhow",
+ "ax-db-common",
+ "ax-db-contracts",
+ "ax-db-coordinator",
+ "ax-db-embedding",
+ "ax-db-graph",
+ "ax-db-proto",
+ "ax-db-retrieval",
+ "ax-db-server",
+ "ax-db-storage",
+ "ax-db-tui",
+ "clap",
+ "hex",
+ "libc",
+ "prost",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "tokio",
+ "toml",
+ "tonic",
+ "url",
+]
+
+[[package]]
+name = "ax-db-common"
+version = "2.6.3"
+dependencies = [
+ "async-trait",
+ "grovedb-bincode",
+ "hex",
+ "lazy_static",
+ "parking_lot 0.13.0",
+ "prometheus",
+ "sad-chrono",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "toml",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "ax-db-contracts"
+version = "2.6.3"
+dependencies = [
+ "ax-db-common",
+ "hex",
+ "proptest",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
+name = "ax-db-coordinator"
+version = "2.6.3"
+dependencies = [
+ "anyhow",
+ "ax-db-common",
+ "ax-db-embedding",
+ "ax-db-invariants",
+ "ax-db-proto",
+ "clap",
+ "dashmap",
+ "futures",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "parking_lot 0.13.0",
+ "prometheus",
+ "prost",
+ "reqwest",
+ "sad-chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "toml",
+ "tonic",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "ax-db-embedding"
+version = "2.6.3"
+dependencies = [
+ "ax-db-common",
+ "parking_lot 0.13.0",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "ax-db-faiss"
+version = "2.6.3"
+dependencies = [
+ "ax-db-common",
+ "ax-db-invariants",
+ "criterion",
+ "hex",
+ "mockall",
+ "parking_lot 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "usearch",
+ "uuid",
+]
+
+[[package]]
+name = "ax-db-graph"
+version = "2.6.3"
+dependencies = [
+ "ax-db-common",
+ "ax-db-storage",
+ "libc",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tracing",
+]
+
+[[package]]
+name = "ax-db-grpc"
+version = "2.6.3"
+dependencies = [
+ "async-trait",
+ "aws-config",
+ "aws-sdk-s3",
+ "ax-db-common",
+ "ax-db-contracts",
+ "ax-db-coordinator",
+ "ax-db-faiss",
+ "ax-db-graph",
+ "ax-db-proto",
+ "ax-db-retrieval",
+ "ax-db-sql",
+ "ax-db-storage",
+ "dashmap",
+ "fs2",
+ "hex",
+ "hmac",
+ "libc",
+ "parking_lot 0.13.0",
+ "percent-encoding",
+ "prometheus",
+ "prost",
+ "reqwest",
+ "rustls-tokio-postgres",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-postgres",
+ "tonic",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "ax-db-ingestion"
+version = "2.6.3"
+dependencies = [
+ "anyhow",
+ "async-nats",
+ "aws-config",
+ "aws-sdk-s3",
+ "ax-db-common",
+ "ax-db-proto",
+ "ax-db-storage",
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "criterion",
+ "csv",
+ "dotenvy",
+ "futures",
+ "hex",
+ "indexmap",
+ "mockall",
+ "percent-encoding",
+ "prometheus",
+ "prost",
+ "quick-xml",
+ "rand 0.10.5",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "sad-chrono",
+ "scraper",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tiktoken-rs",
+ "tokio",
+ "tokio-test",
+ "tonic",
+ "tracing",
+ "tracing-subscriber",
+ "unicode-segmentation",
+ "uuid",
+ "wiremock",
+ "zip",
+]
+
+[[package]]
+name = "ax-db-invariants"
+version = "2.6.3"
+dependencies = [
+ "proptest",
+ "tracing",
+]
+
+[[package]]
+name = "ax-db-proto"
+version = "2.6.3"
+dependencies = [
+ "prost",
+ "tonic",
+ "tonic-prost",
+ "tonic-prost-build",
+]
+
+[[package]]
+name = "ax-db-retrieval"
+version = "2.6.3"
+dependencies = [
+ "ax-db-common",
+ "ax-db-faiss",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "ax-db-server"
+version = "2.6.3"
+dependencies = [
+ "ax-db-common",
+ "ax-db-contracts",
+ "ax-db-embedding",
+ "ax-db-faiss",
+ "ax-db-graph",
+ "ax-db-grpc",
+ "ax-db-proto",
+ "ax-db-sql",
+ "ax-db-storage",
+ "bytes",
+ "clap",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "rustls",
+ "sad-chrono",
+ "tokio",
+ "toml",
+ "tonic",
+ "tonic-health",
+ "tonic-reflection",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "ax-db-sql"
+version = "2.6.3"
+dependencies = [
+ "akidb-s",
+ "postgres",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "ax-db-storage"
+version = "2.6.3"
+dependencies = [
+ "async-trait",
+ "ax-db-common",
+ "ax-db-contracts",
+ "ax-db-invariants",
+ "base64 0.22.1",
+ "bytes",
+ "hex",
+ "hmac",
+ "parking_lot 0.13.0",
+ "proptest",
+ "reqwest",
+ "roaring",
+ "rocksdb",
+ "sad-chrono",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "url",
+ "urlencoding",
+ "uuid",
+ "zstd",
+]
+
+[[package]]
+name = "ax-db-task-delivery"
+version = "2.6.3"
+dependencies = [
+ "async-trait",
+ "ax-db-contracts",
+ "ax-db-faiss",
+ "ax-db-grpc",
+ "ax-db-proto",
+ "ax-db-storage",
+ "hex",
+ "hmac",
+ "prost",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tonic",
+ "url",
+]
+
+[[package]]
+name = "ax-db-tui"
+version = "2.6.3"
+dependencies = [
+ "anyhow",
+ "ax-db-proto",
+ "clap",
+ "crossterm",
+ "prost",
+ "ratatui",
+ "sad-chrono",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tonic",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]

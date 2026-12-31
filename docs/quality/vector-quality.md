@@ -64,7 +64,7 @@ Build the standalone server and run the optional lexical comparison with
 `tantivy==0.26.0` and SQLite FTS5.
 
 ```bash
-cargo build --locked -p akidb-server
+cargo build --locked -p ax-db-server
 python3 scripts/qa_lexical_backends.py \
   --turso-bin /path/to/tursodb --output qa-results/lexical-backends.json
 ```

@@ -31,7 +31,7 @@
 //! ```
 
 use crate::fanout::{FanoutExecutor, FanoutResult, FanoutSearchOptions};
-use akidb_common::SearchResult;
+use ax_db_common::SearchResult;
 use std::time::{Duration, Instant};
 use tracing::{debug, info, warn};
 

@@ -10,7 +10,7 @@ use crate::{
     canonical_content_sha256, MemoryContent, MemoryKind, MemoryScope, MAX_MEMORY_EVIDENCE,
     MAX_MEMORY_ID_BYTES,
 };
-use akidb_common::hash::sha256_hex;
+use ax_db_common::hash::sha256_hex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use thiserror::Error;

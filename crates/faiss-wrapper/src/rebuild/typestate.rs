@@ -41,8 +41,8 @@
 //! ```
 
 use crate::{AkiDbError, Result, VectorIndex};
-use akidb_common::metrics::{record_rebuild_phase_duration, set_rebuild_state};
-use akidb_invariants::{critical_invariant, debug_invariant};
+use ax_db_common::metrics::{record_rebuild_phase_duration, set_rebuild_state};
+use ax_db_invariants::{critical_invariant, debug_invariant};
 use std::marker::PhantomData;
 use std::sync::Arc;
 use std::time::Instant;

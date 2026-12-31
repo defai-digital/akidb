@@ -9,7 +9,7 @@ and fresh credentials; this is not an outbound-network security sandbox.
 ```bash
 python3.12 -m venv /absolute/restore-venv
 /absolute/restore-venv/bin/pip install -e ./sdks/python boto3 zstandard
-cargo build -p akidb-cli --features akidb-server/generation-postgres
+cargo build -p ax-db-cli --features ax-db-server/generation-postgres
 /absolute/restore-venv/bin/python scripts/verify_knowledge_restore.py \
   --archive /absolute/backup.tar.gz \
   --sha256 <recorded-archive-sha256> \

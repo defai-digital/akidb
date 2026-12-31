@@ -144,7 +144,7 @@ impl MetadataFilter {
             ..
         } = self
         {
-            return akidb_common::json::object_field(raw, crate::acl::WORKSPACE_KEY)
+            return ax_db_common::json::object_field(raw, crate::acl::WORKSPACE_KEY)
                 .is_ok_and(|field| crate::acl::workspace_matches(field.as_ref(), workspace));
         }
         // Compact objects such as a workspace and a flag often contain
@@ -152,7 +152,7 @@ impl MetadataFilter {
         // than decoding the entire object.
         let decoded = match &self.fields {
             Some(keys) if keys.len() <= 1 || raw.len() >= 64 => {
-                akidb_common::json::object_for_fields(raw, keys)
+                ax_db_common::json::object_for_fields(raw, keys)
             }
             _ => serde_json::from_slice(raw),
         };

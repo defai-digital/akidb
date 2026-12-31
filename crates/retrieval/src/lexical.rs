@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 
 use crate::ScoredId;
 

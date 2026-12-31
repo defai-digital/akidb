@@ -61,10 +61,10 @@ Build the server binary explicitly for generation work:
 
 ```bash
 # Single-node S3 (SeaweedFS) publication surface
-cargo build --release -p akidb-server --features generation-s3
+cargo build --release -p ax-db-server --features generation-s3
 
 # PostgreSQL replica worker; includes generation-s3
-cargo build --release -p akidb-server --features generation-postgres
+cargo build --release -p ax-db-server --features generation-postgres
 ```
 
 Start the resulting binary without `--standalone`, because immutable
@@ -216,9 +216,9 @@ later, PostgreSQL remains the replay and activation authority.
 Single-node generation checks:
 
 ```bash
-cargo test -p akidb-grpc --features generation-s3 --lib
-cargo test -p akidb-server --features generation-s3 --lib
-cargo clippy -p akidb-grpc -p akidb-server \
+cargo test -p ax-db-grpc --features generation-s3 --lib
+cargo test -p ax-db-server --features generation-s3 --lib
+cargo clippy -p ax-db-grpc -p ax-db-server \
   --features generation-s3 --all-targets -- -D warnings
 cargo check --workspace
 ./scripts/test-generation-serving-seaweedfs.sh
@@ -231,15 +231,15 @@ rolls back, and compares the original results and citation context exactly.
 The PostgreSQL worker's minimum focused checks are:
 
 ```bash
-cargo test -p akidb-storage --lib generation_layout
-cargo test -p akidb-contracts --lib \
+cargo test -p ax-db-storage --lib generation_layout
+cargo test -p ax-db-contracts --lib \
   mutation_payload_is_bound_to_exact_ordered_chunk_projection
-cargo test -p akidb-storage --lib \
+cargo test -p ax-db-storage --lib \
   sealed_revision_advances_active_checkpoint_and_markers_atomically
-cargo test -p akidb-grpc --features generation-postgres --lib replica_worker
-cargo test -p akidb-grpc --features generation-postgres --lib \
+cargo test -p ax-db-grpc --features generation-postgres --lib replica_worker
+cargo test -p ax-db-grpc --features generation-postgres --lib \
   mutation_tail_builds_sealed_revisions_and_keeps_base_immutable
-cargo check -p akidb-server --features generation-postgres
+cargo check -p ax-db-server --features generation-postgres
 ```
 
 Focused tests alone do not establish HA. The supported cell additionally runs

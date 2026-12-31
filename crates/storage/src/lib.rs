@@ -69,4 +69,4 @@ pub use snapshot::{
 pub use tag_index::{TagCondition, TagFilter, TagIndex, TagIndexStats, TagOperator};
 pub use wal::{WalEntry, WriteAheadLog};
 
-pub use akidb_common::{AkiDbError, Result};
+pub use ax_db_common::{AkiDbError, Result};

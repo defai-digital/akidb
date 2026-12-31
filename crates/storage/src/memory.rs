@@ -7,8 +7,8 @@
 //! disposable and advances only through the canonical ordered outbox.
 
 use crate::{AkiDbError, BatchOperation, StorageBackend};
-use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
-use akidb_contracts::{
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
+use ax_db_contracts::{
     canonical_content_sha256, memory_deletion_plan_sha256, ContractViolation, DecisionAuthority,
     DerivationRecord, EpistemicFormation, EvidenceRecord, IdempotencyRecord, MemoryAssertion,
     MemoryAssertionIdentity, MemoryCompilerJob, MemoryCompilerJobFailure, MemoryCompilerJobState,
@@ -6663,10 +6663,10 @@ fn validate_observe_request(request: &ObserveMemoryRequest) -> LedgerResult<()> 
         request.observed_at_unix_nanos,
     )?;
     validate_sha256("content_sha256", &request.content_sha256)?;
-    if request.retained_payload.len() > akidb_contracts::MAX_MEMORY_TEXT_BYTES {
+    if request.retained_payload.len() > ax_db_contracts::MAX_MEMORY_TEXT_BYTES {
         return Err(MemoryLedgerError::InvalidRequest(format!(
             "retained observation payload exceeds {} bytes",
-            akidb_contracts::MAX_MEMORY_TEXT_BYTES
+            ax_db_contracts::MAX_MEMORY_TEXT_BYTES
         )));
     }
     if !request.retained_payload.is_empty()
@@ -7722,7 +7722,7 @@ fn push_component(target: &mut Vec<u8>, component: &[u8]) {
 mod tests {
     use super::*;
     use crate::{Result as StorageResult, RocksDbBackend};
-    use akidb_contracts::{memory_compiler_job_sha256, MemoryKind, Sensitivity};
+    use ax_db_contracts::{memory_compiler_job_sha256, MemoryKind, Sensitivity};
     use proptest::prelude::*;
     use std::collections::{BTreeMap, BTreeSet};
     use std::fs;

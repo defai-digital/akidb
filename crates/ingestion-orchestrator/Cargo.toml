@@ -1,5 +1,6 @@
 [package]
-name = "akidb-ingestion"
+default-run = "ax-db-ingestion"
+name = "ax-db-ingestion"
 version.workspace = true
 edition = "2021"
 rust-version.workspace = true
@@ -49,7 +50,7 @@ tonic.workspace = true
 prost.workspace = true
 
 # AX DB gRPC types (generated client)
-akidb-proto = { path = "../proto" }
+ax-db-proto = { path = "../proto" }
 
 # Metrics
 prometheus = "0.14"
@@ -83,8 +84,8 @@ rand = "0.10"
 chrono.workspace = true
 
 # Internal dependencies
-akidb-common = { path = "../common" }
-akidb-storage = { path = "../storage" }
+ax-db-common = { path = "../common" }
+ax-db-storage = { path = "../storage" }
 
 [dev-dependencies]
 tokio-test = "0.4"
@@ -96,3 +97,9 @@ criterion = { version = "0.5", features = ["async_tokio"] }
 [[bench]]
 name = "pipeline_benchmark"
 harness = false
+
+[[bin]]
+name = "ax-db-ingestion"
+path = "src/ax-db-ingestion.rs"
+test = false
+bench = false

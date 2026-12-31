@@ -1,5 +1,6 @@
 [package]
-name = "akidb-coordinator"
+default-run = "ax-db-coordinator"
+name = "ax-db-coordinator"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,10 +16,10 @@ path = "src/bin/coordinator.rs"
 default = []
 
 [dependencies]
-akidb-common = { path = "../common" }
-akidb-embedding = { path = "../embedding" }
-akidb-proto = { path = "../proto" }
-akidb-invariants = { path = "../invariants" }
+ax-db-common = { path = "../common" }
+ax-db-embedding = { path = "../embedding" }
+ax-db-proto = { path = "../proto" }
+ax-db-invariants = { path = "../invariants" }
 
 tonic.workspace = true
 prost.workspace = true
@@ -43,3 +44,9 @@ http-body-util = "0.1"
 [dev-dependencies]
 tempfile.workspace = true
 toml = "1.2"
+
+[[bin]]
+name = "ax-db-coordinator"
+path = "src/bin/ax-db-coordinator.rs"
+test = false
+bench = false

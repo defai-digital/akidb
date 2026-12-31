@@ -9,12 +9,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use akidb_common::config::AccessLogConfig;
-use akidb_faiss::{HnswConfig, HnswIndex};
-use akidb_grpc::proto::akidb_server::Akidb;
-use akidb_grpc::proto::{DeleteRequest, GetRequest, InsertRequest, SearchRequest};
-use akidb_grpc::{AccessLog, AkiDbService};
-use akidb_storage::{IdMapping, RocksDbBackend};
+use ax_db_common::config::AccessLogConfig;
+use ax_db_faiss::{HnswConfig, HnswIndex};
+use ax_db_grpc::proto::akidb_server::Akidb;
+use ax_db_grpc::proto::{DeleteRequest, GetRequest, InsertRequest, SearchRequest};
+use ax_db_grpc::{AccessLog, AkiDbService};
+use ax_db_storage::{IdMapping, RocksDbBackend};
 use tonic::Request;
 
 const DIMS: usize = 3;

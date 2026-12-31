@@ -15,7 +15,7 @@ use tracing::{debug, error, info, warn};
 
 use crate::manifest::ManifestStore;
 use crate::{IngestionError, Result};
-use akidb_common::types::{DeleteState, DEFAULT_HARD_DELETE_DELAY_DAYS, DELETION_THRESHOLD};
+use ax_db_common::types::{DeleteState, DEFAULT_HARD_DELETE_DELAY_DAYS, DELETION_THRESHOLD};
 
 /// Configuration for lifecycle management
 #[derive(Debug, Clone)]
@@ -265,7 +265,7 @@ pub struct LifecycleStats {
 mod tests {
     use super::*;
     use crate::manifest::ManifestStore;
-    use akidb_common::types::{DocumentIdentifier, ObjectManifest};
+    use ax_db_common::types::{DocumentIdentifier, ObjectManifest};
     use std::sync::Mutex;
     use tempfile::tempdir;
 

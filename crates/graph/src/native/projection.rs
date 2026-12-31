@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 struct TraversalNode {
     id: GraphNodeId,
     kind: NodeKind,
-    #[serde(deserialize_with = "akidb_common::json::discard_object")]
+    #[serde(deserialize_with = "ax_db_common::json::discard_object")]
     properties: Map<String, Value>,
     created_at_ms: u64,
     updated_at_ms: u64,
@@ -31,7 +31,7 @@ struct TraversalEdge {
     to: GraphNodeId,
     kind: EdgeKind,
     weight: f32,
-    #[serde(deserialize_with = "akidb_common::json::discard_object")]
+    #[serde(deserialize_with = "ax_db_common::json::discard_object")]
     properties: Map<String, Value>,
     created_at_ms: u64,
     updated_at_ms: u64,

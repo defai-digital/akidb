@@ -9,7 +9,7 @@
 //! panics on unusual input the file falls back to plain text chunks, so one
 //! odd file never aborts an index run.
 
-use akidb_retrieval::code::{chunk_code, Language};
+use ax_db_retrieval::code::{chunk_code, Language};
 
 use crate::index::{chunk_text, Chunk};
 

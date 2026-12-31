@@ -17,11 +17,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use akidb_common::config::EmbeddingClientConfig;
-use akidb_embedding::ax_engine::AxEngineEmbedding;
-use akidb_embedding::EmbeddingService;
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::{
+use ax_db_common::config::EmbeddingClientConfig;
+use ax_db_embedding::ax_engine::AxEngineEmbedding;
+use ax_db_embedding::EmbeddingService;
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::{
     DocumentChunk, GetDocumentRequest, GetDocumentResponse, ReplaceDocumentRequest,
     TextSearchRequest,
 };
@@ -653,7 +653,7 @@ pub async fn run_index(args: IndexArgs) -> Result<()> {
     )));
     let mut client = connect(&args.connect).await?;
     let info = client
-        .get_collection(authorize(akidb_proto::GetCollectionRequest {
+        .get_collection(authorize(ax_db_proto::GetCollectionRequest {
             name: args.connect.collection.clone(),
         })?)
         .await
@@ -876,7 +876,7 @@ async fn index_file(
     args: &IndexArgs,
     settings: &str,
 ) -> Result<usize> {
-    use akidb_contracts::document::validate_document_bounds;
+    use ax_db_contracts::document::validate_document_bounds;
     validate_document_bounds(plan.chunks.len(), 0)?;
     // One document is replaced in one atomic request (3 MiB). Measure that
     // request before paying for embeddings: placeholder vectors encode to the
@@ -1139,7 +1139,7 @@ mod tests {
         );
         let bytes = replacement_request_bytes(&plan, &args, &hex_prefix(b"", 64));
         assert!(
-            bytes > akidb_contracts::document::MAX_DOCUMENT_REQUEST_BYTES,
+            bytes > ax_db_contracts::document::MAX_DOCUMENT_REQUEST_BYTES,
             "expected an oversized atomic request, got {bytes} bytes"
         );
     }

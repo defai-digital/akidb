@@ -7,8 +7,8 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use akidb_contracts::{KnowledgeGenerationManifest, KnowledgeScope};
-use akidb_storage::{
+use ax_db_contracts::{KnowledgeGenerationManifest, KnowledgeScope};
+use ax_db_storage::{
     GenerationServingState, LocalGenerationState, ServingStateError, ServingStateRecord,
     SERVING_STATE_SCHEMA_VERSION,
 };
@@ -332,10 +332,10 @@ fn control_status(error: GenerationControlError) -> Status {
             Status::aborted(error.to_string())
         }
         GenerationControlError::Layout(
-            akidb_storage::GenerationLayoutError::ManifestDigestMismatch { .. }
-            | akidb_storage::GenerationLayoutError::InvalidDigest(_)
-            | akidb_storage::GenerationLayoutError::ManifestTooLarge { .. }
-            | akidb_storage::GenerationLayoutError::Contract(_),
+            ax_db_storage::GenerationLayoutError::ManifestDigestMismatch { .. }
+            | ax_db_storage::GenerationLayoutError::InvalidDigest(_)
+            | ax_db_storage::GenerationLayoutError::ManifestTooLarge { .. }
+            | ax_db_storage::GenerationLayoutError::Contract(_),
         ) => Status::invalid_argument(error.to_string()),
         GenerationControlError::State(ServingStateError::StateNotFound { .. }) => {
             Status::not_found(error.to_string())
@@ -344,8 +344,8 @@ fn control_status(error: GenerationControlError) -> Status {
             GenerationMaterializerError::Bundle(_) | GenerationMaterializerError::Rejected(_),
         ) => Status::failed_precondition(error.to_string()),
         GenerationControlError::Materializer(GenerationMaterializerError::Layout(
-            akidb_storage::GenerationLayoutError::BundleDigestMismatch { .. }
-            | akidb_storage::GenerationLayoutError::BundleSizeMismatch { .. },
+            ax_db_storage::GenerationLayoutError::BundleDigestMismatch { .. }
+            | ax_db_storage::GenerationLayoutError::BundleSizeMismatch { .. },
         )) => Status::data_loss(error.to_string()),
         GenerationControlError::InconsistentState(_) => {
             Status::failed_precondition(error.to_string())
@@ -369,7 +369,7 @@ fn now_ms() -> Result<u64, Status> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
+    use ax_db_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
     use async_trait::async_trait;
     use tempfile::TempDir;
 
@@ -387,7 +387,7 @@ mod tests {
     impl GenerationBundleFetcher for FixtureFetcher {
         async fn fetch(
             &self,
-            _reference: &akidb_contracts::ImmutableObjectReference,
+            _reference: &ax_db_contracts::ImmutableObjectReference,
         ) -> Result<crate::FetchedGenerationBundle, GenerationFetchError> {
             let path = self
                 .directory

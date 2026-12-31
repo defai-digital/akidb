@@ -25,8 +25,8 @@ use super::tag::Tags;
 /// # Example
 ///
 /// ```
-/// use akidb_common::types::document::DocumentIdentifier;
-/// use akidb_common::types::tag::{Tags, TagValue};
+/// use ax_db_common::types::document::DocumentIdentifier;
+/// use ax_db_common::types::tag::{Tags, TagValue};
 ///
 /// let doc = DocumentIdentifier::new(b"document content", "bucket/path/file.pdf".to_string())
 ///     .with_category("legal-docs/contracts")

@@ -5,8 +5,8 @@
 //! distinguish an acknowledged durability regression from the one operation
 //! that may have committed while its response was in flight at crash time.
 
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::{
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::{
     DeleteRequest, DeleteStatus, GetRequest, HealthRequest, InsertRequest, UpdateRequest,
     UpdateStatus,
 };

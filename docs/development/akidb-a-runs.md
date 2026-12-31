@@ -165,7 +165,7 @@ Node.js 24 or later, Python 3, Rust and the [AX DB-R build prerequisites](../../
 From the repository root run the following commands.
 
 ```sh
-cargo build --locked -p akidb-cli
+cargo build --locked -p ax-db-cli
 npm --prefix products/akidb-a ci --ignore-scripts
 npm --prefix products/akidb-a run example:platform
 ```

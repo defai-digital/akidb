@@ -159,7 +159,7 @@ check_grpcurl
 if [ "$SKIP_BUILD" = false ]; then
     echo "=== Building akidb-server ==="
     cd "$PROJECT_ROOT"
-    cargo build -p akidb-server 2>&1 | tail -5
+    cargo build -p ax-db-server 2>&1 | tail -5
     echo "Build complete"
     echo ""
 fi

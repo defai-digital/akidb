@@ -10,10 +10,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use akidb_common::config::ImportPlanConfig;
-use akidb_common::hash::sha256_hex;
-use akidb_common::scheduler::{TaskExecution, TaskState};
-use akidb_storage::{SnapshotManager, SnapshotMetadata};
+use ax_db_common::config::ImportPlanConfig;
+use ax_db_common::hash::sha256_hex;
+use ax_db_common::scheduler::{TaskExecution, TaskState};
+use ax_db_storage::{SnapshotManager, SnapshotMetadata};
 use parking_lot::RwLock;
 use tonic::{Request, Response, Status};
 use tracing::warn;
@@ -857,8 +857,8 @@ mod tests {
     use super::*;
     use crate::collections::{CollectionMeta, CollectionRegistry};
     use crate::proto::management_service_server::ManagementService;
-    use akidb_common::config::ImportPlanConfig;
-    use akidb_common::scheduler::{ResourceGovernor, ResourceGovernorConfig, SimpleMetricsSource};
+    use ax_db_common::config::ImportPlanConfig;
+    use ax_db_common::scheduler::{ResourceGovernor, ResourceGovernorConfig, SimpleMetricsSource};
 
     fn service(import_enabled: bool) -> (ManagementServiceImpl, Arc<ManagementState>) {
         let governor = Arc::new(ResourceGovernor::new(

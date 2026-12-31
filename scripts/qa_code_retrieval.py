@@ -43,7 +43,7 @@ def main() -> int:
         "test",
         "--locked",
         "-p",
-        "akidb-retrieval",
+        "ax-db-retrieval",
         "--lib",
         "code::tests::test_",
         "--",

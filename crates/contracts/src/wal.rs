@@ -4,7 +4,7 @@
 //! They should be checked at the system boundary before data enters the WAL.
 
 use crate::error::{ContractResult, ContractViolation};
-use akidb_common::metrics::record_contract_violation;
+use ax_db_common::metrics::record_contract_violation;
 
 /// Maximum vector dimensions allowed
 ///

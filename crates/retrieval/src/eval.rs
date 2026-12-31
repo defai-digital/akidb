@@ -16,7 +16,7 @@
 
 use std::collections::HashSet;
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 
 use crate::{cosine_similarity, Bm25Index, HybridFuser, ScoredId};
 

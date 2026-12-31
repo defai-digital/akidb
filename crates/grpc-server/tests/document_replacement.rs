@@ -1,13 +1,13 @@
 //! Real HNSW/RocksDB/graph/SQL tests of the document commit boundary.
 
-use akidb_common::VectorId;
-use akidb_faiss::{HnswConfig, HnswIndex, VectorIndex};
-use akidb_graph::{GraphIndex, NativeGraphIndex, NodeKind};
-use akidb_grpc::auth::AuthContext;
-use akidb_grpc::proto::{akidb_server::Akidb, *};
-use akidb_grpc::{AkiDbService, EmbeddingProvider};
-use akidb_sql::SqliteMetadataIndex;
-use akidb_storage::{IdMapping, RocksDbBackend, StorageBackend};
+use ax_db_common::VectorId;
+use ax_db_faiss::{HnswConfig, HnswIndex, VectorIndex};
+use ax_db_graph::{GraphIndex, NativeGraphIndex, NodeKind};
+use ax_db_grpc::auth::AuthContext;
+use ax_db_grpc::proto::{akidb_server::Akidb, *};
+use ax_db_grpc::{AkiDbService, EmbeddingProvider};
+use ax_db_sql::SqliteMetadataIndex;
+use ax_db_storage::{IdMapping, RocksDbBackend, StorageBackend};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tonic::{Code, Request};
@@ -380,25 +380,25 @@ async fn legacy_migration_ignores_tombstoned_legacy_chunks() {
 }
 
 struct BrokenSql;
-impl akidb_sql::MetadataSqlIndex for BrokenSql {
-    fn upsert_record(&self, _: &akidb_sql::SqlMetadataRecord) -> akidb_sql::Result<()> {
-        Err(akidb_sql::SqlMetadataError::Lock(
+impl ax_db_sql::MetadataSqlIndex for BrokenSql {
+    fn upsert_record(&self, _: &ax_db_sql::SqlMetadataRecord) -> ax_db_sql::Result<()> {
+        Err(ax_db_sql::SqlMetadataError::Lock(
             "injected projection failure".into(),
         ))
     }
-    fn delete_record(&self, _: &str, _: &str) -> akidb_sql::Result<()> {
-        Err(akidb_sql::SqlMetadataError::Lock(
+    fn delete_record(&self, _: &str, _: &str) -> ax_db_sql::Result<()> {
+        Err(ax_db_sql::SqlMetadataError::Lock(
             "injected projection failure".into(),
         ))
     }
-    fn clear_collection(&self, _: &str) -> akidb_sql::Result<()> {
+    fn clear_collection(&self, _: &str) -> ax_db_sql::Result<()> {
         Ok(())
     }
-    fn query_ids(&self, _: &akidb_sql::MetadataQuery) -> akidb_sql::Result<Vec<String>> {
+    fn query_ids(&self, _: &ax_db_sql::MetadataQuery) -> ax_db_sql::Result<Vec<String>> {
         Ok(vec![])
     }
-    fn stats(&self) -> akidb_sql::Result<akidb_sql::SqlMetadataStats> {
-        Err(akidb_sql::SqlMetadataError::Lock(
+    fn stats(&self) -> ax_db_sql::Result<ax_db_sql::SqlMetadataStats> {
+        Err(ax_db_sql::SqlMetadataError::Lock(
             "injected projection failure".into(),
         ))
     }

@@ -1,12 +1,12 @@
 //! Delivers twice against an in-process AX DB-R gRPC server.
 
-use akidb_faiss::{HnswConfig, HnswIndex};
-use akidb_grpc::AkiDbService;
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::akidb_server::AkidbServer;
-use akidb_proto::{DocumentChunk, GetDocumentRequest};
-use akidb_storage::{IdMapping, RocksDbBackend};
-use akidb_task_delivery::{DeliveryOutcome, DocumentStore, Envelope, RetrievalAdapter};
+use ax_db_faiss::{HnswConfig, HnswIndex};
+use ax_db_grpc::AkiDbService;
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::akidb_server::AkidbServer;
+use ax_db_proto::{DocumentChunk, GetDocumentRequest};
+use ax_db_storage::{IdMapping, RocksDbBackend};
+use ax_db_task_delivery::{DeliveryOutcome, DocumentStore, Envelope, RetrievalAdapter};
 use sha2::Digest;
 use std::fmt::Write as _;
 use std::sync::Arc;

@@ -7,8 +7,8 @@ use crate::{
     coordinator_metrics, export_metrics, BackpressureConfig, BackpressureController,
     ConsistencyTracker, FanoutExecutor, FanoutSearchOptions, ShardInfo, ShardRouter,
 };
-use akidb_proto::akidb_server::{Akidb, AkidbServer};
-use akidb_proto::{
+use ax_db_proto::akidb_server::{Akidb, AkidbServer};
+use ax_db_proto::{
     ClusterMetrics, CollectionInfo, CoordinatorNode, CreateCollectionRequest,
     CreateCollectionResponse, DeleteRequest, DeleteResponse, DropCollectionRequest,
     DropCollectionResponse, GetClusterStateRequest, GetClusterStateResponse, GetCollectionRequest,
@@ -621,16 +621,16 @@ impl CoordinatorService {
 impl Akidb for CoordinatorService {
     async fn replace_document(
         &self,
-        _request: Request<akidb_proto::ReplaceDocumentRequest>,
-    ) -> Result<Response<akidb_proto::ReplaceDocumentResponse>, Status> {
+        _request: Request<ax_db_proto::ReplaceDocumentRequest>,
+    ) -> Result<Response<ax_db_proto::ReplaceDocumentResponse>, Status> {
         Err(Status::failed_precondition(
             "document operations require a mutable standalone shard",
         ))
     }
     async fn get_document(
         &self,
-        _request: Request<akidb_proto::GetDocumentRequest>,
-    ) -> Result<Response<akidb_proto::GetDocumentResponse>, Status> {
+        _request: Request<ax_db_proto::GetDocumentRequest>,
+    ) -> Result<Response<ax_db_proto::GetDocumentResponse>, Status> {
         Err(Status::failed_precondition(
             "document operations require a mutable standalone shard",
         ))
@@ -647,7 +647,7 @@ impl Akidb for CoordinatorService {
         let router = self.router.read().await;
 
         let shard = router
-            .route(&akidb_common::VectorId::new(&req.id))
+            .route(&ax_db_common::VectorId::new(&req.id))
             .ok_or_else(|| Status::unavailable("No shards available"))?;
         let shard_id = shard.id.clone();
         let shard_address = shard.address.clone();
@@ -849,7 +849,7 @@ impl Akidb for CoordinatorService {
             // Use normal routing
             let router = self.router.read().await;
             let shard = router
-                .route(&akidb_common::VectorId::new(&req.id))
+                .route(&ax_db_common::VectorId::new(&req.id))
                 .ok_or_else(|| Status::unavailable("No shards available"))?;
             shard.address.clone()
         };
@@ -905,12 +905,12 @@ impl Akidb for CoordinatorService {
         let router = self.router.read().await;
 
         // Partition vectors by shard using consistent hashing
-        let mut shard_batches: std::collections::HashMap<String, Vec<akidb_proto::Vector>> =
+        let mut shard_batches: std::collections::HashMap<String, Vec<ax_db_proto::Vector>> =
             std::collections::HashMap::new();
         let mut unrouted_ids = Vec::new();
 
         for vector in req.vectors {
-            let id = akidb_common::VectorId::new(&vector.id);
+            let id = ax_db_common::VectorId::new(&vector.id);
             if let Some(shard) = router.route(&id) {
                 shard_batches
                     .entry(shard.id.clone())
@@ -1215,7 +1215,7 @@ const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(10);
 /// Completes on the first stop signal after arming the forced-exit watchdog
 /// for the drain bound plus the exit grace.
 fn stop_signal() -> impl std::future::Future<Output = ()> + Send + 'static {
-    akidb_common::shutdown::stop_signal(
+    ax_db_common::shutdown::stop_signal(
         SHUTDOWN_DRAIN_TIMEOUT,
         SHUTDOWN_EXIT_GRACE,
         "Received Ctrl+C, starting shutdown",
@@ -1466,7 +1466,7 @@ async fn run_metrics_server(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_proto::Query;
+    use ax_db_proto::Query;
     use tonic::Code;
 
     #[test]
@@ -2052,7 +2052,7 @@ mod tests {
         // tests that run in parallel. stop_signal calls first_stop_signal
         // synchronously; exercising first_stop_signal avoids arming the
         // forced-exit watchdog and the second-signal exit.
-        let (signal, streams) = akidb_common::shutdown::first_stop_signal();
+        let (signal, streams) = ax_db_common::shutdown::first_stop_signal();
         {
             // Without both handlers the SIGTERM below would kill the whole
             // test binary instead of failing this test.

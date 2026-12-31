@@ -6,11 +6,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use akidb_storage::{RocksDbBackend, StorageBackend};
+use ax_db_storage::{RocksDbBackend, StorageBackend};
 use tracing::{debug, info, warn};
 
 use crate::{IngestionError, Result};
-use akidb_common::types::{DeleteState, ObjectManifest};
+use ax_db_common::types::{DeleteState, ObjectManifest};
 
 /// Prefix for manifest entries in RocksDB
 const MANIFEST_PREFIX: &[u8] = b"manifest:";
@@ -121,7 +121,7 @@ impl ManifestStore {
     ///
     /// BUG-002 FIX: Uses write lock for atomic read-modify-write
     pub fn increment_missing(&self, object_key: &str) -> Result<u8> {
-        self.increment_missing_with_threshold(object_key, akidb_common::types::DELETION_THRESHOLD)
+        self.increment_missing_with_threshold(object_key, ax_db_common::types::DELETION_THRESHOLD)
     }
 
     /// Increment missing count using a caller-supplied confirmation threshold.
@@ -333,7 +333,7 @@ pub struct ManifestStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_common::types::DocumentIdentifier;
+    use ax_db_common::types::DocumentIdentifier;
     use tempfile::tempdir;
 
     fn create_test_manifest(key: &str) -> ObjectManifest {

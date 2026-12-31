@@ -1,5 +1,5 @@
 [package]
-name = "akidb-task-delivery"
+name = "ax-db-task-delivery"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,8 +9,8 @@ repository.workspace = true
 description = "AX DB task delivery envelope and AX DB-R retrieval adapter (ADR-0006)"
 
 [dependencies]
-akidb-contracts = { path = "../contracts" }
-akidb-proto = { path = "../proto" }
+ax-db-contracts = { path = "../contracts" }
+ax-db-proto = { path = "../proto" }
 async-trait.workspace = true
 hex.workspace = true
 hmac.workspace = true
@@ -24,7 +24,7 @@ tonic.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-akidb-faiss = { path = "../faiss-wrapper" }
-akidb-grpc = { path = "../grpc-server" }
-akidb-storage = { path = "../storage" }
+ax-db-faiss = { path = "../faiss-wrapper" }
+ax-db-grpc = { path = "../grpc-server" }
+ax-db-storage = { path = "../storage" }
 tempfile.workspace = true

@@ -45,9 +45,9 @@
 //! it maps to `Uncertain` and the AX DB-S dispatcher blocks it for review.
 
 use crate::envelope::Envelope;
-use akidb_contracts::document::validate_document_bounds;
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::{
+use ax_db_contracts::document::validate_document_bounds;
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::{
     DocumentChunk, GetDocumentRequest, GetDocumentResponse, ReplaceDocumentRequest,
     ReplaceDocumentResponse,
 };
@@ -803,7 +803,7 @@ mod tests {
     async fn a_document_that_only_fits_before_server_stamping_is_uncertain() {
         // One chunk under the request bound, but without room for the
         // metadata AX DB-R adds before its second check.
-        let text = "x".repeat(akidb_contracts::document::MAX_DOCUMENT_REQUEST_BYTES - 600);
+        let text = "x".repeat(ax_db_contracts::document::MAX_DOCUMENT_REQUEST_BYTES - 600);
         let store = FakeStore::new();
         let adapter: RetrievalAdapter<FakeStore> = RetrievalAdapter::new(
             store,

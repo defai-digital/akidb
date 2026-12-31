@@ -1,5 +1,5 @@
 [package]
-name = "akidb-contracts"
+name = "ax-db-contracts"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,7 @@ repository.workspace = true
 description = "Boundary contracts and validation for AX DB"
 
 [dependencies]
-akidb-common = { path = "../common" }
+ax-db-common = { path = "../common" }
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -247,7 +247,7 @@ pub async fn run_start(args: StartArgs) -> Result<()> {
     #[derive(Parser)]
     struct Wrap {
         #[command(flatten)]
-        server: akidb_server::Args,
+        server: ax_db_server::Args,
     }
     let config = config_path.display().to_string();
     let server = Wrap::parse_from([
@@ -259,7 +259,7 @@ pub async fn run_start(args: StartArgs) -> Result<()> {
         args.log_level.as_str(),
     ])
     .server;
-    akidb_server::run(server)
+    ax_db_server::run(server)
         .await
         .map_err(|e| anyhow::anyhow!("{e}"))
 }
@@ -341,7 +341,7 @@ mod tests {
     #[test]
     fn rendered_config_loads_as_a_server_config() {
         let rendered = render_config(Path::new("/d"), &args()).unwrap();
-        toml::from_str::<akidb_common::config::AkiDbConfig>(&rendered).expect("server config");
+        toml::from_str::<ax_db_common::config::AkiDbConfig>(&rendered).expect("server config");
     }
 
     #[test]

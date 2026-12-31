@@ -14,22 +14,22 @@ use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
 
-use akidb_common::{AkiDbError, InternalId, VectorId};
-use akidb_contracts::{
+use ax_db_common::{AkiDbError, InternalId, VectorId};
+use ax_db_contracts::{
     KnowledgeAssertionState, KnowledgeBundleEdge, KnowledgeBundleEntry, KnowledgeBundleNode,
     KnowledgeBundleRecord, KnowledgeEdgeKind, KnowledgeGenerationManifest, KnowledgeMutation,
     KnowledgeMutationPayload, KnowledgeNodeKind, KnowledgeOperation, KnowledgeScope,
 };
-use akidb_faiss::{
+use ax_db_faiss::{
     durable_vector_fingerprint, DistanceMetric, DurableVectorRef, HnswConfig, HnswIndex,
     VectorIndex, VectorPrecision, HNSW_SNAPSHOT_DIR,
 };
-use akidb_graph::{
+use ax_db_graph::{
     EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphNode, GraphNodeId, NativeGraphIndex,
     NodeKind,
 };
-use akidb_retrieval::Bm25Index;
-use akidb_storage::{
+use ax_db_retrieval::Bm25Index;
+use ax_db_storage::{
     consume_knowledge_bundle_with_limits, GenerationLayoutError, GenerationPrepareOutcome,
     GenerationStore, IdMapping, KnowledgeBundleReadError, KnowledgeBundleReadLimits,
     PreparedGeneration, ReadyGeneration, RocksDbBackend, StorageBackend,
@@ -90,7 +90,7 @@ pub enum GenerationMaterializerError {
     Data(#[from] AkiDbError),
 
     #[error("generation materialization graph error: {0}")]
-    Graph(#[from] akidb_graph::GraphError),
+    Graph(#[from] ax_db_graph::GraphError),
 
     #[error("generation materialization JSON error: {0}")]
     Json(#[from] serde_json::Error),
@@ -699,7 +699,7 @@ impl GenerationMaterializer {
 }
 
 struct MaterializationContext<'a> {
-    manifest: &'a akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &'a ax_db_contracts::KnowledgeGenerationManifest,
     index: &'a HnswIndex,
     id_mapping: &'a IdMapping<RocksDbBackend>,
     graph: &'a NativeGraphIndex<RocksDbBackend>,
@@ -764,7 +764,7 @@ fn checked_product(values: &[u64]) -> Result<u64, GenerationMaterializerError> {
 
 fn materialize_record(
     record: KnowledgeBundleRecord,
-    manifest: &akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &ax_db_contracts::KnowledgeGenerationManifest,
     index: &HnswIndex,
     id_mapping: &IdMapping<RocksDbBackend>,
     lexical: &mut Bm25Index,
@@ -781,7 +781,7 @@ fn materialize_record(
 
 fn materialize_node(
     node: KnowledgeBundleNode,
-    manifest: &akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &ax_db_contracts::KnowledgeGenerationManifest,
     graph: &NativeGraphIndex<RocksDbBackend>,
     id_mapping: &IdMapping<RocksDbBackend>,
     storage: &RocksDbBackend,
@@ -820,7 +820,7 @@ fn materialize_node(
 
 fn materialize_edge(
     edge: KnowledgeBundleEdge,
-    manifest: &akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &ax_db_contracts::KnowledgeGenerationManifest,
     graph: &NativeGraphIndex<RocksDbBackend>,
     id_mapping: &IdMapping<RocksDbBackend>,
     storage: &RocksDbBackend,
@@ -899,7 +899,7 @@ fn materialize_edge(
 
 fn apply_materialized_mutation(
     item: &MaterializedKnowledgeMutation,
-    manifest: &akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &ax_db_contracts::KnowledgeGenerationManifest,
     id_mapping: &IdMapping<RocksDbBackend>,
     graph: &NativeGraphIndex<RocksDbBackend>,
     storage: &RocksDbBackend,
@@ -988,7 +988,7 @@ fn normalize_internal_ids(
 fn validate_revision_indexes(
     id_mapping: &IdMapping<RocksDbBackend>,
     graph: &NativeGraphIndex<RocksDbBackend>,
-    manifest: &akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &ax_db_contracts::KnowledgeGenerationManifest,
     config: &GenerationMaterializerConfig,
     snapshot_dir: &Path,
 ) -> Result<(u64, u64, u64), GenerationMaterializerError> {
@@ -1225,7 +1225,7 @@ fn rebuild_hnsw<T>(
 }
 
 fn validate_materialized_indexes(
-    summary: &akidb_storage::KnowledgeBundleSummary,
+    summary: &ax_db_storage::KnowledgeBundleSummary,
     index: &HnswIndex,
     id_mapping: &IdMapping<RocksDbBackend>,
     graph: &NativeGraphIndex<RocksDbBackend>,
@@ -1280,7 +1280,7 @@ fn validate_materialized_indexes(
 
 fn record_metadata(
     record: &KnowledgeBundleRecord,
-    manifest: &akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &ax_db_contracts::KnowledgeGenerationManifest,
 ) -> Result<Map<String, Value>, GenerationMaterializerError> {
     let mut metadata = record.metadata.clone();
     for (key, value) in [
@@ -1450,12 +1450,12 @@ fn bounded_failure_evidence(error: &GenerationMaterializerError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_contracts::KnowledgeGenerationManifest;
-    use akidb_faiss::{
+    use ax_db_contracts::KnowledgeGenerationManifest;
+    use ax_db_faiss::{
         durable_vector_fingerprint, DistanceMetric, DurableVectorRef, HnswConfig, HnswIndex,
         SearchParams, VectorIndex, VectorPrecision, HNSW_SNAPSHOT_DIR,
     };
-    use akidb_storage::{GenerationBuildJournal, GenerationBuildPhase};
+    use ax_db_storage::{GenerationBuildJournal, GenerationBuildPhase};
     use sha2::{Digest, Sha256};
     use tempfile::tempdir;
 
@@ -1795,13 +1795,13 @@ mod tests {
             .install_and_materialize(&prepared, BUNDLE, 2)
             .unwrap();
         let manifest = prepared.manifest().clone();
-        let payload_reference = akidb_contracts::ImmutableObjectReference {
+        let payload_reference = ax_db_contracts::ImmutableObjectReference {
             uri: "s3://knowledge/mutations/mutation-11.json".to_string(),
             sha256: "a".repeat(64),
             size_bytes: 1_024,
         };
         let upsert = KnowledgeMutation {
-            schema_version: akidb_contracts::KNOWLEDGE_SCHEMA_VERSION,
+            schema_version: ax_db_contracts::KNOWLEDGE_SCHEMA_VERSION,
             mutation_id: "mutation-11".to_string(),
             workspace_id: manifest.workspace_id.clone(),
             collection: manifest.collection.clone(),
@@ -1813,7 +1813,7 @@ mod tests {
             created_at_ms: 1_784_995_200_011,
         };
         let payload = KnowledgeMutationPayload {
-            schema_version: akidb_contracts::KNOWLEDGE_SCHEMA_VERSION,
+            schema_version: ax_db_contracts::KNOWLEDGE_SCHEMA_VERSION,
             workspace_id: manifest.workspace_id.clone(),
             collection: manifest.collection.clone(),
             generation_id: manifest.generation_id.clone(),
@@ -1907,7 +1907,7 @@ mod tests {
 
         let delete = MaterializedKnowledgeMutation {
             mutation: KnowledgeMutation {
-                schema_version: akidb_contracts::KNOWLEDGE_SCHEMA_VERSION,
+                schema_version: ax_db_contracts::KNOWLEDGE_SCHEMA_VERSION,
                 mutation_id: "mutation-12".to_string(),
                 workspace_id: manifest.workspace_id.clone(),
                 collection: manifest.collection.clone(),

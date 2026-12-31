@@ -5,8 +5,8 @@
 //! the core methodology used by ANN-Benchmarks, VectorDBBench, Milvus, and
 //! Weaviate without coupling the AX DB release artifact to their runtimes.
 
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::{
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::{
     DeleteRequest, DeleteStatus, HealthRequest, InsertBatchRequest, InsertRequest, SearchRequest,
     UpdateRequest, UpdateStatus, Vector,
 };

@@ -363,7 +363,7 @@ pub(crate) fn validate_nonempty_text(
 }
 
 pub(crate) fn validate_sha256(field: &'static str, digest: &str) -> ContractResult<()> {
-    if !akidb_common::hash::is_lowercase_sha256_hex(digest) {
+    if !ax_db_common::hash::is_lowercase_sha256_hex(digest) {
         return Err(violation(
             field,
             format!("{field} must be exactly 64 lowercase hexadecimal characters"),

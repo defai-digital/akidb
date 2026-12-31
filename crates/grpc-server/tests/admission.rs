@@ -5,14 +5,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use akidb_common::config::AdmissionConfig;
-use akidb_faiss::{
+use ax_db_common::config::AdmissionConfig;
+use ax_db_faiss::{
     IndexStats, InternalId, MockIndex, Result, SearchParams, SearchResult, VectorId, VectorIndex,
 };
-use akidb_grpc::proto::akidb_server::Akidb;
-use akidb_grpc::proto::{DocumentChunk, ReplaceDocumentRequest, SearchRequest, TextSearchRequest};
-use akidb_grpc::{AdmissionController, AkiDbService, EmbeddingProvider};
-use akidb_storage::{IdMapping, RocksDbBackend};
+use ax_db_grpc::proto::akidb_server::Akidb;
+use ax_db_grpc::proto::{DocumentChunk, ReplaceDocumentRequest, SearchRequest, TextSearchRequest};
+use ax_db_grpc::{AdmissionController, AkiDbService, EmbeddingProvider};
+use ax_db_storage::{IdMapping, RocksDbBackend};
 use tonic::{Code, Request};
 
 /// Search gate shared with the test driver: `search` blocks until the driver

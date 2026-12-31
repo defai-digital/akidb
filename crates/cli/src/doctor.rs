@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use akidb_common::config::EmbeddingClientConfig;
-use akidb_embedding::{ax_engine::AxEngineEmbedding, EmbeddingService};
-use akidb_proto::{CollectionInfo, GetCollectionRequest, HealthRequest};
+use ax_db_common::config::EmbeddingClientConfig;
+use ax_db_embedding::{ax_engine::AxEngineEmbedding, EmbeddingService};
+use ax_db_proto::{CollectionInfo, GetCollectionRequest, HealthRequest};
 use anyhow::{bail, Result};
 use serde_json::{json, Value};
 

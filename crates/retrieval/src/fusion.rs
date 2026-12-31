@@ -6,7 +6,7 @@
 //! `weight / (k + rank)` from every list it appears in. This is robust, has a
 //! single intuitive parameter (`k`), and is the PRD's default fusion ranker.
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 
 use crate::ScoredId;
 

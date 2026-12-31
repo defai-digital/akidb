@@ -3,14 +3,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use akidb_common::hash::{hex_encode, sha256_hex};
-use akidb_graph::{
+use ax_db_common::hash::{hex_encode, sha256_hex};
+use ax_db_graph::{
     Direction, EdgeKind, GraphIndex, GraphNodeId, NativeGraphIndex, NeighborRequest,
 };
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::memory_content;
-use akidb_proto::memory_service_client::MemoryServiceClient;
-use akidb_proto::{
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::memory_content;
+use ax_db_proto::memory_service_client::MemoryServiceClient;
+use ax_db_proto::{
     GetMemoryCapabilitiesRequest, HealthRequest, MemoryContent, MemoryDeletionSelector,
     MemoryEpistemicFormation, MemoryEvidenceInput, MemoryExecuteDeletionRequest,
     MemoryExportRequest, MemoryListHistoryRequest, MemoryPlanDeletionRequest, MemoryRecallRequest,
@@ -18,7 +18,7 @@ use akidb_proto::{
     MemoryReplayRecallRequest, MemoryRequestContext, MemoryScopeInput, MemorySensitivity,
     MemorySourceDeletionSelector, MemoryTemporalMode, MemoryTemporalQuery, MemoryTextFact,
 };
-use akidb_storage::RocksDbBackend;
+use ax_db_storage::RocksDbBackend;
 use serde_json::json;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
@@ -45,16 +45,16 @@ struct Cli {
 #[derive(Subcommand, Debug)]
 enum Command {
     /// Run an AX DB shard server.
-    Server(akidb_server::Args),
+    Server(ax_db_server::Args),
 
     /// Run an AX DB MCP server over stdio (for MCP-capable agents).
-    Mcp(akidb_server::Args),
+    Mcp(ax_db_server::Args),
 
     /// Run an AX DB coordinator.
-    Coordinator(akidb_coordinator::ServerArgs),
+    Coordinator(ax_db_coordinator::ServerArgs),
 
     /// Open the AX DB terminal dashboard.
-    Tui(akidb_tui::Args),
+    Tui(ax_db_tui::Args),
 
     /// Query the read/plan-only management API without a TUI.
     Ops(OpsArgs),
@@ -337,17 +337,17 @@ async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Command::Server(args) => akidb_server::run(args)
+        Command::Server(args) => ax_db_server::run(args)
             .await
             .map_err(|e| anyhow::anyhow!("{e}")),
         Command::Start(args) => start::run_start(args).await,
-        Command::Mcp(args) => akidb_server::run_mcp(args)
+        Command::Mcp(args) => ax_db_server::run_mcp(args)
             .await
             .map_err(|e| anyhow::anyhow!("{e}")),
-        Command::Coordinator(args) => akidb_coordinator::run_server(args)
+        Command::Coordinator(args) => ax_db_coordinator::run_server(args)
             .await
             .map_err(|e| anyhow::anyhow!("{e}")),
-        Command::Tui(args) => akidb_tui::run(args).await,
+        Command::Tui(args) => ax_db_tui::run(args).await,
         Command::Ops(args) => run_ops(args).await,
         Command::Health(args) => run_health(args).await,
         Command::Doctor(args) => doctor::run(args).await,
@@ -827,7 +827,7 @@ async fn run_memory(args: MemoryArgs) -> anyhow::Result<()> {
         } => {
             let selector = match (source_plane, source_id, data_subject_id) {
                 (Some(source_plane), Some(source_id), None) => {
-                    akidb_proto::memory_deletion_selector::Selector::Source(
+                    ax_db_proto::memory_deletion_selector::Selector::Source(
                         MemorySourceDeletionSelector {
                             source_plane,
                             source_id,
@@ -835,7 +835,7 @@ async fn run_memory(args: MemoryArgs) -> anyhow::Result<()> {
                     )
                 }
                 (None, None, Some(data_subject_id)) => {
-                    akidb_proto::memory_deletion_selector::Selector::DataSubjectId(data_subject_id)
+                    ax_db_proto::memory_deletion_selector::Selector::DataSubjectId(data_subject_id)
                 }
                 _ => anyhow::bail!(
                     "select exactly one deletion mode: both --source-plane/--source-id, or --data-subject-id"
@@ -1012,7 +1012,7 @@ fn validate_sha256_argument(name: &str, value: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn mutation_receipt_json(receipt: &akidb_proto::MemoryMutationReceipt) -> serde_json::Value {
+fn mutation_receipt_json(receipt: &ax_db_proto::MemoryMutationReceipt) -> serde_json::Value {
     json!({
         "mutation_id": receipt.mutation_id,
         "assertion_id": receipt.assertion_id,
@@ -1028,8 +1028,8 @@ fn mutation_receipt_json(receipt: &akidb_proto::MemoryMutationReceipt) -> serde_
 }
 
 async fn run_ops(args: OpsArgs) -> anyhow::Result<()> {
-    use akidb_tui::client::OperationsClient;
-    use akidb_tui::model::ImportPlanInput;
+    use ax_db_tui::client::OperationsClient;
+    use ax_db_tui::model::ImportPlanInput;
 
     let mut client = OperationsClient::connect(&args.management).await?;
     let output = match args.command {

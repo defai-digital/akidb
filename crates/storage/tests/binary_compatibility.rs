@@ -1,8 +1,8 @@
 //! Golden bytes from bincode 1.3.3 before the codec change. Generating
 //! expected bytes with the current writer would miss a reader/writer drift.
 
-use akidb_common::binary;
-use akidb_storage::{DocumentHead, IdMappingEntry, StoredVectorEntry, WalEntry};
+use ax_db_common::binary;
+use ax_db_storage::{DocumentHead, IdMappingEntry, StoredVectorEntry, WalEntry};
 use serde::Serialize;
 
 fn check_record<T: Serialize + for<'de> binary::DeserializeUntrusted<'de>>(value: T, legacy: &str) {

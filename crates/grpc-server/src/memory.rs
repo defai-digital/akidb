@@ -6,9 +6,9 @@
 
 use crate::auth::{memory_auth_context, AuthorizedMemoryContext, MemoryScopeSelector};
 use crate::metrics::metrics;
-use akidb_common::config::MemoryServiceConfig;
-use akidb_common::hash::sha256_hex;
-use akidb_contracts::{
+use ax_db_common::config::MemoryServiceConfig;
+use ax_db_common::hash::sha256_hex;
+use ax_db_contracts::{
     DecisionAuthority, EpistemicFormation, MemoryContent as DomainContent,
     MemoryDeletionPlan as DomainDeletionPlan, MemoryDeletionSelector as DomainDeletionSelector,
     MemoryDeletionTargetKind, MemoryMutation,
@@ -16,13 +16,13 @@ use akidb_contracts::{
     MemoryTemporalQuery as DomainTemporalQuery, PolicyDecisionRecord, ProjectionSetManifest,
     Sensitivity, SourceAssurance, VersionLifecycle, VersionState, MEMORY_SCHEMA_VERSION,
 };
-use akidb_proto::memory_content;
-use akidb_proto::memory_deletion_selector;
-use akidb_proto::memory_forget_request;
-use akidb_proto::memory_get_request;
-use akidb_proto::memory_retract_request;
-use akidb_proto::memory_service_server::MemoryService;
-use akidb_proto::{
+use ax_db_proto::memory_content;
+use ax_db_proto::memory_deletion_selector;
+use ax_db_proto::memory_forget_request;
+use ax_db_proto::memory_get_request;
+use ax_db_proto::memory_retract_request;
+use ax_db_proto::memory_service_server::MemoryService;
+use ax_db_proto::{
     GetMemoryCapabilitiesRequest, GetMemoryCapabilitiesResponse, MemoryAssertionRecord,
     MemoryCommitRequest, MemoryContent, MemoryCorrectRequest, MemoryDeletionExecutionReceipt,
     MemoryDeletionPlan as ProtoDeletionPlan, MemoryDerivationRecord, MemoryEpistemicFormation,
@@ -39,7 +39,7 @@ use akidb_proto::{
     MemorySensitivity, MemoryServerCapabilities, MemoryTemporalMode, MemoryTemporalQuery,
     MemoryVersionInput, MemoryVersionState, MemoryVisibilityReceipt,
 };
-use akidb_storage::{
+use ax_db_storage::{
     memory::projection_manifest_sha256, CommitMemoryOutcome, CommitMemoryRequest,
     CommitProposalRequest, ExecuteMemoryDeletionRequest as StorageExecuteDeletionRequest,
     ForgetMemoryRequest, MemoryAccessProof, MemoryDerivationInput as StorageDerivationInput,
@@ -422,7 +422,7 @@ impl<S: StorageBackend> MemoryServiceImpl<S> {
 
     fn mutation_receipt(
         &self,
-        receipt: akidb_storage::CommitMemoryReceipt,
+        receipt: ax_db_storage::CommitMemoryReceipt,
         visibility: MemoryVisibilityReceipt,
     ) -> MemoryMutationReceipt {
         let version_state = receipt.version_state;
@@ -568,7 +568,7 @@ impl<S: StorageBackend> MemoryServiceImpl<S> {
     fn preview_projection_operations(
         &self,
         projection_id: &str,
-        mutation: &akidb_contracts::MemoryMutation,
+        mutation: &ax_db_contracts::MemoryMutation,
     ) -> Result<Vec<ProjectionDataOperation>, MemoryLedgerError> {
         if projection_id == PREVIEW_CANONICAL_PROJECTION_ID {
             let record = PreviewCanonicalProjectionRecord {
@@ -594,7 +594,7 @@ impl<S: StorageBackend> MemoryServiceImpl<S> {
         // canonical state. Authorized retention deletion removes prohibited
         // derived bytes from every rebuildable projection.
         let mut operations = Vec::new();
-        if mutation.operation == akidb_contracts::MemoryOperation::RetentionDelete {
+        if mutation.operation == ax_db_contracts::MemoryOperation::RetentionDelete {
             return Ok(mutation
                 .input_version_ids
                 .iter()
@@ -605,7 +605,7 @@ impl<S: StorageBackend> MemoryServiceImpl<S> {
         }
         if matches!(
             mutation.operation,
-            akidb_contracts::MemoryOperation::Observe | akidb_contracts::MemoryOperation::Reinforce
+            ax_db_contracts::MemoryOperation::Observe | ax_db_contracts::MemoryOperation::Reinforce
         ) {
             return Ok(operations);
         }
@@ -652,11 +652,11 @@ impl<S: StorageBackend> MemoryServiceImpl<S> {
     fn preview_lexical_projection_operations(
         &self,
         projection_id: &str,
-        mutation: &akidb_contracts::MemoryMutation,
+        mutation: &ax_db_contracts::MemoryMutation,
     ) -> Result<Vec<ProjectionDataOperation>, MemoryLedgerError> {
         if matches!(
             mutation.operation,
-            akidb_contracts::MemoryOperation::Observe | akidb_contracts::MemoryOperation::Reinforce
+            ax_db_contracts::MemoryOperation::Observe | ax_db_contracts::MemoryOperation::Reinforce
         ) {
             return Ok(Vec::new());
         }
@@ -683,7 +683,7 @@ impl<S: StorageBackend> MemoryServiceImpl<S> {
         let mut term_document_deltas: BTreeMap<String, i64> = BTreeMap::new();
         let mut operations = Vec::new();
 
-        if mutation.operation == akidb_contracts::MemoryOperation::RetentionDelete {
+        if mutation.operation == ax_db_contracts::MemoryOperation::RetentionDelete {
             for version_id in &mutation.input_version_ids {
                 let document_key = lexical_document_key(version_id);
                 let Some(value) = self.ledger.get_projection_value(
@@ -2136,7 +2136,7 @@ fn authorize(
 }
 
 fn build_scope(
-    scope_input: akidb_proto::MemoryScopeInput,
+    scope_input: ax_db_proto::MemoryScopeInput,
     authorized: &AuthorizedMemoryContext,
 ) -> Result<MemoryScope, Status> {
     if let Some(owner_agent_id) = &scope_input.owner_agent_id {
@@ -2371,7 +2371,7 @@ fn parse_content(content: MemoryContent) -> Result<DomainContent, Status> {
 fn content_to_proto(content: &DomainContent) -> MemoryContent {
     let value = match content {
         DomainContent::TextFact { text, language } => {
-            memory_content::Value::TextFact(akidb_proto::MemoryTextFact {
+            memory_content::Value::TextFact(ax_db_proto::MemoryTextFact {
                 text: text.clone(),
                 language: language.clone(),
             })
@@ -2379,7 +2379,7 @@ fn content_to_proto(content: &DomainContent) -> MemoryContent {
         DomainContent::StructuredFact {
             schema_id,
             canonical_json,
-        } => memory_content::Value::StructuredFact(akidb_proto::MemoryStructuredFact {
+        } => memory_content::Value::StructuredFact(ax_db_proto::MemoryStructuredFact {
             schema_id: schema_id.clone(),
             canonical_json: serde_json::to_vec(canonical_json).expect("validated JSON serializes"),
         }),
@@ -2388,20 +2388,20 @@ fn content_to_proto(content: &DomainContent) -> MemoryContent {
             ordered_steps,
             preconditions,
             failure_recovery,
-        } => memory_content::Value::Procedure(akidb_proto::MemoryProcedure {
+        } => memory_content::Value::Procedure(ax_db_proto::MemoryProcedure {
             title: title.clone(),
             ordered_steps: ordered_steps.clone(),
             preconditions: preconditions.clone(),
             failure_recovery: failure_recovery.clone(),
         }),
         DomainContent::Preference { value, context } => {
-            memory_content::Value::Preference(akidb_proto::MemoryPreference {
+            memory_content::Value::Preference(ax_db_proto::MemoryPreference {
                 value: value.clone(),
                 context: context.clone(),
             })
         }
         DomainContent::EpisodeReference { event_ids, summary } => {
-            memory_content::Value::EpisodeReference(akidb_proto::MemoryEpisodeReference {
+            memory_content::Value::EpisodeReference(ax_db_proto::MemoryEpisodeReference {
                 event_ids: event_ids.clone(),
                 summary: summary.clone(),
             })
@@ -2466,7 +2466,7 @@ fn view_to_item(
 }
 
 fn reinforcement_to_proto(
-    record: &akidb_contracts::MemoryReinforcement,
+    record: &ax_db_contracts::MemoryReinforcement,
 ) -> MemoryReinforcementRecord {
     MemoryReinforcementRecord {
         reinforcement_id: record.reinforcement_id.clone(),
@@ -2486,7 +2486,7 @@ fn reinforcement_to_proto(
     }
 }
 
-fn derivation_to_proto(record: &akidb_contracts::DerivationRecord) -> MemoryDerivationRecord {
+fn derivation_to_proto(record: &ax_db_contracts::DerivationRecord) -> MemoryDerivationRecord {
     MemoryDerivationRecord {
         derivation_id: record.derivation_id.clone(),
         input_version_ids: record.input_version_ids.clone(),
@@ -3197,15 +3197,15 @@ fn new_policy_decision_id() -> String {
 mod tests {
     use super::*;
     use crate::auth::{AuthRuntime, AUTH_HEADER};
-    use akidb_common::config::{
+    use ax_db_common::config::{
         AclConfig, AuthConfig, AuthMode, MemoryAuthorizationConfig, PrincipalConfig,
         PrincipalCredentialConfig, PrincipalKind,
     };
-    use akidb_proto::{
+    use ax_db_proto::{
         memory_content, MemoryDeletionSelector, MemoryEvidenceInput, MemoryScopeInput,
         MemoryScopeNarrowing, MemoryTextFact,
     };
-    use akidb_storage::RocksDbBackend;
+    use ax_db_storage::RocksDbBackend;
     use tempfile::TempDir;
     use tonic::codegen::tokio_stream::StreamExt;
     use tonic::metadata::MetadataValue;

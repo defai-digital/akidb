@@ -166,7 +166,7 @@ def start_server(args: argparse.Namespace) -> ManagedServer:
 
     binary = ROOT / "target" / "debug" / "akidb-server"
     if args.build or not binary.exists():
-        subprocess.run(["cargo", "build", "-p", "akidb-server"], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "build", "-p", "ax-db-server"], cwd=ROOT, check=True)
 
     temp_dir = Path(tempfile.mkdtemp(prefix="akidb-feature-matrix."))
     port = args.port or free_port()

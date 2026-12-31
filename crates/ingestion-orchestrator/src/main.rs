@@ -1,11 +1,11 @@
-//! AX DB Ingestion Orchestrator Binary
-//!
-//! Runs the hybrid document processing pipeline.
+// AX DB Ingestion Orchestrator Binary
+//
+// Runs the hybrid document processing pipeline.
 
 use std::net::SocketAddr;
 
-use akidb_ingestion::metrics::start_metrics_server;
-use akidb_ingestion::{IngestionConfig, IngestionError, IngestionPipeline, Result};
+use ax_db_ingestion::metrics::start_metrics_server;
+use ax_db_ingestion::{IngestionConfig, IngestionError, IngestionPipeline, Result};
 use tracing::{error, info, warn};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -15,7 +15,7 @@ async fn main() -> Result<()> {
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "akidb_ingestion=info".into()),
+                .unwrap_or_else(|_| "ax_db_ingestion=info".into()),
         )
         .with(tracing_subscriber::fmt::layer())
         .init();

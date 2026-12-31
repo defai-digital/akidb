@@ -17,10 +17,10 @@
 
 use std::sync::Arc;
 
-use akidb_common::hash::sha256_hex;
-use akidb_faiss::VectorIndex;
-use akidb_retrieval::{MemoryEntry, MemoryKind};
-use akidb_storage::StorageBackend;
+use ax_db_common::hash::sha256_hex;
+use ax_db_faiss::VectorIndex;
+use ax_db_retrieval::{MemoryEntry, MemoryKind};
+use ax_db_storage::StorageBackend;
 use serde_json::{json, Value};
 use tonic::Request;
 

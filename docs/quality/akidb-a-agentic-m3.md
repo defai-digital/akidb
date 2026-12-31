@@ -7,7 +7,7 @@ The native SDK checks cover a committed S snapshot, authorized R citations and a
 From the repository root, use Node.js 24, Python 3, Rust and the native [build prerequisites](../../CONTRIBUTING.md#build-and-test).
 
 ```sh
-cargo build --locked -p akidb-cli
+cargo build --locked -p ax-db-cli
 npm --prefix products/akidb-a ci --ignore-scripts
 npm --prefix products/akidb-a run example:platform
 npm --prefix products/akidb-a test

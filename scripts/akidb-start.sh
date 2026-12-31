@@ -117,4 +117,4 @@ if $SMOKE; then
   exit $?
 fi
 
-exec cargo run -p akidb-cli -- server --standalone --config "$CONFIG" --listen 127.0.0.1:50051
+exec cargo run -p ax-db-cli -- server --standalone --config "$CONFIG" --listen 127.0.0.1:50051

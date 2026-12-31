@@ -13,7 +13,7 @@
 //! ## Usage
 //!
 //! ```ignore
-//! use akidb_common::scheduler::{
+//! use ax_db_common::scheduler::{
 //!     BackgroundTask, TaskSchedule, ResourceRequirements, TaskContext, TaskResult,
 //!     ResourceGovernor, ResourceGovernorConfig, SimpleMetricsSource,
 //! };

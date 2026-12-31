@@ -4,7 +4,7 @@
 use std::io::Read;
 use std::path::{Component, Path};
 
-use akidb_proto::ContextPackItemV1;
+use ax_db_proto::ContextPackItemV1;
 use sha2::{Digest, Sha256};
 
 const MAX_SOURCE_BYTES: u64 = 16 * 1024 * 1024;
@@ -130,7 +130,7 @@ pub fn verify(item: &ContextPackItemV1, root: &Path) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_proto::RetrievalCitationV1;
+    use ax_db_proto::RetrievalCitationV1;
 
     fn sample(root: &Path) -> ContextPackItemV1 {
         let path = root.join("source #1.txt");

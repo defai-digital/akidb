@@ -1,6 +1,6 @@
 //! Graph data model.
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 use serde::{Deserialize, Serialize};
 
 /// Stable node identifier used in graph storage and query APIs.

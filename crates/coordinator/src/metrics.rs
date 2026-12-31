@@ -139,7 +139,7 @@ impl CoordinatorMetrics {
 
     /// Register all metrics with a Prometheus registry
     pub fn register(&self, registry: &Registry) -> Result<(), prometheus::Error> {
-        akidb_common::register_prometheus_collectors!(
+        ax_db_common::register_prometheus_collectors!(
             registry,
             self.fanout_latency,
             self.shard_coverage,

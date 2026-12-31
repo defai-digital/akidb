@@ -1,7 +1,7 @@
 //! Result merging with min-heap
 
-use akidb_common::SearchResult;
-use akidb_invariants::debug_invariant;
+use ax_db_common::SearchResult;
+use ax_db_invariants::debug_invariant;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -259,7 +259,7 @@ impl ResultMerger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_common::VectorId;
+    use ax_db_common::VectorId;
 
     fn make_result(id: &str, score: f32) -> SearchResult {
         SearchResult::new(VectorId::new(id), score)

@@ -22,9 +22,9 @@ use crate::{
     InternalId, Result, SearchParams, SearchResult, SearchWindow, TombstoneBitset, VectorId,
     VectorIndex,
 };
-use akidb_common::metrics::{record_rebuild_phase_duration, set_rebuild_state};
-use akidb_common::AkiDbError;
-use akidb_invariants::{critical_invariant, debug_invariant};
+use ax_db_common::metrics::{record_rebuild_phase_duration, set_rebuild_state};
+use ax_db_common::AkiDbError;
+use ax_db_invariants::{critical_invariant, debug_invariant};
 use parking_lot::RwLock;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};

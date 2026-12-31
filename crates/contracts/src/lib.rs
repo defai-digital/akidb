@@ -14,7 +14,7 @@
 //! # Example
 //!
 //! ```rust
-//! use akidb_contracts::{WalContract, CollectionKey, ContractViolation};
+//! use ax_db_contracts::{WalContract, CollectionKey, ContractViolation};
 //!
 //! // Validate at boundary
 //! let vector = vec![1.0f32; 100];

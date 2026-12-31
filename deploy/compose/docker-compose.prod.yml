@@ -124,7 +124,7 @@ services:
   ingestion:
     restart: always
     environment:
-      RUST_LOG: info,akidb_ingestion=info
+      RUST_LOG: info,ax_db_ingestion=info
       RUST_BACKTRACE: 1
       # Circuit Breaker
       CIRCUIT_BREAKER_THRESHOLD: 5

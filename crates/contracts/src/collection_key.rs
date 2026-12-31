@@ -40,7 +40,7 @@ const ID_MAPPING_PREFIX: &[u8] = b"id:";
 /// # Example
 ///
 /// ```rust
-/// use akidb_contracts::CollectionKey;
+/// use ax_db_contracts::CollectionKey;
 ///
 /// let key = CollectionKey::new("my_collection", "vec-123");
 /// assert_eq!(key.as_bytes(), b"id:13:my_collectionvec-123");
@@ -94,7 +94,7 @@ impl AsRef<[u8]> for CollectionKey {
 }
 
 #[cfg(test)]
-use akidb_common::binary;
+use ax_db_common::binary;
 
 #[cfg(test)]
 impl<'de> binary::DeserializeUntrusted<'de> for CollectionKey {}

@@ -83,10 +83,10 @@ if [[ "$MODE" == "mcp" ]]; then
   export AKIDB_MCP_MEMORY_NAMESPACE="memory/default"
   export AKIDB_MCP_MEMORY_PURPOSE="agent-memory"
   export AKIDB_MCP_MEMORY_AGENT="agent:local-preview"
-  exec cargo run -p akidb-cli -- mcp --standalone --config "$CONFIG_FILE"
+  exec cargo run -p ax-db-cli -- mcp --standalone --config "$CONFIG_FILE"
 fi
 
-exec cargo run -p akidb-cli -- server \
+exec cargo run -p ax-db-cli -- server \
   --standalone \
   --config "$CONFIG_FILE" \
   --listen "$LISTEN_ADDRESS"

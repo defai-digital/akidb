@@ -8,25 +8,25 @@
 //! - all of the above works with NO embedding provider configured (the
 //!   caller-supplied-vectors contract).
 //!
-//! The `AKIDB_CRASH_POINT` hook (akidb_common::crash_point) covers the real
+//! The `AKIDB_CRASH_POINT` hook (ax_db_common::crash_point) covers the real
 //! process-abort variant when driving an actual server binary; these tests
 //! cover the equivalent state-machine outcomes in-process.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use akidb_common::{InternalId, VectorId};
-use akidb_faiss::{HnswConfig, HnswIndex};
-use akidb_graph::{
+use ax_db_common::{InternalId, VectorId};
+use ax_db_faiss::{HnswConfig, HnswIndex};
+use ax_db_graph::{
     EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphNode, GraphNodeId, NativeGraphIndex,
     NodeKind,
 };
-use akidb_grpc::proto::akidb_server::Akidb;
-use akidb_grpc::proto::{
+use ax_db_grpc::proto::akidb_server::Akidb;
+use ax_db_grpc::proto::{
     DeleteRequest, GetRequest, InsertRequest, SearchRequest, TextSearchRequest,
 };
-use akidb_grpc::AkiDbService;
-use akidb_storage::{IdMapping, RocksDbBackend};
+use ax_db_grpc::AkiDbService;
+use ax_db_storage::{IdMapping, RocksDbBackend};
 use serde_json::json;
 use tonic::{Code, Request};
 
@@ -272,8 +272,8 @@ async fn graph_drift_is_detected_and_repaired() {
     // the projection.
     fx.id_mapping
         .upsert_with_vector(
-            &akidb_common::VectorId::new("chunk-2"),
-            akidb_common::InternalId(99),
+            &ax_db_common::VectorId::new("chunk-2"),
+            ax_db_common::InternalId(99),
             &[0.0, 1.0, 0.0],
             br#"{"k":"v"}"#,
         )
@@ -479,7 +479,7 @@ async fn reconciliation_materializes_an_active_chunk_previously_written_as_a_ref
 
 #[test]
 fn reconciliation_waits_for_document_replay_after_reopen() {
-    use akidb_storage::{DocumentHead, DocumentVector};
+    use ax_db_storage::{DocumentHead, DocumentVector};
 
     let dir = tempfile::tempdir().unwrap();
     {
@@ -641,8 +641,8 @@ async fn legacy_partial_write_is_visible_in_reconcile_report() {
     // batch and the (previously unsynced) text write would have left it.
     fx.id_mapping
         .upsert_with_vector(
-            &akidb_common::VectorId::new("orphan"),
-            akidb_common::InternalId(7),
+            &ax_db_common::VectorId::new("orphan"),
+            ax_db_common::InternalId(7),
             &[0.1, 0.2, 0.3],
             &[],
         )
@@ -659,5 +659,5 @@ async fn legacy_partial_write_is_visible_in_reconcile_report() {
 /// Sanity: the crash-point hook is a no-op when the env var is unset.
 #[test]
 fn crash_point_is_inert_without_env() {
-    akidb_common::crash_point::crash_point("insert.after_durable_write");
+    ax_db_common::crash_point::crash_point("insert.after_durable_write");
 }

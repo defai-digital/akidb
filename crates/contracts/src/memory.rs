@@ -6,7 +6,7 @@
 //! is allowed to construct an authorized commit directly.
 
 use crate::error::{ContractResult, ContractViolation, ContractViolationKind};
-use akidb_common::hash::{is_lowercase_sha256_hex, sha256_hex};
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
