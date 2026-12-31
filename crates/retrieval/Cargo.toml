@@ -1,5 +1,5 @@
 [package]
-name = "akidb-retrieval"
+name = "ax-db-retrieval"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,11 +8,11 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-akidb-common = { path = "../common" }
+ax-db-common = { path = "../common" }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 # Used only by the latency benchmark example (real HNSW dense backend).
-akidb-faiss = { path = "../faiss-wrapper" }
+ax-db-faiss = { path = "../faiss-wrapper" }

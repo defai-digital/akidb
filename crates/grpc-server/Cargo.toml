@@ -1,5 +1,5 @@
 [package]
-name = "akidb-grpc"
+name = "ax-db-grpc"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,14 +17,14 @@ generation-postgres = [
 ]
 
 [dependencies]
-akidb-common = { path = "../common" }
-akidb-contracts = { path = "../contracts" }
-akidb-proto = { path = "../proto" }
-akidb-faiss = { path = "../faiss-wrapper" }
-akidb-storage = { path = "../storage" }
-akidb-retrieval = { path = "../retrieval" }
-akidb-graph = { path = "../graph" }
-akidb-sql = { path = "../sql" }
+ax-db-common = { path = "../common" }
+ax-db-contracts = { path = "../contracts" }
+ax-db-proto = { path = "../proto" }
+ax-db-faiss = { path = "../faiss-wrapper" }
+ax-db-storage = { path = "../storage" }
+ax-db-retrieval = { path = "../retrieval" }
+ax-db-graph = { path = "../graph" }
+ax-db-sql = { path = "../sql" }
 
 tonic.workspace = true
 tokio.workspace = true
@@ -64,5 +64,5 @@ hmac.workspace = true
 hex.workspace = true
 
 [dev-dependencies]
-akidb-coordinator = { path = "../coordinator" }
+ax-db-coordinator = { path = "../coordinator" }
 tempfile.workspace = true

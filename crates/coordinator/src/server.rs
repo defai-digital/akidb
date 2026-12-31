@@ -7,8 +7,8 @@ use crate::{
     coordinator_metrics, export_metrics, BackpressureConfig, BackpressureController,
     ConsistencyTracker, FanoutExecutor, FanoutSearchOptions, ShardInfo, ShardRouter,
 };
-use akidb_proto::akidb_server::{Akidb, AkidbServer};
-use akidb_proto::{
+use ax_db_proto::akidb_server::{Akidb, AkidbServer};
+use ax_db_proto::{
     ClusterMetrics, CollectionInfo, CoordinatorNode, CreateCollectionRequest,
     CreateCollectionResponse, DeleteRequest, DeleteResponse, DropCollectionRequest,
     DropCollectionResponse, GetClusterStateRequest, GetClusterStateResponse, GetCollectionRequest,
@@ -621,16 +621,16 @@ impl CoordinatorService {
 impl Akidb for CoordinatorService {
     async fn replace_document(
         &self,
-        _request: Request<akidb_proto::ReplaceDocumentRequest>,
-    ) -> Result<Response<akidb_proto::ReplaceDocumentResponse>, Status> {
+        _request: Request<ax_db_proto::ReplaceDocumentRequest>,
+    ) -> Result<Response<ax_db_proto::ReplaceDocumentResponse>, Status> {
         Err(Status::failed_precondition(
             "document operations require a mutable standalone shard",
         ))
     }
     async fn get_document(
         &self,
-        _request: Request<akidb_proto::GetDocumentRequest>,
-    ) -> Result<Response<akidb_proto::GetDocumentResponse>, Status> {
+        _request: Request<ax_db_proto::GetDocumentRequest>,
+    ) -> Result<Response<ax_db_proto::GetDocumentResponse>, Status> {
         Err(Status::failed_precondition(
             "document operations require a mutable standalone shard",
         ))
@@ -647,7 +647,7 @@ impl Akidb for CoordinatorService {
         let router = self.router.read().await;
 
         let shard = router
-            .route(&akidb_common::VectorId::new(&req.id))
+            .route(&ax_db_common::VectorId::new(&req.id))
             .ok_or_else(|| Status::unavailable("No shards available"))?;
         let shard_id = shard.id.clone();
         let shard_address = shard.address.clone();
@@ -849,7 +849,7 @@ impl Akidb for CoordinatorService {
             // Use normal routing
             let router = self.router.read().await;
             let shard = router
-                .route(&akidb_common::VectorId::new(&req.id))
+                .route(&ax_db_common::VectorId::new(&req.id))
                 .ok_or_else(|| Status::unavailable("No shards available"))?;
             shard.address.clone()
         };
@@ -905,12 +905,12 @@ impl Akidb for CoordinatorService {
         let router = self.router.read().await;
 
         // Partition vectors by shard using consistent hashing
-        let mut shard_batches: std::collections::HashMap<String, Vec<akidb_proto::Vector>> =
+        let mut shard_batches: std::collections::HashMap<String, Vec<ax_db_proto::Vector>> =
             std::collections::HashMap::new();
         let mut unrouted_ids = Vec::new();
 
         for vector in req.vectors {
-            let id = akidb_common::VectorId::new(&vector.id);
+            let id = ax_db_common::VectorId::new(&vector.id);
             if let Some(shard) = router.route(&id) {
                 shard_batches
                     .entry(shard.id.clone())
@@ -1212,150 +1212,15 @@ const SHUTDOWN_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// before the process is forced to exit.
 const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(10);
 
-/// Installs the Unix stop-signal handlers immediately and returns a future
-/// that resolves on the first stop signal together with the installed streams.
-///
-/// The handlers are installed when this function is called, not when the
-/// returned future is first polled, so a signal delivered right after the
-/// listener starts accepting connections is still handled. The second value
-/// holds the same streams so the second-signal watcher can reuse them.
-#[cfg(unix)]
-fn first_stop_signal() -> (
-    impl std::future::Future<Output = ()> + Send + 'static,
-    Arc<tokio::sync::Mutex<StopSignalStreams>>,
-) {
-    let streams = Arc::new(tokio::sync::Mutex::new(StopSignalStreams::install()));
-    let first = wait_for_stop_signal(Arc::clone(&streams));
-    (first, streams)
-}
-
-/// Already-installed Unix stop-signal streams shared by the first-signal
-/// waiter and the second-signal watcher.
-#[cfg(unix)]
-struct StopSignalStreams {
-    interrupt: Option<tokio::signal::unix::Signal>,
-    terminate: Option<tokio::signal::unix::Signal>,
-}
-
-#[cfg(unix)]
-impl StopSignalStreams {
-    fn install() -> Self {
-        let interrupt =
-            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()) {
-                Ok(signal) => Some(signal),
-                Err(error) => {
-                    warn!("Failed to install Ctrl+C handler: {error}");
-                    None
-                }
-            };
-        let terminate =
-            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-                Ok(signal) => Some(signal),
-                Err(error) => {
-                    warn!("Failed to install SIGTERM handler: {error}");
-                    None
-                }
-            };
-        Self {
-            interrupt,
-            terminate,
-        }
-    }
-}
-
-#[cfg(unix)]
-async fn wait_for_stream(signal: &mut Option<tokio::signal::unix::Signal>) {
-    match signal {
-        Some(signal) => {
-            let _ = signal.recv().await;
-        }
-        None => std::future::pending::<()>().await,
-    }
-}
-
-/// Waits for the next stop signal on the already-installed Unix streams.
-#[cfg(unix)]
-async fn wait_for_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
-    let mut streams = streams.lock().await;
-    let StopSignalStreams {
-        interrupt,
-        terminate,
-    } = &mut *streams;
-    tokio::select! {
-        _ = wait_for_stream(interrupt) => info!("Received Ctrl+C, starting shutdown"),
-        _ = wait_for_stream(terminate) => info!("Received SIGTERM, starting shutdown"),
-    }
-}
-
-/// On non-Unix platforms the Ctrl+C handler stays lazy and is installed when
-/// the returned future is first polled.
-#[cfg(not(unix))]
-async fn shutdown_signal() {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-        warn!("Failed to install Ctrl+C handler: {error}");
-        std::future::pending::<()>().await;
-    }
-    info!("Received Ctrl+C, starting shutdown");
-}
-
-#[cfg(not(unix))]
-fn first_stop_signal() -> (impl std::future::Future<Output = ()> + Send + 'static, ()) {
-    let first = async {
-        shutdown_signal().await;
-    };
-    (first, ())
-}
-
-#[cfg(not(unix))]
-async fn wait_for_second_stop_signal(_streams: ()) {
-    shutdown_signal().await;
-}
-
-#[cfg(unix)]
-async fn wait_for_second_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
-    wait_for_stop_signal(streams).await;
-}
-
-/// Starts a detached watchdog thread that forces the process to exit after
-/// `deadline`. Forced exit is equivalent to the SIGKILL a supervisor would
-/// send, so durable state must already tolerate it.
-fn arm_forced_exit(deadline: Duration) {
-    let spawned = std::thread::Builder::new()
-        .name("shutdown-watchdog".to_string())
-        .spawn(move || {
-            std::thread::sleep(deadline);
-            tracing::error!(
-                ?deadline,
-                "shutdown did not finish within the deadline; forcing process exit"
-            );
-            std::process::exit(1);
-        });
-    if let Err(error) = spawned {
-        warn!(%error, "failed to start shutdown watchdog; forced exit is disabled");
-    }
-}
-
 /// Completes on the first stop signal after arming the forced-exit watchdog
-/// for the drain bound plus the exit grace. A second stop signal during the
-/// drain logs a warning and exits the process without waiting. If SIGINT and
-/// SIGTERM both arrive before the first is handled, the other one counts as
-/// that second signal.
-///
-/// On Unix the Ctrl+C (SIGINT) and SIGTERM handlers are installed when this
-/// function is called, before the caller binds its listener. On other
-/// platforms the Ctrl+C handler is installed when the returned future is first
-/// polled. Must be called inside the Tokio runtime.
+/// for the drain bound plus the exit grace.
 fn stop_signal() -> impl std::future::Future<Output = ()> + Send + 'static {
-    let (first, second) = first_stop_signal();
-    async move {
-        first.await;
-        arm_forced_exit(SHUTDOWN_DRAIN_TIMEOUT + SHUTDOWN_EXIT_GRACE);
-        tokio::spawn(async move {
-            wait_for_second_stop_signal(second).await;
-            warn!("second stop signal received; exiting without waiting for the drain");
-            std::process::exit(1);
-        });
-    }
+    ax_db_common::shutdown::stop_signal(
+        SHUTDOWN_DRAIN_TIMEOUT,
+        SHUTDOWN_EXIT_GRACE,
+        "Received Ctrl+C, starting shutdown",
+        "Received SIGTERM, starting shutdown",
+    )
 }
 
 /// Serve `router` on `addr`, draining in-flight RPCs for at most `drain` after
@@ -1601,7 +1466,7 @@ async fn run_metrics_server(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_proto::Query;
+    use ax_db_proto::Query;
     use tonic::Code;
 
     #[test]
@@ -2187,7 +2052,7 @@ mod tests {
         // tests that run in parallel. stop_signal calls first_stop_signal
         // synchronously; exercising first_stop_signal avoids arming the
         // forced-exit watchdog and the second-signal exit.
-        let (signal, streams) = first_stop_signal();
+        let (signal, streams) = ax_db_common::shutdown::first_stop_signal();
         {
             // Without both handlers the SIGTERM below would kill the whole
             // test binary instead of failing this test.
@@ -2195,7 +2060,7 @@ mod tests {
                 .try_lock()
                 .expect("nothing holds the streams before the first poll");
             assert!(
-                installed.interrupt.is_some() && installed.terminate.is_some(),
+                installed.has_handlers(),
                 "SIGINT and SIGTERM handlers should be installed by first_stop_signal"
             );
         }

@@ -88,7 +88,7 @@ output.write_text(content)
 PY
 
 echo "=== Building benchmark binaries ($BUILD_PROFILE) ==="
-cargo build "${CARGO_PROFILE_ARGS[@]}" -p akidb-server -p akidb-benchmark
+cargo build "${CARGO_PROFILE_ARGS[@]}" -p ax-db-server -p ax-db-benchmark
 
 echo "=== Starting clean standalone akidb-server ==="
 "$BIN_DIR/akidb-server" \

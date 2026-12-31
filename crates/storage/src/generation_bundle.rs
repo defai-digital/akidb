@@ -5,7 +5,7 @@
 //! and symlink classes of bugs and keeps generations rebuildable across AX DB
 //! versions and CPU architectures.
 
-use akidb_contracts::{
+use ax_db_contracts::{
     ContractViolation, KnowledgeBundleCompression, KnowledgeBundleEntry, KnowledgeBundleFormat,
     KnowledgeBundleHeader, KnowledgeGenerationManifest,
 };
@@ -481,7 +481,7 @@ fn ensure_count(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_contracts::{
+    use ax_db_contracts::{
         ImmutableObjectReference, KnowledgeAssertionState, KnowledgeBundleEdge,
         KnowledgeBundleNode, KnowledgeBundleRecord, KnowledgeEdgeKind, KnowledgeNodeKind,
         KNOWLEDGE_SCHEMA_VERSION,

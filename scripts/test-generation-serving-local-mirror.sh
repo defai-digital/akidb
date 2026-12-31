@@ -32,7 +32,7 @@ if [[ -z "$USER_SUPPLIED_BIN" ]]; then
   # an already matching build, including its feature selection.
   (
     cd "$ROOT"
-    cargo build -p akidb-cli --features generation-s3
+    cargo build -p ax-db-cli --features generation-s3
   )
 fi
 if [[ ! -x "$AKIDB_BIN" ]]; then

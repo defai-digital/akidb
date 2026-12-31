@@ -47,7 +47,7 @@ if [[ -z "${AKIDB_SERVER_BIN:-}" ]]; then
   (
     cd "$ROOT"
     CARGO_TARGET_DIR="$CARGO_TARGET_DIR" \
-      cargo build -p akidb-server --features generation-s3
+      cargo build -p ax-db-server --features generation-s3
   )
 fi
 

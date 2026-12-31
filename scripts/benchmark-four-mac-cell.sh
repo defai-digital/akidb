@@ -49,7 +49,7 @@ esac
 
 if [ "$SKIP_BUILD" != "1" ]; then
     echo "=== Building benchmark binary ($BUILD_PROFILE) ==="
-    cargo build "${CARGO_PROFILE_ARGS[@]}" -p akidb-benchmark
+    cargo build "${CARGO_PROFILE_ARGS[@]}" -p ax-db-benchmark
 fi
 
 BENCH_BIN="${AKIDB_BENCH_BIN:-$BIN_DIR/akidb-bench}"

@@ -4,7 +4,7 @@
 //! during index rebuild operations.
 
 use super::persistent_state::{RebuildCheckpoint, RebuildStateRecord};
-use akidb_common::binary;
+use ax_db_common::binary;
 use std::path::PathBuf;
 use tracing::{debug, info};
 

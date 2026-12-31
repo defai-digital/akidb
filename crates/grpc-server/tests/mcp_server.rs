@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use akidb_common::config::{
+use ax_db_common::config::{
     AclConfig, AuthConfig, AuthMode, MemoryAuthorizationConfig, MemoryServiceConfig,
     PrincipalConfig, PrincipalCredentialConfig, PrincipalKind,
 };
-use akidb_faiss::{HnswConfig, HnswIndex};
-use akidb_graph::{EdgeKind, GraphEdge, GraphIndex, GraphNode, NativeGraphIndex, NodeKind};
-use akidb_grpc::mcp::{handle_request, handle_request_with_memory, AuthoritativeMemoryMcp};
-use akidb_grpc::{AkiDbService, AuthRuntime, EmbeddingProvider, MemoryServiceImpl};
-use akidb_storage::{IdMapping, MemoryLedger, RocksDbBackend};
+use ax_db_faiss::{HnswConfig, HnswIndex};
+use ax_db_graph::{EdgeKind, GraphEdge, GraphIndex, GraphNode, NativeGraphIndex, NodeKind};
+use ax_db_grpc::mcp::{handle_request, handle_request_with_memory, AuthoritativeMemoryMcp};
+use ax_db_grpc::{AkiDbService, AuthRuntime, EmbeddingProvider, MemoryServiceImpl};
+use ax_db_storage::{IdMapping, MemoryLedger, RocksDbBackend};
 use serde_json::Value;
 use tonic::metadata::{MetadataMap, MetadataValue};
 

@@ -1,6 +1,6 @@
 //! Recovery manifest v1 vectors, strict verification and agreement checks.
 
-use akidb_task_delivery::{
+use ax_db_task_delivery::{
     check_agreement, seal, verify, DestinationEntry, Disagreement, ManifestError, RecoveryManifest,
     MANIFEST_SCHEMA_V1,
 };

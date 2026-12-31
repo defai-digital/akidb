@@ -4,14 +4,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use akidb_faiss::{
+use ax_db_faiss::{
     IndexStats, InternalId, MockIndex, Result, SearchParams, SearchResult, SearchWindow, VectorId,
     VectorIndex,
 };
-use akidb_grpc::proto::akidb_server::Akidb;
-use akidb_grpc::proto::{Query, SearchBatchRequest, SearchRequest};
-use akidb_grpc::AkiDbService;
-use akidb_storage::{IdMapping, RocksDbBackend};
+use ax_db_grpc::proto::akidb_server::Akidb;
+use ax_db_grpc::proto::{Query, SearchBatchRequest, SearchRequest};
+use ax_db_grpc::AkiDbService;
+use ax_db_storage::{IdMapping, RocksDbBackend};
 use tonic::Request;
 
 #[derive(Debug, Clone, Copy)]

@@ -304,7 +304,7 @@ sudo apt-get install -y \
 git clone https://github.com/defai-digital/ax-db.git
 cd ax-db
 
-cargo build --release -p akidb-cli
+cargo build --release -p ax-db-cli
 ```
 
 Apple Silicon developers can run the full macOS validation path:

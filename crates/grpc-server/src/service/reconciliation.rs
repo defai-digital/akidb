@@ -1,7 +1,7 @@
 //! Startup validation of the mutable shard's derived projections.
 
 use super::*;
-use akidb_graph::{GraphError, GraphResult};
+use ax_db_graph::{GraphError, GraphResult};
 
 /// An observed difference between durable active rows and their projections.
 /// Contains neither embeddings nor source metadata. Discard it on any write.
@@ -342,9 +342,9 @@ fn is_projected_chunk(node: &GraphNode) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_faiss::MockIndex;
-    use akidb_graph::NativeGraphIndex;
-    use akidb_storage::RocksDbBackend;
+    use ax_db_faiss::MockIndex;
+    use ax_db_graph::NativeGraphIndex;
+    use ax_db_storage::RocksDbBackend;
 
     #[test]
     fn count_only_backend_preserves_opt_in_repair() {

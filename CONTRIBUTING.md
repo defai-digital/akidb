@@ -46,8 +46,8 @@ AX DB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
 
 ```bash
 cargo check --workspace
-cargo test -p akidb-cli
-cargo build -p akidb-cli
+cargo test -p ax-db-cli
+cargo build -p ax-db-cli
 python3 scripts/qa_adoption.py --binary target/debug/akidb
 ```
 

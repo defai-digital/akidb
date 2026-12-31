@@ -322,7 +322,7 @@ jobs:
 
       - name: Exercise standalone onboarding with a real server
         run: |
-          cargo build --locked -p akidb-cli
+          cargo build --locked -p ax-db-cli
           target/debug/ax-db-r --version
           python3 scripts/qa_adoption.py --binary target/debug/ax-db
 
@@ -460,7 +460,7 @@ jobs:
           AKIDB_KNOWLEDGE_POSTGRES_URL: >-
             postgres://postgres:phase3-ci-only@127.0.0.1:5432/akidb_test
         run: >-
-          cargo test -p akidb-grpc --features generation-postgres
+          cargo test -p ax-db-grpc --features generation-postgres
           three_blank_replicas_converge_rebuild_and_isolate_a_gap
           -- --ignored --nocapture
 
@@ -468,7 +468,7 @@ jobs:
         env:
           AKIDB_KNOWLEDGE_POSTGRES_URL: postgres://postgres:phase3-ci-only@127.0.0.1:5432/akidb_test
         run: >-
-          cargo test -p akidb-grpc --features generation-postgres
+          cargo test -p ax-db-grpc --features generation-postgres
           replica_heartbeat_survives_slow_fetch_and_failed_fetch_backoff
           -- --ignored --nocapture
 
@@ -482,7 +482,7 @@ jobs:
           .venv-restore/bin/pip install -e ./sdks/python boto3 zstandard
 
       - name: Build the replica-enabled CLI
-        run: cargo build -p akidb-cli --features akidb-server/generation-postgres
+        run: cargo build -p ax-db-cli --features ax-db-server/generation-postgres
 
       - name: Restore PostgreSQL and SeaweedFS into a blank retrieval replica
         run: >-
@@ -704,4 +704,4 @@ jobs:
           key: ${{ runner.os }}-cargo-ingestion-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Run ingestion tests
-        run: cargo test -p akidb-ingestion --verbose
+        run: cargo test -p ax-db-ingestion --verbose

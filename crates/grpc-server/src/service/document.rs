@@ -4,10 +4,10 @@ use super::*;
 use crate::proto::{
     GetDocumentRequest, GetDocumentResponse, ReplaceDocumentRequest, ReplaceDocumentResponse,
 };
-use akidb_contracts::document::{
+use ax_db_contracts::document::{
     validate_document_bounds, validate_hash, DOCUMENT_CHUNK_PREFIX, MAX_DOCUMENT_CHUNKS,
 };
-use akidb_storage::{DocumentHead, DocumentVector, DocumentWriteError};
+use ax_db_storage::{DocumentHead, DocumentVector, DocumentWriteError};
 use prost::Message;
 use sha2::{Digest, Sha256};
 
@@ -379,7 +379,7 @@ impl<I: VectorIndex + 'static, S: StorageBackend + 'static> AkiDbService<I, S> {
 
     /// Must run before opening network listeners, even when optional general
     /// reconciliation is disabled. The dirty marker is part of the commit.
-    pub fn recover_document_projections(&self) -> Result<(), akidb_common::AkiDbError> {
+    pub fn recover_document_projections(&self) -> Result<(), ax_db_common::AkiDbError> {
         if !self.id_mapping.document_projections_dirty()? {
             return Ok(());
         }

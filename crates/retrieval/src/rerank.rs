@@ -10,7 +10,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 
 use crate::lexical::tokenize;
 use crate::ScoredId;

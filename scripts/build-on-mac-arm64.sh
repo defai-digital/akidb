@@ -25,7 +25,7 @@ echo "Target: $(rustc -vV | awk -F': ' '/host/ {print $2}')"
 
 cargo check --workspace
 cargo test --workspace
-cargo build --release -p akidb-cli
+cargo build --release -p ax-db-cli
 
 echo ""
 echo "=== macOS Apple Silicon build complete ==="

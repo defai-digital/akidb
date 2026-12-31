@@ -10,8 +10,8 @@ use crate::{
     EpistemicFormation, MemoryContent, MemoryScope, MAX_MEMORY_EVIDENCE, MAX_MEMORY_ID_BYTES,
     MAX_MEMORY_TEXT_BYTES,
 };
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use thiserror::Error;
 
@@ -436,20 +436,12 @@ fn validate_text(field: &str, value: &str, maximum: usize) -> MemoryTrajectoryRe
 }
 
 fn validate_sha256(field: &str, value: &str) -> MemoryTrajectoryResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_lowercase_sha256_hex(value) {
         return Err(MemoryTrajectoryError::InvalidInput(format!(
             "{field} must be a lowercase hexadecimal SHA-256 digest"
         )));
     }
     Ok(())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
 }
 
 #[cfg(test)]

@@ -21,7 +21,7 @@ use uuid::Uuid;
 
 use crate::manifest::ManifestStore;
 use crate::{IngestionError, Result};
-use akidb_common::types::{ChangeType, DeleteState, ObjectManifest, SyncResult};
+use ax_db_common::types::{ChangeType, DeleteState, ObjectManifest, SyncResult};
 
 /// Configuration for the ingestion scheduler
 #[derive(Debug, Clone)]
@@ -293,7 +293,7 @@ impl ChangeDetector {
     pub fn new(manifest: Arc<ManifestStore>) -> Self {
         Self {
             manifest,
-            deletion_threshold: akidb_common::types::DELETION_THRESHOLD,
+            deletion_threshold: ax_db_common::types::DELETION_THRESHOLD,
         }
     }
 
@@ -397,7 +397,7 @@ pub struct StorageObject {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_common::types::{DeleteState, DocumentIdentifier};
+    use ax_db_common::types::{DeleteState, DocumentIdentifier};
     use tempfile::tempdir;
 
     #[test]

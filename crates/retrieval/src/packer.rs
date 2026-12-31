@@ -13,7 +13,7 @@
 //! counter can replace it without changing which passages are selected, as
 //! long as callers keep using [`estimate_tokens`].
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 use serde::{Deserialize, Serialize};
 
 /// Versioned citation contract id (GAP-018 / PAK-102).

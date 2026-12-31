@@ -4,9 +4,9 @@
 //! active versions with synced durability, verifies projection visibility and
 //! known-answer recall, and writes a complete machine-readable run report.
 
-use akidb_proto::memory_content;
-use akidb_proto::memory_service_client::MemoryServiceClient;
-use akidb_proto::{
+use ax_db_proto::memory_content;
+use ax_db_proto::memory_service_client::MemoryServiceClient;
+use ax_db_proto::{
     GetMemoryCapabilitiesRequest, MemoryContent, MemoryEpistemicFormation, MemoryEvidenceInput,
     MemoryRecallRequest, MemoryRememberRequest, MemoryRequestContext, MemoryScopeInput,
     MemorySensitivity, MemoryTextFact,

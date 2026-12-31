@@ -183,7 +183,7 @@ impl<S: StorageBackend> IdMapping<S> {
             }
             if id
                 .as_str()
-                .starts_with(akidb_contracts::document::DOCUMENT_CHUNK_PREFIX)
+                .starts_with(ax_db_contracts::document::DOCUMENT_CHUNK_PREFIX)
             {
                 // Keep the ID tombstone (no reuse), not historical embeddings.
                 // The synced recovery journal retains IDs/workspace needed to

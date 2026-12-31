@@ -6,9 +6,11 @@ pub mod binary;
 pub mod config;
 pub mod crash_point;
 pub mod error;
+pub mod hash;
 pub mod json;
 pub mod metrics;
 pub mod scheduler;
+pub mod shutdown;
 pub mod types;
 
 pub use error::{AkiDbError, Result};

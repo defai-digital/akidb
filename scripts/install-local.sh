@@ -13,7 +13,7 @@ echo "Project: $PROJECT_ROOT"
 echo "Install: $BIN_DIR/ax-db"
 
 cd "$PROJECT_ROOT"
-cargo build -p akidb-cli --release
+cargo build -p ax-db-cli --release
 mkdir -p "$BIN_DIR"
 for command in ax-db ax-db-r akidb; do
   install -m 755 "$PROJECT_ROOT/target/release/$command" "$BIN_DIR/$command"

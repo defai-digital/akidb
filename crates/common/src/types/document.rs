@@ -25,8 +25,8 @@ use super::tag::Tags;
 /// # Example
 ///
 /// ```
-/// use akidb_common::types::document::DocumentIdentifier;
-/// use akidb_common::types::tag::{Tags, TagValue};
+/// use ax_db_common::types::document::DocumentIdentifier;
+/// use ax_db_common::types::tag::{Tags, TagValue};
 ///
 /// let doc = DocumentIdentifier::new(b"document content", "bucket/path/file.pdf".to_string())
 ///     .with_category("legal-docs/contracts")
@@ -107,7 +107,7 @@ impl DocumentIdentifier {
 
     /// Get content hash as hex string
     pub fn content_hash_hex(&self) -> String {
-        hex_encode(&self.content_hash)
+        crate::hash::hex_encode(&self.content_hash)
     }
 
     /// Check if this document has the same content as another (by hash)
@@ -134,11 +134,6 @@ impl std::hash::Hash for DocumentIdentifier {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.instance_id.hash(state);
     }
-}
-
-/// Encode bytes as lowercase hex string
-fn hex_encode(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
 /// Metadata associated with a vector in the index.

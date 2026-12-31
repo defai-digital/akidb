@@ -2,7 +2,7 @@
 //! RocksDB binding. The checked-in fixture was produced by the AX DB storage
 //! layer before the upgrade to rocksdb 0.25 and must never be opened in place.
 
-use akidb_storage::{RocksDbBackend, StorageBackend};
+use ax_db_storage::{RocksDbBackend, StorageBackend};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use tempfile::tempdir;
@@ -103,10 +103,10 @@ fn new_tables_keep_the_format_rocksdb_8_10_reads() {
         .max()
         .expect("RocksDB writes an OPTIONS file");
     let text = std::fs::read_to_string(options).unwrap();
-    let expected = format!("format_version={}", akidb_storage::SST_FORMAT_VERSION);
+    let expected = format!("format_version={}", ax_db_storage::SST_FORMAT_VERSION);
     assert!(
         text.lines().any(|line| line.trim() == expected),
         "OPTIONS file does not record {expected}"
     );
-    assert_eq!(akidb_storage::SST_FORMAT_VERSION, 5);
+    assert_eq!(ax_db_storage::SST_FORMAT_VERSION, 5);
 }

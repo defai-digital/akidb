@@ -342,7 +342,7 @@ impl IngestionConfig {
         if require_local_embeddings {
             // Same loopback-only policy the shard server enforces; reuses the
             // shared config validator so both paths classify URLs identically.
-            let probe = akidb_common::config::EmbeddingClientConfig {
+            let probe = ax_db_common::config::EmbeddingClientConfig {
                 enabled: true,
                 url: embedding_url.clone(),
                 require_local_embeddings: true,

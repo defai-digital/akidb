@@ -37,7 +37,7 @@ For PostgreSQL replica convergence, configure the test database through the
 documented environment variable and explicitly run the ignored gate:
 
 ```bash
-cargo test -p akidb-grpc --features generation-postgres \
+cargo test -p ax-db-grpc --features generation-postgres \
   three_blank_replicas_converge_rebuild_and_isolate_a_gap -- --ignored --nocapture
 ```
 

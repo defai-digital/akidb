@@ -6,12 +6,12 @@
 //! traversal, persistent reload, mutation integrity, and percentile latency—
 //! to the graph contract AX DB actually ships.
 
-use akidb_graph::{
+use ax_db_graph::{
     Direction, EdgeKind, GraphEdge, GraphEdgeId, GraphIndex, GraphMutationBatch, GraphNode,
     GraphNodeId, NativeGraphIndex, NeighborRequest, NodeKind, PathExistsRequest,
     RelatedChunksRequest, TwoHopRequest,
 };
-use akidb_storage::RocksDbBackend;
+use ax_db_storage::RocksDbBackend;
 use clap::Parser;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -621,11 +621,14 @@ fn latency_report(values: &[Duration]) -> LatencyReport {
         p50_ms: as_ms(percentile(&sorted, 0.50)),
         p95_ms: as_ms(percentile(&sorted, 0.95)),
         p99_ms: as_ms(percentile(&sorted, 0.99)),
-        max_ms: as_ms(*sorted.last().unwrap()),
+        max_ms: as_ms(*sorted.last().unwrap_or(&Duration::ZERO)),
     }
 }
 
 fn percentile(values: &[Duration], quantile: f64) -> Duration {
+    if values.is_empty() {
+        return Duration::ZERO;
+    }
     let index = ((values.len() as f64 * quantile).ceil() as usize)
         .saturating_sub(1)
         .min(values.len() - 1);

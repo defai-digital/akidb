@@ -27,7 +27,7 @@ interchangeable generation replicas. See the
 ```bash
 cargo check --workspace
 cargo test --workspace
-cargo build --release -p akidb-cli
+cargo build --release -p ax-db-cli
 akidb server --standalone --config config/default.toml
 akidb coordinator --shards 127.0.0.1:50051
 akidb tui \
@@ -115,7 +115,7 @@ and `EMBEDDING_DIMENSIONS=1024`.
 Build and start the single-node publication preview with:
 
 ```bash
-cargo build --release -p akidb-server --features generation-s3
+cargo build --release -p ax-db-server --features generation-s3
 ./target/release/akidb-server --config config/default.toml
 ```
 
@@ -129,7 +129,7 @@ This privileged gRPC control service is exposed only when
 The PostgreSQL replica worker uses the `generation-postgres` feature:
 
 ```bash
-cargo build --release -p akidb-server --features generation-postgres
+cargo build --release -p ax-db-server --features generation-postgres
 ```
 
 Database credentials are resolved only from the environment variable named by

@@ -9,7 +9,7 @@ use crate::{
     GenerationServingState, KnowledgeBundleSummary, LocalGenerationState, ServingStateRecord,
     SERVING_STATE_SCHEMA_VERSION,
 };
-use akidb_contracts::{
+use ax_db_contracts::{
     ContractViolation, ImmutableObjectReference, KnowledgeGenerationManifest, KnowledgeScope,
 };
 use parking_lot::Mutex;
@@ -1694,7 +1694,7 @@ fn validate_revision_marker(
         ));
     }
     if marker.applied_sequence <= prepared.manifest.target_sequence
-        || marker.applied_sequence > akidb_contracts::MAX_SAFE_JSON_INTEGER
+        || marker.applied_sequence > ax_db_contracts::MAX_SAFE_JSON_INTEGER
     {
         return Err(GenerationLayoutError::CorruptState(
             "revision checkpoint must be JSON-safe and exceed the immutable target".to_string(),
@@ -1720,7 +1720,7 @@ fn validate_revision_marker_against_base(
         || marker.bundle_sha256 != base.marker.bundle_sha256
         || marker.applied_sequence != applied_sequence
         || applied_sequence <= base.marker.applied_sequence
-        || applied_sequence > akidb_contracts::MAX_SAFE_JSON_INTEGER
+        || applied_sequence > ax_db_contracts::MAX_SAFE_JSON_INTEGER
     {
         return Err(GenerationLayoutError::CorruptState(
             "revision marker identity/checkpoint differs from its immutable base".to_string(),
@@ -1779,7 +1779,7 @@ fn validate_pointer_set(
 }
 
 fn validate_timestamp(value: u64) -> LayoutResult<()> {
-    if value == 0 || value > akidb_contracts::MAX_SAFE_JSON_INTEGER {
+    if value == 0 || value > ax_db_contracts::MAX_SAFE_JSON_INTEGER {
         return Err(GenerationLayoutError::CorruptState(
             "timestamp must be a positive JSON-safe integer".to_string(),
         ));
@@ -2254,7 +2254,7 @@ fn sum_gc_entry_bytes(entries: &[GenerationGcEntry]) -> LayoutResult<u64> {
 mod tests {
     use super::*;
     use crate::{consume_knowledge_bundle, GenerationServingState};
-    use akidb_contracts::KnowledgeGenerationManifest;
+    use ax_db_contracts::KnowledgeGenerationManifest;
     use tempfile::tempdir;
 
     const BUNDLE: &[u8] =

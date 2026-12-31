@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "generation-s3")]
 use std::time::Duration;
 
-use akidb_contracts::ImmutableObjectReference;
+use ax_db_contracts::ImmutableObjectReference;
 use async_trait::async_trait;
 #[cfg(feature = "generation-s3")]
 use aws_config::BehaviorVersion;
@@ -317,7 +317,7 @@ impl S3GenerationBundleFetcher {
     }
 
     pub fn for_seaweedfs(
-        seaweedfs: &akidb_common::config::SeaweedFsConfig,
+        seaweedfs: &ax_db_common::config::SeaweedFsConfig,
         region: impl Into<String>,
         config: S3GenerationBundleFetcherConfig,
     ) -> Result<Self, GenerationFetchError> {
@@ -897,7 +897,7 @@ mod tests {
     #[cfg(feature = "generation-s3")]
     #[test]
     fn seaweedfs_credentials_are_required() {
-        let seaweedfs = akidb_common::config::SeaweedFsConfig {
+        let seaweedfs = ax_db_common::config::SeaweedFsConfig {
             endpoint: "http://seaweedfs.internal:8333".to_string(),
             bucket: "knowledge".to_string(),
             ..Default::default()

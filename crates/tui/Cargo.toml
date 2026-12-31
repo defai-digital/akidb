@@ -1,5 +1,6 @@
 [package]
-name = "akidb-tui"
+default-run = "ax-db-tui"
+name = "ax-db-tui"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,7 +14,7 @@ name = "akidb-tui"
 path = "src/main.rs"
 
 [dependencies]
-akidb-proto = { path = "../proto" }
+ax-db-proto = { path = "../proto" }
 
 # TUI framework
 ratatui = "0.30"
@@ -47,3 +48,9 @@ chrono.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[[bin]]
+name = "ax-db-tui"
+path = "src/ax-db-tui.rs"
+test = false
+bench = false

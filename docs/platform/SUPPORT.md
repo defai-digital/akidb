@@ -112,7 +112,7 @@ Then build and test:
 ```bash
 cargo check --workspace --no-default-features
 cargo test --workspace
-cargo build --release -p akidb-cli
+cargo build --release -p ax-db-cli
 ```
 
 Use an OpenAI-compatible local embedding endpoint when `TextSearch` is

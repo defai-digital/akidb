@@ -27,7 +27,7 @@ COPY products/akidb-s/Cargo.toml ./products/akidb-s/
 COPY products/akidb-s/src/ ./products/akidb-s/src/
 
 # Build release binary
-RUN cargo build --release --locked -p akidb-coordinator
+RUN cargo build --release --locked -p ax-db-coordinator
 
 # Verify binary was built
 RUN test -f /build/target/release/akidb-coordinator

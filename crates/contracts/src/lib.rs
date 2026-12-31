@@ -14,7 +14,7 @@
 //! # Example
 //!
 //! ```rust
-//! use akidb_contracts::{WalContract, CollectionKey, ContractViolation};
+//! use ax_db_contracts::{WalContract, CollectionKey, ContractViolation};
 //!
 //! // Validate at boundary
 //! let vector = vec![1.0f32; 100];
@@ -102,3 +102,9 @@ pub use memory_trajectory::{
     REFERENCE_TRAJECTORY_COMPILER_ARTIFACT_ID,
 };
 pub use wal::WalContract;
+
+pub(crate) fn is_strictly_sorted_unique(values: &[String]) -> bool {
+    values
+        .windows(2)
+        .all(|window| window[0].as_bytes() < window[1].as_bytes())
+}

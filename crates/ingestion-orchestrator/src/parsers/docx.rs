@@ -9,6 +9,9 @@ use quick_xml::events::Event;
 use quick_xml::reader::Reader;
 use zip::ZipArchive;
 
+use crate::parsers::table::{
+    is_likely_header_row, row_is_empty, row_text_from_cells, row_text_with_headers,
+};
 use crate::parsers::{DocumentFormat, DocumentMetadata, DocumentParser, ParsedDocument};
 use crate::{IngestionError, Result};
 
@@ -124,147 +127,6 @@ fn normalize_cell_text(text: &str) -> Option<String> {
     } else {
         Some(normalized)
     }
-}
-
-fn row_is_empty(cells: &[Option<String>]) -> bool {
-    cells.iter().all(Option::is_none)
-}
-
-fn is_likely_header_row(
-    cells: &[Option<String>],
-    table_cols: usize,
-    next_row: Option<&[Option<String>]>,
-) -> bool {
-    let non_empty = cells.iter().filter(|cell| cell.is_some()).count();
-    let has_multiple_columns = non_empty > 1 || (table_cols <= 1 && non_empty == 1);
-    if !has_multiple_columns
-        || !cells
-            .iter()
-            .flatten()
-            .all(|cell| is_likely_header_cell(cell))
-    {
-        return false;
-    }
-
-    if cells
-        .iter()
-        .flatten()
-        .any(|cell| has_strong_header_signal(cell))
-    {
-        return true;
-    }
-
-    next_row.is_some_and(|row| {
-        row.iter()
-            .flatten()
-            .any(|cell| !is_likely_header_cell(cell))
-    })
-}
-
-fn is_likely_header_cell(cell: &str) -> bool {
-    let trimmed = cell.trim();
-    !trimmed.is_empty()
-        && trimmed.chars().any(char::is_alphabetic)
-        && trimmed.parse::<f64>().is_err()
-        && (!is_short_uppercase_acronym(trimmed) || has_strong_header_signal(trimmed))
-}
-
-fn has_strong_header_signal(cell: &str) -> bool {
-    let trimmed = cell.trim();
-    let lower = trimmed.to_ascii_lowercase();
-    if trimmed.contains('_') || trimmed.contains('-') {
-        return true;
-    }
-    if COMMON_HEADER_LABELS.contains(&lower.as_str()) {
-        return true;
-    }
-    lower
-        .split_whitespace()
-        .all(|part| COMMON_HEADER_LABELS.contains(&part))
-}
-
-fn is_short_uppercase_acronym(value: &str) -> bool {
-    let letters: Vec<char> = value.chars().filter(|c| c.is_alphabetic()).collect();
-    !letters.is_empty()
-        && letters.len() <= 8
-        && letters.iter().all(|c| c.is_uppercase())
-        && !value.chars().any(|c| c.is_lowercase())
-}
-
-const COMMON_HEADER_LABELS: &[&str] = &[
-    "account",
-    "age",
-    "amount",
-    "author",
-    "category",
-    "class",
-    "code",
-    "company",
-    "comment",
-    "contract",
-    "created",
-    "customer",
-    "date",
-    "description",
-    "email",
-    "file",
-    "first",
-    "id",
-    "key",
-    "language",
-    "last",
-    "name",
-    "note",
-    "notes",
-    "owner",
-    "path",
-    "price",
-    "priority",
-    "repo",
-    "score",
-    "source",
-    "status",
-    "symbol",
-    "tag",
-    "tenant",
-    "tier",
-    "time",
-    "title",
-    "type",
-    "updated",
-    "url",
-    "user",
-    "value",
-    "year",
-];
-
-fn row_text_from_cells(cells: &[Option<String>]) -> String {
-    cells
-        .iter()
-        .filter_map(|cell| cell.as_deref())
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn row_text_with_headers(headers: &[Option<String>], cells: &[Option<String>]) -> String {
-    cells
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, cell)| {
-            let value = cell.as_deref()?;
-            let header = headers
-                .get(idx)
-                .and_then(|header| header.as_deref())
-                .unwrap_or_default()
-                .trim();
-            if header.is_empty() {
-                Some(value.to_string())
-            } else {
-                Some(format!("{} {}", header, value))
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 impl Default for DocxParser {

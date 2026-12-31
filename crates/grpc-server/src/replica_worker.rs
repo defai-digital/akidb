@@ -15,12 +15,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use akidb_common::config::ReplicaPostgresTlsMode;
-use akidb_contracts::{
+use ax_db_common::config::ReplicaPostgresTlsMode;
+use ax_db_contracts::{
     KnowledgeGenerationManifest, KnowledgeMutation, KnowledgeMutationPayload, KnowledgeOperation,
     KnowledgeScope, KNOWLEDGE_SCHEMA_VERSION,
 };
-use akidb_storage::{
+use ax_db_storage::{
     GenerationServingState, LocalGenerationState, ReadyGenerationMarker, ReplicaVolumeClaimOutcome,
     ServingStateRecord,
 };
@@ -1610,7 +1610,7 @@ fn digest_for_marker(marker: &ReadyGenerationMarker, index_format_version: &str)
 }
 
 fn parse_verified_mutation_payload(
-    reference: &akidb_contracts::ImmutableObjectReference,
+    reference: &ax_db_contracts::ImmutableObjectReference,
     mutation: &KnowledgeMutation,
     manifest: &KnowledgeGenerationManifest,
     bytes: &[u8],
@@ -1711,9 +1711,9 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use akidb_faiss::{SearchParams, VectorIndex};
-    use akidb_graph::GraphIndex;
-    use akidb_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
+    use ax_db_faiss::{SearchParams, VectorIndex};
+    use ax_db_graph::GraphIndex;
+    use ax_db_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
     use async_trait::async_trait;
     use tempfile::TempDir;
 
@@ -1794,7 +1794,7 @@ mod tests {
     impl GenerationBundleFetcher for RetainedFixtureFetcher {
         async fn fetch(
             &self,
-            reference: &akidb_contracts::ImmutableObjectReference,
+            reference: &ax_db_contracts::ImmutableObjectReference,
         ) -> Result<crate::FetchedGenerationBundle, GenerationFetchError> {
             self.calls.lock().push(reference.uri.clone());
             // Deliberately occupy the reconcile task before yielding. The heartbeat
@@ -1893,7 +1893,7 @@ mod tests {
             assert_eq!(
                 runtime.id_mapping.load_all_texts().unwrap(),
                 vec![(
-                    akidb_common::VectorId::new("chunk-a"),
+                    ax_db_common::VectorId::new("chunk-a"),
                     "grounded text".to_string()
                 )]
             );

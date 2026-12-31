@@ -18,7 +18,7 @@
 //! # Example
 //!
 //! ```rust
-//! use akidb_invariants::{debug_invariant, critical_invariant};
+//! use ax_db_invariants::{debug_invariant, critical_invariant};
 //!
 //! fn merge_results(results: &mut Vec<f32>, capacity: usize) {
 //!     // Debug-only check (zero cost in release)
@@ -56,7 +56,7 @@ pub use tracing as __tracing;
 /// # Example
 ///
 /// ```rust
-/// use akidb_invariants::debug_invariant;
+/// use ax_db_invariants::debug_invariant;
 ///
 /// fn process(data: &[u8], max_size: usize) {
 ///     debug_invariant!(data.len() <= max_size, "Data exceeds max size");
@@ -97,7 +97,7 @@ macro_rules! debug_invariant {
 /// # Example
 ///
 /// ```rust
-/// use akidb_invariants::critical_invariant;
+/// use ax_db_invariants::critical_invariant;
 ///
 /// fn verify_rebuild(old_count: usize, new_count: usize, tombstones: usize) -> bool {
 ///     let expected = old_count.saturating_sub(tombstones);
@@ -141,7 +141,7 @@ macro_rules! critical_invariant {
 /// # Example
 ///
 /// ```rust
-/// use akidb_invariants::ensure_invariant;
+/// use ax_db_invariants::ensure_invariant;
 ///
 /// fn validate_state(count: usize, max: usize) -> Result<(), String> {
 ///     ensure_invariant!(count <= max, "Count {} exceeds max {}", count, max);
@@ -170,7 +170,7 @@ macro_rules! ensure_invariant {
 /// # Example
 ///
 /// ```rust
-/// use akidb_invariants::invariant_or;
+/// use ax_db_invariants::invariant_or;
 ///
 /// fn cleanup_if_needed(items: &mut Vec<i32>, max: usize) {
 ///     invariant_or!(

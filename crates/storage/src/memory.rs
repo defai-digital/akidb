@@ -7,7 +7,8 @@
 //! disposable and advances only through the canonical ordered outbox.
 
 use crate::{AkiDbError, BatchOperation, StorageBackend};
-use akidb_contracts::{
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
+use ax_db_contracts::{
     canonical_content_sha256, memory_deletion_plan_sha256, ContractViolation, DecisionAuthority,
     DerivationRecord, EpistemicFormation, EvidenceRecord, IdempotencyRecord, MemoryAssertion,
     MemoryAssertionIdentity, MemoryCompilerJob, MemoryCompilerJobFailure, MemoryCompilerJobState,
@@ -24,7 +25,7 @@ use akidb_contracts::{
 use hmac::{Hmac, KeyInit, Mac};
 use parking_lot::Mutex;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
@@ -6662,10 +6663,10 @@ fn validate_observe_request(request: &ObserveMemoryRequest) -> LedgerResult<()> 
         request.observed_at_unix_nanos,
     )?;
     validate_sha256("content_sha256", &request.content_sha256)?;
-    if request.retained_payload.len() > akidb_contracts::MAX_MEMORY_TEXT_BYTES {
+    if request.retained_payload.len() > ax_db_contracts::MAX_MEMORY_TEXT_BYTES {
         return Err(MemoryLedgerError::InvalidRequest(format!(
             "retained observation payload exceeds {} bytes",
-            akidb_contracts::MAX_MEMORY_TEXT_BYTES
+            ax_db_contracts::MAX_MEMORY_TEXT_BYTES
         )));
     }
     if !request.retained_payload.is_empty()
@@ -7334,11 +7335,7 @@ fn validate_text(field: &str, value: &str, maximum: usize) -> LedgerResult<()> {
 }
 
 fn validate_sha256(field: &str, value: &str) -> LedgerResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_lowercase_sha256_hex(value) {
         return Err(MemoryLedgerError::InvalidRequest(format!(
             "{field} must be a lowercase hexadecimal SHA-256 digest"
         )));
@@ -7397,16 +7394,6 @@ fn decode_record<T: DeserializeOwned>(bytes: &[u8], label: &str) -> LedgerResult
 
 fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", Uuid::now_v7().simple())
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut encoded = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    encoded
 }
 
 fn operation_name(operation: MemoryOperation) -> &'static [u8] {
@@ -7735,7 +7722,7 @@ fn push_component(target: &mut Vec<u8>, component: &[u8]) {
 mod tests {
     use super::*;
     use crate::{Result as StorageResult, RocksDbBackend};
-    use akidb_contracts::{memory_compiler_job_sha256, MemoryKind, Sensitivity};
+    use ax_db_contracts::{memory_compiler_job_sha256, MemoryKind, Sensitivity};
     use proptest::prelude::*;
     use std::collections::{BTreeMap, BTreeSet};
     use std::fs;

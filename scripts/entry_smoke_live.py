@@ -147,7 +147,7 @@ max_batch_size = 32
 
     # Build CLI if needed
     subprocess.run(
-        ["cargo", "build", "-p", "akidb-cli", "-q"],
+        ["cargo", "build", "-p", "ax-db-cli", "-q"],
         cwd=ROOT,
         check=True,
     )

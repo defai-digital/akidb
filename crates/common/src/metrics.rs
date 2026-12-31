@@ -10,7 +10,7 @@
 //! # Usage
 //!
 //! ```rust
-//! use akidb_common::metrics::{INVARIANT_VIOLATIONS, GUARD_FAILURES};
+//! use ax_db_common::metrics::{INVARIANT_VIOLATIONS, GUARD_FAILURES};
 //!
 //! // Record an invariant violation
 //! INVARIANT_VIOLATIONS

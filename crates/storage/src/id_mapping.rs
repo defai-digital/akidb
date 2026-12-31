@@ -1,8 +1,8 @@
 //! ID mapping between external and internal IDs
 
 use crate::{backend::BatchOperation, backend::StorageBackend, AkiDbError, Result};
-use akidb_common::{binary, InternalId, VectorId};
-use akidb_invariants::debug_invariant;
+use ax_db_common::{binary, InternalId, VectorId};
+use ax_db_invariants::debug_invariant;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;

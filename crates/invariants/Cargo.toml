@@ -1,5 +1,5 @@
 [package]
-name = "akidb-invariants"
+name = "ax-db-invariants"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

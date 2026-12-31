@@ -6,9 +6,10 @@
 //! scope and immutable record digests before projection; traversal is directed
 //! and hard-bounded by depth and node count.
 
+use crate::is_strictly_sorted_unique;
 use crate::{MemoryScope, MAX_MEMORY_ID_BYTES, MEMORY_SCHEMA_VERSION};
+use ax_db_common::hash::{is_lowercase_sha256_hex, sha256_hex};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use thiserror::Error;
 
@@ -488,24 +489,12 @@ fn validate_id(field: &str, value: &str) -> MemoryEvidenceGraphResult<()> {
 }
 
 fn validate_sha256(field: &str, value: &str) -> MemoryEvidenceGraphResult<()> {
-    if value.len() != 64
-        || !value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    {
+    if !is_lowercase_sha256_hex(value) {
         return Err(MemoryEvidenceGraphError::InvalidInput(format!(
             "{field} must be lowercase SHA-256 hex"
         )));
     }
     Ok(())
-}
-
-fn is_strictly_sorted_unique(values: &[String]) -> bool {
-    values.windows(2).all(|pair| pair[0] < pair[1])
-}
-
-fn sha256_hex(value: &[u8]) -> String {
-    hex::encode(Sha256::digest(value))
 }
 
 #[cfg(test)]

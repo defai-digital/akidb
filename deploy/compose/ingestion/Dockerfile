@@ -23,7 +23,7 @@ COPY products/akidb-s/Cargo.toml ./products/akidb-s/
 COPY products/akidb-s/src/ ./products/akidb-s/src/
 
 # Build release binary
-RUN cargo build --release --locked -p akidb-ingestion
+RUN cargo build --release --locked -p ax-db-ingestion
 
 # Final stage
 FROM debian:bookworm-slim

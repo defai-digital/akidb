@@ -4,12 +4,12 @@
 //! corpus where relevant documents are split between semantic and lexical
 //! matches. Run:
 //!
-//!     cargo run -p akidb-retrieval --example quality_eval
+//!     cargo run -p ax-db-retrieval --example quality_eval
 //!
 //! Exits non-zero if hybrid does not beat both single-mode retrievers, so it can
 //! act as a CI quality gate.
 
-use akidb_retrieval::run_controlled_eval;
+use ax_db_retrieval::run_controlled_eval;
 
 fn main() {
     let k = 10;

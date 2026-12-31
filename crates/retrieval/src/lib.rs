@@ -43,7 +43,7 @@ pub use rerank::{
     RerankItem, Reranker,
 };
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 
 /// A document id paired with a retrieval score.
 ///

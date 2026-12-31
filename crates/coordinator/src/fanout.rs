@@ -2,9 +2,9 @@
 
 use crate::merger::ResultMerger;
 use crate::router::{ShardInfo, ShardRouter, UNHEALTHY_RETRY_AFTER};
-use akidb_common::{AkiDbError, Result, SearchResult, VectorId};
-use akidb_proto::akidb_client::AkidbClient;
-use akidb_proto::{
+use ax_db_common::{AkiDbError, Result, SearchResult, VectorId};
+use ax_db_proto::akidb_client::AkidbClient;
+use ax_db_proto::{
     DeleteRequest, DeleteStatus, SearchRequest, SearchResult as ProtoSearchResult, TagFilter,
     UpdateRequest, UpdateStatus,
 };

@@ -10,11 +10,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use akidb_common::config::ImportPlanConfig;
-use akidb_common::scheduler::{TaskExecution, TaskState};
-use akidb_storage::{SnapshotManager, SnapshotMetadata};
+use ax_db_common::config::ImportPlanConfig;
+use ax_db_common::hash::sha256_hex;
+use ax_db_common::scheduler::{TaskExecution, TaskState};
+use ax_db_storage::{SnapshotManager, SnapshotMetadata};
 use parking_lot::RwLock;
-use sha2::{Digest, Sha256};
 use tonic::{Request, Response, Status};
 use tracing::warn;
 use uuid::Uuid;
@@ -474,20 +474,26 @@ impl ManagementService for ManagementServiceImpl {
                 .unwrap_or(i64::MAX / 1000)
                 .saturating_mul(1000),
         );
-        let source_fingerprint = sha256_hex(&format!(
-            "{}\0{}\0{}\0{}",
-            source.staging_id, source.object_id, source.etag, source.size_bytes
-        ));
+        let source_fingerprint = sha256_hex(
+            format!(
+                "{}\0{}\0{}\0{}",
+                source.staging_id, source.object_id, source.etag, source.size_bytes
+            )
+            .as_bytes(),
+        );
         let plan_id = Uuid::new_v4().to_string();
-        let plan_hash = sha256_hex(&format!(
-            "{}\0{}\0{}\0{}\0{}\0{}",
-            plan_id,
-            source_fingerprint,
-            ctx.workspace_id,
-            collection.name,
-            req.duplicate_policy,
-            expires_at_ms
-        ));
+        let plan_hash = sha256_hex(
+            format!(
+                "{}\0{}\0{}\0{}\0{}\0{}",
+                plan_id,
+                source_fingerprint,
+                ctx.workspace_id,
+                collection.name,
+                req.duplicate_policy,
+                expires_at_ms
+            )
+            .as_bytes(),
+        );
 
         let plan = ManagementPlan {
             plan_id,
@@ -837,10 +843,6 @@ fn sanitize_text(value: &str) -> String {
         .collect()
 }
 
-fn sha256_hex(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
-
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -855,8 +857,8 @@ mod tests {
     use super::*;
     use crate::collections::{CollectionMeta, CollectionRegistry};
     use crate::proto::management_service_server::ManagementService;
-    use akidb_common::config::ImportPlanConfig;
-    use akidb_common::scheduler::{ResourceGovernor, ResourceGovernorConfig, SimpleMetricsSource};
+    use ax_db_common::config::ImportPlanConfig;
+    use ax_db_common::scheduler::{ResourceGovernor, ResourceGovernorConfig, SimpleMetricsSource};
 
     fn service(import_enabled: bool) -> (ManagementServiceImpl, Arc<ManagementState>) {
         let governor = Arc::new(ResourceGovernor::new(

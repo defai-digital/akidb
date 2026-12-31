@@ -54,7 +54,7 @@ ENV NK_TARGET_NEONHALF=0 \
     NK_TARGET_SMEFA64=0
 
 # Build release binary
-RUN cargo build --release --locked -p akidb-server
+RUN cargo build --release --locked -p ax-db-server
 
 # Verify binary was built
 RUN test -f /build/target/release/akidb-server

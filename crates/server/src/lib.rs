@@ -5,25 +5,25 @@
 //! (no SeaweedFS, no NATS) and optionally uses ax-engine for text embeddings.
 
 #[cfg(any(feature = "generation-s3", test))]
-use akidb_common::config::GenerationBundleSource;
-use akidb_common::config::{AkiDbConfig, AuthMode, RebuildSettings, TombstoneSettings};
-use akidb_common::scheduler::{ResourceGovernor, ResourceGovernorConfig, SimpleMetricsSource};
-use akidb_common::VectorId;
+use ax_db_common::config::GenerationBundleSource;
+use ax_db_common::config::{AkiDbConfig, AuthMode, RebuildSettings, TombstoneSettings};
+use ax_db_common::scheduler::{ResourceGovernor, ResourceGovernorConfig, SimpleMetricsSource};
+use ax_db_common::VectorId;
 #[cfg(feature = "generation-s3")]
-use akidb_contracts::KnowledgeScope;
-use akidb_embedding::ax_engine::AxEngineEmbedding;
-use akidb_faiss::{
+use ax_db_contracts::KnowledgeScope;
+use ax_db_embedding::ax_engine::AxEngineEmbedding;
+use ax_db_faiss::{
     durable_vector_fingerprint, DistanceMetric, DurableVectorRef, HnswConfig, HnswIndex,
     VectorIndex, VectorPrecision, HNSW_SNAPSHOT_DIR,
 };
-use akidb_graph::NativeGraphIndex;
-use akidb_grpc::{
+use ax_db_graph::NativeGraphIndex;
+use ax_db_grpc::{
     export_metrics, mcp::AuthoritativeMemoryMcp, AccessLog, AdminState, AdmissionController,
     AkiDbService, AuthInterceptor, AuthRuntime, EmbeddingProvider, ManagementServiceImpl,
     ManagementState, MemoryServiceImpl, StagingRegistry,
 };
 #[cfg(feature = "generation-s3")]
-use akidb_grpc::{
+use ax_db_grpc::{
     CollectionRegistry, GenerationBundleFetcher, GenerationController, GenerationDataPlane,
     GenerationDataPlaneConfig, GenerationManagementServiceImpl, GenerationMaterializer,
     GenerationMaterializerConfig, LocalMirrorGenerationBundleFetcher,
@@ -31,18 +31,18 @@ use akidb_grpc::{
     S3GenerationBundleFetcherConfig,
 };
 #[cfg(feature = "generation-postgres")]
-use akidb_grpc::{PostgresReplicaWorker, ReplicaWorkerConfig};
-use akidb_proto::akidb_server::AkidbServer;
+use ax_db_grpc::{PostgresReplicaWorker, ReplicaWorkerConfig};
+use ax_db_proto::akidb_server::AkidbServer;
 #[cfg(feature = "generation-s3")]
-use akidb_proto::generation_management_server::GenerationManagementServer;
-use akidb_proto::management_service_server::ManagementServiceServer;
-use akidb_proto::memory_service_server::MemoryServiceServer;
+use ax_db_proto::generation_management_server::GenerationManagementServer;
+use ax_db_proto::management_service_server::ManagementServiceServer;
+use ax_db_proto::memory_service_server::MemoryServiceServer;
 #[cfg(feature = "postgres")]
-use akidb_sql::PostgresMetadataIndex;
-use akidb_sql::{SqliteMetadataIndex, POSTGRES_BACKEND, SQLITE_BACKEND};
+use ax_db_sql::PostgresMetadataIndex;
+use ax_db_sql::{SqliteMetadataIndex, POSTGRES_BACKEND, SQLITE_BACKEND};
 #[cfg(feature = "generation-s3")]
-use akidb_storage::{GenerationStore, ServingStateStore};
-use akidb_storage::{
+use ax_db_storage::{GenerationStore, ServingStateStore};
+use ax_db_storage::{
     IdMapping, LocalSnapshotBackend, MemoryLedger, RocksDbBackend, SnapshotManager,
     StoredVectorEntry,
 };
@@ -76,152 +76,15 @@ const SHUTDOWN_EXIT_GRACE: Duration = Duration::from_secs(10);
 
 static RUSTLS_CRYPTO_PROVIDER: OnceLock<Result<(), &'static str>> = OnceLock::new();
 
-/// Installs the Unix stop-signal handlers immediately and returns a future
-/// that completes on the first signal together with the installed streams.
-///
-/// The handlers are installed when this function is called, not when the
-/// returned future is first polled, so a signal delivered right after the
-/// listener starts accepting connections is still handled. The second value
-/// holds the same streams so the second-signal watcher can reuse them.
-#[cfg(unix)]
-fn first_stop_signal() -> (
-    impl std::future::Future<Output = ()> + Send + 'static,
-    Arc<tokio::sync::Mutex<StopSignalStreams>>,
-) {
-    let streams = Arc::new(tokio::sync::Mutex::new(StopSignalStreams::install()));
-    let first = wait_for_stop_signal(Arc::clone(&streams));
-    (first, streams)
-}
-
-/// Already-installed Unix stop-signal streams shared by the first-signal
-/// waiter and the second-signal watcher.
-#[cfg(unix)]
-struct StopSignalStreams {
-    interrupt: Option<tokio::signal::unix::Signal>,
-    terminate: Option<tokio::signal::unix::Signal>,
-}
-
-#[cfg(unix)]
-impl StopSignalStreams {
-    fn install() -> Self {
-        let interrupt = match tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::interrupt(),
-        ) {
-            Ok(signal) => Some(signal),
-            Err(error) => {
-                warn!(%error, "failed to install SIGINT handler; SIGINT will not stop the server");
-                None
-            }
-        };
-        let terminate = match tokio::signal::unix::signal(
-            tokio::signal::unix::SignalKind::terminate(),
-        ) {
-            Ok(signal) => Some(signal),
-            Err(error) => {
-                warn!(%error, "failed to install SIGTERM handler; SIGTERM will not stop the server");
-                None
-            }
-        };
-        Self {
-            interrupt,
-            terminate,
-        }
-    }
-}
-
-#[cfg(unix)]
-async fn wait_for_stream(signal: &mut Option<tokio::signal::unix::Signal>) {
-    match signal {
-        Some(signal) => {
-            let _ = signal.recv().await;
-        }
-        None => std::future::pending::<()>().await,
-    }
-}
-
-/// Waits for the next stop signal on the already-installed Unix streams.
-#[cfg(unix)]
-async fn wait_for_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
-    let mut streams = streams.lock().await;
-    let StopSignalStreams {
-        interrupt,
-        terminate,
-    } = &mut *streams;
-    tokio::select! {
-        _ = wait_for_stream(interrupt) => info!("received SIGINT; shutting down"),
-        _ = wait_for_stream(terminate) => info!("received SIGTERM; shutting down"),
-    }
-}
-
-/// On non-Unix platforms the Ctrl+C handler stays lazy and is installed when
-/// the returned future is first polled.
-#[cfg(not(unix))]
-async fn shutdown_signal() {
-    if let Err(error) = tokio::signal::ctrl_c().await {
-        warn!(%error, "failed to install SIGINT handler; SIGINT will not stop the server");
-        std::future::pending::<()>().await;
-    }
-    info!("received SIGINT; shutting down");
-}
-
-#[cfg(not(unix))]
-fn first_stop_signal() -> (impl std::future::Future<Output = ()> + Send + 'static, ()) {
-    let first = async {
-        shutdown_signal().await;
-    };
-    (first, ())
-}
-
-#[cfg(not(unix))]
-async fn wait_for_second_stop_signal(_streams: ()) {
-    shutdown_signal().await;
-}
-
-#[cfg(unix)]
-async fn wait_for_second_stop_signal(streams: Arc<tokio::sync::Mutex<StopSignalStreams>>) {
-    wait_for_stop_signal(streams).await;
-}
-
-/// Starts a detached watchdog thread that forces the process to exit after
-/// `deadline`. Forced exit is equivalent to the SIGKILL a supervisor would
-/// send, so durable state must already tolerate it.
-fn arm_forced_exit(deadline: Duration) {
-    let spawned = std::thread::Builder::new()
-        .name("shutdown-watchdog".to_string())
-        .spawn(move || {
-            std::thread::sleep(deadline);
-            tracing::error!(
-                ?deadline,
-                "shutdown did not finish within the deadline; forcing process exit"
-            );
-            std::process::exit(1);
-        });
-    if let Err(error) = spawned {
-        warn!(%error, "failed to start shutdown watchdog; forced exit is disabled");
-    }
-}
-
 /// Completes on the first stop signal after arming the forced-exit watchdog
-/// for the drain bound plus the exit grace. A second stop signal during the
-/// drain logs a warning and exits the process without waiting. If SIGINT and
-/// SIGTERM both arrive before the first is handled, the other one counts as
-/// that second signal.
-///
-/// On Unix the SIGINT and SIGTERM handlers are installed when this function is
-/// called, before the caller binds its listener. On other platforms the Ctrl+C
-/// handler is installed when the returned future is first polled. Must be
-/// called inside the Tokio runtime.
+/// for the drain bound plus the exit grace.
 fn stop_signal() -> impl std::future::Future<Output = ()> + Send + 'static {
-    let (first, second) = first_stop_signal();
-    async move {
-        first.await;
-        arm_forced_exit(SHUTDOWN_DRAIN_TIMEOUT + SHUTDOWN_EXIT_GRACE);
-        tokio::spawn(async move {
-            wait_for_second_stop_signal(second).await;
-            warn!("second stop signal received; exiting without waiting for the drain");
-            std::process::exit(1);
-        });
-    }
+    ax_db_common::shutdown::stop_signal(
+        SHUTDOWN_DRAIN_TIMEOUT,
+        SHUTDOWN_EXIT_GRACE,
+        "received SIGINT; shutting down",
+        "received SIGTERM; shutting down",
+    )
 }
 
 /// Serves `router` until `signal` completes, then waits at most `drain` for
@@ -287,7 +150,7 @@ impl AxEngineProvider {
 
 impl EmbeddingProvider for AxEngineProvider {
     fn embed_text(&self, text: &str) -> std::result::Result<Vec<f32>, String> {
-        use akidb_embedding::EmbeddingService;
+        use ax_db_embedding::EmbeddingService;
         tokio::task::block_in_place(|| self.inner.embed(text)).map_err(|e| e.to_string())
     }
 
@@ -296,7 +159,7 @@ impl EmbeddingProvider for AxEngineProvider {
         text: &str,
         remaining: Option<Duration>,
     ) -> Result<Vec<f32>, tonic::Status> {
-        use akidb_embedding::{EmbeddingError, EmbeddingService};
+        use ax_db_embedding::{EmbeddingError, EmbeddingService};
         let embedding = match remaining {
             Some(remaining) => self.inner.embed_with_timeout(text, remaining),
             None => self.inner.embed(text),
@@ -311,7 +174,7 @@ impl EmbeddingProvider for AxEngineProvider {
     }
 
     fn embedding_dimensions(&self) -> usize {
-        use akidb_embedding::EmbeddingService;
+        use ax_db_embedding::EmbeddingService;
         self.inner.dimensions()
     }
 }
@@ -753,12 +616,12 @@ async fn run_generation_server(
         }
     } else {
         let control_auth_runtime = AuthRuntime::bootstrap_generation_control(
-            akidb_common::config::AuthConfig {
+            ax_db_common::config::AuthConfig {
                 mode: AuthMode::Required,
                 token_file: generation.control_token_file.clone(),
                 token: generation.control_token.clone(),
                 acl: config.auth.acl.clone(),
-                ..akidb_common::config::AuthConfig::default()
+                ..ax_db_common::config::AuthConfig::default()
             },
             &addr.ip().to_string(),
         )
@@ -861,7 +724,7 @@ async fn add_operational_services(
         // Register the health descriptor set as well so reflection-based
         // tooling (grpcurl) can resolve grpc.health.v1 alongside akidb.v1.
         let mut builder = tonic_reflection::server::Builder::configure()
-            .register_encoded_file_descriptor_set(akidb_proto::FILE_DESCRIPTOR_SET);
+            .register_encoded_file_descriptor_set(ax_db_proto::FILE_DESCRIPTOR_SET);
         if config.server.grpc_health_enabled {
             builder =
                 builder.register_encoded_file_descriptor_set(tonic_health::pb::FILE_DESCRIPTOR_SET);
@@ -1029,7 +892,7 @@ fn build_generation_fetcher(
         )?),
         GenerationBundleSource::LocalMirror => {
             let mirror = generation.bundle_mirror_path.as_deref().ok_or_else(|| {
-                akidb_grpc::GenerationFetchError::Rejected(
+                ax_db_grpc::GenerationFetchError::Rejected(
                     "generation_serving.bundle_mirror_path is required for local_mirror"
                         .to_string(),
                 )
@@ -1318,7 +1181,7 @@ pub async fn run_mcp(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         authoritative_memory_preview = memory.is_some(),
         "AX DB MCP server ready on stdio"
     );
-    akidb_grpc::mcp::run_stdio_with_memory(service, memory).await?;
+    ax_db_grpc::mcp::run_stdio_with_memory(service, memory).await?;
     Ok(())
 }
 
@@ -1482,7 +1345,7 @@ fn build_service(
     let reconcile = config.index.rebuild.reconcile_at_startup;
     let mut projection_check = None;
     let snapshot_dir = hnsw_snapshot_dir(Path::new(&rocksdb_path));
-    let reload_hnsw = |stored_vectors: &mut [(StoredVectorEntry, akidb_common::InternalId)]|
+    let reload_hnsw = |stored_vectors: &mut [(StoredVectorEntry, ax_db_common::InternalId)]|
      -> Result<Arc<HnswIndex>, Box<dyn std::error::Error>> {
         const REBUILD_ID_BATCH_SIZE: usize = 64;
 
@@ -1907,7 +1770,7 @@ mod tests {
             mapping
                 .upsert_with_vector(
                     &VectorId::new("persisted"),
-                    akidb_common::InternalId(7),
+                    ax_db_common::InternalId(7),
                     &[1.0, 0.0, 0.0, 0.0],
                     b"{}",
                 )
@@ -1935,7 +1798,7 @@ mod tests {
             let storage = Arc::new(RocksDbBackend::open(&rocksdb_path).unwrap());
             let mapping = IdMapping::new(storage, "default");
             mapping
-                .update(&persisted, akidb_common::InternalId(7))
+                .update(&persisted, ax_db_common::InternalId(7))
                 .unwrap();
         }
         let repaired = build_service(&config).expect("repair mismatched durable mapping");
@@ -1946,7 +1809,7 @@ mod tests {
             let mapping = IdMapping::new(storage, "default");
             assert_eq!(
                 mapping.get_internal_id(&persisted).unwrap(),
-                Some(akidb_common::InternalId(0))
+                Some(ax_db_common::InternalId(0))
             );
             assert_eq!(
                 mapping.get_vector(&persisted).unwrap().unwrap().internal_id,
@@ -1967,7 +1830,7 @@ mod tests {
 
     #[test]
     fn graph_replay_invalidates_the_parallel_startup_check() {
-        use akidb_graph::{GraphIndex, GraphNodeId};
+        use ax_db_graph::{GraphIndex, GraphNodeId};
 
         let writes_during_reopen = |reconcile| {
             let path = unique_temp_path("graph-replay");
@@ -1987,7 +1850,7 @@ mod tests {
                     mapping
                         .upsert_with_vector(
                             &VectorId::new(key),
-                            akidb_common::InternalId(i as i64),
+                            ax_db_common::InternalId(i as i64),
                             &[1.0, i as f32],
                             b"{}",
                         )
@@ -2053,7 +1916,7 @@ mod tests {
             mapping
                 .upsert_with_vector(
                     &VectorId::new("mismatched"),
-                    akidb_common::InternalId(1),
+                    ax_db_common::InternalId(1),
                     &[1.0, 0.0, 0.0, 0.0, 0.0],
                     b"{}",
                 )
@@ -2328,7 +2191,7 @@ mod tests {
         // tests that run in parallel. stop_signal calls first_stop_signal
         // synchronously; exercising first_stop_signal avoids arming the
         // forced-exit watchdog and the second-signal exit.
-        let (signal, streams) = first_stop_signal();
+        let (signal, streams) = ax_db_common::shutdown::first_stop_signal();
         {
             // Without both handlers the SIGTERM below would kill the whole
             // test binary instead of failing this test.
@@ -2336,7 +2199,7 @@ mod tests {
                 .try_lock()
                 .expect("nothing holds the streams before the first poll");
             assert!(
-                installed.interrupt.is_some() && installed.terminate.is_some(),
+                installed.has_handlers(),
                 "SIGINT and SIGTERM handlers should be installed by first_stop_signal"
             );
         }

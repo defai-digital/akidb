@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 
 use crate::auth::AuthContext;
 use crate::filter::MetadataFilter;
-use akidb_common::config::AclConfig;
+use ax_db_common::config::AclConfig;
 
 pub const WORKSPACE_KEY: &str = "workspace_id";
 pub const AGENT_KEY: &str = "agent_id";

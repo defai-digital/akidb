@@ -168,16 +168,16 @@ BATCHER_TIMEOUT_MS=100
 
 ```bash
 # Build
-cargo build -p akidb-ingestion
+cargo build -p ax-db-ingestion
 
 # Run with logging
-RUST_LOG=info cargo run -p akidb-ingestion
+RUST_LOG=info cargo run -p ax-db-ingestion
 
 # Run tests
-cargo test -p akidb-ingestion
+cargo test -p ax-db-ingestion
 
 # Run benchmarks
-cargo bench -p akidb-ingestion
+cargo bench -p ax-db-ingestion
 ```
 
 ### Docker Compose

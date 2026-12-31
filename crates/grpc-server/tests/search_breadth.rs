@@ -3,17 +3,17 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use akidb_common::config::{FilterMode, FilterSettings};
-use akidb_faiss::{
+use ax_db_common::config::{FilterMode, FilterSettings};
+use ax_db_faiss::{
     HnswConfig, HnswIndex, IndexStats, InternalId, Result, SearchParams, SearchResult,
     SearchWindow, VectorId, VectorIndex,
 };
-use akidb_grpc::proto::akidb_server::Akidb;
-use akidb_grpc::proto::{
+use ax_db_grpc::proto::akidb_server::Akidb;
+use ax_db_grpc::proto::{
     InsertRequest, Query, SearchBatchRequest, SearchRequest, TextSearchRequest,
 };
-use akidb_grpc::{AkiDbService, EmbeddingProvider};
-use akidb_storage::{IdMapping, RocksDbBackend};
+use ax_db_grpc::{AkiDbService, EmbeddingProvider};
+use ax_db_storage::{IdMapping, RocksDbBackend};
 use tonic::{Code, Request};
 
 struct ObservedIndex {
@@ -192,17 +192,17 @@ async fn every_dense_rpc_preserves_omission_and_explicit_breadth() {
     let incoming = tonic::transport::server::TcpIncoming::from(listener).with_nodelay(Some(true));
     let server = tokio::spawn(async move {
         tonic::transport::Server::builder()
-            .add_service(akidb_grpc::proto::akidb_server::AkidbServer::new(service))
+            .add_service(ax_db_grpc::proto::akidb_server::AkidbServer::new(service))
             .serve_with_incoming(incoming)
             .await
             .unwrap();
     });
-    let shards = vec![akidb_coordinator::ShardInfo {
+    let shards = vec![ax_db_coordinator::ShardInfo {
         id: "shard-0".into(),
         address: address.to_string(),
         healthy: true,
     }];
-    let coordinator = akidb_coordinator::CoordinatorService::new(
+    let coordinator = ax_db_coordinator::CoordinatorService::new(
         shards.clone(),
         std::time::Duration::from_secs(5),
         1,
@@ -230,15 +230,15 @@ async fn every_dense_rpc_preserves_omission_and_explicit_breadth() {
             assert_eq!(*index.breadths.lock().unwrap(), vec![nprobe]);
         }
     }
-    let executor = akidb_coordinator::FanoutExecutor::new(
+    let executor = ax_db_coordinator::FanoutExecutor::new(
         Arc::new(tokio::sync::RwLock::new(
-            akidb_coordinator::ShardRouter::new(shards),
+            ax_db_coordinator::ShardRouter::new(shards),
         )),
         std::time::Duration::from_secs(5),
     );
     for nprobe in [None, Some(128)] {
         index.breadths.lock().unwrap().clear();
-        let workflow = akidb_coordinator::QueryWorkflow::new(
+        let workflow = ax_db_coordinator::QueryWorkflow::new(
             vec![1.0, 0.0],
             1,
             std::time::Duration::from_secs(5),

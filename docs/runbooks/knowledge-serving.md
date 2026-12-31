@@ -35,7 +35,7 @@ manifest and publication decision; a local file never chooses the active
 generation. A previously activated generation can serve and restart while the
 object store or PostgreSQL is unreachable.
 
-Build the single binary with `cargo build -p akidb-cli --features
+Build the single binary with `cargo build -p ax-db-cli --features
 generation-postgres` for a PostgreSQL-led replica, or `--features generation-s3`
 for authenticated local Stage/Activate. Select the source explicitly:
 

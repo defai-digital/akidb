@@ -1,7 +1,7 @@
 //! Write-Ahead Log for durability and rebuild replay
 
 use crate::{AkiDbError, Result};
-use akidb_common::binary;
+use ax_db_common::binary;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};

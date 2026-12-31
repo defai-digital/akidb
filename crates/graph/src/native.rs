@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BinaryHeap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use akidb_common::{AkiDbError, VectorId};
-use akidb_storage::{BatchOperation, StorageBackend};
+use ax_db_common::{AkiDbError, VectorId};
+use ax_db_storage::{BatchOperation, StorageBackend};
 
 use crate::error::{GraphError, GraphResult};
 use crate::keys;
@@ -130,7 +130,7 @@ impl<S: StorageBackend> NativeGraphIndex<S> {
         let mut first_decode_error = None;
         let scan = self.storage.visit_prefix(prefix, |key, value| {
             check_read_deadline(deadline)
-                .map_err(|error| akidb_common::AkiDbError::StorageError(error.to_string()))?;
+                .map_err(|error| ax_db_common::AkiDbError::StorageError(error.to_string()))?;
             // Keep scanning after a decode error so a backend scan error wins,
             // as it does when the backend returns the whole prefix first.
             if first_decode_error.is_none() {
@@ -960,7 +960,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use akidb_storage::RocksDbBackend;
+    use ax_db_storage::RocksDbBackend;
     use serde_json::json;
     use tempfile::tempdir;
 
@@ -2114,7 +2114,7 @@ mod tests {
         assert_eq!(
             chunks,
             vec![RelatedChunk {
-                vector_id: akidb_common::VectorId::new("new"),
+                vector_id: ax_db_common::VectorId::new("new"),
                 via_node: GraphNodeId::from("chunk:new"),
             }],
             "old direct chunk link must be removed on edge replacement"
@@ -2147,7 +2147,7 @@ mod tests {
         assert_eq!(
             chunks,
             vec![RelatedChunk {
-                vector_id: akidb_common::VectorId::new("vec-1"),
+                vector_id: ax_db_common::VectorId::new("vec-1"),
                 via_node: GraphNodeId::from("chunk:vec-1"),
             }],
             "entity nodes should resolve chunks connected by incoming metadata edges"

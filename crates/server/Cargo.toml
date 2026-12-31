@@ -1,5 +1,6 @@
 [package]
-name = "akidb-server"
+default-run = "ax-db-server"
+name = "ax-db-server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,20 +14,20 @@ path = "src/main.rs"
 
 [features]
 default = []
-postgres = ["akidb-sql/postgres"]
-generation-s3 = ["akidb-grpc/generation-s3", "dep:akidb-contracts"]
-generation-postgres = ["generation-s3", "akidb-grpc/generation-postgres"]
+postgres = ["ax-db-sql/postgres"]
+generation-s3 = ["ax-db-grpc/generation-s3", "dep:ax-db-contracts"]
+generation-postgres = ["generation-s3", "ax-db-grpc/generation-postgres"]
 
 [dependencies]
-akidb-common = { path = "../common" }
-akidb-contracts = { path = "../contracts", optional = true }
-akidb-embedding = { path = "../embedding" }
-akidb-faiss = { path = "../faiss-wrapper" }
-akidb-graph = { path = "../graph" }
-akidb-sql = { path = "../sql" }
-akidb-storage = { path = "../storage" }
-akidb-grpc = { path = "../grpc-server" }
-akidb-proto = { path = "../proto" }
+ax-db-common = { path = "../common" }
+ax-db-contracts = { path = "../contracts", optional = true }
+ax-db-embedding = { path = "../embedding" }
+ax-db-faiss = { path = "../faiss-wrapper" }
+ax-db-graph = { path = "../graph" }
+ax-db-sql = { path = "../sql" }
+ax-db-storage = { path = "../storage" }
+ax-db-grpc = { path = "../grpc-server" }
+ax-db-proto = { path = "../proto" }
 
 chrono.workspace = true
 tokio.workspace = true
@@ -42,3 +43,9 @@ bytes.workspace = true
 hyper = { version = "1.0", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 http-body-util = "0.1"
+
+[[bin]]
+name = "ax-db-server"
+path = "src/ax-db-server.rs"
+test = false
+bench = false

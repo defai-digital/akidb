@@ -226,7 +226,7 @@ def start_server(args: argparse.Namespace) -> tuple[subprocess.Popen[str] | None
 
     binary = ROOT / "target" / "debug" / "akidb-server"
     if args.build or not binary.exists():
-        subprocess.run(["cargo", "build", "-p", "akidb-server"], cwd=ROOT, check=True)
+        subprocess.run(["cargo", "build", "-p", "ax-db-server"], cwd=ROOT, check=True)
 
     temp_dir = Path(tempfile.mkdtemp(prefix="akidb-filtered-qa."))
     port = args.port or free_port()

@@ -1,5 +1,5 @@
 [package]
-name = "akidb-proto"
+name = "ax-db-proto"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

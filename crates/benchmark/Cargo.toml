@@ -1,5 +1,5 @@
 [package]
-name = "akidb-benchmark"
+name = "ax-db-benchmark"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -28,9 +28,9 @@ name = "akidb-memory-bench"
 path = "src/memory.rs"
 
 [dependencies]
-akidb-graph = { path = "../graph" }
-akidb-proto = { path = "../proto" }
-akidb-storage = { path = "../storage" }
+ax-db-graph = { path = "../graph" }
+ax-db-proto = { path = "../proto" }
+ax-db-storage = { path = "../storage" }
 
 tokio.workspace = true
 tonic.workspace = true

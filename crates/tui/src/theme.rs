@@ -173,16 +173,6 @@ impl Theme {
     pub fn sparkline_error(&self) -> Style {
         Style::default().fg(self.error)
     }
-
-    /// Style for gauge fill
-    pub fn gauge_fill(&self) -> Style {
-        Style::default().fg(self.primary)
-    }
-
-    /// Style for gauge background
-    pub fn gauge_bg(&self) -> Style {
-        Style::default().fg(self.muted)
-    }
 }
 
 #[cfg(test)]

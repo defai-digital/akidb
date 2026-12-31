@@ -7,10 +7,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use akidb_common::config::{AclConfig, FilterSettings};
-use akidb_contracts::{KnowledgeMutation, KnowledgeScope};
-use akidb_faiss::{DistanceMetric, HnswIndex, VectorPrecision};
-use akidb_storage::{RocksDbBackend, ServingStateRecord};
+use ax_db_common::config::{AclConfig, FilterSettings};
+use ax_db_contracts::{KnowledgeMutation, KnowledgeScope};
+use ax_db_faiss::{DistanceMetric, HnswIndex, VectorPrecision};
+use ax_db_storage::{RocksDbBackend, ServingStateRecord};
 use parking_lot::Mutex;
 use tonic::{Request, Response, Status};
 
@@ -338,16 +338,16 @@ fn precision_name(precision: VectorPrecision) -> &'static str {
 impl Akidb for GenerationDataPlane {
     async fn replace_document(
         &self,
-        _request: Request<akidb_proto::ReplaceDocumentRequest>,
-    ) -> Result<Response<akidb_proto::ReplaceDocumentResponse>, Status> {
+        _request: Request<ax_db_proto::ReplaceDocumentRequest>,
+    ) -> Result<Response<ax_db_proto::ReplaceDocumentResponse>, Status> {
         Err(Status::failed_precondition(
             "document operations require a mutable standalone shard",
         ))
     }
     async fn get_document(
         &self,
-        _request: Request<akidb_proto::GetDocumentRequest>,
-    ) -> Result<Response<akidb_proto::GetDocumentResponse>, Status> {
+        _request: Request<ax_db_proto::GetDocumentRequest>,
+    ) -> Result<Response<ax_db_proto::GetDocumentResponse>, Status> {
         Err(Status::failed_precondition(
             "document operations require a mutable standalone shard",
         ))
@@ -497,8 +497,8 @@ impl Akidb for GenerationDataPlane {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_contracts::KnowledgeGenerationManifest;
-    use akidb_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
+    use ax_db_contracts::KnowledgeGenerationManifest;
+    use ax_db_storage::{GenerationStore, RocksDbBackend, ServingStateStore};
     use serde_json::Value;
     use sha2::{Digest, Sha256};
 
@@ -647,7 +647,7 @@ mod tests {
         let (_temporary, _controller, plane, scope) = harness();
         let document_error = plane
             .replace_document(authorized(
-                akidb_proto::ReplaceDocumentRequest {
+                ax_db_proto::ReplaceDocumentRequest {
                     collection: scope.collection.clone(),
                     ..Default::default()
                 },

@@ -30,7 +30,7 @@ def main() -> int:
                 "test",
                 "--locked",
                 "-p",
-                "akidb-grpc",
+                "ax-db-grpc",
                 "--lib",
                 name,
                 "--",

@@ -32,10 +32,10 @@ chmod 0755 "$staging_dir"
 if [[ "${AKIDB_SKIP_BUILD:-0}" != "1" ]]; then
   cargo build --locked --release \
     --jobs "$build_jobs" \
-    -p akidb-server \
-    -p akidb-coordinator \
-    -p akidb-cli \
-    -p akidb-benchmark
+    -p ax-db-server \
+    -p ax-db-coordinator \
+    -p ax-db-cli \
+    -p ax-db-benchmark
 fi
 
 install -d "$staging_dir/bin"

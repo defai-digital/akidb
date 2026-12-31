@@ -39,7 +39,7 @@
 //! ### Basic snapshot with local backend
 //!
 //! ```ignore
-//! use akidb_storage::snapshot::{LocalSnapshotBackend, SnapshotManager, SnapshotMetadata};
+//! use ax_db_storage::snapshot::{LocalSnapshotBackend, SnapshotManager, SnapshotMetadata};
 //!
 //! let backend = LocalSnapshotBackend::new("/var/lib/akidb/snapshots");
 //! let manager = SnapshotManager::new(backend);
@@ -58,7 +58,7 @@
 //! ### Resumable upload with state machine
 //!
 //! ```ignore
-//! use akidb_storage::snapshot::{
+//! use ax_db_storage::snapshot::{
 //!     SnapshotStateMachine, ResumableUploader, SnapshotUploadExecutor
 //! };
 //!
@@ -84,6 +84,7 @@
 mod backend;
 mod cleanup;
 mod resumable_upload;
+mod s3_common;
 mod state_machine;
 
 // Re-export main types from backend

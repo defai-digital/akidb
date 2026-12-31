@@ -1,5 +1,5 @@
 [package]
-name = "akidb-graph"
+name = "ax-db-graph"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,8 @@ repository.workspace = true
 default = []
 
 [dependencies]
-akidb-common = { path = "../common" }
-akidb-storage = { path = "../storage" }
+ax-db-common = { path = "../common" }
+ax-db-storage = { path = "../storage" }
 libc = "0.2"
 serde.workspace = true
 serde_json.workspace = true

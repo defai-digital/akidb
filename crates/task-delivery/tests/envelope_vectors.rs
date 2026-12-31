@@ -1,6 +1,6 @@
 //! Reproduces the published task-envelope v1 test vectors exactly.
 
-use akidb_task_delivery::{Envelope, ENVELOPE_SCHEMA_V1};
+use ax_db_task_delivery::{Envelope, ENVELOPE_SCHEMA_V1};
 use serde_json::Value;
 use std::path::Path;
 

@@ -17,11 +17,11 @@
 
 use std::sync::Arc;
 
-use akidb_faiss::VectorIndex;
-use akidb_retrieval::{MemoryEntry, MemoryKind};
-use akidb_storage::StorageBackend;
+use ax_db_common::hash::sha256_hex;
+use ax_db_faiss::VectorIndex;
+use ax_db_retrieval::{MemoryEntry, MemoryKind};
+use ax_db_storage::StorageBackend;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use tonic::Request;
 
 use crate::proto::akidb_server::Akidb;
@@ -855,16 +855,6 @@ fn memory_content_json(content: Option<&MemoryContent>) -> Value {
         }),
         None => Value::Null,
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut encoded = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write;
-        write!(&mut encoded, "{byte:02x}").expect("writing to String cannot fail");
-    }
-    encoded
 }
 
 fn tool_status<I, S>(service: &AkiDbService<I, S>) -> String

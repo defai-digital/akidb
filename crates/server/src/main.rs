@@ -5,11 +5,11 @@ use clap::Parser;
 #[command(author, version, about, long_about = None)]
 struct Cli {
     #[command(flatten)]
-    args: akidb_server::Args,
+    args: ax_db_server::Args,
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    akidb_server::run(cli.args).await
+    ax_db_server::run(cli.args).await
 }

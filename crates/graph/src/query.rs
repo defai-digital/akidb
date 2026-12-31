@@ -1,6 +1,6 @@
 //! Graph query trait and request types.
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 
 use crate::error::{GraphError, GraphResult};
 use crate::model::{
@@ -484,7 +484,7 @@ impl PathExistsRequest {
 mod tests {
     use super::*;
     use crate::NativeGraphIndex;
-    use akidb_storage::RocksDbBackend;
+    use ax_db_storage::RocksDbBackend;
     use std::sync::Arc;
 
     #[test]

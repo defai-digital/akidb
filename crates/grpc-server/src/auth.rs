@@ -12,11 +12,11 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use akidb_common::config::{
+use ax_db_common::config::{
     AuthConfig, AuthMode, PrincipalConfig, PrincipalCredentialConfig, PrincipalKind,
 };
-use akidb_contracts::Sensitivity;
-use akidb_storage::{
+use ax_db_contracts::Sensitivity;
+use ax_db_storage::{
     MemoryAccessGrant, MemoryAccessIssuer, MemoryAccessProof, MemoryAccessVerifier,
 };
 use sha2::{Digest, Sha256};
@@ -1464,7 +1464,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_common::config::{AclConfig, MemoryAuthorizationConfig, PrincipalCredentialConfig};
+    use ax_db_common::config::{AclConfig, MemoryAuthorizationConfig, PrincipalCredentialConfig};
     use tonic::metadata::MetadataValue;
 
     #[test]

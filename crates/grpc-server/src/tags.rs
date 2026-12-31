@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use akidb_common::types::tag::{TagValue as RustTagValue, Tags};
+use ax_db_common::types::tag::{TagValue as RustTagValue, Tags};
 use tonic::Status;
 
 use crate::proto::{tag_value::Value as ProtoValue, TagValue as ProtoTagValue, TextList};

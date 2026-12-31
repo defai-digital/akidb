@@ -2,6 +2,10 @@
 //!
 //! Handles cleanup of orphaned temporary files and old snapshots.
 
+use super::s3_common::{
+    authorization_header, encode_s3_object_key_path, encode_s3_query_value, extract_xml_value,
+    http_date_now,
+};
 use super::state_machine::SnapshotStateMachine;
 use crate::{AkiDbError, Result, SnapshotBackend, StorageBackend};
 use std::path::Path;
@@ -226,24 +230,13 @@ pub async fn cleanup_orphaned_uploads(
 ) -> Result<u32> {
     // List multipart uploads
     let url = format!("{}/{}?uploads", endpoint, bucket);
-    let date = chrono::Utc::now()
-        .format("%a, %d %b %Y %H:%M:%S GMT")
-        .to_string();
-
-    // Sign request
-    use base64::Engine;
-    use hmac::{Hmac, KeyInit, Mac};
-    use sha1::Sha1;
-
-    let string_to_sign = format!("GET\n\n\n{}\n/{}?uploads", date, bucket);
-    let mut mac = Hmac::<Sha1>::new_from_slice(secret_key.as_bytes()).expect("HMAC init");
-    mac.update(string_to_sign.as_bytes());
-    let signature = base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+    let date = http_date_now();
+    let auth = authorization_header(access_key, secret_key, bucket, "GET", "?uploads", &date);
 
     let response = client
         .get(&url)
         .header("Date", &date)
-        .header("Authorization", format!("AWS {}:{}", access_key, signature))
+        .header("Authorization", auth)
         .send()
         .await
         .map_err(|e| AkiDbError::Internal(format!("Failed to list uploads: {}", e)))?;
@@ -308,23 +301,13 @@ async fn abort_multipart_upload(
 ) -> Result<()> {
     let path = abort_multipart_upload_path(key, upload_id);
     let url = format!("{}/{}{}", endpoint, bucket, path);
-    let date = chrono::Utc::now()
-        .format("%a, %d %b %Y %H:%M:%S GMT")
-        .to_string();
-
-    use base64::Engine;
-    use hmac::{Hmac, KeyInit, Mac};
-    use sha1::Sha1;
-
-    let string_to_sign = format!("DELETE\n\n\n{}\n/{}{}", date, bucket, path);
-    let mut mac = Hmac::<Sha1>::new_from_slice(secret_key.as_bytes()).expect("HMAC init");
-    mac.update(string_to_sign.as_bytes());
-    let signature = base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes());
+    let date = http_date_now();
+    let auth = authorization_header(access_key, secret_key, bucket, "DELETE", &path, &date);
 
     let response = client
         .delete(&url)
         .header("Date", &date)
-        .header("Authorization", format!("AWS {}:{}", access_key, signature))
+        .header("Authorization", auth)
         .send()
         .await
         .map_err(|e| AkiDbError::Internal(format!("Failed to abort upload: {}", e)))?;
@@ -347,61 +330,6 @@ fn abort_multipart_upload_path(key: &str, upload_id: &str) -> String {
         encode_s3_object_key_path(key),
         encode_s3_query_value(upload_id)
     )
-}
-
-fn encode_s3_object_key_path(key: &str) -> String {
-    key.split('/')
-        .map(|segment| urlencoding::encode(segment).into_owned())
-        .collect::<Vec<_>>()
-        .join("/")
-}
-
-fn encode_s3_query_value(value: &str) -> String {
-    urlencoding::encode(value).into_owned()
-}
-
-/// Extract a value from XML
-fn extract_xml_value(xml: &str, tag: &str) -> Option<String> {
-    let start_tag = format!("<{}>", tag);
-    let end_tag = format!("</{}>", tag);
-
-    if let Some(start) = xml.find(&start_tag) {
-        let value_start = start + start_tag.len();
-        if let Some(end) = xml[value_start..].find(&end_tag) {
-            return Some(decode_xml_entities(&xml[value_start..value_start + end]));
-        }
-    }
-    None
-}
-
-/// Decode common XML entities without recursively decoding newly produced text.
-fn decode_xml_entities(value: &str) -> String {
-    let mut decoded = String::with_capacity(value.len());
-    let mut rest = value;
-
-    while let Some(entity_start) = rest.find('&') {
-        decoded.push_str(&rest[..entity_start]);
-        rest = &rest[entity_start..];
-
-        let Some(entity_end) = rest.find(';') else {
-            decoded.push_str(rest);
-            return decoded;
-        };
-
-        let entity = &rest[..=entity_end];
-        match entity {
-            "&amp;" => decoded.push('&'),
-            "&lt;" => decoded.push('<'),
-            "&gt;" => decoded.push('>'),
-            "&quot;" => decoded.push('"'),
-            "&apos;" => decoded.push('\''),
-            _ => decoded.push_str(entity),
-        }
-        rest = &rest[entity_end + 1..];
-    }
-
-    decoded.push_str(rest);
-    decoded
 }
 
 /// Calculate total size of a directory recursively

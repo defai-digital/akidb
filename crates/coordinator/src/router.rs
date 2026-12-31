@@ -1,6 +1,6 @@
 //! Shard routing logic with consistent hashing
 
-use akidb_common::VectorId;
+use ax_db_common::VectorId;
 use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 

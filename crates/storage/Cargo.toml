@@ -1,5 +1,5 @@
 [package]
-name = "akidb-storage"
+name = "ax-db-storage"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,9 +8,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-akidb-common = { path = "../common" }
-akidb-invariants = { path = "../invariants" }
-akidb-contracts = { path = "../contracts" }
+ax-db-common = { path = "../common" }
+ax-db-invariants = { path = "../invariants" }
+ax-db-contracts = { path = "../contracts" }
 rocksdb.workspace = true
 roaring.workspace = true
 thiserror.workspace = true

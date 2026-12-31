@@ -1,5 +1,5 @@
 [package]
-name = "akidb-faiss"
+name = "ax-db-faiss"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,8 @@ repository.workspace = true
 default = []
 
 [dependencies]
-akidb-common = { path = "../common" }
-akidb-invariants = { path = "../invariants" }
+ax-db-common = { path = "../common" }
+ax-db-invariants = { path = "../invariants" }
 thiserror.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true

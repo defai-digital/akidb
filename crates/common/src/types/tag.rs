@@ -20,7 +20,7 @@ pub const MAX_TAG_VALUE_LEN: usize = 256;
 /// # Examples
 ///
 /// ```
-/// use akidb_common::types::tag::TagValue;
+/// use ax_db_common::types::tag::TagValue;
 ///
 /// // Access control
 /// let level = TagValue::Number(3.0);

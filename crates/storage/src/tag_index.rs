@@ -20,8 +20,8 @@ use roaring::RoaringBitmap;
 use rocksdb::{WriteBatch, DB};
 use tracing::{debug, warn};
 
-use akidb_common::types::{InternalId, TagValue, Tags};
-use akidb_common::{AkiDbError, Result};
+use ax_db_common::types::{InternalId, TagValue, Tags};
+use ax_db_common::{AkiDbError, Result};
 
 /// Prefix for tag index keys in RocksDB
 const TAG_INDEX_PREFIX: &[u8] = b"tag:";

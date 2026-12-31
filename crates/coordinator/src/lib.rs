@@ -27,7 +27,7 @@ mod server;
 mod slo;
 mod workflow;
 
-pub use akidb_embedding::{
+pub use ax_db_embedding::{
     ax_engine::AxEngineEmbedding, CacheStats, CachedEmbeddingService, EmbeddingConfig,
     EmbeddingError, EmbeddingService, EmbeddingStats, FallbackEmbeddingService,
     MockEmbeddingService,

@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use akidb_ingestion::{
+use ax_db_ingestion::{
     backpressure::BackpressureController,
     chunker::SemanticChunker,
     circuit_breaker::{CircuitBreaker, CircuitState},
@@ -402,7 +402,7 @@ async fn test_document_processing_flow() {
 /// Test state tracker with SQLite
 #[tokio::test]
 async fn test_state_tracker_sqlite() {
-    use akidb_ingestion::state::{DocumentState, StateTracker};
+    use ax_db_ingestion::state::{DocumentState, StateTracker};
 
     let temp_dir = TempDir::new().unwrap();
     let db_path = temp_dir.path().join("test_state.db");

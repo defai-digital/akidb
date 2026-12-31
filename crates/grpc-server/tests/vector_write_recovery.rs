@@ -4,17 +4,17 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use akidb_common::{config::AclConfig, AkiDbError, Result, VectorId};
-use akidb_faiss::{HnswConfig, HnswIndex, VectorIndex};
-use akidb_graph::{EdgeKind, GraphEdge, GraphIndex, GraphNodeId, NativeGraphIndex};
-use akidb_grpc::proto::{
+use ax_db_common::{config::AclConfig, AkiDbError, Result, VectorId};
+use ax_db_faiss::{HnswConfig, HnswIndex, VectorIndex};
+use ax_db_graph::{EdgeKind, GraphEdge, GraphIndex, GraphNodeId, NativeGraphIndex};
+use ax_db_grpc::proto::{
     akidb_server::Akidb, DeleteRequest, DeleteStatus, GetRequest, HealthRequest,
     InsertBatchRequest, InsertRequest, Query, SearchBatchRequest, SearchRequest, TextSearchRequest,
     UpdateRequest, Vector,
 };
-use akidb_grpc::AkiDbService;
-use akidb_sql::{MetadataQuery, MetadataSqlIndex, SqliteMetadataIndex};
-use akidb_storage::{BatchOperation, IdMapping, RocksDbBackend, StorageBackend};
+use ax_db_grpc::AkiDbService;
+use ax_db_sql::{MetadataQuery, MetadataSqlIndex, SqliteMetadataIndex};
+use ax_db_storage::{BatchOperation, IdMapping, RocksDbBackend, StorageBackend};
 use tonic::{Code, Request};
 
 #[repr(u8)]
@@ -1292,7 +1292,7 @@ async fn empty_graph_search_distinguishes_a_failed_seed_from_no_matches() {
 
 #[tokio::test]
 async fn graph_refresh_replays_latest_upsert_when_projection_counts_match() {
-    use akidb_graph::{GraphEdgeId, GraphNode, NodeKind};
+    use ax_db_graph::{GraphEdgeId, GraphNode, NodeKind};
 
     let (fixture, graph) = Fixture::open().with_graph();
     let id = VectorId::new("existing");
@@ -1472,7 +1472,7 @@ async fn point_delete_retires_pending_graph_refresh() {
 
 #[tokio::test]
 async fn replay_after_failed_marker_clear_retires_the_actual_graph_projection() {
-    use akidb_graph::GraphEdgeId;
+    use ax_db_graph::GraphEdgeId;
 
     let (fixture, graph) = Fixture::open().with_graph();
     let edge_id = |file| GraphEdgeId::new(format!("auto:contains:file:{file}:chunk:existing"));
@@ -1526,7 +1526,7 @@ async fn replay_after_failed_marker_clear_retires_the_actual_graph_projection() 
 
 #[tokio::test]
 async fn permissive_workspace_move_settles_pending_graph_refresh_before_commit() {
-    use akidb_graph::GraphEdgeId;
+    use ax_db_graph::GraphEdgeId;
 
     let (mut fixture, graph) = Fixture::open().with_graph();
     fixture.service = fixture.service.with_acl(AclConfig {

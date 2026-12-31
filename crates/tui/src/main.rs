@@ -6,11 +6,11 @@ use clap::Parser;
 #[command(author, version, about, long_about = None)]
 struct Cli {
     #[command(flatten)]
-    args: akidb_tui::Args,
+    args: ax_db_tui::Args,
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    akidb_tui::run(cli.args).await
+    ax_db_tui::run(cli.args).await
 }

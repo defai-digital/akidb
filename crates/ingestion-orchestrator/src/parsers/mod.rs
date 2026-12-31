@@ -7,6 +7,7 @@ pub mod csv;
 pub mod docx;
 pub mod html;
 pub mod json;
+pub(crate) mod table;
 pub mod xlsx;
 pub mod xml;
 

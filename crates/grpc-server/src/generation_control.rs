@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::sync::Arc;
 
-use akidb_contracts::{KnowledgeMutation, KnowledgeScope};
-use akidb_storage::{
+use ax_db_contracts::{KnowledgeMutation, KnowledgeScope};
+use ax_db_storage::{
     GenerationLayoutError, GenerationServingState, LocalGenerationState, ReadyGeneration,
     RocksDbBackend, ServingStateError, ServingStateRecord, ServingStateStore,
 };
@@ -586,7 +586,7 @@ fn generation_by_id<'a>(
 
 fn ensure_same_generation(
     existing: &GenerationServingState,
-    manifest: &akidb_contracts::KnowledgeGenerationManifest,
+    manifest: &ax_db_contracts::KnowledgeGenerationManifest,
     manifest_sha256: &str,
 ) -> Result<(), GenerationControlError> {
     if existing.manifest == *manifest && existing.manifest_sha256 == manifest_sha256 {
@@ -633,12 +633,12 @@ fn bounded_control_failure(error: &GenerationMaterializerError) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use akidb_contracts::{
+    use ax_db_contracts::{
         KnowledgeGenerationManifest, KnowledgeMutation, KnowledgeOperation,
         KNOWLEDGE_SCHEMA_VERSION,
     };
-    use akidb_faiss::{SearchParams, VectorIndex};
-    use akidb_storage::GenerationStore;
+    use ax_db_faiss::{SearchParams, VectorIndex};
+    use ax_db_storage::GenerationStore;
     use serde_json::Value;
     use sha2::{Digest, Sha256};
     use tempfile::TempDir;

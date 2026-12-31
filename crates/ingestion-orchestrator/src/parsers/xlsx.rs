@@ -2,11 +2,13 @@
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::{Cursor, Read};
-use std::sync::LazyLock;
 use zip::ZipArchive;
 
+use crate::parsers::table::{
+    is_likely_header_row, row_is_empty, row_text_from_cells, row_text_with_headers,
+};
 use crate::parsers::{DocumentFormat, DocumentMetadata, DocumentParser, ParsedDocument};
 use crate::Result;
 
@@ -89,179 +91,6 @@ impl DocumentParser for XlsxParser {
     fn format(&self) -> DocumentFormat {
         DocumentFormat::Xlsx
     }
-}
-
-fn row_is_empty(cells: &[Option<String>]) -> bool {
-    cells.iter().all(Option::is_none)
-}
-
-fn is_likely_header_row(
-    cells: &[Option<String>],
-    sheet_cols: usize,
-    next_row: Option<&[Option<String>]>,
-) -> bool {
-    let non_empty = cells.iter().filter(|cell| cell.is_some()).count();
-    let has_multiple_columns = non_empty > 1 || (sheet_cols <= 1 && non_empty == 1);
-    if !has_multiple_columns
-        || !cells
-            .iter()
-            .flatten()
-            .all(|cell| is_likely_header_cell(cell))
-    {
-        return false;
-    }
-
-    if cells
-        .iter()
-        .flatten()
-        .any(|cell| has_strong_header_signal(cell))
-    {
-        return true;
-    }
-
-    next_row.is_some_and(|row| {
-        row.iter()
-            .flatten()
-            .any(|cell| !is_likely_header_cell(cell))
-    })
-}
-
-fn is_likely_header_cell(cell: &str) -> bool {
-    let trimmed = cell.trim();
-    !trimmed.is_empty()
-        && trimmed.chars().any(char::is_alphabetic)
-        && trimmed.parse::<f64>().is_err()
-        && (!is_short_uppercase_acronym(trimmed) || has_strong_header_signal(trimmed))
-}
-
-static HEADER_LABEL_SET: LazyLock<HashSet<&'static str>> =
-    LazyLock::new(|| COMMON_HEADER_LABELS.iter().copied().collect());
-
-fn has_strong_header_signal(cell: &str) -> bool {
-    let trimmed = cell.trim();
-    if trimmed.contains('_') || trimmed.contains('-') {
-        return true;
-    }
-    // Use stack buffer for lowercase conversion to avoid allocation on short strings
-    let mut buf = [0u8; 128];
-    let lower: std::borrow::Cow<'_, str> = if trimmed.len() <= buf.len() {
-        let bytes = trimmed.as_bytes();
-        buf[..bytes.len()].copy_from_slice(bytes);
-        buf[..bytes.len()].make_ascii_lowercase();
-        // SAFETY: we only changed ASCII case, preserving UTF-8 validity
-        std::borrow::Cow::Borrowed(unsafe { std::str::from_utf8_unchecked(&buf[..bytes.len()]) })
-    } else {
-        std::borrow::Cow::Owned(trimmed.to_ascii_lowercase())
-    };
-    if HEADER_LABEL_SET.contains(lower.as_ref()) {
-        return true;
-    }
-    lower
-        .split_whitespace()
-        .all(|part| HEADER_LABEL_SET.contains(part))
-}
-
-fn is_short_uppercase_acronym(value: &str) -> bool {
-    let mut letter_count = 0usize;
-    let mut has_lowercase = false;
-    for c in value.chars() {
-        if c.is_alphabetic() {
-            letter_count += 1;
-            if c.is_lowercase() {
-                has_lowercase = true;
-            }
-        }
-    }
-    letter_count > 0 && letter_count <= 8 && !has_lowercase
-}
-
-const COMMON_HEADER_LABELS: &[&str] = &[
-    "account",
-    "age",
-    "amount",
-    "author",
-    "category",
-    "class",
-    "code",
-    "company",
-    "comment",
-    "contract",
-    "created",
-    "customer",
-    "date",
-    "description",
-    "email",
-    "file",
-    "first",
-    "id",
-    "key",
-    "language",
-    "last",
-    "name",
-    "note",
-    "notes",
-    "owner",
-    "path",
-    "price",
-    "priority",
-    "repo",
-    "score",
-    "source",
-    "status",
-    "symbol",
-    "tag",
-    "tenant",
-    "tier",
-    "time",
-    "title",
-    "type",
-    "updated",
-    "url",
-    "user",
-    "value",
-    "year",
-];
-
-fn row_text_from_cells(cells: &[Option<String>]) -> String {
-    let mut result = String::new();
-    let mut first = true;
-    for cell in cells {
-        if let Some(val) = cell.as_deref() {
-            if !first {
-                result.push(' ');
-            }
-            result.push_str(val);
-            first = false;
-        }
-    }
-    result
-}
-
-fn row_text_with_headers(headers: &[Option<String>], cells: &[Option<String>]) -> String {
-    let mut result = String::new();
-    let mut first = true;
-    for (idx, cell) in cells.iter().enumerate() {
-        let Some(value) = cell.as_deref() else {
-            continue;
-        };
-        if !first {
-            result.push(' ');
-        }
-        let header = headers
-            .get(idx)
-            .and_then(|h| h.as_deref())
-            .unwrap_or_default()
-            .trim();
-        if header.is_empty() {
-            result.push_str(value);
-        } else {
-            result.push_str(header);
-            result.push(' ');
-            result.push_str(value);
-        }
-        first = false;
-    }
-    result
 }
 
 struct WorkbookData {

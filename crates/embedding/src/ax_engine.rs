@@ -5,7 +5,7 @@
 //! while this Rust client keeps a stable HTTP contract.
 
 use crate::{EmbeddingError, EmbeddingResult, EmbeddingService};
-use akidb_common::config::EmbeddingClientConfig;
+use ax_db_common::config::EmbeddingClientConfig;
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;

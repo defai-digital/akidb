@@ -1,11 +1,11 @@
 //! Performance benchmarks for the ingestion pipeline
 //!
-//! Run with: cargo bench -p akidb-ingestion
+//! Run with: cargo bench -p ax-db-ingestion
 
 use criterion::{black_box, criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use std::time::Duration;
 
-use akidb_ingestion::{
+use ax_db_ingestion::{
     backpressure::BackpressureController,
     chunker::SemanticChunker,
     circuit_breaker::CircuitBreaker,

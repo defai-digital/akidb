@@ -17,8 +17,8 @@ run the original binary and may print its original name.
 To try each command from the repository root with current source:
 
 ```sh
-cargo run --locked -p akidb-cli --bin ax-db -- --help
-cargo run --locked -p akidb-cli --bin ax-db-r -- --help
+cargo run --locked -p ax-db-cli --bin ax-db -- --help
+cargo run --locked -p ax-db-cli --bin ax-db-r -- --help
 cargo run --locked --manifest-path products/akidb-s/Cargo.toml --features interfaces --bin ax-db-s -- --help
 npm --prefix products/akidb-a ci --ignore-scripts
 client=$(mktemp -d)

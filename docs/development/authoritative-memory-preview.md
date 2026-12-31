@@ -61,7 +61,7 @@ metadata.
 Inspect the server's honest capability response:
 
 ```bash
-cargo run -p akidb-cli -- memory \
+cargo run -p ax-db-cli -- memory \
   --workspace memory-preview \
   --namespace memory/default \
   capabilities
@@ -76,7 +76,7 @@ tokens in command history, configuration, logs, or evidence artifacts.
 Commit a text fact:
 
 ```bash
-cargo run -p akidb-cli -- memory \
+cargo run -p ax-db-cli -- memory \
   --workspace memory-preview \
   --namespace memory/default \
   remember-text \
@@ -97,7 +97,7 @@ rejected.
 Recall deterministically:
 
 ```bash
-cargo run -p akidb-cli -- memory \
+cargo run -p ax-db-cli -- memory \
   --workspace memory-preview \
   --namespace memory/default \
   recall \
@@ -109,7 +109,7 @@ Keep the returned `snapshot_id`. Exact retained replay returns the stored
 typed response and context bytes:
 
 ```bash
-cargo run -p akidb-cli -- memory \
+cargo run -p ax-db-cli -- memory \
   --workspace memory-preview \
   --namespace memory/default \
   replay SNAPSHOT_ID
@@ -121,7 +121,7 @@ artifact references and compare the result with the original.
 
 The CLI also exposes assertion history, scoped canonical export,
 non-authoritative outcome reinforcement, and deletion plan/execute commands.
-Use `cargo run -p akidb-cli -- memory --help` and the relevant subcommand
+Use `cargo run -p ax-db-cli -- memory --help` and the relevant subcommand
 `--help` for their full arguments.
 
 ## Incident replay and MCP
@@ -307,11 +307,11 @@ not publishable evidence.
 Minimum focused checks:
 
 ```bash
-cargo test -p akidb-contracts
-cargo test -p akidb-storage
-cargo test -p akidb-grpc
-cargo test -p akidb-cli
-cargo test -p akidb-benchmark
+cargo test -p ax-db-contracts
+cargo test -p ax-db-storage
+cargo test -p ax-db-grpc
+cargo test -p ax-db-cli
+cargo test -p ax-db-benchmark
 (cd sdks/python && pytest tests/ -v)
 pytest scripts/tests -v
 ./sdks/check-proto-drift.sh

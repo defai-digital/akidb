@@ -10,7 +10,7 @@
 use crate::hnsw::{DistanceMetric, HnswConfig, VectorPrecision};
 use crate::tombstone::TombstoneBitset;
 use crate::{AkiDbError, Result, VectorId};
-use akidb_common::binary;
+use ax_db_common::binary;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};

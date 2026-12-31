@@ -394,7 +394,7 @@ impl ReindexPlan {
 mod tests {
     use super::*;
     use crate::manifest::ManifestStore;
-    use akidb_common::types::{DocumentIdentifier, ObjectManifest};
+    use ax_db_common::types::{DocumentIdentifier, ObjectManifest};
     use std::sync::Mutex;
     use tempfile::tempdir;
 

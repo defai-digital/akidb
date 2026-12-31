@@ -277,7 +277,7 @@ impl IngestionMetrics {
         )
         .unwrap();
 
-        akidb_common::register_prometheus_collectors!(
+        ax_db_common::register_prometheus_collectors!(
             registry,
             documents_processed,
             documents_failed,
