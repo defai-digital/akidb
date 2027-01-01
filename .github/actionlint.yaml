@@ -1,0 +1,9 @@
+# Custom labels used by the defai-private runner group in self-hosted.yml.
+self-hosted-runner:
+  labels:
+    - defai-linux-x64-01
+    - defai-linux-x64-02
+    - defai-linux-arm64
+    - defai-linux-arm64-02
+    - defai-macos-arm64
+    - defai-macos-arm64-02
