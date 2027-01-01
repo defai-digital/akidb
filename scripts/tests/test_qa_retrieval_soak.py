@@ -1,9 +1,10 @@
-"""Check that incorrect results from a live retrieval workload fail qualification."""
+"""Exercise live retrieval and reject incorrect results."""
 
 import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest.mock import patch
 
@@ -85,3 +86,22 @@ class RetrievalSoakTests(unittest.TestCase):
             lambda r: setattr(r.context_pack_v1.items[1].citation, "content_hash", "0" * 64),
             "citation mismatch in content_hash",
         )
+
+
+@unittest.skipUnless(BINARY and sys.platform == "darwin", "requires the native Mac CLI and gRPC")
+class MacRetrievalSmokeTests(unittest.TestCase):
+    def test_live_workload_reopens_without_producing_release_evidence(self):
+        # The public Mac runner can exercise recovery even on M1. Only the
+        # separate qualification workflow checks M2+ and collects receipts.
+        with patch.object(sys, "path", [str(Path(__file__).resolve().parents[1]), *sys.path]):
+            import qa_retrieval_soak as qa
+            import release_soak as release
+
+        seconds = 15
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8") as log:
+            report = qa.run(Path(BINARY).resolve(strict=True), seconds, log)
+        start = datetime.fromisoformat(report["started_utc"])
+        end = datetime.fromisoformat(report["finished_utc"])
+        wall = (end - start).total_seconds()
+        self.assertGreaterEqual(min(wall, report["elapsed_seconds"]), seconds)
+        release.check_retrieval(report, seconds, wall)
