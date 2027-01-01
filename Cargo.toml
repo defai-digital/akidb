@@ -52,7 +52,7 @@ serde_json = "1.0"
 bincode = { package = "grovedb-bincode", version = "=2.1.0", default-features = false, features = ["std", "serde"] }
 
 # Error handling
-thiserror = "1.0"
+thiserror = "2.0"
 anyhow = "1.0"
 
 # Logging & Tracing
