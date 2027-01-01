@@ -102,7 +102,7 @@ exposes the same named metrics on loopback gRPC. See the
 | Compare the pinned agentic baseline | [M0 measurements](quality/ax-db-a-agentic-m0.md) |
 | Check session results and contribution ranking cost | [M1 validation](quality/ax-db-a-agentic-m1.md) |
 | Grade frozen answers, evidence, and noisy controls | [M2 preview results](quality/ax-db-a-verified-preview.md), [protocol and limitations](quality/ax-db-a-agentic-m2.md) |
-| Evaluate the release candidate | [Qualification](quality/ax-db-a-1.1-rc.md), [duration checks](development/ax-db-a-soak.md) |
+| Verify AX DB-A 1.1.0 qualification | [Qualification](quality/ax-db-a-1.1-rc.md), [duration checks](development/ax-db-a-soak.md) |
 | Compare measurements | [Count baseline](quality/ax-db-a-counts.md), [uncached overhead](quality/ax-db-a-overhead.md), [SF1 and SF10](quality/ax-db-a-tpch.md) |
 
 The [Agentic Analytics Engine PRD](product/ax-db-a-prd.md) covers semantic

@@ -1,4 +1,33 @@
-# AkiDB-A 1.1 qualification
+# AX DB-A 1.1 qualification
+
+## 1.1.0 stable SDK
+
+On 1 January 2027, [revision e9fe205](https://github.com/defai-digital/ax-db/commit/e9fe205725d7cc06333ea50ac5c29de6dfef2441)
+passed the [four-hour native matrix](https://github.com/defai-digital/ax-db/actions/runs/53157483387).
+Each original report covers 240 probes with zero runtime failures.
+The SDK digest is `71f98688965f6efc69d5c39607fff8daefef91d418d9c7aa87b6bd1b7369459f`.
+
+| Native host | Report | Workload waves |
+| --- | --- | ---: |
+| macOS 26.7.3 on Apple Silicon | [darwin-arm64](evidence/akidb-a/1.1.0/darwin-arm64.json) | 134,420 |
+| Ubuntu 24.04.5 AMD64 | [linux-x64](evidence/akidb-a/1.1.0/linux-x64.json) | 142,083 |
+| Windows Server 2025 x64 | [win32-x64](evidence/akidb-a/1.1.0/win32-x64.json) | 136,204 |
+
+The full [holdout evaluation](ax-db-a-noise-evaluation.md) measured 87.83%
+precision and 86.23% recall for effects of at least four noise standard
+deviations. The [macOS DuckDB job](https://github.com/defai-digital/ax-db/actions/runs/53157483887/job/164610274157)
+initially failed in `metrics-duckdb.test.mjs` without an assertion message.
+The [rerun](https://github.com/defai-digital/ax-db/actions/runs/53157483887/job/164658956895)
+passed on the same revision. The cause remains unknown.
+
+Run the [stable package check](../development/ax-db-a-soak.md#bind-a-stable-release-to-its-reports)
+to verify the three reports against the installed SDK. The [platform release](../runbooks/release-soak.md)
+requires eight original reports. At SDK qualification, seven were available.
+The [AX DB-S matrix](https://github.com/defai-digital/ax-db/actions/runs/53155718517)
+and [AX DB-R Ubuntu run](https://github.com/defai-digital/ax-db/actions/runs/53155721220)
+used ancestor `2b4b4a4` with unchanged qualification inputs for both products.
+AX DB-R still needed a macOS 26 report on M2 or newer. The v2.6.3 downloads
+contain 1.1.0-rc.4.
 
 ## 1.1.0-rc.4
 

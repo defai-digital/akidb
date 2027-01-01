@@ -1,0 +1,155 @@
+{
+  "system": "Linux",
+  "architecture": "x86_64",
+  "commit": "2b4b4a4cfddc4f9e9aff27aee09a5033af286d77",
+  "source_sha256": "496713530efb0b339fd434db554f4af325b1baa33b8356dc789b488c0fe7286a",
+  "build": {
+    "version": "1.2.1",
+    "executable_sha256": "f58ccc7d6171455fbb1f96cef3203c63eaddae6724fbaa0328bf3d099eb66128",
+    "lock_sha256": "0671d9f224f24453c5c2f2802ef57e20cde49d2df309289eb2bd024bb5d50813",
+    "turso_sources": [
+      "path+vendor/turso#sha256=f2c469edbe5284d7563b070a424058d6381c874321fc835907e77283253b31a8"
+    ]
+  },
+  "started_utc": "2027-01-01T15:04:55.060309+00:00",
+  "finished_utc": "2027-01-01T19:04:55.204412+00:00",
+  "continuous": true,
+  "workload": {
+    "architecture": "x86_64",
+    "continuous": true,
+    "pause_ms": 20,
+    "platform": "linux",
+    "profiles": [
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 2345446,
+        "deferred_rejections": 137969,
+        "immediate_rejections": 137969,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.000222206,
+        "max_commit_gaps_seconds": [
+          2.958970171,
+          1.572149575,
+          3.020314318,
+          2.958669407
+        ],
+        "max_read_gap_seconds": 2.713581872,
+        "max_restore_gap_seconds": 4.705236671,
+        "profile": "sqlite",
+        "reads": 1410968,
+        "reopened": [
+          586449,
+          586302,
+          586370,
+          586325
+        ],
+        "rollbacks": 137969,
+        "seconds": 14400.022650236,
+        "validated_live_restores": 7127,
+        "wall_seconds": 14400.022650437,
+        "writers": 4
+      },
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 2477822,
+        "deferred_rejections": 0,
+        "immediate_rejections": 137659,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.000225933,
+        "max_commit_gaps_seconds": [
+          2.9126117320000002,
+          1.573533323,
+          1.5748781410000001,
+          1.589896768
+        ],
+        "max_read_gap_seconds": 2.936827774,
+        "max_restore_gap_seconds": 4.9303338530000005,
+        "profile": "mvcc-concurrent",
+        "reads": 1360997,
+        "reopened": [
+          618989,
+          619325,
+          619619,
+          619889
+        ],
+        "rollbacks": 137659,
+        "seconds": 14400.019111861,
+        "validated_live_restores": 7094,
+        "wall_seconds": 14400.019112041,
+        "writers": 4
+      },
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 2466214,
+        "deferred_rejections": 0,
+        "immediate_rejections": 137013,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.000228187,
+        "max_commit_gaps_seconds": [
+          1.574321066,
+          1.567333511,
+          2.920508237,
+          3.002463606
+        ],
+        "max_read_gap_seconds": 2.941427198,
+        "max_restore_gap_seconds": 4.938859771,
+        "profile": "mvcc-immediate",
+        "reads": 1365206,
+        "reopened": [
+          616623,
+          616502,
+          616571,
+          616518
+        ],
+        "rollbacks": 137013,
+        "seconds": 14400.016018498,
+        "validated_live_restores": 7093,
+        "wall_seconds": 14400.016018639,
+        "writers": 4
+      },
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 2318500,
+        "deferred_rejections": 136385,
+        "immediate_rejections": 136385,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.000236439,
+        "max_commit_gaps_seconds": [
+          2.9046814640000003,
+          2.984464335,
+          2.972144961,
+          1.561814031
+        ],
+        "max_read_gap_seconds": 1.549904045,
+        "max_restore_gap_seconds": 4.759310585,
+        "profile": "mvcc-foreign-keys",
+        "reads": 1368244,
+        "reopened": [
+          579634,
+          579537,
+          579707,
+          579622
+        ],
+        "rollbacks": 136385,
+        "seconds": 14400.015046527,
+        "validated_live_restores": 7077,
+        "wall_seconds": 14400.015046688,
+        "writers": 4
+      }
+    ],
+    "requested_seconds": 14400,
+    "version": "1.2.1"
+  },
+  "elapsed_seconds": 14400.144074934,
+  "schema": "akidb-s.soak.v1",
+  "os_version": "ubuntu 24.04",
+  "mode": "candidate-4h",
+  "verified": true,
+  "requested_seconds": 14400,
+  "completed_4h": true,
+  "completed_24h": false
+}

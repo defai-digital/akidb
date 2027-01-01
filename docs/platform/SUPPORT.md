@@ -17,11 +17,12 @@ The AX DB-A package includes loopback `akidb-a serve`. Build the optional
 AX DB-S `interfaces` feature from the source archive for `akidb-s serve`.
 See [command and service interfaces](../development/product-interfaces.md).
 
-The [AX DB-A release candidate](../quality/ax-db-a-1.1-rc.md) has separate
-Node.js 26 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
-2025 x64. These checks use DuckDB directly. Local tests also cover Windows
-11 x64. Stable coverage requires
-[4-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
+[AX DB-A 1.1.0](../quality/ax-db-a-1.1-rc.md) on `main` passed the
+[four-hour native checks](../quality/evidence/akidb-a/1.1.0/) on Apple Silicon,
+Ubuntu 24.04 AMD64 and Windows Server 2025 x64 with Node.js 26 and the pinned
+DuckDB engine. Local tests also cover Windows 11 x64. Stable coverage requires
+[four-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
+The table above describes the published v2.6.3 assets.
 
 For AX DB-S 1.2.1, see the [support contract and platform results](../../products/ax-db-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A

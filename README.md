@@ -38,13 +38,15 @@ is retired.
 | --- | --- | --- |
 | [AX DB-S · Transactions](products/ax-db-s/README.md) | Store task state and audit rows together in your own SQL schema. Start with SQLite WAL, or explicitly select Turso MVCC for measured independent-row concurrency. The 1.2.1 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
 | [AX DB-R · Knowledge](products/ax-db-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
-| [AX DB-A · Analytics](products/ax-db-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. The 1.1.0-rc.4 candidate diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The candidate includes an SDK, a local CLI, and loopback gRPC. |
+| [AX DB-A · Analytics](products/ax-db-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. On `main`, AX DB-A 1.1.0 diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The package includes an SDK, a local CLI, and loopback gRPC. |
 
 **[AkiDB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)**
 ships the AX DB-R tools, AX DB-S 1.2.1 Rust source and the standalone
 **AX DB-A 1.1.0-rc.4** SDK, CLI and [chart starter](#try-ax-db-a).
-The analytics SDK remains a release candidate pending 4-hour tests on
-each supported platform.
+
+**AX DB-A 1.1.0** on `main` passed four-hour native tests on Apple Silicon,
+Ubuntu AMD64 and Windows x64. The v2.6.3 downloads above still contain
+the earlier release candidate.
 See the [platform matrix](docs/platform/SUPPORT.md),
 [analytics qualification](docs/quality/ax-db-a-1.1-rc.md) and [SQL release checks](products/ax-db-s/GA.md).
 

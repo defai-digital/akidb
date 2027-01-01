@@ -420,7 +420,7 @@ jobs:
             echo
             echo "Use Node.js 26 or later. Extract the starter in an empty directory, run \`npm ci --ignore-scripts --include=optional\` and then \`npm test\`. Expect USD 90.10 from three paid orders."
             echo
-            echo "See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/ax-db-a/README.md) and [qualification record](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/quality/ax-db-a-1.1-rc.md) before deploying this candidate."
+            echo "See the [SDK and CLI guide](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/ax-db-a/README.md) and [qualification record](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/quality/ax-db-a-1.1-rc.md) before deploying AX DB-A."
             echo
             echo "### AX DB-R platform archives"
             echo
