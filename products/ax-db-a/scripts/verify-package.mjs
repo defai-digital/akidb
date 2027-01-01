@@ -2,6 +2,7 @@
 
 // Use the npm CLI which invoked the script, including on Windows. No registry
 // or sibling checkout is needed after npm ci has populated the tarball cache.
+import '../src/node-version.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -114,7 +115,7 @@ try {
       'comparison-contract', 'contribution-ranking', 'data-quality', 'diagnosis',
       'diagnosis-execution', 'discover-anomaly', 'evidence', 'execution', 'forecast', 'grpc', 'import', 'local',
       'local-analytics',
-      'mcp', 'mcp-sessions', 'metric-refresh', 'metrics', 'observations', 'population-gate', 'ratio-change', 'refresh',
+      'mcp', 'mcp-sessions', 'metric-refresh', 'metrics', 'node-version', 'observations', 'population-gate', 'ratio-change', 'refresh',
       'refresh-store', 'rollup', 'rollup-advisor', 'run-query', 'runs',
       'runtime', 'series', 'session-comparison', 'source-ax-db-s', 'statistics', 'student', 'task-feed', 'trend']
       .map(key => 'src/' + key + '.mjs'),

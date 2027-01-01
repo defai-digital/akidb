@@ -706,7 +706,7 @@ rights. Run `npm run example:diagnosis` for the complete example.
 
 ## Reproduce the checks
 
-Run from `products/ax-db-a` with Node.js 24 and Python 3.12.
+Run from `products/ax-db-a` with Node.js 26 and Python 3.12.
 
 ```sh
 node --test test/statistics.test.mjs test/statistics-reference.test.mjs

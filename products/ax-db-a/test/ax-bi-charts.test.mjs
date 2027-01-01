@@ -14,7 +14,7 @@ import { createChartShadow } from '../examples/chart-shadow.mjs';
 import { loadEngine, withFixture, withOwner } from './support/duckdb.mjs';
 
 const engine = loadEngine(true);
-const require = createRequire(resolve(process.env.AX_BI_ROOT, 'ax-services/package.json'));
+const require = createRequire(resolve(process.env.AX_BI_ROOT, 'ax-bi-services/package.json'));
 const { parseWarehousePayload } = require('./dist/warehouse/payload.js');
 const { prepareChartData, executeChartData } = require('./dist/warehouse/chartData/index.js');
 const { isRawJson, stringifyWithRawJson } = require('./dist/warehouse/chartData/rawJson.js');

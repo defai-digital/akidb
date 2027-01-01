@@ -186,7 +186,7 @@ try {
   report.chart_bytes = (await stat(chart)).size;
   report.routes.direct = await withDirect(engine, chart, checkRoute);
   if (values['ax-bi']) {
-    const owner = resolve(process.env.AX_BI_ROOT, 'ax-services/dist/native/localDuckDbOwner.js');
+    const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
     report.versions.owner_sha256 = digest(await readFile(owner));
     report.routes.owner = await withOwner(engine, chart, checkRoute);
   }

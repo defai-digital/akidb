@@ -21,7 +21,7 @@ git archive --format=zip --output=akidb-a-qualification.zip HEAD products/ax-db-
 Check the archive's SHA-256 on each machine against the original. Extract
 into a new directory outside other Node projects. In `products/ax-db-a`
 run `npm ci --ignore-scripts --include=dev --include=optional` on each
-target with Node.js 24 or later. This step needs registry access or the
+target with Node.js 26 or later. This step needs registry access or the
 correct cached packages for the host. Never copy an installed native
 binding between platforms.
 

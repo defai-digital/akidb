@@ -35,8 +35,12 @@ See the [AX DB-S release checklist](products/ax-db-s/GA.md),
 [Apple Silicon recovery checks](products/ax-db-s/MACOS.md#reproduce)
 and [Windows x64 checks](products/ax-db-s/WINDOWS.md#reproduce).
 
-The repository pins Rust 1.100.1 in `rust-toolchain.toml`; CI and the container
+The repository pins Rust 1.101.0 in `rust-toolchain.toml`; CI and the container
 images use the same version.
+
+Use Node.js 26 or later for all JavaScript and TypeScript packages. CI uses
+Node.js 26. After building the TypeScript SDK, run
+`node --test scripts/tests/node-runtime.test.mjs` to check the runtime policy.
 
 For AX DB-A, run the [Node.js, TypeScript and DuckDB checks](products/ax-db-a/README.md#testing).
 Check results and permissions before comparing execution time.

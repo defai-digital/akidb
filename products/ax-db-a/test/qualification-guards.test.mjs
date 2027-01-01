@@ -283,9 +283,13 @@ test('soak inspection rejects internally contradictory duration and engine recei
       delete versions.sqlite;
       delete versions.process.sqlite;
     })],
+    ['a retired Node runtime', report => moduleVersions(report, versions => {
+      versions.node = 'v25.9.0';
+      versions.process.node = '25.9.0';
+    })],
     ['a malformed Node runtime version', report => moduleVersions(report, versions => {
-      versions.node = 'v24.not-a-version';
-      versions.process.node = '24.not-a-version';
+      versions.node = 'v26.not-a-version';
+      versions.process.node = '26.not-a-version';
     })],
     ['an empty SQLite version', report => moduleVersions(report, versions => {
       versions.sqlite = versions.process.sqlite = '';

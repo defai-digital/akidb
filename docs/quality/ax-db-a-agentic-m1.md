@@ -6,7 +6,7 @@ uses the upstream DuckDB binding pinned in the package lock.
 
 ## Validate the three goals
 
-Run these commands in `products/ax-db-a` with Node.js 24 and the locked
+Run these commands in `products/ax-db-a` with Node.js 26 and the locked
 dependencies installed.
 
 ```sh

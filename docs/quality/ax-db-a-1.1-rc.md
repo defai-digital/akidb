@@ -31,7 +31,7 @@ Release CI verifies the installed CLI, SDK, MCP, gRPC and chart starter.
 The [AkiDB v2.5.0 release](https://github.com/defai-digital/ax-db/releases/tag/v2.5.0)
 distributes the AkiDB-A SDK, CLI and chart starter. The release assets include
 checksums, a package receipt with the source commit and SDK digest, and a
-development dependency inventory. Node.js 24 or later is required.
+development dependency inventory. Node.js 26 or later is required.
 
 ### Changes and evidence
 

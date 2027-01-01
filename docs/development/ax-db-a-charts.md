@@ -34,7 +34,7 @@ Set-Location -LiteralPath akidb-a-starter
 ```
 
 Start with a new extraction directory. From the directory containing
-`package.json`, use Node.js 24 or later and npm. The first install needs
+`package.json`, use Node.js 26 or later and npm. The first install needs
 the npm registry or a populated cache for the native DuckDB package.
 
 ```sh
@@ -78,7 +78,7 @@ example can run without the registry or the npm cache.
 
 ## Run it in the checkout
 
-Use Node.js 24 or later. From the repository root, run
+Use Node.js 26 or later. From the repository root, run
 
 ```sh
 cd products/ax-db-a
@@ -245,8 +245,8 @@ one empty result.
 
 ### Qualify one AX BI KPI
 
-Run the checkout tests with Node.js 24.16 or later in the 24.x line,
-a built AX BI `ax-services` checkout and the native AX BI SQL guard from
+Run the checkout tests with Node.js 26 or later,
+a built AX BI `ax-bi-services` checkout and the native AX BI SQL guard from
 that release. Supply the guard digest from the build or deployment
 receipt.
 

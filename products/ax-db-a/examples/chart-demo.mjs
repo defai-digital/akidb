@@ -1,6 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
-// Run with Node.js 24 and the DuckDB peer installed. Keep chart input
+// Run with Node.js 26 and the DuckDB peer installed. Keep chart input
 // separate from the trusted snapshot, workspace and paid-order policy.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -66,7 +66,7 @@ function installationHint() {
     }
     return `DuckDB could not load on ${platform}. Check the native binary and Node.js architecture.`;
   }
-  return 'Check the example files, Node.js 24+ and @duckdb/node-api@2.0.0-r.1.';
+  return 'Check the example files, Node.js 26+ and @duckdb/node-api@2.0.0-r.1.';
 }
 
 try {

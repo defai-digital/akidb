@@ -1,6 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
 // Local embedded route only. Emit bounded, aggregate evidence, even on failure.
+import '../src/node-version.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -365,7 +366,6 @@ async function soak(engine, file, read, progress) {
 async function run() {
   const progress = options();
   phase = 'environment';
-  assert.ok(Number(process.versions.node.split('.')[0]) >= 24);
   evidence.machine = machineInfo();
   const engine = loadEngine();
   phase = 'manifest';

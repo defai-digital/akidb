@@ -10,7 +10,7 @@ export { limits, withLocalRead as withDirect } from '../../src/local.mjs';
 export function loadEngine(axBi = false) {
   if (axBi && !process.env.AX_BI_ROOT) throw new Error('Set AX_BI_ROOT to a built AX BI checkout');
   const require = createRequire(axBi
-    ? resolve(process.env.AX_BI_ROOT, 'ax-services/package.json') : import.meta.url);
+    ? resolve(process.env.AX_BI_ROOT, 'ax-bi-services/package.json') : import.meta.url);
   const api = require('@duckdb/node-api');
   const versions = { duckdb: api.version(), node_api: require('@duckdb/node-api/package.json').version };
   if (!axBi) return { api, versions };

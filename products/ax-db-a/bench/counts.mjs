@@ -27,7 +27,7 @@ const report = {
   results: [],
 };
 if (options['ax-bi']) {
-  const owner = resolve(process.env.AX_BI_ROOT, 'ax-services/dist/native/localDuckDbOwner.js');
+  const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
   report.versions.owner_sha256 = digest(readFileSync(owner));
 }
 

@@ -51,8 +51,8 @@ without a running server.
 
 ## Tests
 
-Use Node.js 24 or 26. CI runs unit tests on both versions and exercises the
-built SDK against a live AX DB-R server on Node.js 24.
+Use Node.js 26 or later. CI runs unit tests and exercises the built SDK
+against a live AX DB-R server on Node.js 26.
 
 ```bash
 npm test

@@ -177,7 +177,7 @@ while a cancelled reader stops. See the
 **Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
 and [verify its SHA-256](docs/development/ax-db-a-charts.md#download-a-tested-starter).
 Extract it in a new directory on macOS Apple Silicon, Windows x64 or Linux
-AMD64. With Node.js 24 or later, run these commands inside that directory.
+AMD64. With Node.js 26 or later, run these commands inside that directory.
 
 ```sh
 npm ci --ignore-scripts --include=optional

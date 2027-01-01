@@ -4,7 +4,7 @@ The current npm package is named `ax-db-a` and exposes the `ax-db-a` command
 with an `akidb-a` compatibility alias. Use `akidb-a` as the import and command
 name with the tarball from v2.6.3.
 
-**Agentic Analytics Engine** · Node.js 24+ and TypeScript over DuckDB
+**Agentic Analytics Engine** · Node.js 26+ and TypeScript over DuckDB
 
 Ask for a named metric over an authorized snapshot, inspect the definition
 and reproduce the result. Agents submit structured requests. The application
@@ -31,7 +31,7 @@ executor. The CLI opens a local DuckDB snapshot read-only.
 Download the [starter ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
 and [checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip.sha256).
 [Verify and extract](https://github.com/defai-digital/ax-db/blob/v2.6.3/docs/development/akidb-a-charts.md#download-a-tested-starter)
-the archive to a fresh directory. Use Node.js 24 or later and npm there.
+the archive to a fresh directory. Use Node.js 26 or later and npm there.
 
 ```sh
 npm ci --ignore-scripts --include=optional
@@ -42,7 +42,7 @@ The starter checks **USD 90.10 across three paid orders**. The first
 install downloads the pinned DuckDB binding for your machine unless it
 is already cached. No AX DB server is required.
 
-From the repository root with Node.js 24 or later, run the
+From the repository root with Node.js 26 or later, run the
 [local example](https://github.com/defai-digital/ax-db/blob/main/products/ax-db-a/examples/agent-runs.mjs)
 against a disposable DuckDB file. No services or credentials are needed.
 

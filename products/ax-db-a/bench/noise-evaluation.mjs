@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { detectAnomalies } from '../index.mjs';
-import { isEntry } from './entry.mjs';
 
 function freeze(value) {
   if (value && typeof value === 'object') {
@@ -506,7 +505,7 @@ export function runNoiseEvaluation({ smoke = false, trials } = {}) {
   };
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   const { values } = parseArgs({ options: {
     smoke: { type: 'boolean' }, 'require-targets': { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
   } });

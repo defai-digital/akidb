@@ -2,7 +2,7 @@
 
 A host can maintain a local chart of `run_count` and `success_rate` over
 the [v1 run catalog](ax-db-a-runs.md). `openRunMaterialization` is a
-development API for Node.js 24 or later. The application supplies the
+development API for Node.js 26 or later. The application supplies the
 authorized history. AX DB-A maintains integer counts for each detail
 group and prefix subtotal, then applies the same ordering and decimal
 rounding as `analyzeRuns`. There is no change collector or background job.

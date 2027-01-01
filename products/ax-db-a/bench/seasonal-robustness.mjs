@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parseArgs } from 'node:util';
 import { detectAnomalies } from '../index.mjs';
-import { isEntry } from './entry.mjs';
 
 function freeze(value) {
   if (value && typeof value === 'object') {
@@ -310,7 +309,7 @@ export function runSeasonalPooling({ split, trials = design.smoke_trials } = {})
   };
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   const { values } = parseArgs({ options: { full: { type: 'boolean' },
     pooling: { type: 'string' }, help: { type: 'boolean', short: 'h' } } });
   if (values.help) {

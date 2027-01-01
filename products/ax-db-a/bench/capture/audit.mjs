@@ -10,7 +10,6 @@ import { registerDataset } from '../../index.mjs';
 import { isPinnedEngine, loadedNative, nativeSource } from '../../scripts/native-engine.mjs';
 import { qualificationManifest } from '../../scripts/qualification-manifest.mjs';
 import { limits, loadEngine, withDirect, withFixture } from '../../test/support/duckdb.mjs';
-import { isEntry } from '../entry.mjs';
 import { gradeAnswer, projectAnswer } from '../verified-answer.mjs';
 import { definition, policy } from '../verified-fixtures.mjs';
 import { gradeSession } from '../verified-grader.mjs';
@@ -227,7 +226,7 @@ async function audit(directory) {
   return report;
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   if (process.argv.length !== 3) {
     console.error('Usage: node bench/capture/audit.mjs CAPTURE_DIRECTORY');
     process.exitCode = 2;

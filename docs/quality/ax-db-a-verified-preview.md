@@ -194,7 +194,7 @@ Use AkiDB commit `81c8a20`. The upgrade and B3 checks also need the
 history of the AkiDB repository tag `v2.5.0` (commit `55d87e4`).
 The SDK and capture sources match AkiDB commit `7e7ee48`. The loaded
 DuckDB 2.0.0 library reported native source ID `d54cbbe3df`.
-Run the following from `products/ax-db-a` with Node.js 24 or
+Run the following from `products/ax-db-a` with Node.js 26 or
 26 and Python 3.13. The reference checks and local replay need no model.
 The original strict commands and full simulation flags are
 [listed separately](ax-db-a-agentic-m2.md#reproduce).

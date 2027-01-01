@@ -7,7 +7,7 @@ in the host first. Both routes require an authorized, immutable snapshot.
 
 ## Try it locally
 
-Run these commands from `products/ax-db-a` with Node.js 24 or later.
+Run these commands from `products/ax-db-a` with Node.js 26 or later.
 Choose a new directory for each run. The [example](../../products/ax-db-a/examples/orders.mjs)
 creates a local DuckDB file, an operator policy and two JSON requests.
 

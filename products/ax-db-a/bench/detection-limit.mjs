@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { detectAnomalies } from '../src/series.mjs';
 import { seasonalMad } from '../src/anomaly-method.mjs';
-import { isEntry } from './entry.mjs';
 import { checkControlsFixture, controls, controlsSha256, detectionGoals } from './verified-controls.mjs';
 
 // A strict, positive point threshold selects a prefix of the ranked list.
@@ -71,7 +70,7 @@ export function detectionLimit() {
     without_display_cap: pointLimits(series.flatMap(item => item.ranked), positives) };
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   const report = detectionLimit();
   console.log(JSON.stringify(report, null, 2));
   if (!report.with_display_cap.attainable) process.exitCode = 1;

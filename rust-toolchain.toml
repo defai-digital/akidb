@@ -3,4 +3,4 @@
 # install failed the generation serving job. CI jobs that lint or format
 # request clippy and rustfmt in their own toolchain step.
 [toolchain]
-channel = "1.100.1"
+channel = "1.101.0"

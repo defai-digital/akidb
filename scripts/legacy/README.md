@@ -4,7 +4,7 @@ Use a current checkout for new builds. The original v2.6.3 source archive
 and tag refer to a retired Git destination. Existing binaries run without it.
 To reproduce the original source build, download and verify the release
 archive, extract it, then run the following from a current AX DB checkout
-with Bash, Git, Rust 1.100.1, a C compiler and libclang available.
+with Bash, Git, Rust 1.101.0, a C compiler and libclang available.
 
 ```sh
 scripts/legacy/check-v2.6.3.sh /path/to/akidb-s-1.2.1

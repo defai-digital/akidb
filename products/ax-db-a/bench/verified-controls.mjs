@@ -8,7 +8,6 @@ import { join } from 'node:path';
 import { isDeepStrictEqual as equal, parseArgs } from 'node:util';
 import { registerDataset, startAnalysis } from '../index.mjs';
 import { withLocalRead } from '../src/local.mjs';
-import { isEntry } from './entry.mjs';
 
 const require = createRequire(import.meta.url);
 const version = 'akidb-a-energy-controls-v1';
@@ -410,7 +409,7 @@ export async function runVerifiedControls() {
   }
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   const { values } = parseArgs({ options: { 'require-detection': { type: 'boolean' } } });
   const report = await runVerifiedControls();
   console.log(JSON.stringify(report, null, 2));

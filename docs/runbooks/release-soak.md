@@ -40,7 +40,7 @@ Run the remaining commands from the candidate root with Python 3.12 or
 later in an isolated environment. Install only the dependencies for the
 product under test.
 
-- A needs Node.js 24 or later and the pinned native DuckDB peer.
+- A needs Node.js 26 or later and the pinned native DuckDB peer.
   Run `npm --prefix products/ax-db-a ci --ignore-scripts --include=dev --include=optional`.
 - S and R use the pinned Rust toolchain and locked release builds. Follow
   the [SQL build instructions](../../products/ax-db-s/README.md#platform-coverage)

@@ -8,7 +8,7 @@ import { compileCountRollup } from '../index.mjs';
 
 test('AX BI owner returns authorized rollups with native typed Arrow side by side with separate queries', async () => {
   assert.ok(process.env.AX_BI_ROOT, 'Set AX_BI_ROOT to a built AX BI checkout');
-  const services = resolve(process.env.AX_BI_ROOT, 'ax-services');
+  const services = resolve(process.env.AX_BI_ROOT, 'ax-bi-services');
   const require = createRequire(join(services, 'package.json'));
   const { DuckDBInstance } = require('@duckdb/node-api');
   const { tableFromIPC } = require('apache-arrow');

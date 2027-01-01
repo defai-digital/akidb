@@ -44,7 +44,7 @@ async function trial(clients) {
   const connect = axBi ? withOwner : withDirect;
   const metadata = { versions: { node: process.version, ...engine.versions } };
   if (axBi) {
-    const owner = resolve(process.env.AX_BI_ROOT, 'ax-services/dist/native/localDuckDbOwner.js');
+    const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
     metadata.versions.owner_sha256 = digest(readFileSync(owner));
   }
   metadata.versions.sdk_sha256 = digest(['contract', 'execution', 'runs', 'run-query', 'runtime']

@@ -123,7 +123,7 @@ neither significance nor detection of an injected event.
 
 ## Reproduce
 
-Run from `products/ax-db-a` with the locked dependencies, Node.js 24 and
+Run from `products/ax-db-a` with the locked dependencies, Node.js 26 and
 Python 3. The JSON reports contain the individual task timings, detection
 denominators, missed dates, uncertainty intervals and simulation seeds.
 

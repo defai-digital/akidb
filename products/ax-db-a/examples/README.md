@@ -1,7 +1,7 @@
 # AX DB-A starter
 
 Run a small chart against a private, temporary DuckDB database with
-Node.js 24 or later and npm. The starter includes the tested AX DB-A
+Node.js 26 or later and npm. The starter includes the tested AX DB-A
 tarball. The first install downloads the locked DuckDB packages unless
 they are already cached. It needs no database service.
 

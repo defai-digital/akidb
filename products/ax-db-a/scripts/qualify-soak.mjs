@@ -2,6 +2,7 @@
 
 // Verify receipts from trusted runners against the checkout being promoted.
 // This checks consistency and duration. Operators still attest native execution.
+import '../src/node-version.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
@@ -81,7 +82,7 @@ function inspect(path) {
   assert.equal(versions.duckdb, 'v' + versions.node_api.split('-')[0]);
   assert.equal(versions.node, 'v' + versions.process.node);
   assert.match(versions.process.node, version);
-  assert.ok(Number(versions.process.node.split('.')[0]) >= 24);
+  assert.ok(Number(versions.process.node.split('.')[0]) >= 26);
   assert.equal(versions.sqlite, versions.process.sqlite);
   assert.match(versions.sqlite, version);
 

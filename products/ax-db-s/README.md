@@ -267,7 +267,7 @@ before selecting MVCC.
 
 ## Install and run
 
-Build the 1.2.1 source in `products/ax-db-s/` with Rust 1.100.1, the version
+Build the 1.2.1 source in `products/ax-db-s/` with Rust 1.101.0, the version
 pinned in the repository's `rust-toolchain.toml`, and a C compiler. MVCC
 also requires libclang. From that directory run
 `cargo test --locked --no-default-features --features bundled` for SQLite.
@@ -409,7 +409,7 @@ built from this revision already include that directory.
 ### Node.js binding (preview)
 
 A preview N-API binding explicitly selects the managed MVCC `Database` API
-for Node.js 22+ (including Electron) from CommonJS or ESM. It is outside
+for Node.js 26+ (including Electron with Node.js 26+) from CommonJS or ESM. It is outside
 the qualified AX DB-S 1.0 profile. `close()` closes sessions first, waits for admitted
 native work and for a connection that is still opening, then releases the
 handle. See [node/README.md](node/README.md) for build steps, the API, value

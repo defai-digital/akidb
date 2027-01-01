@@ -15,7 +15,6 @@ import { registerDataset } from '../../index.mjs';
 import { isPinnedEngine, loadedNative, nativeSource } from '../../scripts/native-engine.mjs';
 import { qualificationManifest } from '../../scripts/qualification-manifest.mjs';
 import { limits, loadEngine, withFixture } from '../../test/support/duckdb.mjs';
-import { isEntry } from '../entry.mjs';
 import { gradeAnswer, projectAnswer } from '../verified-answer.mjs';
 import { definition, policy } from '../verified-fixtures.mjs';
 import { gradeSession, salesFixture } from '../verified-grader.mjs';
@@ -31,7 +30,7 @@ const prompt = source('prompt.md').toString('utf8');
 export const parameters = Object.freeze({ repetitions: 1, max_tokens: 24_576, timeout_ms: 120_000 });
 
 export function sourceDigests(preview = false) {
-  const files = ['run.mjs', 'workflow.mjs', 'generate.py', 'measured-read.mjs', '../entry.mjs', '../verified.mjs',
+  const files = ['run.mjs', 'workflow.mjs', 'generate.py', 'measured-read.mjs', '../verified.mjs',
     '../verified-fixtures.mjs', '../verified-handoff.mjs', '../verified-answer.mjs', '../verified-grader.mjs'];
   if (preview) files.push('../preview-fixtures.mjs');
   return Object.fromEntries(files.map(name => [name, sha(source(name))]));
@@ -158,7 +157,7 @@ async function capture(output, model, generate, legacy, fixture) {
   });
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   const { positionals: [folder, output, ...extra], values } = parseArgs({
     options: { 'json-stop': { type: 'boolean', default: false }, preview: { type: 'boolean', default: false } },
     allowPositionals: true,

@@ -2,6 +2,7 @@
 name = "ax-db-s-node"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.101"
 license = "Apache-2.0"
 description = "Node.js binding for the AX DB-S managed MVCC API"
 repository = "https://github.com/defai-digital/ax-db"

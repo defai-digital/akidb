@@ -161,7 +161,7 @@ each dimension.
 
 The [platform example](../../products/ax-db-a/examples/platform.mjs) exercises
 the actual AX DB-R CLI, AX DB-S APIs and DuckDB. On macOS or Ubuntu use
-Node.js 24 or later, Python 3, Rust and the [AX DB-R build prerequisites](../../CONTRIBUTING.md#build-and-test).
+Node.js 26 or later, Python 3, Rust and the [AX DB-R build prerequisites](../../CONTRIBUTING.md#build-and-test).
 From the repository root run the following commands.
 
 ```sh

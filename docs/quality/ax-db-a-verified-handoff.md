@@ -1,6 +1,6 @@
 # Offline handoff for the verified sales workload
 
-Use Node.js 24 in `products/ax-db-a`. The [handoff CLI](../../products/ax-db-a/bench/verified-handoff.mjs)
+Use Node.js 26 in `products/ax-db-a`. The [handoff CLI](../../products/ax-db-a/bench/verified-handoff.mjs)
 uses the 122 original synthetic sales cases by default. Select the
 [188-task preview](ax-db-a-agentic-m2.md#preview-qualification-protocol)
 with `--preview` when preparing a challenge or starting a local model

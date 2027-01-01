@@ -1,7 +1,7 @@
 # AX DB-S Node.js binding
 
 Status: **preview**. This N-API binding exposes the managed Turso MVCC
-`Database` API of AX DB-S to Node.js 22+ (including Electron). It is outside
+`Database` API of AX DB-S to Node.js 26+ (including Electron with Node.js 26+). It is outside
 the qualified AX DB-S 1.0 profile. The native dependency enables `mvcc`
 explicitly. Like the Rust library, use one process per
 database file and do not mix it with other writers. For cross-row rules,

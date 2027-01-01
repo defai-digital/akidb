@@ -1,5 +1,6 @@
 // Licensed under the Apache License, Version 2.0.
 
+import '../src/node-version.mjs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, open, writeFile } from 'node:fs/promises';

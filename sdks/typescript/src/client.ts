@@ -7,6 +7,7 @@
  * at runtime via @grpc/proto-loader. For testing, inject a `rawClient`.
  */
 
+import './node-version.js';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { dirname, join } from 'node:path';

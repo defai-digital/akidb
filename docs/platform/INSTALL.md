@@ -101,7 +101,7 @@ Expand-Archive -LiteralPath $file -DestinationPath akidb-s-diagnostics
 
 ## AX DB-A for Node.js
 
-Use Node.js 24 or later. For a working example, [download and verify
+Use Node.js 26 or later. For a working example, [download and verify
 the chart starter](../development/ax-db-a-charts.md#download-a-tested-starter).
 To add the SDK to an existing application, download the
 [1.1.0-rc.4 tarball](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)

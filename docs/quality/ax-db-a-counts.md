@@ -58,7 +58,7 @@ require separate evidence.
 
 ## Reproduce
 
-From the repository root, use Node.js 24 or later. The direct route uses
+From the repository root, use Node.js 26 or later. The direct route uses
 the locked development dependencies.
 
 ```sh

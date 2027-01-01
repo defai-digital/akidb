@@ -6,7 +6,6 @@
 // level and noise from history can do better. The bound uses the design's
 // own effect, noise levels and label counts.
 
-import { isEntry } from './entry.mjs';
 import { noiseEvaluationDesign } from './noise-evaluation.mjs';
 
 // Standard normal CDF via the Abramowitz-Stegun 7.1.26 erf approximation
@@ -60,4 +59,4 @@ export function oracleBound(design = noiseEvaluationDesign) {
   };
 }
 
-if (isEntry(import.meta)) console.log(JSON.stringify(oracleBound(), null, 2));
+if (import.meta.main) console.log(JSON.stringify(oracleBound(), null, 2));

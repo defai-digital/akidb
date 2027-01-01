@@ -6,11 +6,12 @@
   "main": "index.js",
   "types": "index.d.ts",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=26.0.0"
   },
   "files": [
     "index.js",
     "native.js",
+    "node-version.js",
     "index.d.ts",
     "ax-db-s.*.node",
     "README.md",

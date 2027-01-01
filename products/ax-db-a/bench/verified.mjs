@@ -11,7 +11,6 @@ import { AnalysisError, createAnalyticsRuntime, registerDataset, startAnalysis }
 import { withLocalRead } from '../src/local.mjs';
 import { createMcpSession } from '../src/mcp.mjs';
 import { modelDigest } from '../src/runtime.mjs';
-import { isEntry } from './entry.mjs';
 import { definition, policy } from './verified-fixtures.mjs';
 import { expectedMethod, gradeSession, salesFixture } from './verified-grader.mjs';
 import { gradeAnswer, projectAnswer } from './verified-answer.mjs';
@@ -344,7 +343,7 @@ async function measureFixture({ preview, identity, cases, seed, seedSql }) {
   };
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   const preview = args[0] === '--preview';
   if (preview) args.shift();

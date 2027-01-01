@@ -122,7 +122,7 @@ const report = {
   regressions: [], verified: false, results: [],
 };
 if (options['ax-bi']) report.versions.owner_sha256 = digest(
-  readFileSync(resolve(process.env.AX_BI_ROOT, 'ax-services/dist/native/localDuckDbOwner.js')));
+  readFileSync(resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js')));
 
 const routes = options['ax-bi'] ? { direct: withDirect, owner: withOwner } : { direct: withDirect };
 async function measure() {

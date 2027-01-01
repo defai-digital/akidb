@@ -91,7 +91,7 @@ Overhead is the difference of the two nearest-rank p95 values.
 
 ## Reproduce
 
-Use Node.js 24 or later from `products/ax-db-a`. The process writes JSON
+Use Node.js 26 or later from `products/ax-db-a`. The process writes JSON
 on standard output and progress on standard error.
 
 ```sh

@@ -8,7 +8,7 @@ contain several packages with different version numbers and test coverage.
 | Product | What ships in v2.6.3 | Platform scope |
 | --- | --- | --- |
 | [AX DB-R](../../products/ax-db-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AX DB-A 1.1.0-rc.4](../../products/ax-db-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 24 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
+| [AX DB-A 1.1.0-rc.4](../../products/ax-db-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 26 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
 | [AX DB-S 1.2.1](../../products/ax-db-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/ax-db-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/ax-db-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
@@ -18,7 +18,7 @@ AX DB-S `interfaces` feature from the source archive for `akidb-s serve`.
 See [command and service interfaces](../development/product-interfaces.md).
 
 The [AX DB-A release candidate](../quality/ax-db-a-1.1-rc.md) has separate
-Node.js 24 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
+Node.js 26 CI checks on macOS 26, Ubuntu 24.04 AMD64 and Windows Server
 2025 x64. These checks use DuckDB directly. Local tests also cover Windows
 11 x64. Stable coverage requires
 [4-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
@@ -83,7 +83,7 @@ for tests beyond this deployment.
 
 ## macOS 26 on Apple Silicon
 
-The repository pins Rust 1.100.1 in `rust-toolchain.toml`; `rustup` installs that
+The repository pins Rust 1.101.0 in `rust-toolchain.toml`; `rustup` installs that
 toolchain on the first `cargo` command. Then install the native prerequisites:
 
 ```bash

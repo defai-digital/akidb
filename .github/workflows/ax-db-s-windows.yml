@@ -36,7 +36,7 @@ jobs:
         working-directory: products/ax-db-s
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@1.101.0
         with:
           components: clippy
           targets: x86_64-pc-windows-msvc

@@ -4,7 +4,7 @@ The native SDK checks cover a committed S snapshot, authorized R citations and a
 
 ## Reproduce
 
-From the repository root, use Node.js 24, Python 3, Rust and the native [build prerequisites](../../CONTRIBUTING.md#build-and-test).
+From the repository root, use Node.js 26, Python 3, Rust and the native [build prerequisites](../../CONTRIBUTING.md#build-and-test).
 
 ```sh
 cargo build --locked -p ax-db-cli

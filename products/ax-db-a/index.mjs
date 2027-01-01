@@ -1,5 +1,7 @@
 // Licensed under the Apache License, Version 2.0.
 
+import './src/node-version.mjs';
+
 export { createAnalyticsRuntime } from './src/runtime.mjs';
 export { registerDataset } from './src/catalog.mjs';
 export { analyze, profileDataset } from './src/analysis.mjs';

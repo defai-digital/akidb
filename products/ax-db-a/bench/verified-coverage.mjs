@@ -2,7 +2,6 @@
 
 import { isDeepStrictEqual } from 'node:util';
 import { fixtureVersion, fixtureSha256, pairs, seed, seedSql } from './coverage-fixtures.mjs';
-import { isEntry } from './entry.mjs';
 import { detection, measureSalesCases } from './verified.mjs';
 
 const command = 'node bench/verified-coverage.mjs';
@@ -67,7 +66,7 @@ export async function runCoverageReport() {
     passed: routes.sdk.correct_pairs === pairs.length && routes.mcp.correct_pairs === pairs.length };
 }
 
-if (isEntry(import.meta)) {
+if (import.meta.main) {
   const args = process.argv.slice(2);
   if (args.length) {
     const help = args.length === 1 && ['--help', '-h'].includes(args[0]);

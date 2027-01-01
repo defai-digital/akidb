@@ -1,5 +1,7 @@
 'use strict';
 
+require('./node-version.js');
+
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -8,14 +10,14 @@ const ADDON_PATH = path.join(__dirname, ADDON_FILE);
 
 if (!fs.existsSync(ADDON_PATH)) {
   throw new Error(
-    `AkiDB-S native addon is missing: ${ADDON_FILE} was not found in ${__dirname}. ` +
+    `AX DB-S native addon is missing: ${ADDON_FILE} was not found in ${__dirname}. ` +
       'Run "npm run build" in the package directory to build it.',
   );
 }
 
 const addon = require(ADDON_PATH);
 if (typeof addon.database?.connect !== 'function' || typeof addon.session?.close !== 'function') {
-  throw new Error('Incompatible AkiDB-S native addon. Run "npm run build" in the package directory.');
+  throw new Error('Incompatible AX DB-S native addon. Run "npm run build" in the package directory.');
 }
 
 // Bind each operation to its own opaque handle. A detached method keeps

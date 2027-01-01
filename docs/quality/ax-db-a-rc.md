@@ -181,7 +181,7 @@ identical SQL through the direct API.
 
 ## Reproduce
 
-Start from a checkout with the v2.3.0 Git history. Use Node.js 24 or later,
+Start from a checkout with the v2.3.0 Git history. Use Node.js 26 or later,
 npm and Python 3. The three-component example also requires Rust and the
 AkiDB-R CLI.
 
