@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26, windows-2025]
+        os: [ubuntu-24.04, xcode-27, windows-2025]
     defaults:
       run:
         working-directory: products/ax-db-s
@@ -159,7 +159,7 @@ jobs:
       - name: Qualify Apple Silicon release builds and recovery
         if: runner.os == 'macOS'
         run: |
-          test "$(sw_vers -productVersion | cut -d. -f1)" = 26
+          test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27
           python3 scripts/qualify-macos.py --cycles 3 \
             --output target/vendor-qualification/macos.json
 

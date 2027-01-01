@@ -6,6 +6,11 @@ if [[ "$(uname -s)" != "Darwin" || "$(uname -m)" != "arm64" ]]; then
   exit 1
 fi
 
+if ! test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27; then
+  echo "AX DB requires macOS 27 or later" >&2
+  exit 1
+fi
+
 release_id="${1:-$(git rev-parse HEAD)}"
 output_dir="${2:-dist}"
 build_jobs="${AKIDB_BUILD_JOBS:-2}"
@@ -21,7 +26,7 @@ fi
 
 export AKIDB_GIT_COMMIT="${AKIDB_GIT_COMMIT:-$(git rev-parse HEAD)}"
 # A newer local Xcode/SDK must not silently raise the supported OS floor.
-export MACOSX_DEPLOYMENT_TARGET=26.0
+export MACOSX_DEPLOYMENT_TARGET=27.0
 
 mkdir -p "$output_dir"
 output_dir="$(cd "$output_dir" && pwd)"
@@ -51,8 +56,8 @@ for binary in \
   ax-db-memory-bench
 do
   minimum_os="$(otool -l "target/release/$binary" | awk '$1 == "minos" && !seen++ { print $2 }')"
-  if [[ "$minimum_os" != "26.0" ]]; then
-    echo "$binary must target macOS 26.0, found '${minimum_os:-unknown}'; rebuild without AKIDB_SKIP_BUILD" >&2
+  if [[ "$minimum_os" != "27.0" ]]; then
+    echo "$binary must target macOS 27.0, found '${minimum_os:-unknown}'; rebuild without AKIDB_SKIP_BUILD" >&2
     exit 1
   fi
   install -m 0755 "target/release/$binary" "$staging_dir/bin/$binary"
@@ -96,7 +101,7 @@ printf '%s\n' \
   "  \"release_id\": \"$release_id\"," \
   "  \"version\": \"$cargo_version\"," \
   '  "target": "aarch64-apple-darwin",' \
-  '  "minimum_macos_version": "26.0",' \
+  '  "minimum_macos_version": "27.0",' \
   '  "akidb_server_features": [],' \
   "  \"build_jobs\": $build_jobs," \
   "  \"source_date_epoch\": $source_epoch" \

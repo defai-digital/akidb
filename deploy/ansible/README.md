@@ -546,7 +546,7 @@ high-concurrency saturation, not a functional requirement.
 ### Phase 4 — platform matrix
 
 - Linux AMD64 cluster release qualification
-- macOS 26 ARM64 regression qualification
+- macOS 27+ ARM64 regression qualification
 - mixed-client compatibility and artifact provenance checks
 
 Exit criterion: only passing combinations are described as supported.

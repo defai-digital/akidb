@@ -18,14 +18,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
+          - os: xcode-27
             target: macos-arm64
           - os: ubuntu-24.04
             target: linux-amd64
           - os: windows-2025
             target: windows-x64
     env:
-      MACOSX_DEPLOYMENT_TARGET: '26.0'
+      MACOSX_DEPLOYMENT_TARGET: '27.0'
       CARGO_PROFILE_RELEASE_STRIP: symbols
       PYTHONUTF8: '1'
     steps:
@@ -81,7 +81,7 @@ jobs:
           utility=products/ax-db-s/target/release/examples/qualification
           codesign --verify --strict "$utility"
           test "$(lipo -archs "$utility")" = arm64
-          xcrun vtool -show-build "$utility" | grep -E 'minos 26\.0$'
+          xcrun vtool -show-build "$utility" | grep -E 'minos 27\.0$'
       - name: Attest the AX DB-S release files
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/attest-build-provenance@v4

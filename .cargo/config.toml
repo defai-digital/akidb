@@ -1,0 +1,3 @@
+# Apply the same deployment target to Rust and native dependencies.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "27.0"

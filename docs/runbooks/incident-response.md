@@ -2,7 +2,7 @@
 
 ## Scope
 
-This runbook covers native retrieval deployments on macOS 26 Apple Silicon
+This runbook covers native retrieval deployments on macOS 27+ Apple Silicon
 and Ubuntu 24.04+ AMD64, plus local Compose stacks.
 Linux ARM64, NVIDIA Thor, CUDA/GPU index paths and Kubernetes
 production incidents are outside the active support scope.

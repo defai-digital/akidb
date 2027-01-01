@@ -44,9 +44,9 @@ is retired.
 ships the AX DB-R tools, AX DB-S 1.2.1 Rust source and the standalone
 **AX DB-A 1.1.0-rc.4** SDK, CLI and [chart starter](#try-ax-db-a).
 
-**AX DB-A 1.1.0** on `main` passed four-hour native tests on Apple Silicon,
-Ubuntu AMD64 and Windows x64. The v2.6.3 downloads above still contain
-the earlier release candidate.
+**Current source requires macOS 27 or later** on Apple Silicon. AX DB-R
+requires M2 or newer. The v2.6.3 downloads above still contain the earlier
+analytics release candidate.
 See the [platform matrix](docs/platform/SUPPORT.md),
 [analytics qualification](docs/quality/ax-db-a-1.1-rc.md) and [SQL release checks](products/ax-db-s/GA.md).
 

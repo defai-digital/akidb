@@ -175,7 +175,7 @@ test('soak inspection rejects internally contradictory duration and engine recei
       await writeFile(file, JSON.stringify(r));
       return file;
     }
-    const mac = await fixture('darwin-arm64', 'darwin', 'arm64', 'macOS 26.0');
+    const mac = await fixture('darwin-arm64', 'darwin', 'arm64', 'macOS 27.0');
     const linux = await fixture('linux-x64', 'linux', 'x64', 'Ubuntu 24.04.1 LTS');
     const win = await fixture('win32-x64', 'win32', 'x64', 'Windows Server 2025');
     for (const files of [[mac, linux, win], [win, linux, mac]]) {
@@ -186,7 +186,7 @@ test('soak inspection rejects internally contradictory duration and engine recei
       assert.equal(summary.duration_hours, releaseHours);
     }
     const extended = await Promise.all([
-      fixture('extended-mac', 'darwin', 'arm64', 'macOS 26.0', undefined, false, extendedHours),
+      fixture('extended-mac', 'darwin', 'arm64', 'macOS 28.1', undefined, false, extendedHours),
       fixture('extended-linux', 'linux', 'x64', 'Ubuntu 24.04.1 LTS', undefined, false, extendedHours),
       fixture('extended-win', 'win32', 'x64', 'Windows Server 2025', undefined, false, extendedHours),
     ]);
@@ -203,7 +203,7 @@ test('soak inspection rejects internally contradictory duration and engine recei
       await fixture('rebuilt', 'linux', 'x64', 'Ubuntu 24.04', 'linux-x64', true),
       mac,
     ]) assert.equal(invoke(verifier, mac, other, win).status, 1);
-    const oldOS = await fixture('old', 'darwin', 'arm64', 'macOS 15.0');
+    const oldOS = await fixture('old', 'darwin', 'arm64', 'macOS 26.9');
     assert.equal(invoke(verifier, '--inspect', oldOS).status, 1);
 
     const sdk = original.before.sdk_sha256;

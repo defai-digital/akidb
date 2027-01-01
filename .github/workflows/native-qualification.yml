@@ -16,7 +16,7 @@ on:
       platform:
         description: Native platform (AX DB-R is available on hosted Ubuntu only)
         type: choice
-        options: [all, ubuntu-24.04, macos-26, windows-2025]
+        options: [all, ubuntu-24.04, xcode-27, windows-2025]
         default: all
 
 permissions:
@@ -32,7 +32,7 @@ jobs:
       github.repository == 'defai-digital/ax-db' &&
       github.ref == 'refs/heads/main' &&
       inputs.product == 'ax-db-r' &&
-      (inputs.platform == 'macos-26' || inputs.platform == 'windows-2025')
+      (inputs.platform == 'xcode-27' || inputs.platform == 'windows-2025')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -45,7 +45,7 @@ jobs:
     if: >-
       github.repository == 'defai-digital/ax-db' &&
       github.ref == 'refs/heads/main' &&
-      !(inputs.product == 'ax-db-r' && (inputs.platform == 'macos-26' || inputs.platform == 'windows-2025'))
+      !(inputs.product == 'ax-db-r' && (inputs.platform == 'xcode-27' || inputs.platform == 'windows-2025'))
     name: ${{ matrix.product }} on ${{ matrix.os }} (${{ inputs.duration }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 350
@@ -54,9 +54,9 @@ jobs:
       max-parallel: 3
       matrix:
         product: ${{ fromJSON(inputs.product == 'ax-db-a' && '["ax-db-a"]' || inputs.product == 'ax-db-s' && '["ax-db-s"]' || inputs.product == 'ax-db-r' && '["ax-db-r"]' || '["ax-db-a","ax-db-s","ax-db-r"]') }}
-        os: ${{ fromJSON(inputs.platform == 'ubuntu-24.04' && '["ubuntu-24.04"]' || inputs.platform == 'macos-26' && '["macos-26"]' || inputs.platform == 'windows-2025' && '["windows-2025"]' || '["ubuntu-24.04","macos-26","windows-2025"]') }}
+        os: ${{ fromJSON(inputs.platform == 'ubuntu-24.04' && '["ubuntu-24.04"]' || inputs.platform == 'xcode-27' && '["xcode-27"]' || inputs.platform == 'windows-2025' && '["windows-2025"]' || '["ubuntu-24.04","xcode-27","windows-2025"]') }}
         exclude:
-          - {product: ax-db-r, os: macos-26} # The standard arm64 runner is M1. Retrieval requires M2 or newer.
+          - {product: ax-db-r, os: xcode-27} # Retrieval uses a verified M2 or newer self-hosted Mac.
           - {product: ax-db-r, os: windows-2025}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

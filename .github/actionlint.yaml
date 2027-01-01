@@ -7,3 +7,5 @@ self-hosted-runner:
     - defai-linux-arm64-02
     - defai-macos-arm64
     - defai-macos-arm64-02
+    # GitHub-hosted macOS 27 Arm64 label, missing from actionlint 1.7.12.
+    - xcode-27

@@ -99,11 +99,11 @@ storage and PostgreSQL retain the canonical data and publication state.
 ## Where it runs
 
 AX DB-R v2.6.3 uses the CPU-portable HNSW backend. Supported release targets are
-macOS 26 on Apple Silicon and Ubuntu 24.04 or newer on AMD64.
+macOS 27 or later on Apple Silicon and Ubuntu 24.04 or newer on AMD64.
 
 | Operating system | Architecture | Delivery path |
 | --- | --- | --- |
-| macOS 26 | Apple Silicon (`arm64`, M2 or newer) | Native release archive or source build |
+| macOS 27+ | Apple Silicon (`arm64`, M2 or newer) | Native release archive or source build |
 | Ubuntu 24.04+ | AMD64 (`x86_64`) | Native release archive, source build, Docker or qualified Ansible artifact |
 
 Linux ARM64 (including NVIDIA Thor), macOS Intel, Ubuntu older than 24.04,
@@ -282,7 +282,7 @@ formula maintenance.
 - Protocol Buffers compiler (`protoc`)
 - C/C++ build tools, CMake, Clang, and `pkg-config`
 
-On macOS 26:
+On macOS 27 or later:
 
 ```bash
 xcode-select --install

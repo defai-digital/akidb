@@ -419,7 +419,7 @@ and regressions. Five observations alone cannot characterize tail latency.
 Use synthetic 100,000, one million and ten million row datasets with skew
 and high cardinality. Include dashboard and TPC-H-derived SF1 and SF10
 queries, with SF100 optional. These are internal comparisons without a TPC
-certification claim. Target macOS 26+ Apple Silicon and Ubuntu 24.04 AMD64.
+certification claim. Target macOS 27+ Apple Silicon and Ubuntu 24.04 AMD64.
 Require native Windows x64 qualification before claiming stable coverage.
 
 ## 11. Delivery milestones

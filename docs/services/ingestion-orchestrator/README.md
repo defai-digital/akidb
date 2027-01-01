@@ -1,7 +1,7 @@
 # AX DB Ingestion Orchestrator
 
 The Ingestion Orchestrator is a hybrid Rust/Python document-processing pipeline
-for AX DB on macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. It
+for AX DB on macOS 27+ Apple Silicon and Ubuntu 24.04+ AMD64. It
 processes documents uploaded to SeaweedFS, extracts text, generates embeddings,
 and stores vectors in AX DB.
 

@@ -291,7 +291,7 @@ run the [qualification commands](#qualification) on your deployment target.
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
 | Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 26+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip.sha256) |
+| Apple Silicon, macOS 27+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-macos-arm64.zip.sha256) |
 | Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,

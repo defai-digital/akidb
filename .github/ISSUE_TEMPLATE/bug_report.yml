@@ -15,7 +15,7 @@ body:
     id: environment
     attributes:
       label: OS, architecture, SDK version, and deployment mode
-      placeholder: "macOS 26 arm64, CLI, writable standalone"
+      placeholder: "macOS 27 arm64, CLI, writable standalone"
     validations:
       required: true
   - type: textarea

@@ -39,7 +39,7 @@ def check_checkout(revision):
     require(head == revision, "release revision changed during qualification")
     changes = subprocess.check_output(
         ["git", "status", "--porcelain", "--untracked-files=all", "--",
-         "products/ax-db-s", "vendor/turso", "scripts/package-ax-db-s.py", "LICENSE"],
+         "products/ax-db-s", "vendor/turso", "scripts/package-ax-db-s.py", ".cargo/config.toml", "LICENSE"],
         cwd=REPO, text=True,
     )
     require(not changes, f"unexpected release inputs\n{changes}")
@@ -50,7 +50,7 @@ def package_source(out, stem, revision):
     # Keep Cargo.toml at the archive root for existing path consumers. Embed
     # the engine beside it and relocate only the two relative dependency paths.
     archive = subprocess.check_output(
-        ["git", "archive", "--format=tar", revision, "products/ax-db-s", "vendor/turso", "LICENSE"],
+        ["git", "archive", "--format=tar", revision, "products/ax-db-s", "vendor/turso", "LICENSE", ".cargo/config.toml"],
         cwd=REPO,
     )
     check_checkout(revision)
@@ -154,6 +154,8 @@ def main():
     if args.target == "source":
         package_source(out, stem, revision)
         return
+    if args.target == "macos-arm64":
+        os.environ["MACOSX_DEPLOYMENT_TARGET"] = "27.0"
     build = subprocess.check_output(
         [
             "cargo",

@@ -55,3 +55,27 @@ for (const entry of [
     }
   });
 }
+
+for (const entry of [
+  'products/ax-db-a/src/node-version.mjs', 'products/ax-db-s/node/node-version.js', 'sdks/typescript/dist/node-version.js',
+]) {
+  test(entry + ' requires macOS 27 or later on Darwin', () => {
+    for (const version of ['26.9.1', '27.0', '28.1']) {
+      const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        import childProcess from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        Object.defineProperty(process, 'platform', { value: 'darwin' });
+        childProcess.execFileSync = () => process.argv[1];
+        syncBuiltinESMExports();
+        await import(process.argv[2]);
+      `, version, new URL(entry, root).href], { encoding: 'utf8', timeout: 10000 });
+      assert.ifError(result.error);
+      if (version.startsWith('26.')) {
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /AX DB requires macOS 27 or later/);
+      } else {
+        assert.equal(result.status, 0, result.stderr);
+      }
+    }
+  });
+}

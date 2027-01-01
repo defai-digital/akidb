@@ -11,9 +11,9 @@ recovery checks and separate runs do not count towards the duration.
 | AX DB-S | `macos-arm64.json` | `linux-amd64.json` | `windows-x64.json` |
 | AX DB-R | `macos-arm64.json` | `linux-amd64.json` | Outside the release matrix |
 
-Use macOS 26 on M2 or newer and Ubuntu 24.04 AMD64 for a common baseline.
-The [support matrix](../platform/SUPPORT.md) also permits later macOS
-versions for A and S, and later Ubuntu versions for R. Keep each host on
+Use macOS 27 or later on Apple Silicon and Ubuntu 24.04 AMD64.
+AX DB-R requires an M2 or newer Mac and also supports later Ubuntu versions.
+See the [support matrix](../platform/SUPPORT.md). Keep each host on
 power with sleep and scheduled restarts disabled for the run. Use a private
 local temporary volume with space for builds, data and live restores.
 
@@ -144,8 +144,8 @@ Pin the release candidate before dispatching four-hour jobs. The workflow
 uploads only the original report and retains its product and version paths.
 Review the workflow record and downloaded file before using it as evidence.
 
-Standard GitHub-hosted Apple Silicon runners use M1. For Retrieval on
-Apple Silicon, use a Mac with macOS 26 and M2 or newer. The trusted
+The hosted `xcode-27` image runs macOS 27 on Apple Silicon for A and S.
+For Retrieval, use a Mac with macOS 27 or later and M2 or newer. The trusted
 [self-hosted workflow](../../.github/workflows/self-hosted.yml) accepts
 `retrieval-preflight` to verify the OS, chip and build prerequisites and
 `retrieval-4h` to collect a report. Both qualification workflows run on

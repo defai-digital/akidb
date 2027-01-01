@@ -68,6 +68,7 @@ class AxDb < Formula
   # Supported platforms match the release workflow: macOS Apple Silicon and
   # Linux AMD64. Other platforms should build from source.
   on_macos do
+    depends_on macos: :golden_gate
     on_arm do
       url "${MAC_URL}"
       sha256 "${MAC_SHA}"

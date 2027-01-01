@@ -35,7 +35,7 @@ akidb tui \
   --management 127.0.0.1:50051
 ```
 
-On macOS 26 Apple Silicon, `./scripts/build-on-mac-arm64.sh` runs the complete
+On macOS 27+ Apple Silicon, `./scripts/build-on-mac-arm64.sh` runs the complete
 native validation path.
 
 The Operations Console is read/plan-only. The same server state is available as

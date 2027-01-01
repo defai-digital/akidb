@@ -13,10 +13,10 @@ while IFS= read -r -d '' path; do
     products/ax-db-a/bin/ax-db-a.mjs) install -m 0755 "$path" "$staging_dir/$path" ;;
     *) install -m 0644 "$path" "$staging_dir/$path" ;;
   esac
-done < <(git ls-files -z -- docs config contracts/fixtures/adoption CONTRIBUTING.md scripts/qa_adoption.py \
+done < <(git ls-files -z -- .cargo/config.toml docs config contracts/fixtures/adoption CONTRIBUTING.md scripts/qa_adoption.py \
   products/ax-db-r/README.md products/ax-db-a products/ax-db-s vendor/turso)
 
-for required in vendor/turso/Cargo.toml vendor/turso/core/lib.rs vendor/turso/LICENSE.md docs/development/quickstart.md docs/development/fabric-integration.md \
+for required in .cargo/config.toml vendor/turso/Cargo.toml vendor/turso/core/lib.rs vendor/turso/LICENSE.md docs/development/quickstart.md docs/development/fabric-integration.md \
   contracts/fixtures/adoption/documents/runbook.md CONTRIBUTING.md scripts/qa_adoption.py \
   products/ax-db-r/README.md products/ax-db-a/index.mjs products/ax-db-a/index.d.mts products/ax-db-a/package.json \
   products/ax-db-a/src/contract.mjs products/ax-db-a/src/run-query.mjs products/ax-db-a/src/runs.mjs \

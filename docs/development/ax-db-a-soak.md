@@ -130,7 +130,7 @@ Freeze the candidate files. Use a private local temporary directory with
 SQLite locking and hard-link support. Keep the machine awake, on stable
 power and on a stable clock. Run once on each claimed native platform
 using the same candidate and driver. Choose a fresh report file per host.
-The driver checks for macOS 26 or later on arm64, Ubuntu 24.04 on x64
+The driver checks for macOS 27 or later on arm64, Ubuntu 24.04 on x64
 with the glibc binding, or Windows on x64 before the timed workload.
 
 ```sh

@@ -2,7 +2,7 @@
 
 ## Supported Environment
 
-The ingestion pipeline supports the portable runtime on macOS 26 Apple Silicon
+The ingestion pipeline supports the portable runtime on macOS 27+ Apple Silicon
 (Mac Studio preferred; Mini/MacBook also fine for development) and Ubuntu
 24.04+ AMD64. Published Compose images are AMD64. Linux ARM64, NVIDIA Thor,
 and CUDA/GPU-accelerated index steps are unsupported.

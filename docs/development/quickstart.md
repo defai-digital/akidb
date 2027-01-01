@@ -8,7 +8,7 @@ relative to the extracted release directory or the repository root.
 
 ## Prepare
 
-Use macOS 26 Apple Silicon or Ubuntu 24.04+ AMD64. For an extracted
+Use macOS 27+ Apple Silicon or Ubuntu 24.04+ AMD64. For an extracted
 archive, add its `bin` directory to your path with `export PATH="$PWD/bin:$PATH"`.
 For a source build, follow the [native prerequisites](../platform/SUPPORT.md)
 and run the following commands.

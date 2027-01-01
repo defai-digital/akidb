@@ -1,7 +1,7 @@
 # Installing AX DB releases
 
 The release workflow builds, tests, and attests the AX DB-R archives for
-macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See [platform support](SUPPORT.md)
+macOS 27+ Apple Silicon and Ubuntu 24.04+ AMD64. See [platform support](SUPPORT.md)
 for deployment options. The archives also contain AX DB-A and AX DB-S under
 `products/`. The v2.6.3 archives use the original subdirectory names.
 Choose just the component you need. The installer sets up the AX DB-R

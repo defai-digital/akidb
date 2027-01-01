@@ -42,12 +42,12 @@ def verify_binary(binary, system_sqlite):
     require(arch == "arm64", f"unexpected architecture {arch}")
     version = run("xcrun", "vtool", "-show-build", binary)
     require(re.search(r"\bplatform MACOS\b", version), version)
-    require(re.search(r"\bminos 26\.0\b", version), version)
+    require(re.search(r"\bminos 27\.0\b", version), version)
     run("codesign", "--verify", "--strict", binary)
     links = [line.split()[0] for line in run("otool", "-L", binary).splitlines()[1:]]
     require(links and all(p.startswith(("/usr/lib/", "/System/Library/")) for p in links), links)
     require(any("libsqlite3" in p for p in links) == system_sqlite, links)
-    return {"sha256": sha256(binary), "arch": arch, "minimum_macos": "26.0", "dependencies": links}
+    return {"sha256": sha256(binary), "arch": arch, "minimum_macos": "27.0", "dependencies": links}
 
 
 def qualify(binary, engine, features, cycles):
@@ -159,8 +159,9 @@ def main():
     args = parser.parse_args()
     require(1 <= args.cycles <= 100, "cycles must be between 1 and 100")
     require(sys.platform == "darwin" and platform.machine() == "arm64", "requires native Apple Silicon")
+    require(int(platform.mac_ver()[0].split(".")[0]) >= 27, "requires macOS 27 or later")
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")).resolve()
-    os.environ.update(CARGO_TARGET_DIR=str(target), MACOSX_DEPLOYMENT_TARGET="26.0",
+    os.environ.update(CARGO_TARGET_DIR=str(target), MACOSX_DEPLOYMENT_TARGET="27.0",
                       AKIDB_S_SQLITE3=SQLITE, SQLITE3_NO_PKG_CONFIG="1",
                       AKIDB_S_VOLUME_ROWS="256", AKIDB_S_DIFFERENTIAL_BATCHES="100")
     now = dt.datetime.now(dt.timezone.utc)

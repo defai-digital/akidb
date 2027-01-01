@@ -1,6 +1,9 @@
 # AX DB-A 1.1 qualification
 
-## 1.1.0 stable SDK
+## 1.1.0 stable SDK before the macOS 27 minimum
+
+These reports apply to the recorded revision. The macOS 27 baseline requires
+a fresh matrix for the changed SDK and qualification inputs.
 
 On 1 January 2027, [revision e9fe205](https://github.com/defai-digital/ax-db/commit/e9fe205725d7cc06333ea50ac5c29de6dfef2441)
 passed the [four-hour native matrix](https://github.com/defai-digital/ax-db/actions/runs/53157483387).
@@ -9,9 +12,9 @@ The SDK digest is `71f98688965f6efc69d5c39607fff8daefef91d418d9c7aa87b6bd1b73694
 
 | Native host | Report | Workload waves |
 | --- | --- | ---: |
-| macOS 26.7.3 on Apple Silicon | [darwin-arm64](evidence/akidb-a/1.1.0/darwin-arm64.json) | 134,420 |
-| Ubuntu 24.04.5 AMD64 | [linux-x64](evidence/akidb-a/1.1.0/linux-x64.json) | 142,083 |
-| Windows Server 2025 x64 | [win32-x64](evidence/akidb-a/1.1.0/win32-x64.json) | 136,204 |
+| macOS 26.7.3 on Apple Silicon | [darwin-arm64](evidence/archive/47828f4/akidb-a/1.1.0/darwin-arm64.json) | 134,420 |
+| Ubuntu 24.04.5 AMD64 | [linux-x64](evidence/archive/47828f4/akidb-a/1.1.0/linux-x64.json) | 142,083 |
+| Windows Server 2025 x64 | [win32-x64](evidence/archive/47828f4/akidb-a/1.1.0/win32-x64.json) | 136,204 |
 
 The full [holdout evaluation](ax-db-a-noise-evaluation.md) measured 87.83%
 precision and 86.23% recall for effects of at least four noise standard

@@ -234,7 +234,7 @@ capacity claims are different evidence classes:
 
 | Claim | Current public status | Evidence |
 | --- | --- | --- |
-| Portable standalone runtime | Supported on macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64 | [Platform Support](../platform/SUPPORT.md) |
+| Portable standalone runtime | Supported on macOS 27+ Apple Silicon and Ubuntu 24.04+ AMD64 | [Platform Support](../platform/SUPPORT.md) |
 | PostgreSQL-led full replicas | Ubuntu AMD64 retrieval at 100,000 × 768. Generation and failover drills used 1,000 vectors and 1,000 edges. | [Ubuntu AMD64 qualification](../quality/linux-amd64-knowledge-cell-qualification.md) |
 | Market ANN, competitor comparisons and longer workloads | Automation available. Full results pending. | [Market-readiness qualification](../quality/market-readiness-qualification.md) |
 

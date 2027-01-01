@@ -44,7 +44,6 @@ jobs:
           - { target: defai-linux-x64-02, node: '26' }
           - { target: defai-linux-arm64, node: '26' }
           - { target: defai-linux-arm64-02, node: '26' }
-          - { target: defai-macos-arm64, node: '26' }
           - { target: defai-macos-arm64-02, node: '26' }
     defaults:
       run:
@@ -127,7 +126,7 @@ jobs:
           chip="$(/usr/sbin/sysctl -n machdep.cpu.brand_string)"
           printf 'macOS %s on %s (%s)\n' "$os" "$chip" "$(uname -m)"
           test "$(uname -m)" = arm64
-          test "${os%%.*}" = 26
+          test "${os%%.*}" -ge 27
           [[ "$chip" =~ ^Apple\ M([2-9]|[1-9][0-9]+)($|[[:space:]]) ]]
           command -v protoc
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

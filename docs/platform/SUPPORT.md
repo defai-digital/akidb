@@ -17,12 +17,12 @@ The AX DB-A package includes loopback `akidb-a serve`. Build the optional
 AX DB-S `interfaces` feature from the source archive for `akidb-s serve`.
 See [command and service interfaces](../development/product-interfaces.md).
 
-[AX DB-A 1.1.0](../quality/ax-db-a-1.1-rc.md) on `main` passed the
-[four-hour native checks](../quality/evidence/akidb-a/1.1.0/) on Apple Silicon,
-Ubuntu 24.04 AMD64 and Windows Server 2025 x64 with Node.js 26 and the pinned
-DuckDB engine. Local tests also cover Windows 11 x64. Stable coverage requires
+On `main`, all three components require **macOS 27 or later** on Apple
+Silicon. AX DB-R also requires an M2 or newer chip. The table above
+describes the published v2.6.3 assets. Stable coverage requires
 [four-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
-The table above describes the published v2.6.3 assets.
+[Earlier AX DB-A results](../quality/ax-db-a-1.1-rc.md) apply to their
+recorded revision.
 
 For AX DB-S 1.2.1, see the [support contract and platform results](../../products/ax-db-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
@@ -41,7 +41,7 @@ replicated Memory support.
 
 | Operating system | Architecture | Rust target | Scope |
 | --- | --- | --- | --- |
-| macOS 26 | Apple Silicon ARM64, M2 or newer | `aarch64-apple-darwin` | Native standalone on Mac Studio, Mac mini and MacBook |
+| macOS 27+ | Apple Silicon ARM64, M2 or newer | `aarch64-apple-darwin` | Native standalone on Mac Studio, Mac mini and MacBook |
 | Ubuntu 24.04+ | AMD64 | `x86_64-unknown-linux-gnu` | Native standalone, published containers and the measured full-replica profile |
 
 Both native targets use portable HNSW (`usearch`). The release matrix excludes
@@ -50,7 +50,7 @@ GPU-accelerated vector indexes.
 
 ## Delivery and deployment matrix
 
-| Path | macOS 26 Apple Silicon | Ubuntu 24.04+ AMD64 |
+| Path | macOS 27+ Apple Silicon | Ubuntu 24.04+ AMD64 |
 | --- | --- | --- |
 | Source build and workspace tests | Supported | Supported |
 | GitHub release archive | Supported | Supported |
@@ -82,7 +82,7 @@ Every deployment must start the gateway with an S3 identity config
 See the [market comparison plan](../quality/market-readiness-qualification.md)
 for tests beyond this deployment.
 
-## macOS 26 on Apple Silicon
+## macOS 27+ on Apple Silicon
 
 The repository pins Rust 1.101.0 in `rust-toolchain.toml`; `rustup` installs that
 toolchain on the first `cargo` command. Then install the native prerequisites:
@@ -157,9 +157,9 @@ hash-routed shards as replicas.
 
 GitHub Actions exercises:
 
-- workspace tests on macOS 26 ARM64;
+- workspace tests on macOS 27 ARM64;
 - workspace tests on Ubuntu 24.04 AMD64;
-- the Apple Silicon build script on macOS 26;
+- the Apple Silicon build script on macOS 27;
 - release builds for macOS Apple Silicon and Linux AMD64;
 - the immutable Linux cluster artifact on Ubuntu 24.04 AMD64;
 - the real-SeaweedFS immutable generation-serving gate on Ubuntu 24.04 AMD64;

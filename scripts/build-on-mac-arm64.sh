@@ -15,6 +15,12 @@ if [ "$(uname -m)" != "arm64" ]; then
     exit 1
 fi
 
+if ! test "$(sw_vers -productVersion | cut -d. -f1)" -ge 27; then
+    echo "Error: AX DB requires macOS 27 or later." >&2
+    exit 1
+fi
+export MACOSX_DEPLOYMENT_TARGET=27.0
+
 if ! command -v rustc >/dev/null 2>&1; then
     echo "Error: rustc not found. Install Rust with rustup first." >&2
     exit 1

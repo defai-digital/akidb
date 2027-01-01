@@ -1,6 +1,6 @@
 # AX DB-S macOS qualification
 
-The [1.0.0 source](README.md) targets Apple Silicon on macOS 26 or later.
+The [current source](README.md) targets Apple Silicon on macOS 27 or later.
 The [qualification runner](scripts/qualify-macos.py) checks eight release
 configurations, process recovery, managed transactions and file interchange.
 The [published diagnostics](#ci-and-distribution-builds) are version-specific.
@@ -219,7 +219,7 @@ owned by the application. They make no network or cloud database calls.
 | Qualification executable | arm64 Mach-O, minimum OS 26.0, system libraries and frameworks only, local signature verification |
 | Storage | Local APFS and a separate case-sensitive APFS disk image |
 
-The diagnostic utility targets macOS 26.0 or later on Apple Silicon.
+The diagnostic utility targets macOS 27.0 or later on Apple Silicon.
 It has an ad hoc signature. Intel Macs, multiple application processes,
 network filesystems, physical power loss, Developer ID distribution and
 Apple notarization remain outside this qualification.
@@ -253,14 +253,14 @@ several GiB of free space for 50,000 articles, 50,000 linked rows and
 intermediate copies.
 
 ```sh
-MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
+MACOSX_DEPLOYMENT_TARGET=27.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
   cargo test --locked --release \
   --test common_sql mixed_batches -- --nocapture
-MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
+MACOSX_DEPLOYMENT_TARGET=27.0 AKIDB_S_DIFFERENTIAL_BATCHES=20000 \
   cargo test --locked --release \
   --no-default-features --features mvcc \
   --test common_sql mixed_batches -- --nocapture
-MACOSX_DEPLOYMENT_TARGET=26.0 AKIDB_S_VOLUME_ROWS=50000 \
+MACOSX_DEPLOYMENT_TARGET=27.0 AKIDB_S_VOLUME_ROWS=50000 \
   cargo test --locked --release \
   --test interchange indexed_wal_records
 ```

@@ -32,14 +32,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-26
+          - os: xcode-27
             target: macos-arm64
           - os: ubuntu-24.04
             target: linux-amd64
           - os: windows-2025
             target: windows-x64
     env:
-      MACOSX_DEPLOYMENT_TARGET: '26.0'
+      MACOSX_DEPLOYMENT_TARGET: '27.0'
     defaults:
       run:
         working-directory: products/ax-db-s/node
@@ -73,5 +73,8 @@ jobs:
         run: cargo clippy --locked --release -- -D warnings
       - name: Build the addon
         run: npm run build
+      - name: Verify the Apple Silicon deployment target
+        if: runner.os == 'macOS'
+        run: xcrun vtool -show-build ax-db-s.darwin-arm64.node | grep -E 'minos 27\.0$'
       - name: Test
         run: npm test

@@ -50,7 +50,7 @@ TARGETS = {
     "akidb-s": tuple(HOSTS),
     "akidb-r": ("macos-arm64", "linux-amd64"),
 }
-SQL_INPUTS = ("products/ax-db-s/Cargo.toml", "products/ax-db-s/build.rs",
+SQL_INPUTS = (".cargo/config.toml", "products/ax-db-s/Cargo.toml", "products/ax-db-s/build.rs",
               "products/ax-db-s/src", "products/ax-db-s/proto")
 INPUTS = {
     "akidb-a": ("products/ax-db-a",),
@@ -110,8 +110,7 @@ def os_version() -> str:
 def check_platform(product: str, target: str, version: str, cpu: str = "") -> None:
     if target == "macos-arm64":
         require(re.fullmatch(r"\d+(?:\.\d+){1,2}", version), "missing macOS version")
-        major = int(version.split(".")[0])
-        require(major == 26 if product == "akidb-r" else major >= 26,
+        require(int(version.split(".")[0]) >= 27,
                 f"unsupported {product} macOS version {version}")
         if product == "akidb-r":
             chip = re.match(r"Apple M(\d+)\b", cpu)
@@ -227,7 +226,7 @@ def verify(evidence: Path, hours: int = RELEASE_HOURS) -> dict:
 def build_retrieval() -> Path:
     env = dict(os.environ)
     if sys.platform == "darwin":
-        env["MACOSX_DEPLOYMENT_TARGET"] = "26.0"
+        env["MACOSX_DEPLOYMENT_TARGET"] = "27.0"
     else:
         env["CXXFLAGS"] = env.get("CXXFLAGS", "") + " -include cstdint"
     output = subprocess.check_output(
@@ -301,8 +300,8 @@ def run(args) -> Path:
         ).strip()
     if qualified:
         check_source(product, commit)
-        if product != "akidb-a":
-            check_platform(product, target, os_version(), cpu)
+    if target == "macos-arm64" or (qualified and product != "akidb-a"):
+        check_platform(product, target, os_version(), cpu)
     destination = args.output.resolve() / product / version
     destination.mkdir(parents=True, exist_ok=True)
     path = destination / f"{target}.json"

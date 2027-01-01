@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/defai-digital/ax-db/main/scripts/install.sh | sh
 #
-# Supported: macOS Apple Silicon and Linux AMD64 (Ubuntu 24.04+), the platforms
+# Supported: macOS 27+ Apple Silicon and Linux AMD64 (Ubuntu 24.04+), the platforms
 # the release workflow builds and tests. The archive's SHA-256 is always
 # verified before anything is extracted or run.
 #
@@ -29,7 +29,13 @@ command -v curl >/dev/null 2>&1 || fail "curl is required"
 command -v tar >/dev/null 2>&1 || fail "tar is required"
 
 case "$(uname -s)-$(uname -m)" in
-  Darwin-arm64) PLATFORM="macos-arm64" ;;
+  Darwin-arm64)
+    os_version="$(sw_vers -productVersion)" || fail "could not determine macOS version"
+    case "${os_version%%.*}" in
+      ''|*[!0-9]*) fail "invalid macOS version '$os_version'" ;;
+    esac
+    [ "${os_version%%.*}" -ge 27 ] || fail "AX DB requires macOS 27 or later (found $os_version)"
+    PLATFORM="macos-arm64" ;;
   Linux-x86_64 | Linux-amd64) PLATFORM="linux-amd64" ;;
   *)
     fail "unsupported platform $(uname -s)-$(uname -m). See https://github.com/${REPO}/blob/main/products/ax-db-r/README.md#build for source builds."

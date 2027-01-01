@@ -43,6 +43,32 @@ export AKIDB_API_URL="file://$WORK/api"
 check() { echo "ok - $1"; }
 die() { echo "FAIL - $1" >&2; exit 1; }
 
+# Exercise the Mac boundary with the same local release on Linux and macOS.
+mkdir "$WORK/mac"
+cat > "$WORK/mac/uname" <<'SH'
+#!/bin/sh
+case "$1" in
+  -s) echo Darwin ;;
+  -m) echo arm64 ;;
+  *) exec /usr/bin/uname "$@" ;;
+esac
+SH
+cat > "$WORK/mac/sw_vers" <<'SH'
+#!/bin/sh
+echo "$TEST_MACOS"
+SH
+chmod +x "$WORK/mac/uname" "$WORK/mac/sw_vers"
+for mac in 26.9 27.0 28.1; do
+  if PATH="$WORK/mac:$PATH" TEST_MACOS="$mac" AKIDB_INSTALL_DIR="$WORK/os-$mac" \
+    sh "$ROOT/scripts/install.sh" >"$WORK/os.log" 2>&1; then
+    [ "$mac" != 26.9 ] || die "installed on macOS 26"
+  else
+    [ "$mac" = 26.9 ] || die "unexpected macOS failure for $mac"
+    grep -q 'requires macOS 27' "$WORK/os.log" || die "missing macOS requirement"
+  fi
+done
+check "requires macOS 27 or later"
+
 # 1. Latest install links a working binary.
 AKIDB_INSTALL_DIR="$WORK/p1" sh "$ROOT/scripts/install.sh" >/dev/null
 [ "$("$WORK/p1/bin/akidb" --version)" = "akidb 9.9.9" ] || die "installed binary does not run"
@@ -94,6 +120,7 @@ check "reinstalling uses the native AX DB commands"
 # 6. The Homebrew formula pins both archives and is valid Ruby.
 sh "$ROOT/scripts/render-homebrew-formula.sh" v9.9.9 >"$WORK/ax-db.rb"
 grep -q 'version "9.9.9"' "$WORK/ax-db.rb" || die "formula version missing"
+grep -q "depends_on macos: :golden_gate" "$WORK/ax-db.rb" || die "formula minimum macOS missing"
 [ "$(grep -c 'sha256 "[0-9a-f]\{64\}"' "$WORK/ax-db.rb")" = 2 ] || die "formula must pin two checksums"
 if command -v ruby >/dev/null 2>&1; then
   ruby -c "$WORK/ax-db.rb" >/dev/null || die "formula is not valid Ruby"

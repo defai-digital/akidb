@@ -13,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import release_soak as soak
 
-OS = {"macos-arm64": "26.2", "linux-amd64": "ubuntu 24.04", "windows-x64": "10.0.26100"}
+OS = {"macos-arm64": "27.2", "linux-amd64": "ubuntu 24.04", "windows-x64": "10.0.26100"}
 
 
 def example(product, target, hours=soak.RELEASE_HOURS):
@@ -118,7 +118,7 @@ class ReleaseSoak(unittest.TestCase):
             ("reopened", 1), ("waves", True), ("probes", 239), ("graph_packs", 0),
             ("isolation_checks", 1), ("bm25_packs", 1), ("deletes", 241),
             ("wave_ms", {"p50": 2, "p95": 10, "p99": 4, "max": 13}),
-            ("system", "Linux"), ("os_version", "27.1"), ("cpu", "Apple M1"), ("commit", "short"),
+            ("system", "Linux"), ("os_version", "26.9"), ("cpu", "Apple M1"), ("commit", "short"),
             ("build", {**report["build"], "lock_sha256": "a" * 64}),
         ]:
             with (
@@ -179,12 +179,34 @@ class ReleaseSoak(unittest.TestCase):
             self.assertEqual(soak.host_target("akidb-s"), "windows-x64")
             with self.assertRaises(RuntimeError):
                 soak.host_target("akidb-r")
-        soak.check_platform("akidb-s", "macos-arm64", "27.1")
+        for product in ("akidb-s", "akidb-r"):
+            for version in ("27.0", "27.3.1", "28.0"):
+                soak.check_platform(product, "macos-arm64", version, "Apple M2 Ultra")
+            for version in ("26.9", "26.0.1", "invalid"):
+                with self.assertRaises(RuntimeError):
+                    soak.check_platform(product, "macos-arm64", version, "Apple M5 Max")
+        soak.check_platform("akidb-s", "macos-arm64", "27.1", "Apple M1")
+        with self.assertRaises(RuntimeError):
+            soak.check_platform("akidb-r", "macos-arm64", "27.1", "Apple M1")
         soak.check_platform("akidb-r", "linux-amd64", "ubuntu 26.04")
         for product, version in [("akidb-s", "ubuntu 26.04"), ("akidb-r", "ubuntu 22.04"),
                                  ("akidb-r", "debian 13")]:
             with self.assertRaises(RuntimeError):
                 soak.check_platform(product, "linux-amd64", version)
+
+    def test_macos_26_is_rejected_before_native_smoke_or_build(self):
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(soak, "host_target", return_value="macos-arm64"),
+            patch.object(soak, "os_version", return_value="26.9"),
+            patch.object(soak, "git", return_value="a" * 40),
+            patch.object(subprocess, "check_output", return_value="Apple M5 Max"),
+        ):
+            for product in ("akidb-r", "akidb-s"):
+                args = Namespace(product=product, hours=None, seconds=15, output=Path(directory))
+                with self.assertRaisesRegex(RuntimeError, "macOS version 26.9"):
+                    soak.run(args)
+                self.assertFalse((args.output / product).exists())
 
     def test_cli_refuses_fake_day_and_untrusted_binary(self):
         with tempfile.TemporaryDirectory() as directory:

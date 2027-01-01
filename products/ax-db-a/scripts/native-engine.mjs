@@ -32,7 +32,7 @@ export function isPinnedEngine(native, host = platform) {
 export function requireDurationTarget(machine, native) {
   const host = machine.platform + '-' + machine.arch;
   assert.ok(durationTargets.includes(host) && native.target === host && isPinnedEngine(native, host));
-  if (host === 'darwin-arm64') assert.ok(Number(/^macOS (\d+)\b/.exec(machine.os)?.[1]) >= 26);
+  if (host === 'darwin-arm64') assert.ok(Number(/^macOS (\d+)\b/.exec(machine.os)?.[1]) >= 27);
   if (host === 'linux-x64') assert.match(machine.os, /^Ubuntu 24\.04\b/);
   if (host === 'win32-x64') assert.match(machine.os, /^Windows\b/i);
 }

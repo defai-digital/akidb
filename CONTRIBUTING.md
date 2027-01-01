@@ -45,7 +45,7 @@ Node.js 26. After building the TypeScript SDK, run
 For AX DB-A, run the [Node.js, TypeScript and DuckDB checks](products/ax-db-a/README.md#testing).
 Check results and permissions before comparing execution time.
 
-AX DB-R supports macOS 26 Apple Silicon and Ubuntu 24.04+ AMD64. See
+AX DB-R supports macOS 27+ Apple Silicon and Ubuntu 24.04+ AMD64. See
 [prerequisites and platform limits](docs/platform/SUPPORT.md).
 
 ```bash

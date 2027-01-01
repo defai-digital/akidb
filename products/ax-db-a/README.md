@@ -6,6 +6,8 @@ name with the tarball from v2.6.3.
 
 **Agentic Analytics Engine** · Node.js 26+ and TypeScript over DuckDB
 
+On Mac, the current SDK and CLI require macOS 27 or later on Apple Silicon.
+
 Ask for a named metric over an authorized snapshot, inspect the definition
 and reproduce the result. Agents submit structured requests. The application
 chooses the source, permission policy and resource limits.

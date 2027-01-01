@@ -162,7 +162,7 @@ jobs:
             package_script: scripts/package-linux-amd64.sh
             archive_prefix: ax-db-linux-amd64
           - target: aarch64-apple-darwin
-            os: macos-26
+            os: xcode-27
             package_script: scripts/package-macos-arm64.sh
             archive_prefix: ax-db-macos-arm64
     steps:
