@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerDataset, startAnalysis } from 'ax-db-a';
 import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, readCases, withDirect, withFixture } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
 const salesDefinition = {
@@ -84,8 +84,7 @@ function owner(read, plans, amend = () => ({})) {
 }
 
 const direct = loadEngine();
-const routes = [['DuckDB', direct, withDirect]];
-if (process.env.AX_BI_ROOT) routes.push(['AX BI chart-v1', loadEngine(true), withOwner]);
+const routes = readCases(direct);
 const withSales = (run, engine = direct, connect = withDirect, sql = seed) =>
   withFixture(engine, sql, file => connect(engine, file, run));
 const run = async (request, host) => (await startAnalysis(model, request, host)).result;

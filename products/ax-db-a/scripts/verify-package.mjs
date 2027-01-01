@@ -23,7 +23,6 @@ const { values } = parseArgs({ options: { output: { type: 'string' }, release: {
 const { npm_execpath: cli, ...env } = process.env;
 assert.ok(cli, 'Run npm run test:pack');
 delete env.NODE_PATH;
-delete env.AX_BI_ROOT;
 const npm = (cwd, ...args) => execFileSync(process.execPath, [cli, ...args, '--offline',
   '--ignore-scripts', '--no-fund', '--no-audit'], { cwd, encoding: 'utf8', env });
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');

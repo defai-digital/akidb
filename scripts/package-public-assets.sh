@@ -30,7 +30,7 @@ for required in vendor/turso/Cargo.toml vendor/turso/core/lib.rs vendor/turso/LI
   products/ax-db-a/package-lock.json products/ax-db-a/examples/agent-runs.mjs products/ax-db-a/examples/orders.mjs \
   products/ax-db-a/examples/chart-demo.mjs products/ax-db-a/examples/chart-query.mjs \
   products/ax-db-a/examples/README.md products/ax-db-a/test/chart-query.test.mjs \
-  products/ax-db-a/test/ax-bi-charts.test.mjs products/ax-db-a/test/support/decimal-reference.py \
+  products/ax-db-a/test/chart-shadow.test.mjs products/ax-db-a/test/support/decimal-reference.py \
   products/ax-db-a/scripts/qualify-soak.mjs products/ax-db-a/scripts/qualification-manifest.mjs \
   products/ax-db-a/scripts/native-engine.mjs products/ax-db-a/scripts/native-pins.json products/ax-db-a/scripts/native-pins.py \
   products/ax-db-a/scripts/release-durations.mjs products/ax-db-a/scripts/soak-duration.mjs \

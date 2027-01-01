@@ -5,16 +5,14 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { compileCountRollup } from '../index.mjs';
-import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { limits, loadEngine, withFixture } from '../test/support/duckdb.mjs';
 
 const { values: options } = parseArgs({
-  options: { full: { type: 'boolean' }, 'ax-bi': { type: 'boolean' }, smoke: { type: 'boolean' } },
+  options: { full: { type: 'boolean' }, smoke: { type: 'boolean' } },
 });
-const engine = loadEngine(options['ax-bi']);
+const engine = loadEngine();
 const size = options.full ? 1_000_000 : 100_000;
 const repetitions = options.smoke ? 1 : 5, measuredPairs = options.smoke ? 2 : 20;
 const digest = value => createHash('sha256').update(value).digest('hex');
@@ -121,10 +119,8 @@ const report = {
   ],
   regressions: [], verified: false, results: [],
 };
-if (options['ax-bi']) report.versions.owner_sha256 = digest(
-  readFileSync(resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js')));
 
-const routes = options['ax-bi'] ? { direct: withDirect, owner: withOwner } : { direct: withDirect };
+const { routes } = engine;
 async function measure() {
   const reference = referenceFor(size);
   assert.ok(reference.excluded > 0, 'fixture must include rows from another workspace');

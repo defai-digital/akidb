@@ -304,9 +304,11 @@ Node and on Node.js 24.16.0 in the Debian arm64 VM.
 
 ## Reproduce and complete qualification
 
-Use Node.js 24.16.0 from `products/ax-db-a` in an isolated Git worktree at the pinned commit. Keep the
-older commits available for the rollback and compatibility rehearsals. Set `AX_BI_ROOT` to the built checkout that provides
-the optional owner reader before running commands with `--ax-bi`.
+For the current standalone checks, use Node.js 26 or later in
+`products/ax-db-a`. Keep the older commits available for the rollback
+and compatibility rehearsals. Reproduce the historical measurements
+above using their recorded revisions and runtimes. Application owners
+run their additional comparison workloads in their own checkouts.
 
 ```sh
 npm ci --ignore-scripts --include=dev --include=optional
@@ -314,14 +316,12 @@ npm test
 npm run test:types
 npm run test:duckdb
 npm run test:reference
-npm run test:ax-bi
 for receipt in overhead-1.json overhead-2.json overhead-3.json
 do
-  node bench/overhead.mjs --full --ax-bi > "$receipt"
+  node bench/overhead.mjs --full > "$receipt"
 done
-node bench/runs.mjs --full --ax-bi > scale.log
+node bench/runs.mjs --full > scale.log
 node bench/upgrade.mjs > upgrade.log
-node bench/upgrade.mjs --ax-bi > upgrade-owner.log
 npm run --silent test:pack -- --output package
 npm run --silent test:pack -- --release --output release-package
 node bench/soak.mjs --seconds 600 --progress > duration.json 2> duration.log

@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyze, analyzeRuns, createAnalyticsRuntime, profileDataset, registerDataset } from 'ax-db-a';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, readCases, withFixture } from './support/duckdb.mjs';
 import { host, request, seed } from './support/runs.mjs';
 
 const total = { ...request, group_by: [] };
@@ -14,8 +14,7 @@ const workspaces = [
   ['cedar', '10', '0.20000000'], ['CEDAR', '1', '0.00000000'],
   ['empty', '0', null], ['nulls', '3', '0.33333333'],
 ];
-const routes = [['DuckDB', loadEngine(), withDirect, 1]];
-if (process.env.AX_BI_ROOT) routes.push(['AX BI chart-v1', loadEngine(true), withOwner, 3]);
+const routes = readCases(loadEngine());
 
 const orders = `CREATE TABLE orders(workspace_id VARCHAR, order_id BIGINT, region VARCHAR, units BIGINT);
 INSERT INTO orders VALUES ('cedar', 1, 'west', 5), ('cedar', 2, 'east', 8), ('CEDAR', 1, 'west', 9);`;

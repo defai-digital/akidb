@@ -12,13 +12,12 @@ import {
   agentRuns, analyze, analyzeRuns, buildRollup, createAnalyticsRuntime, profileDataset, profileRuns, registerDataset,
 } from 'ax-db-a';
 import { definition, permit, policy, tables } from './support/catalog.mjs';
-import { loadEngine, withDirect, withFixture, withOwner, withWriter } from './support/duckdb.mjs';
+import { loadEngine, withDirect, withFixture, withWriter } from './support/duckdb.mjs';
 import { executable, withServer } from './support/mcp.mjs';
 import { host, request, seed, snapshot, table } from './support/runs.mjs';
 
-const compareOwner = Boolean(process.env.AX_BI_ROOT);
-const engine = loadEngine(compareOwner);
-const routes = compareOwner ? [withDirect, withOwner] : [withDirect];
+const engine = loadEngine();
+const routes = Object.values(engine.routes);
 
 test('public metric definition and executable examples agree with the SDK', async () => {
   const path = new URL('../../../docs/product/ax-db-a-prd.md', import.meta.url);

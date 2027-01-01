@@ -2,17 +2,15 @@
 
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { cpus, release, totalmem } from 'node:os';
-import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { bindings, canonicalCounts, combined, countFixture, expectedCounts, runSeparate, separate } from '../test/support/counts.mjs';
-import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { limits, loadEngine, withFixture } from '../test/support/duckdb.mjs';
 
 const { values: options } = parseArgs({
-  options: { full: { type: 'boolean' }, 'ax-bi': { type: 'boolean' } },
+  options: { full: { type: 'boolean' } },
 });
-const engine = loadEngine(options['ax-bi']);
+const engine = loadEngine();
 const sizes = options.full ? [100_000, 1_000_000, 10_000_000] : [100_000];
 const repetitions = options.full ? 6 : 1;
 const pairs = options.full ? 20 : 2;
@@ -26,13 +24,8 @@ const report = {
   sql_sha256: digest(JSON.stringify([separate, combined, bindings.map(String)])),
   results: [],
 };
-if (options['ax-bi']) {
-  const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
-  report.versions.owner_sha256 = digest(readFileSync(owner));
-}
 
-const routes = { direct: withDirect };
-if (options['ax-bi']) routes.owner = withOwner;
+const { routes } = engine;
 
 async function measure(size) {
   const seed = countFixture(size);

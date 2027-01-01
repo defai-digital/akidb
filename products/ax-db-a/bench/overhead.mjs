@@ -5,18 +5,16 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { cpus, release, totalmem } from 'node:os';
-import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { analyzeRuns } from '../index.mjs';
 import { queryRuns } from '../src/run-query.mjs';
 import { finalize } from '../src/runs.mjs';
-import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { limits, loadEngine, withFixture } from '../test/support/duckdb.mjs';
 import { host, request, snapshot, table } from '../test/support/runs.mjs';
 
-const { values } = parseArgs({ options: { full: { type: 'boolean' }, 'ax-bi': { type: 'boolean' } } });
-const engine = loadEngine(values['ax-bi']);
-const routes = { direct: withDirect };
-if (values['ax-bi']) routes.owner = withOwner;
+const { values } = parseArgs({ options: { full: { type: 'boolean' } } });
+const engine = loadEngine();
+const { routes } = engine;
 const repetitions = values.full ? 5 : 1;
 const pairs = values.full ? 20 : 2;
 const partitions = 4;
@@ -49,10 +47,6 @@ const report = {
     [sql, bindings.map(b => [typeof b, String(b)])]))),
   results: [],
 };
-if (values['ax-bi']) {
-  const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
-  report.versions.owner_sha256 = digest(readFileSync(owner));
-}
 
 // The history shape adds a superseded state, a duplicate delivery and an
 // invisible newer state. Each ten runs have eight A's and two B's.

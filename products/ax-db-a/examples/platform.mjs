@@ -9,14 +9,14 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { analyzeRunsWithEvidence } from 'ax-db-a';
-import { loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { activeReader, loadEngine, withFixture } from '../test/support/duckdb.mjs';
 import { expected, request, table } from '../test/support/runs.mjs';
 import { preflightPlatformSources } from './platform-freshness.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
-const { values } = parseArgs({ options: { 'ax-bi': { type: 'boolean' }, binary: { type: 'string' } } });
-const engine = loadEngine(values['ax-bi']);
-const open = values['ax-bi'] ? withOwner : withDirect;
+const { values } = parseArgs({ options: { binary: { type: 'string' } } });
+const engine = loadEngine();
+const { open } = activeReader();
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const maxGapMs = 5 * 60_000;
 const maxAgeMs = 5 * 60_000;

@@ -6,7 +6,7 @@ import { compareGroups, registerDataset, startAnalysis } from 'ax-db-a';
 import { validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
 import { welchInference } from '../src/statistics.mjs';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, readCases, withDirect, withFixture } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
 const model = registerDataset({
@@ -68,8 +68,7 @@ const permit = {
   budget: { max_rows: 100, max_bytes: 65_536, timeout_ms: 5000 },
 };
 const direct = loadEngine();
-const routes = [['DuckDB', direct, withDirect]];
-if (process.env.AX_BI_ROOT) routes.push(['AX BI chart-v1', loadEngine(true), withOwner]);
+const routes = readCases(direct);
 const withSales = (run, engine = direct, connect = withDirect, sql = seed) =>
   withFixture(engine, sql, file => connect(engine, file, run));
 

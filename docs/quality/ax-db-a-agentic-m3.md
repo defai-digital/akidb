@@ -15,7 +15,7 @@ npm --prefix products/ax-db-a run test:duckdb
 npm --prefix products/ax-db-a run bench:rollup-workload -- --full
 ```
 
-Use `example:platform -- --binary /absolute/path/to/akidb` with a compatible prebuilt CLI. The platform example builds the snapshot producer before observing the two sources. For the optional compiled host, set `AX_BI_ROOT` to the built host checkout and run `npm run example:platform -- --ax-bi` and `npm run test:ax-bi` from `products/ax-db-a`. [Platform example](../../products/ax-db-a/examples/platform.mjs) · [Package scripts](../../products/ax-db-a/package.json)
+Use `example:platform -- --binary /absolute/path/to/ax-db` with a compatible prebuilt CLI. The platform example builds the snapshot producer before observing the two sources. Run application-specific checks in the consuming project. [Platform example](../../products/ax-db-a/examples/platform.mjs) · [Package scripts](../../products/ax-db-a/package.json)
 
 ## Bind committed runs to authorized citations
 
@@ -40,7 +40,7 @@ The measured workload built over one million facts, appended 100,000 facts and r
 
 The host keeps the existing authorized chart result authoritative. It can enable deterministic sampling against a separate read-only candidate owner on the same committed snapshot. The helper checks the workspace, row policy, snapshot and ordered output schema, including types for empty results. It admits one detached candidate at a time and reports parity, mismatches and fixed skip reasons as counts. Turning the switch off cancels active work and fences pending baselines. [Shadow contract](../development/ax-db-a-charts.md#exercise-a-shadow-comparison)
 
-The local compiled check matched 80 scoped charts and exercised three denials before a candidate read. In the separate sampling check, six baseline requests produced two candidate reads and two matches, including one empty result. Both owners read copies of the same committed fixture. A focused Node.js 24.16.0 run passed 38 tests across joined evidence, shadow routing, the optional compiled chart path, rollup advice and the native rollup workload. [Shadow tests](../../products/ax-db-a/test/chart-shadow.test.mjs) · [Compiled chart fixture](../../products/ax-db-a/test/ax-bi-charts.test.mjs) · [Rollup workload tests](../../products/ax-db-a/test/rollup-workload.test.mjs)
+The local compiled check matched 80 scoped charts and exercised three denials before a candidate read. In the separate sampling check, six baseline requests produced two candidate reads and two matches, including one empty result. Both owners read copies of the same committed fixture. A focused Node.js 24.16.0 run passed 38 tests across joined evidence, shadow routing, the optional compiled chart path, rollup advice and the native rollup workload. [Shadow tests](../../products/ax-db-a/test/chart-shadow.test.mjs) · [Rollup workload tests](../../products/ax-db-a/test/rollup-workload.test.mjs)
 
 ## Source age and saved-chart checks
 

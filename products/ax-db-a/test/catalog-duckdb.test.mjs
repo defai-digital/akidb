@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { analyze, profileDataset, registerDataset } from 'ax-db-a';
 import { planChart } from '../examples/chart-query.mjs';
 import { chart, common, definition, model, permit, policy, seed, tables } from './support/catalog.mjs';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, withDirect, withFixture } from './support/duckdb.mjs';
 
-const routes = process.env.AX_BI_ROOT ? ['direct', 'owner'] : ['direct'];
+const engine = loadEngine();
 const metrics = ['sales', 'orders', 'per_unit'];
 const empty = { orders: '0', clients: '0', sales: null, paid: null, average: null,
   lowest: null, highest: null, per_unit: null, units: null, mean_units: null };
@@ -34,9 +34,7 @@ async function reference(read, mask) {
   return read(sql, ['cedar', common.period.start, common.period.end_exclusive]);
 }
 
-for (const route of routes) {
-  const engine = loadEngine(route === 'owner');
-  const open = route === 'owner' ? withOwner : withDirect;
+for (const [route, open] of Object.entries(engine.routes)) {
   const fixture = (sql, fn) => withFixture(engine, sql, file => open(engine, file, fn));
 
   test(route + ' • chart plans preserve ascending order, authorized filters, totals and strict limits', () =>
@@ -245,7 +243,6 @@ for (const route of routes) {
 }
 
 test('validates physical types, visible grain and join cardinality even if filters would hide the defect', async () => {
-  const engine = loadEngine();
   const input = { ...chart, group_by: ['region'], filters: [{ dimension: 'region', op: 'eq', value: 'East' }] };
   for (const [sql, code] of [
     ["INSERT INTO accounts VALUES ('cedar','A','West')", 'INVALID_RELATIONSHIP'],

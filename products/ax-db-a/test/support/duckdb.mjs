@@ -3,22 +3,41 @@
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { limits, withLocalRead as withDirect } from '../../src/local.mjs';
 
-export { limits, withLocalRead as withDirect } from '../../src/local.mjs';
+export { limits, withDirect };
 
-export function loadEngine(axBi = false) {
-  if (axBi && !process.env.AX_BI_ROOT) throw new Error('Set AX_BI_ROOT to a built AX BI checkout');
-  const require = createRequire(axBi
-    ? resolve(process.env.AX_BI_ROOT, 'ax-bi-services/package.json') : import.meta.url);
-  const api = require('@duckdb/node-api');
-  const versions = { duckdb: api.version(), node_api: require('@duckdb/node-api/package.json').version };
-  if (!axBi) return { api, versions };
+// A consumer can preload its own reader for comparisons. Keep the reader and
+// fixture on the same native DuckDB build, including in isolated load trials.
+let reader;
+export function registerReader(adapter) {
+  if (reader) throw new Error('A comparison reader is already registered');
+  if (typeof adapter?.api?.version !== 'function' || !adapter.nodeApiVersion ||
+      typeof adapter.open !== 'function' || !adapter.label ||
+      !Number.isInteger(adapter.concurrency) || adapter.concurrency < 1 || adapter.concurrency > 16 ||
+      !adapter.preload) throw new TypeError('Invalid comparison reader');
+  reader = Object.freeze({ ...adapter });
+}
 
-  const { tableFromIPC } = require('apache-arrow');
-  const { LocalDuckDbOwner } = require('./dist/native/localDuckDbOwner.js');
-  versions.arrow = require('./node_modules/apache-arrow/package.json').version;
-  return { api, versions, tableFromIPC, LocalDuckDbOwner };
+export function activeReader() {
+  return reader ?? { label: 'direct DuckDB', open: withDirect, concurrency: 1 };
+}
+
+export function loadEngine() {
+  const require = createRequire(import.meta.url);
+  const api = reader?.api ?? require('@duckdb/node-api');
+  const node_api = reader?.nodeApiVersion ?? require('@duckdb/node-api/package.json').version;
+  const versions = { ...reader?.versions, duckdb: api.version(), node_api };
+  const routes = { direct: withDirect };
+  if (reader) routes.owner = reader.open;
+  return { api, versions, routes };
+}
+
+export function readCases(engine) {
+  const cases = [['DuckDB', engine, withDirect, 1]];
+  if (reader) cases.push([reader.label, engine, reader.open, reader.concurrency]);
+  return cases;
 }
 
 export async function withFixture({ api }, initialize, run) {
@@ -40,18 +59,6 @@ export async function withFixture({ api }, initialize, run) {
     return await run(path);
   } finally {
     await rm(directory, { recursive: true, force: true, maxRetries: 3 });
-  }
-}
-
-export async function withOwner({ LocalDuckDbOwner, tableFromIPC }, path, run) {
-  const owner = await LocalDuckDbOwner.open(path);
-  try {
-    return await run(async (sql, bindings, signal) => {
-      const { ipc } = await owner.executeRead(sql, bindings, signal, 'chart-v1');
-      return Array.from(tableFromIPC(ipc), row => row.toJSON());
-    });
-  } finally {
-    await owner.close();
   }
 }
 

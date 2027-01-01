@@ -6,15 +6,14 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { analyze, createAnalyticsRuntime, registerDataset } from '../index.mjs';
 import { bindings, canonicalCounts, combined, countFixture, expectedCounts } from '../test/support/counts.mjs';
-import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { limits, loadEngine, withDirect, withFixture } from '../test/support/duckdb.mjs';
 import { qualificationManifest } from '../scripts/qualification-manifest.mjs';
 import { isPinnedEngine, loadedNative, nativeSource } from '../scripts/native-engine.mjs';
 
-const { values } = parseArgs({ options: { 'ax-bi': { type: 'boolean' } } });
+parseArgs();
 const digest = data => createHash('sha256').update(data).digest('hex');
 const previousCommit = '001021e6b4b7065780a3e35b4ec3ed95fc1afa32';
 const previousSha256 = 'bdc31bbb8ecae74634758e36f02c0690ce6ffe808eeb0f877e4b03858559115f';
@@ -43,7 +42,7 @@ const plan = {
 const size = 100_000;
 const seed = countFixture(size);
 const expected = expectedCounts(size);
-const engine = loadEngine(values['ax-bi']);
+const engine = loadEngine();
 const { sdk_sha256, package_lock_sha256 } = qualificationManifest();
 const report = {
   sdk_sha256, package_lock_sha256,
@@ -117,11 +116,8 @@ try {
     const source = await withDirect(engine, file, read => nativeSource(read, engine.api.version()));
     report.versions.native = loadedNative(source);
     report.pinned_engine = isPinnedEngine(report.versions.native);
-    report.routes.direct = await rehearse(withDirect, file);
-    if (values['ax-bi']) {
-      const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
-      report.versions.owner_sha256 = digest(await readFile(owner));
-      report.routes.owner = await rehearse(withOwner, file);
+    for (const [name, open] of Object.entries(engine.routes)) {
+      report.routes[name] = await rehearse(open, file);
     }
   });
   const after = qualificationManifest();

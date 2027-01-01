@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { analyze, createAnalyticsRuntime, profileDataset, registerDataset } from 'ax-db-a';
 import { common, definition, model, permit, policy, seed } from './support/catalog.mjs';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, readCases, withDirect, withFixture } from './support/duckdb.mjs';
 
 const reuse = {
   principal_id: 'reader', policy_version: 'policy-1', source_version: 'source-1', data_revision: '1',
@@ -42,8 +42,7 @@ function parity(result) {
 }
 
 const direct = loadEngine();
-const routes = [['DuckDB', direct, withDirect]];
-if (process.env.AX_BI_ROOT) routes.push(['AX BI chart-v1', loadEngine(true), withOwner]);
+const routes = readCases(direct);
 
 for (const [name, engine, connect] of routes) {
   test(name + ' reuses catalog validation across distinct plans and authorizes every request', async () => {

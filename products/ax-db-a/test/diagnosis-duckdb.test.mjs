@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { analyze, createAnalyticsRuntime, registerDataset, startAnalysis } from 'ax-db-a';
 import { validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, readCases, withDirect, withFixture } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
 const model = registerDataset({
@@ -66,8 +66,7 @@ const host = (read, overrides = {}, analysis_budget) => ({
 const ratioHost = (read, overrides, budget) => ({ ...host(read, overrides, budget), allow_ratio_contributions: true });
 
 const direct = loadEngine();
-const routes = [['DuckDB', direct, withDirect]];
-if (process.env.AX_BI_ROOT) routes.push(['AX BI chart-v1', loadEngine(true), withOwner]);
+const routes = readCases(direct);
 const withSales = (fn, engine = direct, connect = withDirect) =>
   withFixture(engine, seed, file => connect(engine, file, fn));
 const open = async (input, owner) => {

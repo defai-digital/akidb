@@ -4,17 +4,16 @@
 import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
 import { analyzeRuns } from '../index.mjs';
-import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { limits, loadEngine, withFixture } from '../test/support/duckdb.mjs';
 import { host, request, snapshot, table } from '../test/support/runs.mjs';
 
 const { values } = parseArgs({
-  options: { full: { type: 'boolean' }, 'ax-bi': { type: 'boolean' } },
+  options: { full: { type: 'boolean' } },
 });
-const engine = loadEngine(values['ax-bi']);
+const engine = loadEngine();
 const deliveries = values.full ? 10_000_000 : 100_000;
 const partitions = values.full ? 16 : 4;
-const routes = { direct: withDirect };
-if (values['ax-bi']) routes.owner = withOwner;
+const { routes } = engine;
 const plan = { ...request, rollup: true };
 
 for (const copies of [1, 4]) {

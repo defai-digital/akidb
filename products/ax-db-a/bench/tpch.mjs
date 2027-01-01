@@ -6,18 +6,18 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises';
 import { cpus, release, tmpdir, totalmem } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { join, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { analyze, registerDataset } from '../index.mjs';
-import { limits, loadEngine, withDirect, withOwner } from '../test/support/duckdb.mjs';
+import { limits, loadEngine } from '../test/support/duckdb.mjs';
 
 const { values } = parseArgs({ options: {
-  generate: { type: 'boolean' }, sf: { type: 'string', default: '1' }, 'ax-bi': { type: 'boolean' },
+  generate: { type: 'boolean' }, sf: { type: 'string', default: '1' },
 } });
 if (!values.generate || !['1', '10'].includes(values.sf)) {
-  throw new Error('Usage: node bench/tpch.mjs --generate [--sf 1|10] [--ax-bi]');
+  throw new Error('Usage: node bench/tpch.mjs --generate [--sf 1|10]');
 }
-const engine = loadEngine(values['ax-bi']);
+const engine = loadEngine();
 const sf = Number(values.sf);
 const partitions = sf * 32;
 const digest = data => createHash('sha256').update(data).digest('hex');
@@ -184,11 +184,8 @@ try {
   await generate(directory, seed, chart);
   report.seed_bytes = (await stat(seed)).size;
   report.chart_bytes = (await stat(chart)).size;
-  report.routes.direct = await withDirect(engine, chart, checkRoute);
-  if (values['ax-bi']) {
-    const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
-    report.versions.owner_sha256 = digest(await readFile(owner));
-    report.routes.owner = await withOwner(engine, chart, checkRoute);
+  for (const [name, open] of Object.entries(engine.routes)) {
+    report.routes[name] = await open(engine, chart, checkRoute);
   }
   report.verified = true;
 } finally {

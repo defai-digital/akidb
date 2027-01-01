@@ -5,7 +5,7 @@ import test from 'node:test';
 import { getAnalysisEvidence, registerDataset, replayAnalysis, startAnalysis } from 'ax-db-a';
 import { validateAnalysisRequest, validateAnalysisSession } from '../src/analysis-contracts.mjs';
 import { claimGraph, resultFingerprint } from '../src/analysis-fingerprint.mjs';
-import { loadEngine, withDirect, withFixture, withOwner } from './support/duckdb.mjs';
+import { loadEngine, readCases, withDirect, withFixture } from './support/duckdb.mjs';
 
 const required = type => ({ type, nullable: false });
 const model = registerDataset({
@@ -84,8 +84,7 @@ function owner(read, request, overrides = {}, analysis_budget) {
 }
 
 const direct = loadEngine();
-const routes = [['DuckDB', direct, withDirect]];
-if (process.env.AX_BI_ROOT) routes.push(['AX BI chart-v1', loadEngine(true), withOwner]);
+const routes = readCases(direct);
 
 const withData = (request, baseline, assessment, fn, engine = direct, connect = withDirect) =>
   withFixture(engine, fixture(request, baseline, assessment), file => connect(engine, file, fn));

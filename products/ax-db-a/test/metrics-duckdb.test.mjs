@@ -5,11 +5,11 @@ import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { analyze, buildRollup, createAnalyticsRuntime, profileDataset, registerDataset } from 'ax-db-a';
 import { common, definition, policy, seed, tables } from './support/catalog.mjs';
-import { loadEngine, withDirect, withFixture, withOwner, withWriter } from './support/duckdb.mjs';
+import { loadEngine, withFixture, withWriter } from './support/duckdb.mjs';
 import { metricDefinition, metricModel as model } from './support/metrics.mjs';
 
-const engine = loadEngine(Boolean(process.env.AX_BI_ROOT));
-const routes = process.env.AX_BI_ROOT ? { direct: withDirect, owner: withOwner } : { direct: withDirect };
+const engine = loadEngine();
+const { routes } = engine;
 const reuse = { principal_id: 'p1', policy_version: 'r1', source_version: 's1', data_revision: '1' };
 const everything = { dataset: model, metrics: Object.keys(model.metrics), dimensions: Object.keys(model.dimensions) };
 const host = (read, overrides) => ({ authorize: () => ({ ...policy, ...everything, read, ...overrides }) });

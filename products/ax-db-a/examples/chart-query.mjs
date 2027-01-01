@@ -8,7 +8,7 @@ const ops = {
   '==': 'eq', '!=': 'neq', '<': 'lt', '<=': 'lte', '>': 'gt', '>=': 'gte',
   'IS NULL': 'is_null', 'IS NOT NULL': 'not_null',
 };
-// These defaults are materialized by the AX BI Rails query normalizer.
+// Accept only neutral defaults from a host query normalizer.
 const workerDefaults = { row_offset: 0, is_rowcount: false, result_type: 'full', time_range: 'No filter' };
 const has = (object, key) => typeof key === 'string' && Object.hasOwn(object, key);
 function unsupported() { throw new TypeError('Unsupported chart request'); }

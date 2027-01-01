@@ -6,19 +6,18 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { cpus, release, totalmem } from 'node:os';
-import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { analyzeRuns, createAnalyticsRuntime } from '../index.mjs';
-import { limits, loadEngine, withDirect, withFixture, withOwner } from '../test/support/duckdb.mjs';
+import { activeReader, limits, loadEngine, withFixture } from '../test/support/duckdb.mjs';
 import { host, request, snapshot, table } from '../test/support/runs.mjs';
 
-const { values } = parseArgs({ options: { 'ax-bi': { type: 'boolean' }, trial: { type: 'string' } } });
-const axBi = !!values['ax-bi'];
+const { values } = parseArgs({ options: { trial: { type: 'string' } } });
+const reader = activeReader();
 const levels = [1, 4, 8, 16];
 const repetitions = 5;
 const requests = 208; // Equal work for every client count, 1,040 observations per series.
-const capacity = { max_concurrent: axBi ? 3 : 1, max_queued: axBi ? 13 : 15, cache_bytes: 0 };
+const capacity = { max_concurrent: reader.concurrency, max_queued: 16 - reader.concurrency, cache_bytes: 0 };
 const plan = { ...request, rollup: true };
 const seed = table + `INSERT INTO agent_runs
   SELECT 'cedar', i, 1, 'ops', IF(i % 10 < 8, 'A', 'B'), '2026-11-02',
@@ -40,13 +39,9 @@ async function spillBytes(read) {
 
 async function trial(clients) {
   assert.ok(levels.includes(clients));
-  const engine = loadEngine(axBi);
-  const connect = axBi ? withOwner : withDirect;
-  const metadata = { versions: { node: process.version, ...engine.versions } };
-  if (axBi) {
-    const owner = resolve(process.env.AX_BI_ROOT, 'ax-bi-services/dist/native/localDuckDbOwner.js');
-    metadata.versions.owner_sha256 = digest(readFileSync(owner));
-  }
+  const engine = loadEngine();
+  const connect = reader.open;
+  const metadata = { reader: reader.label, versions: { node: process.version, ...engine.versions } };
   metadata.versions.sdk_sha256 = digest(['contract', 'execution', 'runs', 'run-query', 'runtime']
     .map(name => readFileSync(new URL(`../src/${name}.mjs`, import.meta.url), 'utf8')).join('\0'));
   metadata.versions.local_host_sha256 = digest(readFileSync(new URL('../src/local.mjs', import.meta.url)));
@@ -127,7 +122,7 @@ function percentiles(input) {
 
 function measure() {
   const report = {
-    workload: 'run-rollup-load-v1', route: axBi ? 'AX BI chart-v1' : 'direct DuckDB',
+    workload: 'run-rollup-load-v1', route: reader.label,
     started: new Date().toISOString(), verified: false,
     machine: { platform: process.platform, arch: process.arch, kernel: release(),
       cpu: cpus()[0].model, memory_bytes: totalmem() },
@@ -142,10 +137,11 @@ function measure() {
       for (let j = 0; j < levels.length; j++) {
         const series = report.results[(i + j) % levels.length];
         const args = [fileURLToPath(import.meta.url), '--trial', String(series.clients)];
-        if (axBi) args.push('--ax-bi');
+        if (reader.preload) args.unshift('--import', reader.preload);
         const { metadata, result } = JSON.parse(execFileSync(process.execPath, args, {
           encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL',
         }));
+        assert.equal(metadata.reader, reader.label, 'Load trial used a different reader');
         report.metadata ??= metadata;
         assert.deepEqual(metadata, report.metadata, 'Engine, source, SQL or settings changed during load');
         series.trials.push(result);
