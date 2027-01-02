@@ -1,6 +1,6 @@
 # AX DB-A datasets, metrics and local queries
 
-**3.0.0** · Use a registered model for facts that already have one
+**3.0.1** · Use a registered model for facts that already have one
 row per key. For histories that still contain corrections and retries,
 use the [run catalog](ax-db-a-runs.md) or resolve the complete history
 in the host first. Both routes require an authorized, immutable snapshot.

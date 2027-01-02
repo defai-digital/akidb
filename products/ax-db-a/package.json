@@ -1,6 +1,6 @@
 {
   "name": "ax-db-a",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Authorized analytics for agents over versioned DuckDB snapshots",
   "private": true,
   "type": "module",

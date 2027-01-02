@@ -6,9 +6,9 @@ with the SDK and the DuckDB peer. No BI server is required.
 
 ## Download a tested starter
 
-Download the [AX DB-A 3.0.0 ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0-starter.zip)
-and [SHA-256 checksum](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0-starter.zip.sha256)
-from AX DB v3.0.0 into the same directory. The ZIP includes the SDK,
+Download the [AX DB-A 3.0.1 ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-a-3.0.1-starter.zip)
+and [SHA-256 checksum](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-a-3.0.1-starter.zip.sha256)
+from AX DB v3.0.1 into the same directory. The ZIP includes the SDK,
 example, lockfile, package receipt and development dependency inventory.
 The native DuckDB package is selected during installation. Use the same
 archive on macOS Apple Silicon, Ubuntu AMD64 and Windows x64.
@@ -16,7 +16,7 @@ archive on macOS Apple Silicon, Ubuntu AMD64 and Windows x64.
 On macOS or Linux, verify the archive before extracting it.
 
 ```sh
-file=ax-db-a-3.0.0-starter.zip
+file=ax-db-a-3.0.1-starter.zip
 shasum -a 256 -c "$file.sha256" && unzip "$file" -d akidb-a-starter
 cd akidb-a-starter
 ```
@@ -24,7 +24,7 @@ cd akidb-a-starter
 In Windows PowerShell, use the following commands.
 
 ```powershell
-$file = 'ax-db-a-3.0.0-starter.zip'
+$file = 'ax-db-a-3.0.1-starter.zip'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
     throw 'AX DB-A checksum mismatch'

@@ -393,8 +393,10 @@ jobs:
             echo
             echo "On Mac, all three products require macOS 27 or later on Apple Silicon. AX DB-R also requires an M2 or newer chip. See the [platform requirements](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/platform/SUPPORT.md)."
             echo
-            if [[ "$TAG" == v3.0.0 ]]; then
-              echo "AX DB-A, AX DB-R and AX DB-S now share version 3.0.0. The [eight four-hour runs](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/platform/SUPPORT.md#four-hour-native-qualification) used AX DB-A 1.1.0, AX DB-R 3.0.0 and AX DB-S 1.2.1 before version alignment. The release checks verified unchanged workload code and dependencies and tested the repackaged products separately."
+            if [[ "$TAG" == v3.0.1 ]]; then
+              echo "AX DB-R can now find replacements immediately after deleting many identical vectors when the full index fits the candidate budget. If HNSW returns an incomplete full window, the server retries with exact search and reports when the retry reaches the filter cap. Smaller windows remain approximate."
+              echo
+              echo "AX DB-A and AX DB-S use the same 3.0.1 version with unchanged APIs. See the [four-hour results for all three components](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/platform/SUPPORT.md#four-hour-native-qualification)."
               echo
             fi
             sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/ax-db-s"

@@ -154,9 +154,11 @@ stays tied to the returned source chunks.
 When a dense search requests every indexed key and HNSW returns fewer,
 AX DB-R retries with exact search if the current index still fits the
 candidate budget. This protects replacement searches when identical vectors
-leave only deleted neighbors reachable. The retry can add latency. It applies
-the same deletion checks, filters and I8 reranking. Concurrent writes can
-still change the set of candidates during a search.
+leave only deleted neighbors reachable. Each affected query can incur one
+extra scan. It applies the same deletion checks, filters and I8 reranking.
+Concurrent writes can change the set of candidates during a search. When
+the retry reaches the filter cap and the filter leaves fewer than `top_k`
+hits, the response sets `candidate_limited`.
 
 Smaller windows remain approximate. For example, 16,384 identical soft-deleted
 keys plus one replacement exceed the default `max_postfilter_candidates` of

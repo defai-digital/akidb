@@ -2,7 +2,7 @@
 
 The optional `interfaces` feature builds `ax-db-s` and the original `akidb-s` command.
 
-**3.0.0 Rust library** · [Support scope and qualification](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
+**3.0.1 Rust library** · [Support scope and qualification](GA.md) · [Upgrade from 0.3.0](#upgrading-from-030)
 
 Embed transactional SQL in a Rust application. Run multiple connections
 in one process against private local storage. The live file does not need
@@ -18,9 +18,9 @@ path. Managed migrations exclude active operations. Foreign keys still
 serialize managed writers. Measure [validation costs](QUALIFICATION.md#managed-foreign-keys-in-040-dev1)
 on your own schema.
 
-The [AX DB v3.0.0 release](https://github.com/defai-digital/ax-db/releases/tag/v3.0.0)
-contains the [AX DB-S 3.0.0 Rust source](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-source.tar.gz)
-and its [SHA-256 checksum](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-source.tar.gz.sha256).
+The [AX DB v3.0.1 release](https://github.com/defai-digital/ax-db/releases/tag/v3.0.1)
+contains the [AX DB-S 3.0.1 Rust source](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-source.tar.gz)
+and its [SHA-256 checksum](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-source.tar.gz.sha256).
 The source archive includes the maintained Turso fork.
 Use the [native diagnostic utilities](#platform-coverage) to test a machine.
 
@@ -265,7 +265,7 @@ before selecting MVCC.
 
 ## Install and run
 
-Build the 3.0.0 source in `products/ax-db-s/` with Rust 1.101.0, the version
+Build the 3.0.1 source in `products/ax-db-s/` with Rust 1.101.0, the version
 pinned in the repository's `rust-toolchain.toml`, and a C compiler. MVCC
 also requires libclang. From that directory run
 `cargo test --locked --no-default-features --features bundled` for SQLite.
@@ -282,15 +282,15 @@ and follow the [0.3.0 instructions](https://github.com/defai-digital/ax-db/blob/
 
 ### Platform coverage
 
-The table lists the **3.0.0 downloads**. See the
+The table lists the **3.0.1 downloads**. See the
 [verification record and remaining checks](GA.md#platform-evidence) and
 run the [qualification commands](#qualification) on your deployment target.
 
 | System | Build and test coverage | Diagnostics |
 | --- | --- | --- |
-| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-windows-x64.zip.sha256) |
-| Apple Silicon, macOS 27+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-macos-arm64.zip.sha256) |
-| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-linux-amd64.zip.sha256) |
+| Windows x64 | MSVC with bundled SQLite alone and with Turso MVCC. [Windows 11 guide and results](WINDOWS.md). | [Windows ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-windows-x64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-windows-x64.zip.sha256) |
+| Apple Silicon, macOS 27+ | Both engines, system and bundled SQLite, and optional `macos-fullfsync`. [APFS results](MACOS.md). | [macOS ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-macos-arm64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-macos-arm64.zip.sha256) |
+| Ubuntu 24.04 AMD64 | Bundled SQLite with and without Turso MVCC. Both engines run isolation, backup, recovery and workload checks. | [Linux ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-linux-amd64.zip) · [SHA-256](https://github.com/defai-digital/ax-db/releases/download/v3.0.1/ax-db-s-3.0.1-linux-amd64.zip.sha256) |
 
 Each ZIP contains a prebuilt diagnostic utility, `RUN.md`, a license,
 checksums and `qualification.json` for that binary. Put stock `sqlite3`
@@ -302,7 +302,7 @@ The Windows binary is unsigned. The Apple Silicon binary has an ad hoc
 signature and no Apple notarization. Where local policy limits execution,
 use a source build in an approved development environment.
 
-The 3.0.0 source targets Ubuntu 24.04 AMD64. Install `build-essential`,
+The 3.0.1 source targets Ubuntu 24.04 AMD64. Install `build-essential`,
 `clang`, `libclang-dev` and `sqlite3` for the default build and probes.
 
 On Windows, install Rust for MSVC, Visual Studio C++ build tools and a
@@ -432,7 +432,7 @@ The following changes matter when updating an application.
   for the planned batch size and child table sizes.
 
 To rehearse an upgrade, extract a verified [0.3.0 source archive](#install-and-run)
-beside the 3.0.0 package. In the 3.0.0 directory run the following with
+beside the 3.0.1 package. In the 3.0.1 directory run the following with
 Python 3.9 or later and the Rust build prerequisites.
 
 ```sh

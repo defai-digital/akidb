@@ -590,7 +590,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-benchmark"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-graph",
  "ax-db-proto",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-cli"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "ax-db-common",
@@ -640,7 +640,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-common"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "async-trait",
  "grovedb-bincode",
@@ -663,7 +663,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-contracts"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-common",
  "hex",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-coordinator"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "ax-db-common",
@@ -708,7 +708,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-embedding"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-common",
  "parking_lot 0.13.0",
@@ -722,7 +722,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-faiss"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-common",
  "ax-db-invariants",
@@ -743,7 +743,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-graph"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-common",
  "ax-db-storage",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-grpc"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "async-trait",
  "aws-config",
@@ -797,7 +797,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-ingestion"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-invariants"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "proptest",
  "tracing",
@@ -852,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-proto"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "prost",
  "tonic",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-retrieval"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-common",
  "ax-db-faiss",
@@ -873,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-s"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "rusqlite",
  "tempfile",
@@ -883,7 +883,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-server"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-common",
  "ax-db-contracts",
@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-sql"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "ax-db-s",
  "postgres",
@@ -924,7 +924,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-storage"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "async-trait",
  "ax-db-common",
@@ -957,7 +957,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-task-delivery"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "async-trait",
  "ax-db-contracts",
@@ -980,7 +980,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-tui"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "ax-db-proto",
