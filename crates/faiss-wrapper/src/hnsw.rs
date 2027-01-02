@@ -369,6 +369,7 @@ impl HnswIndex {
         params: &SearchParams,
         mut search_count: usize,
         candidate_limit: usize,
+        index_size: usize,
         deadline: SearchDeadline,
     ) -> Result<SearchWindow> {
         // Only negative decisions are memoized: never reuse an earlier ACL
@@ -401,9 +402,28 @@ impl HnswIndex {
                 self.index.search::<f32>(query, search_count)
             };
             deadline.check()?;
-            let matches = matches.map_err(|error| {
+            let mut matches = matches.map_err(|error| {
                 AkiDbError::InvalidParameter(format!("HNSW search failed: {error}"))
             })?;
+
+            // Tied vectors can leave part of the graph unreachable even when
+            // the window requests every key. After replacement, all reachable
+            // keys may be tombstoned. Only repair an incomplete full window,
+            // before applying the same tombstones, predicates and I8 rerank.
+            if matches.keys.len() < search_count && search_count == index_size {
+                let _guard = read_until(&self.ef_search_lock, deadline)?;
+                deadline.check()?;
+                // A concurrent insert or compaction may have changed the size
+                // since planning. Refresh the count within the caller's budget.
+                let current = self.index.size();
+                if current > 0 && current <= params.filter_candidate_limit.max(search_count) {
+                    let exact = self.index.exact_search::<f32>(query, current);
+                    deadline.check()?;
+                    matches = exact.map_err(|error| {
+                        AkiDbError::InvalidParameter(format!("Exact search failed: {error}"))
+                    })?;
+                }
+            }
 
             let reverse = read_until(&self.reverse_mapping, deadline)?;
             let rerank = self.precision == VectorPrecision::I8;
@@ -588,9 +608,10 @@ impl VectorIndex for HnswIndex {
         // ACL contributes a predicate. Compensate proportionally for
         // tombstones so normal delete churn does not starve the final top_k.
         let tombstoned = usize::try_from(self.tombstones.deleted_count()).unwrap_or(usize::MAX);
+        let index_size = self.index.size();
         let mut search_count = candidate_count(
             params.top_k,
-            self.index.size(),
+            index_size,
             tombstoned,
             params.filter.is_some(),
         );
@@ -602,22 +623,27 @@ impl VectorIndex for HnswIndex {
             });
         }
         if self.precision == VectorPrecision::I8 {
-            let floor = I8_RERANK_CANDIDATES
-                .min(self.index.size())
-                .max(params.top_k);
+            let floor = I8_RERANK_CANDIDATES.max(params.top_k).min(index_size);
             search_count = search_count.max(floor);
         }
         let candidate_limit = if params.filter.is_some() || tombstoned > 0 {
             params
                 .filter_candidate_limit
                 .max(params.top_k)
-                .min(self.index.size())
+                .min(index_size)
         } else {
             search_count
         };
         search_count = search_count.min(candidate_limit);
 
-        self.search_candidate_window(query, params, search_count, candidate_limit, deadline)
+        self.search_candidate_window(
+            query,
+            params,
+            search_count,
+            candidate_limit,
+            index_size,
+            deadline,
+        )
     }
 
     fn search_batch(
@@ -1017,6 +1043,78 @@ mod tests {
             .search(&create_random_vector(128, 0.0), &params)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn duplicate_replacement_is_searchable_without_restart() {
+        for precision in [
+            VectorPrecision::F32,
+            VectorPrecision::F16,
+            VectorPrecision::I8,
+        ] {
+            check_duplicate_replacement(precision);
+        }
+    }
+
+    fn check_duplicate_replacement(precision: VectorPrecision) {
+        let mut config = HnswConfig::new(2).with_capacity(512);
+        config.precision = precision;
+        let index = HnswIndex::new(config).unwrap();
+        let query = [1.0, 0.0];
+        let mut old = Vec::new();
+        for row in 0..260 {
+            old.push(
+                index
+                    .insert(&VectorId::new(row.to_string()), &query)
+                    .unwrap(),
+            );
+        }
+        for id in old {
+            index.delete(id).unwrap();
+        }
+        let replacement = VectorId::new("replacement");
+        index.insert(&replacement, &query).unwrap();
+        let params = SearchParams::new(10);
+        let window = index.search_window(&query, &params).unwrap();
+        assert_eq!(window.results.len(), 1);
+        assert_eq!(window.results[0].id, replacement);
+        assert!(!window.candidate_limited);
+
+        let denied = params.with_nprobe(32).with_filter(Arc::new(|_| false));
+        assert!(index.search(&query, &denied).unwrap().is_empty());
+        let allowed = denied.with_filter(Arc::new(|_| true));
+        let hits = index.search(&query, &allowed).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, replacement);
+        assert!((hits[0].score - 1.0).abs() < 1e-6);
+
+        // Simulate a concurrent write between planning and native recall.
+        // The original full window still warrants repair when the index grows.
+        let planned = index.index.size();
+        let other = index.insert(&VectorId::new("other"), &[0.0, 1.0]).unwrap();
+        let ranked = index.search(&query, &allowed).unwrap();
+        assert_eq!(ranked.len(), 2);
+        assert_eq!(ranked[0].id, replacement);
+        assert_eq!(ranked[1].id.as_str(), "other");
+        let filtered = allowed
+            .clone()
+            .with_filter(Arc::new(|id| id.as_str() == "replacement"));
+        let window = index
+            .search_candidate_window(
+                &query,
+                &filtered,
+                planned,
+                planned,
+                planned,
+                SearchDeadline::new(None),
+            )
+            .unwrap();
+        assert_eq!(window.results.len(), 1);
+        assert_eq!(window.results[0].id, replacement);
+        index.delete(other).unwrap();
+
+        index.compact_tombstones().unwrap();
+        assert_eq!(index.search(&query, &allowed).unwrap()[0].id, replacement);
     }
 
     #[test]

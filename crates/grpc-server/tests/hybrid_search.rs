@@ -1249,6 +1249,44 @@ async fn test_hybrid_with_empty_lexical_degrades_to_dense() {
 }
 
 #[tokio::test]
+async fn duplicate_replacement_is_visible_in_all_retrieval_modes_before_restart() {
+    let svc = setup();
+    for row in 0..260 {
+        insert(&svc, &row.to_string(), vec![1.0, 0.0, 0.0], "sales", b"").await;
+    }
+    for row in 0..260 {
+        svc.delete(Request::new(DeleteRequest {
+            collection: "test".into(),
+            id: row.to_string(),
+        }))
+        .await
+        .unwrap();
+    }
+    insert(&svc, "new", vec![1.0, 0.0, 0.0], "sales per customer", b"").await;
+
+    // "turnover" has no lexical overlap, so BM25 cannot mask a dense miss.
+    for (mode, query) in [
+        ("vector", "turnover"),
+        ("hybrid", "turnover"),
+        ("bm25", "sales"),
+    ] {
+        let response = svc
+            .text_search(Request::new(TextSearchRequest {
+                collection: "test".into(),
+                text: query.into(),
+                top_k: 10,
+                retrieval_mode: mode.into(),
+                ..Default::default()
+            }))
+            .await
+            .unwrap()
+            .into_inner();
+        let ids: Vec<_> = response.results.iter().map(|hit| hit.id.as_str()).collect();
+        assert_eq!(ids, ["new"], "{mode}");
+    }
+}
+
+#[tokio::test]
 async fn test_delete_removes_from_hybrid_results() {
     let svc = setup();
     insert(&svc, "keep", vec![1.0, 0.0, 0.0], "alpha", b"").await;

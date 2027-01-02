@@ -151,6 +151,19 @@ SQL mode reads candidate IDs from the optional metadata index and can still
 build a pack. Metadata and tag filters apply on this path, and packed context
 stays tied to the returned source chunks.
 
+When a dense search requests every indexed key and HNSW returns fewer,
+AX DB-R retries with exact search if the current index still fits the
+candidate budget. This protects replacement searches when identical vectors
+leave only deleted neighbors reachable. The retry can add latency. It applies
+the same deletion checks, filters and I8 reranking. Concurrent writes can
+still change the set of candidates during a search.
+
+Smaller windows remain approximate. For example, 16,384 identical soft-deleted
+keys plus one replacement exceed the default `max_postfilter_candidates` of
+16,384. A filtered search can miss that replacement and report
+`candidate_limited` until compaction removes the deleted keys. Verify recall
+with a known query after large replacements.
+
 Lexical recall applies workspace and metadata filters before eligible candidates
 enter fusion. The fused list is filtered again. Optional reranking and diversity
 operate on the retrieval candidate pool, whose size depends on `top_k`,
