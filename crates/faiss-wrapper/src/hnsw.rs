@@ -425,6 +425,15 @@ impl HnswIndex {
                     })?;
                     // The retry can reach the filter cap after a concurrent insert.
                     scanned_count = current;
+                } else if params.filter.is_some()
+                    && search_count < params.filter_candidate_limit
+                    && current > params.filter_candidate_limit
+                {
+                    // Growth ruled out exact recovery. Use the remaining budget
+                    // for one approximate retry. This exceeds the planned size,
+                    // so it cannot re-enter the full-window repair above.
+                    search_count = params.filter_candidate_limit;
+                    continue;
                 }
             }
 
@@ -1116,6 +1125,22 @@ mod tests {
         assert_eq!(window.results.len(), 1);
         assert_eq!(window.results[0].id, replacement);
         assert!(window.candidate_limited, "repair reached the filter cap");
+        // If growth instead puts the full index just beyond the budget,
+        // finish the bounded scan so a short page signals the cap.
+        let extra = index.insert(&VectorId::new("extra"), &[0.0, 1.0]).unwrap();
+        let bounded = index
+            .search_candidate_window(
+                &query,
+                &filtered,
+                planned,
+                planned,
+                planned,
+                SearchDeadline::new(None),
+            )
+            .unwrap();
+        assert!(bounded.candidate_limited, "growth prevented exact recovery");
+        assert!(bounded.results.iter().all(|hit| hit.id == replacement));
+        index.delete(extra).unwrap();
         index.delete(other).unwrap();
 
         index.compact_tombstones().unwrap();
