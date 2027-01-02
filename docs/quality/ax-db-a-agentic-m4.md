@@ -1,8 +1,10 @@
 # AkiDB-A M4 local qualification
 
-**Stable promotion remains blocked.** The [latest local checks](#current-sdk-and-release-checks)
-cover the updated evidence controls and native engine pins. No candidate in this report
-has three qualifying native 24-hour runs.
+This historical report covers the [local checks](#current-sdk-and-release-checks)
+for the release candidates. None completed the three native 24-hour runs
+required at the time. The [release procedure](../runbooks/release-soak.md)
+now requires four hours per native target. See the
+[1.1.0 qualification record](ax-db-a-1.1-rc.md) for the results.
 
 The first receipts cover `3d65867ee7bddb40dbcdfe4cad97f3bbf38514f4` on 17 December 2026 UTC.
 The candidate package was `1.1.0-rc.1`. Tests used an Apple M5 Max with 128 GiB RAM, macOS arm64,

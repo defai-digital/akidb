@@ -1,0 +1,155 @@
+{
+  "system": "Darwin",
+  "architecture": "arm64",
+  "commit": "f38bd1020ed36c31220131e0fc1baa80c851b076",
+  "source_sha256": "496713530efb0b339fd434db554f4af325b1baa33b8356dc789b488c0fe7286a",
+  "build": {
+    "version": "1.2.1",
+    "executable_sha256": "b1f6b566264ef5411797fe55fc88752024533fec82bbbcf357e388af70f82643",
+    "lock_sha256": "0671d9f224f24453c5c2f2802ef57e20cde49d2df309289eb2bd024bb5d50813",
+    "turso_sources": [
+      "path+vendor/turso#sha256=f2c469edbe5284d7563b070a424058d6381c874321fc835907e77283253b31a8"
+    ]
+  },
+  "started_utc": "2027-01-01T22:43:52.990751+00:00",
+  "finished_utc": "2027-01-02T02:43:53.163407+00:00",
+  "continuous": true,
+  "workload": {
+    "architecture": "aarch64",
+    "continuous": true,
+    "pause_ms": 20,
+    "platform": "macos",
+    "profiles": [
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 1766242,
+        "deferred_rejections": 103899,
+        "immediate_rejections": 103899,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.001468333,
+        "max_commit_gaps_seconds": [
+          0.191952208,
+          0.166260667,
+          0.186567792,
+          0.186257083
+        ],
+        "max_read_gap_seconds": 0.204718709,
+        "max_restore_gap_seconds": 2.1939613749999998,
+        "profile": "sqlite",
+        "reads": 1004855,
+        "reopened": [
+          441560,
+          441561,
+          441621,
+          441500
+        ],
+        "rollbacks": 103899,
+        "seconds": 14400.01605425,
+        "validated_live_restores": 7033,
+        "wall_seconds": 14400.015159,
+        "writers": 4
+      },
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 1863449,
+        "deferred_rejections": 0,
+        "immediate_rejections": 103527,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.00133075,
+        "max_commit_gaps_seconds": [
+          0.120872959,
+          0.141135209,
+          0.137084791,
+          0.115453791
+        ],
+        "max_read_gap_seconds": 0.235045416,
+        "max_restore_gap_seconds": 2.230796333,
+        "profile": "mvcc-concurrent",
+        "reads": 979757,
+        "reopened": [
+          465594,
+          465734,
+          466118,
+          466003
+        ],
+        "rollbacks": 103527,
+        "seconds": 14400.032957291,
+        "validated_live_restores": 6994,
+        "wall_seconds": 14400.032062,
+        "writers": 4
+      },
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 1849337,
+        "deferred_rejections": 0,
+        "immediate_rejections": 102743,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.001242667,
+        "max_commit_gaps_seconds": [
+          0.147703959,
+          0.138169541,
+          0.148149208,
+          0.141892375
+        ],
+        "max_read_gap_seconds": 0.228410958,
+        "max_restore_gap_seconds": 2.213673333,
+        "profile": "mvcc-immediate",
+        "reads": 979912,
+        "reopened": [
+          462297,
+          462389,
+          462322,
+          462329
+        ],
+        "rollbacks": 102743,
+        "seconds": 14400.015423292,
+        "validated_live_restores": 6994,
+        "wall_seconds": 14400.014528,
+        "writers": 4
+      },
+      {
+        "begin_retries": 0,
+        "busy_backups": 0,
+        "commits": 1703733,
+        "deferred_rejections": 100221,
+        "immediate_rejections": 100221,
+        "integrity": "ok",
+        "max_clock_drift_seconds": 0.001232917,
+        "max_commit_gaps_seconds": [
+          0.172227709,
+          0.178721959,
+          0.183562292,
+          0.181793542
+        ],
+        "max_read_gap_seconds": 0.294002833,
+        "max_restore_gap_seconds": 2.2925735,
+        "profile": "mvcc-foreign-keys",
+        "reads": 969064,
+        "reopened": [
+          425937,
+          425901,
+          425884,
+          426011
+        ],
+        "rollbacks": 100221,
+        "seconds": 14400.031225667,
+        "validated_live_restores": 6986,
+        "wall_seconds": 14400.030331,
+        "writers": 4
+      }
+    ],
+    "requested_seconds": 14400,
+    "version": "1.2.1"
+  },
+  "elapsed_seconds": 14400.173299459,
+  "schema": "akidb-s.soak.v1",
+  "os_version": "27.3.1",
+  "mode": "candidate-4h",
+  "verified": true,
+  "requested_seconds": 14400,
+  "completed_4h": true,
+  "completed_24h": false
+}

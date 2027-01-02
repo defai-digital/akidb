@@ -19,15 +19,33 @@ See [command and service interfaces](../development/product-interfaces.md).
 
 On `main`, all three components require **macOS 27 or later** on Apple
 Silicon. AX DB-R also requires an M2 or newer chip. The table above
-describes the published v2.6.3 assets. Stable coverage requires
-[four-hour evidence](../development/ax-db-a-soak.md) on each claimed platform.
-[Earlier AX DB-A results](../quality/ax-db-a-1.1-rc.md) apply to their
-recorded revision.
+describes the published v2.6.3 assets. See the
+[AX DB-A qualification record](../quality/ax-db-a-1.1-rc.md) for the
+stable SDK and historical results.
 
 For AX DB-S 1.2.1, see the [support contract and platform results](../../products/ax-db-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.
+
+## Four-hour native qualification
+
+Each report below covers one continuous run of
+[revision f38bd10](https://github.com/defai-digital/ax-db/commit/f38bd1020ed36c31220131e0fc1baa80c851b076).
+The Mac runs used separate machines. GitHub Actions ran the
+[Ubuntu](https://github.com/defai-digital/ax-db/actions/runs/53211083995)
+and [Windows](https://github.com/defai-digital/ax-db/actions/runs/53211086732)
+jobs. The links in the table open the original reports.
+
+| Product | Apple Silicon | Ubuntu 24.04 AMD64 | Windows Server 2025 x64 |
+| --- | --- | --- | --- |
+| AX DB-A 1.1.0 | [M4 Pro, macOS 27.3.1](../quality/evidence/akidb-a/1.1.0/darwin-arm64.json) | [Analytics](../quality/evidence/akidb-a/1.1.0/linux-x64.json) | [Analytics](../quality/evidence/akidb-a/1.1.0/win32-x64.json) |
+| AX DB-S 1.2.1 | [M2 Ultra, macOS 27.3.1](../quality/evidence/akidb-s/1.2.1/macos-arm64.json) | [SQL](../quality/evidence/akidb-s/1.2.1/linux-amd64.json) | [SQL](../quality/evidence/akidb-s/1.2.1/windows-x64.json) |
+| AX DB-R 3.0.0 | [M5 Max, macOS 27.3](../quality/evidence/akidb-r/3.0.0/macos-arm64.json) | [Retrieval](../quality/evidence/akidb-r/3.0.0/linux-amd64.json) | Outside the release matrix |
+
+See the [release checks](../runbooks/release-soak.md) for workload limits
+and how to verify all eight reports. The retrieval runs cover a single
+standalone server and include reopening the store after a restart.
 
 ## AX DB-R deployment choices
 

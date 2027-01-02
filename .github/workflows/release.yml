@@ -390,6 +390,8 @@ jobs:
             echo
             echo "AX DB-R retrieves cited context for agents. AX DB-A analyzes authorized snapshots with DuckDB. AX DB-S embeds transactional SQL in Rust applications with Turso MVCC or SQLite WAL."
             echo
+            echo "On Mac, all three products require macOS 27 or later on Apple Silicon. AX DB-R also requires an M2 or newer chip. See the [platform requirements](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/platform/SUPPORT.md)."
+            echo
             sql_guide="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/products/ax-db-s"
             assets="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
             sql="ax-db-s-${SQL_VERSION}"
@@ -428,7 +430,7 @@ jobs:
             echo
             echo "| Target | Archive |"
             echo "| --- | --- |"
-            echo "| macOS Apple Silicon | \`ax-db-macos-arm64-*.tar.gz\` |"
+            echo "| macOS 27+ on Apple Silicon (M2 or newer for AX DB-R) | \`ax-db-macos-arm64-*.tar.gz\` |"
             echo "| Linux AMD64 | \`ax-db-linux-amd64-*.tar.gz\` |"
             echo
             echo "### Install the AX DB-R CLI"

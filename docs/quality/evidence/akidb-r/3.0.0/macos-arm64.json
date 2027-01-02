@@ -1,0 +1,40 @@
+{
+  "started_utc": "2027-01-01T22:46:01.412527+00:00",
+  "finished_utc": "2027-01-02T02:46:01.702933+00:00",
+  "elapsed_seconds": 14400.250415040995,
+  "max_clock_drift_seconds": 0.04227195900421066,
+  "max_wave_gap_seconds": 0.28647695895051584,
+  "waves": 56693,
+  "probes": 241,
+  "upserts": 482,
+  "deletes": 241,
+  "isolation_checks": 113386,
+  "vector_searches": 113386,
+  "bm25_packs": 56694,
+  "graph_packs": 56692,
+  "peak_rss_kib": 68656,
+  "peak_data_bytes": 5029476,
+  "wave_ms": {
+    "p50": 4,
+    "p95": 5,
+    "p99": 6,
+    "max": 34
+  },
+  "reopened": true,
+  "cpu": "Apple M5 Max",
+  "commit": "f38bd1020ed36c31220131e0fc1baa80c851b076",
+  "system": "Darwin",
+  "architecture": "arm64",
+  "build": {
+    "version": "3.0.0",
+    "executable_sha256": "451fc313cd84eb295677c099bac2231dd39b6e7c526f32c5d639b1bae079098b",
+    "lock_sha256": "d4a905cd530736e104f5c96f4bd74c43cdd54fa2f29fb2f567950a330495b8dd"
+  },
+  "schema": "akidb-r.soak.v1",
+  "os_version": "27.3",
+  "mode": "candidate-4h",
+  "verified": true,
+  "requested_seconds": 14400,
+  "completed_4h": true,
+  "completed_24h": false
+}

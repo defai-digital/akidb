@@ -1,0 +1,39 @@
+{
+  "started_utc": "2027-01-01T22:55:01.730007+00:00",
+  "finished_utc": "2027-01-02T02:55:01.843230+00:00",
+  "elapsed_seconds": 14400.113210039,
+  "max_clock_drift_seconds": 3.471599848126061e-05,
+  "max_wave_gap_seconds": 0.26079461200060905,
+  "waves": 57572,
+  "probes": 241,
+  "upserts": 482,
+  "deletes": 241,
+  "isolation_checks": 115144,
+  "vector_searches": 115144,
+  "bm25_packs": 57572,
+  "graph_packs": 57572,
+  "peak_rss_kib": 74872,
+  "peak_data_bytes": 5027002,
+  "wave_ms": {
+    "p50": 4,
+    "p95": 5,
+    "p99": 5,
+    "max": 15
+  },
+  "reopened": true,
+  "commit": "f38bd1020ed36c31220131e0fc1baa80c851b076",
+  "system": "Linux",
+  "architecture": "x86_64",
+  "build": {
+    "version": "3.0.0",
+    "executable_sha256": "12096163af8d34c38c97b542255fa5961d3595685e6118c27dd34a4cc3e464fb",
+    "lock_sha256": "d4a905cd530736e104f5c96f4bd74c43cdd54fa2f29fb2f567950a330495b8dd"
+  },
+  "schema": "akidb-r.soak.v1",
+  "os_version": "ubuntu 24.04",
+  "mode": "candidate-4h",
+  "verified": true,
+  "requested_seconds": 14400,
+  "completed_4h": true,
+  "completed_24h": false
+}

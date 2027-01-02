@@ -1,9 +1,28 @@
 # AX DB-A 1.1 qualification
 
+## 1.1.0 stable SDK with the macOS 27 minimum
+
+On 2 January 2027 UTC, the SDK from [revision f38bd10](https://github.com/defai-digital/ax-db/commit/f38bd1020ed36c31220131e0fc1baa80c851b076)
+completed four uninterrupted hours on each native target. Each run
+completed 240 probes and 240 reopens with zero runtime failures.
+
+| Native host | Original report | Workload waves |
+| --- | --- | ---: |
+| macOS 27.3.1 on Apple M4 Pro | [darwin-arm64](evidence/akidb-a/1.1.0/darwin-arm64.json) | 140,041 |
+| Ubuntu 24.04.5 AMD64 | [linux-x64](evidence/akidb-a/1.1.0/linux-x64.json) | 141,983 |
+| Windows Server 2025 x64 | [win32-x64](evidence/akidb-a/1.1.0/win32-x64.json) | 135,518 |
+
+The [stable package check](../development/ax-db-a-soak.md#bind-a-stable-release-to-its-reports)
+matched the installed SDK to all three reports. Its SHA-256 digest was
+`1f02f823121b4a13ebab8ceea601a11c436a521ae7dc1a28f2655033f98efad7`.
+The chart starter returned USD 90.10 from three paid orders. The full
+[holdout evaluation](ax-db-a-noise-evaluation.md) measured 87.83% precision
+and 86.23% recall for effects of at least four noise standard deviations.
+
 ## 1.1.0 stable SDK before the macOS 27 minimum
 
-These reports apply to the recorded revision. The macOS 27 baseline requires
-a fresh matrix for the changed SDK and qualification inputs.
+The change to macOS 27 affected the SDK and qualification inputs.
+The following reports apply only to the earlier revision.
 
 On 1 January 2027, [revision e9fe205](https://github.com/defai-digital/ax-db/commit/e9fe205725d7cc06333ea50ac5c29de6dfef2441)
 passed the [four-hour native matrix](https://github.com/defai-digital/ax-db/actions/runs/53157483387).
