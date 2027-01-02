@@ -1,4 +1,13 @@
-# AX DB-A 1.1 qualification
+# AX DB-A release qualification
+
+## 3.0.0 stable SDK
+
+Version 3.0.0 aligns the SDK with AX DB-R and AX DB-S. It uses the
+[original four-hour results](../platform/SUPPORT.md#four-hour-native-qualification)
+below. The 1.1.0 measurements precede the version change. The 3.0.0
+[package receipt](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0.receipt.json)
+identifies the measured version in `native_duration_basis` and gives
+the installed 3.0.0 SDK its own digest.
 
 ## 1.1.0 stable SDK with the macOS 27 minimum
 

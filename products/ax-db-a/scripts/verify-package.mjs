@@ -17,6 +17,7 @@ import { chart, definition, policy, seed } from '../test/support/catalog.mjs';
 import { withGrpcServer } from '../test/support/grpc.mjs';
 import metadata from '../package.json' with { type: 'json' };
 import { releaseDurations } from './release-durations.mjs';
+import { qualificationManifest } from './qualification-manifest.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const { values } = parseArgs({ options: { output: { type: 'string' }, release: { type: 'boolean' } } });
@@ -229,8 +230,22 @@ try {
     reproducible: true, peer_free_sdk: true, installed_cli: true, installed_mcp: true, installed_grpc: true, starter_verified: true, verified: true };
   if (values.release && !packed.version.includes('-')) {
     assert.match(packed.version, /^\d+\.\d+\.\d+$/);
-    const directory = resolve(root, '../../docs/quality/evidence/akidb-a', packed.version);
-    report.native_duration_sha256 = releaseDurations(report.sdk_sha256, directory);
+    if (packed.version === '3.0.0') {
+      // Keep the original duration digests separate from the repackaged SDK.
+      assert.equal(report.sdk_sha256, qualificationManifest().sdk_sha256);
+      const basis = JSON.parse(execFileSync('python3', ['-B', resolve(root, '../../scripts/verify_release.py')]));
+      assert.equal(basis.release_versions['akidb-a'], packed.version);
+      assert.equal(basis.duration_seconds, 14400);
+      report.native_duration_basis = {
+        version: basis.versions['akidb-a'], reviewed_commit: basis.reviewed_commit,
+        reason: 'version-only alignment',
+      };
+      report.native_duration_sha256 = Object.fromEntries(Object.entries(basis.report_sha256)
+        .filter(([key]) => key.startsWith('akidb-a/')).map(([key, digest]) => [key.split('/')[1], digest]));
+    } else {
+      const directory = resolve(root, '../../docs/quality/evidence/akidb-a', packed.version);
+      report.native_duration_sha256 = releaseDurations(report.sdk_sha256, directory);
+    }
   }
   if (values.output !== undefined) {
     assert.ok(values.output.trim(), 'Choose an empty output directory');

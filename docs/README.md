@@ -5,7 +5,7 @@ Formerly AkiDB. See [command names and compatibility](platform/INSTALL.md#ax-db-
 Choose the component that owns the data you need. Applications connect the
 components today. The engines do not call each other.
 
-![Three databases. The application calls AX DB-S, AX DB-R, and AX DB-A. AX DB-S chooses SQLite WAL or Turso MVCC and keeps the live file in that process. AX DB-R stores in RocksDB. AX DB-A sends SQL to DuckDB. No line joins the columns. v2.6.3 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](images/three-systems.svg)
+![Three databases. The application calls AX DB-S, AX DB-R, and AX DB-A. AX DB-S chooses SQLite WAL or Turso MVCC and keeps the live file in that process. AX DB-R stores in RocksDB. AX DB-A sends SQL to DuckDB. No line joins the columns. v3.0.0 can serve a pinned S snapshot or named A metrics on loopback. Each listener opens only its own file.](images/three-systems.svg)
 
 Our [product requirements](product/agentic-data-platform.md)
 and [architecture decision](adr/0001-agentic-data-platform.md) describe the
@@ -40,16 +40,16 @@ Embed SQL in one process with multiple local connections. The package
 has its own Cargo workspace, lockfile and qualification results.
 The [architecture diagram](images/ax-db-s-architecture.svg) shows the library
 choosing SQLite WAL or Turso MVCC. Live writes stay in the embedding process.
-The 1.2.1 source can also serve registered reads of a pinned SQLite snapshot
+The 3.0.0 source can also serve registered reads of a pinned SQLite snapshot
 over the CLI, MCP, and loopback gRPC. That listener does not open the live
 file and does not call the other products.
-[AX DB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)
-includes AX DB-S 1.2.1 source and three native diagnostics packages.
+[AX DB v3.0.0](https://github.com/defai-digital/ax-db/releases/tag/v3.0.0)
+includes AX DB-S 3.0.0 source and three native diagnostics packages.
 
 | Task | Guide |
 | --- | --- |
 | Review the 1.0 contract, platform evidence and remaining checks | [Release plan](../products/ax-db-s/GA.md) |
-| Download a 1.2.1 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/ax-db-s/README.md#platform-coverage) |
+| Download a 3.0.0 SQL test utility for Windows, macOS or Linux | [Platforms and downloads](../products/ax-db-s/README.md#platform-coverage) |
 | Choose SQLite WAL or Turso MVCC and run the examples | [Install and run](../products/ax-db-s/README.md#install-and-run) |
 | Call the managed MVCC API from Node.js 26+ | [Preview binding](../products/ax-db-s/README.md#nodejs-binding-preview). Closing the database waits for admitted work. |
 | Move from a native Turso connection to a managed session | [Upgrading from 0.2.1](../products/ax-db-s/README.md#upgrading-from-021) |
@@ -77,13 +77,13 @@ includes AX DB-S 1.2.1 source and three native diagnostics packages.
 
 ## AX DB-A analytics
 
-AX DB v2.6.3 includes an [installable SDK and local CLI](../products/ax-db-a/README.md#installation)
+AX DB v3.0.0 includes an [installable SDK and local CLI](../products/ax-db-a/README.md#installation)
 and a [chart starter](development/ax-db-a-charts.md#download-a-tested-starter).
-**AX DB-A 1.1.0-rc.4** retains the count compiler shipped in v2.3.0.
+**AX DB-A 3.0.0** retains the count compiler shipped in v2.3.0.
 The [architecture diagram](images/ax-db-a-architecture.svg) shows the SDK
 sending read-only SQL to DuckDB. DuckDB does not open the other two engines.
-The candidate adds diagnosis sessions, seasonal discovery, a bounded
-Theil–Sen trend, population gates, claim graphs and replay. `akidb-a serve`
+The SDK supports diagnosis sessions, seasonal discovery, a bounded
+Theil–Sen trend, population gates, claim graphs and replay. `ax-db-a serve`
 exposes the same named metrics on loopback gRPC. See the
 [analysis session](images/analysis-workflow.svg) and the
 [analytics interface](development/product-interfaces.md#ax-db-a).
@@ -102,7 +102,7 @@ exposes the same named metrics on loopback gRPC. See the
 | Compare the pinned agentic baseline | [M0 measurements](quality/ax-db-a-agentic-m0.md) |
 | Check session results and contribution ranking cost | [M1 validation](quality/ax-db-a-agentic-m1.md) |
 | Grade frozen answers, evidence, and noisy controls | [M2 preview results](quality/ax-db-a-verified-preview.md), [protocol and limitations](quality/ax-db-a-agentic-m2.md) |
-| Verify AX DB-A 1.1.0 qualification | [Qualification](quality/ax-db-a-1.1-rc.md), [duration checks](development/ax-db-a-soak.md) |
+| Verify AX DB-A 3.0.0 qualification | [Qualification](quality/ax-db-a-1.1-rc.md), [duration checks](development/ax-db-a-soak.md) |
 | Compare measurements | [Count baseline](quality/ax-db-a-counts.md), [uncached overhead](quality/ax-db-a-overhead.md), [SF1 and SF10](quality/ax-db-a-tpch.md) |
 
 The [Agentic Analytics Engine PRD](product/ax-db-a-prd.md) covers semantic

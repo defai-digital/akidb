@@ -36,17 +36,16 @@ is retired.
 
 | Start with | What you can do today | How it runs |
 | --- | --- | --- |
-| [AX DB-S · Transactions](products/ax-db-s/README.md) | Store task state and audit rows together in your own SQL schema. Start with SQLite WAL, or explicitly select Turso MVCC for measured independent-row concurrency. The 1.2.1 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
+| [AX DB-S · Transactions](products/ax-db-s/README.md) | Store task state and audit rows together in your own SQL schema. Start with SQLite WAL, or explicitly select Turso MVCC for measured independent-row concurrency. The 3.0.0 source can also serve registered reads of a pinned snapshot. | Embedded Rust library. One process owns the live file and opens a session per worker. |
 | [AX DB-R · Knowledge](products/ax-db-r/README.md) | Retrieve cited passages with vectors, BM25 and bounded graph expansion. [Versioned Memory](docs/development/authoritative-memory-preview.md) is a separate opt-in developer preview. | Rust service. [Linux AMD64 containers](docs/platform/SUPPORT.md#delivery-and-deployment-matrix) or native archives for Apple Silicon and Ubuntu AMD64. |
-| [AX DB-A · Analytics](products/ax-db-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. On `main`, AX DB-A 1.1.0 diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The package includes an SDK, a local CLI, and loopback gRPC. |
+| [AX DB-A · Analytics](products/ax-db-a/README.md) | Define metrics, aggregate authorized facts, compare periods and verify the evidence behind run reports. AX DB-A 3.0.0 diagnoses a change, scores a seasonal series, and serves named metrics on loopback. | Node.js and TypeScript over DuckDB. The package includes an SDK, a local CLI, and loopback gRPC. |
 
-**[AkiDB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3)**
-ships the AX DB-R tools, AX DB-S 1.2.1 Rust source and the standalone
-**AX DB-A 1.1.0-rc.4** SDK, CLI and [chart starter](#try-ax-db-a).
+**[AX DB v3.0.0](https://github.com/defai-digital/ax-db/releases/tag/v3.0.0)**
+ships all three components at version **3.0.0**, including the AX DB-R tools,
+AX DB-S Rust source and AX DB-A SDK, CLI and [chart starter](#try-ax-db-a).
 
-**Current source requires macOS 27 or later** on Apple Silicon. AX DB-R
-requires M2 or newer. The v2.6.3 downloads above still contain the earlier
-analytics release candidate.
+On Mac, all three require **macOS 27 or later** on Apple Silicon. AX DB-R
+requires M2 or newer.
 See the [platform matrix](docs/platform/SUPPORT.md),
 [analytics qualification](docs/quality/ax-db-a-1.1-rc.md) and [SQL release checks](products/ax-db-s/GA.md).
 
@@ -128,7 +127,7 @@ the MCP `pack` tool.
 ## Try AX DB-S
 
 **Embed SQL in a Rust app.** Use `products/ax-db-s/` as a Cargo path
-dependency to evaluate 1.2.1. Start with the SQLite-only dependency in the
+dependency to evaluate 3.0.0. Start with the SQLite-only dependency in the
 [Rust guide](products/ax-db-s/README.md#direct-sqlite-access). Enable the
 [MVCC option](products/ax-db-s/README.md#concurrent-writes-with-turso) explicitly when the workload requires it. The [1.x support scope](products/ax-db-s/GA.md)
 covers one application process with multiple connections on local storage.
@@ -141,8 +140,8 @@ SQLite transaction or configure the shared MVCC handle with
 `WritePolicy::Immediate`. Foreign keys serialize managed MVCC writers.
 Applications using 0.2.1 should also review the [managed session changes](products/ax-db-s/README.md#upgrading-from-021).
 
-**Download the SQL package.** AX DB v2.6.3 provides the
-[1.2.1 Rust source](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz)
+**Download the SQL package.** AX DB v3.0.0 provides the
+[3.0.0 Rust source](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-source.tar.gz)
 and [diagnostics ZIPs](products/ax-db-s/README.md#platform-coverage) for
 Windows x64, macOS arm64 and Ubuntu AMD64. Verify the matching checksum.
 For the v2.6.3 source archive, use the [rebuild helper](scripts/legacy/README.md).
@@ -176,7 +175,7 @@ while a cancelled reader stops. See the
 
 ## Try AX DB-A
 
-**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
+**Try a chart without a checkout.** Download the [starter ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0-starter.zip)
 and [verify its SHA-256](docs/development/ax-db-a-charts.md#download-a-tested-starter).
 Extract it in a new directory on macOS Apple Silicon, Windows x64 or Linux
 AMD64. With Node.js 26 or later, run these commands inside that directory.

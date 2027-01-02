@@ -2,9 +2,8 @@
 
 ## Supported versions
 
-Security fixes target the latest released AX DB version. The current v2.6.x
-line ships the AX DB-R tools, AX DB-S 1.1.x and the AX DB-A 1.1.0 release
-candidates. Older releases should upgrade to the latest release before
+Security fixes target the latest released AX DB version. AX DB-A, AX DB-R
+and AX DB-S share the same version starting with v3.0.0. Older releases should upgrade to the latest release before
 requesting a fix.
 
 ## Reporting a vulnerability

@@ -171,7 +171,12 @@ of its origin, native execution and suitability for public distribution.
 
 Commit only the reviewed JSON reports under `docs/quality/evidence/` with
 the same relative paths. From the proposed release checkout, run
-`python -B scripts/release_soak.py verify` again. The platform tag workflow
+`python -B scripts/verify_release.py`. For v3.0.0 only, this verifies the
+unchanged reports against the full history at `690a419` and checks that
+the measured inputs have only the reviewed version edits. The
+[platform matrix](../platform/SUPPORT.md#four-hour-native-qualification)
+shows the actual measured versions. Other releases use the direct
+verifier above. The platform tag workflow
 uses this command even when the analytics package is a prerelease.
 
 Duration is one release condition. Before promoting A to stable, run

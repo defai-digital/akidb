@@ -147,7 +147,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "ax-db-s"
-version = "1.2.1"
+version = "3.0.0"
 dependencies = [
  "async-lock",
  "futures-timer",
@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "ax-db-s-node"
-version = "0.1.0"
+version = "3.0.0"
 dependencies = [
  "ax-db-s",
  "futures-executor",

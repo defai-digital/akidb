@@ -59,7 +59,7 @@ See the [Compose example](../../deploy/README.md#use-published-ax-db-r-images).
 
 ## AX DB-S for Rust
 
-Use the [1.2.1 Rust source in this checkout](../../products/ax-db-s/README.md#install-and-run)
+Use the [3.0.0 Rust source in this checkout](../../products/ax-db-s/README.md#install-and-run)
 as a path dependency. Run `cargo test --locked --manifest-path products/ax-db-s/Cargo.toml`
 at the repository root. Review the [platform evidence](../../products/ax-db-s/GA.md#platform-evidence)
 and [pre-upgrade backup procedure](../../products/ax-db-s/README.md#upgrading-from-030)
@@ -72,9 +72,9 @@ test before publication. If you built that tag from source, keep the
 database and its journals together and follow the
 [recovery guidance](../../products/ax-db-s/README.md#interrupted-checkpoints).
 
-For embedded SQL alone, download the [standalone source package](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-s-1.2.1-source.tar.gz).
-Verify the checksum, extract it and follow the [1.2.1 Cargo examples](https://github.com/defai-digital/ax-db/blob/v2.6.3/products/akidb-s/README.md#install-and-run)
-from `akidb-s-1.2.1/`. The [Windows build guide](../../products/ax-db-s/WINDOWS.md)
+For embedded SQL alone, download the [standalone source package](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-s-3.0.0-source.tar.gz).
+Verify the checksum, extract it and follow the [3.0.0 Cargo examples](https://github.com/defai-digital/ax-db/blob/v3.0.0/products/ax-db-s/README.md#install-and-run)
+from `ax-db-s-3.0.0/`. The [Windows build guide](../../products/ax-db-s/WINDOWS.md)
 covers MSVC prerequisites and both feature sets.
 
 Back up the database directory with all writers stopped. Before upgrading
@@ -85,13 +85,13 @@ To test without a Rust toolchain, choose a [diagnostic ZIP](../../products/ax-db
 Each ZIP includes the native utility, a JSON report, checksums and `RUN.md`.
 The install script below installs the AX DB-R CLI on macOS or Linux.
 
-Download the matching `.sha256` file from [v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3).
+Download the matching `.sha256` file from [v3.0.0](https://github.com/defai-digital/ax-db/releases/tag/v3.0.0).
 In a fresh download directory, run `shasum -a 256 -c *.sha256` on macOS
 or `sha256sum -c *.sha256` on Linux. In Windows PowerShell, check the ZIP
 before extraction.
 
 ```powershell
-$file = 'akidb-s-1.2.1-windows-x64.zip'
+$file = 'ax-db-s-3.0.0-windows-x64.zip'
 $expected = (Get-Content -LiteralPath "$file.sha256" -Raw).Split(' ')[0]
 if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $expected) {
     throw 'AX DB-S checksum mismatch'
@@ -104,18 +104,18 @@ Expand-Archive -LiteralPath $file -DestinationPath akidb-s-diagnostics
 Use Node.js 26 or later. For a working example, [download and verify
 the chart starter](../development/ax-db-a-charts.md#download-a-tested-starter).
 To add the SDK to an existing application, download the
-[1.1.0-rc.4 tarball](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
-and [matching checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
+[3.0.0 tarball](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0.tgz)
+and [matching checksum](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0.tgz.sha256).
 After verifying the file, run the following command in your application.
 
 ```sh
-npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.4.tgz
+npm install --ignore-scripts /path/to/ax-db-a-3.0.0.tgz
 ```
 
 Applications with their own read executor can install the SDK alone.
 For the [local CLI](../development/ax-db-a-catalog.md), install the pinned
 peer with `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
-Use only trusted, local snapshots. Review the [candidate qualification
+Use only trusted, local snapshots. Review the [release qualification
 record](../quality/ax-db-a-1.1-rc.md) before integrating.
 
 ## Install script
@@ -134,7 +134,7 @@ re-pointing the link.
 
 | Variable | Meaning |
 | --- | --- |
-| `AKIDB_VERSION` | Release tag, for example `v2.6.3` (default: latest) |
+| `AKIDB_VERSION` | Release tag, for example `v3.0.0` (default: latest) |
 | `AKIDB_INSTALL_DIR` | Install prefix (default: `~/.akidb`) |
 | `AKIDB_REPO` | GitHub `owner/name` (default: `defai-digital/ax-db`) |
 | `AKIDB_API_URL` | Release API base, for mirrors and tests |
@@ -150,7 +150,7 @@ server, MCP server, and CLI are subcommands of it.
 with both archive URLs and their published SHA-256 values:
 
 ```bash
-scripts/render-homebrew-formula.sh v2.6.3 > Formula/ax-db.rb
+scripts/render-homebrew-formula.sh v3.0.0 > Formula/ax-db.rb
 ```
 
 Run it after the release workflow finishes, then commit the result to the

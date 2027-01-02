@@ -1,34 +1,39 @@
 # Platform Support
 
-Choose the runtime and evidence for your component. A release archive can
-contain several packages with different version numbers and test coverage.
+AX DB-A, AX DB-R and AX DB-S share version 3.0.0. Each component has
+its own supported platforms and test coverage.
 
 ## Choose a package
 
-| Product | What ships in v2.6.3 | Platform scope |
+| Product | What ships in v3.0.0 | Platform scope |
 | --- | --- | --- |
-| [AX DB-R](../../products/ax-db-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
-| [AX DB-A 1.1.0-rc.4](../../products/ax-db-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 26 or later. Use a host executor or the pinned DuckDB peer. Candidate targets are macOS 26+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
-| [AX DB-S 1.2.1](../../products/ax-db-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/ax-db-s/WINDOWS.md), [macOS 26+ on Apple Silicon](../../products/ax-db-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
+| [AX DB-R 3.0.0](../../products/ax-db-r/README.md) | Server, coordinator and CLI | Native archives for Apple Silicon and Ubuntu AMD64. Published Docker images target `linux/amd64` only. |
+| [AX DB-A 3.0.0](../../products/ax-db-a/README.md) | Node.js SDK and CLI tarball, chart starter ZIP, verification receipt and development SBOM | Node.js 26 or later. Use a host executor or the pinned DuckDB peer. Supported targets are macOS 27+ on Apple Silicon, Ubuntu 24.04 AMD64 and Windows x64. |
+| [AX DB-S 3.0.0](../../products/ax-db-s/README.md#platform-coverage) | Rust source and three native diagnostic utilities | [Windows x64](../../products/ax-db-s/WINDOWS.md), [macOS 27+ on Apple Silicon](../../products/ax-db-s/MACOS.md) and Ubuntu 24.04 AMD64. Use one application process and local storage. |
 
 See the [installation guide](INSTALL.md) for downloads and checksum verification.
 
-The AX DB-A package includes loopback `akidb-a serve`. Build the optional
-AX DB-S `interfaces` feature from the source archive for `akidb-s serve`.
+The AX DB-A package includes loopback `ax-db-a serve`. Build the optional
+AX DB-S `interfaces` feature from the source archive for `ax-db-s serve`.
 See [command and service interfaces](../development/product-interfaces.md).
 
-On `main`, all three components require **macOS 27 or later** on Apple
-Silicon. AX DB-R also requires an M2 or newer chip. The table above
-describes the published v2.6.3 assets. See the
+All three components require **macOS 27 or later** on Apple
+Silicon. AX DB-R also requires an M2 or newer chip. See the
 [AX DB-A qualification record](../quality/ax-db-a-1.1-rc.md) for the
 stable SDK and historical results.
 
-For AX DB-S 1.2.1, see the [support contract and platform results](../../products/ax-db-s/GA.md#platform-evidence).
+For AX DB-S 3.0.0, see the [support contract and platform results](../../products/ax-db-s/GA.md#platform-evidence).
 The supported deployment uses one process with separate sessions. A
 second MVCC process must wait until the original owner closes or exits.
 Use local storage and keep the main database and journals together.
 
 ## Four-hour native qualification
+
+The table records the versions tested before the 3.0.0 version alignment.
+The [release check](../../scripts/verify_release.py) verifies the original
+reports at the reviewed revision and checks the version-only changes in
+the measured inputs. The 3.0.0 packages have separate build, installation
+and recovery checks. No additional four-hour runs were performed.
 
 Each report below covers one continuous run of
 [revision f38bd10](https://github.com/defai-digital/ax-db/commit/f38bd1020ed36c31220131e0fc1baa80c851b076).

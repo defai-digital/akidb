@@ -4,8 +4,7 @@ The 1.0 contract covers the Rust library, SQLite WAL and managed Turso MVCC.
 One application process owns a local database. Multiple connections in that
 process can write. Use a single session per worker and trusted SQL. The
 [public beta in AX DB v2.3.0](https://github.com/defai-digital/ax-db/releases/tag/v2.3.0)
-is the upgrade baseline. The SQL package and the parent repository have
-separate versions.
+is the upgrade baseline. Starting with v3.0.0, the SQL package shares the platform version.
 
 [AX DB v2.4.1](https://github.com/defai-digital/ax-db/releases/tag/v2.4.1)
 packages the 1.0.0 Rust API and [native diagnostics](README.md#platform-coverage).

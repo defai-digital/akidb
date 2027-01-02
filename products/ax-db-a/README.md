@@ -22,17 +22,18 @@ chooses the source, permission policy and resource limits.
 | [AX DB v2.6.1](https://github.com/defai-digital/ax-db/releases/tag/v2.6.1) · **1.1.0-rc.2** | Bounded analysis sessions, seasonal discovery, claim verification and replay, plus loopback gRPC. [Qualification](../../docs/quality/ax-db-a-1.1-rc.md). |
 | [AX DB v2.6.2](https://github.com/defai-digital/ax-db/releases/tag/v2.6.2) · **1.1.0-rc.3** | Two-branch diagnosis with per-level evidence and replay, and stricter anomaly and request validation. [Qualification](../../docs/quality/ax-db-a-1.1-rc.md). |
 | [AX DB v2.6.3](https://github.com/defai-digital/ax-db/releases/tag/v2.6.3) · **1.1.0-rc.4** | Bounded rollup commit and evidence verification, plus reliable MCP shutdown. [Qualification](../../docs/quality/ax-db-a-1.1-rc.md). |
+| [AX DB v3.0.0](https://github.com/defai-digital/ax-db/releases/tag/v3.0.0) · **3.0.0** | Stable SDK and CLI with matching platform versions. [Qualification](../../docs/quality/ax-db-a-1.1-rc.md). |
 
-The candidate keeps the original count API. The SDK accepts a host-supplied
+The SDK keeps the original count API. The SDK accepts a host-supplied
 executor. The CLI opens a local DuckDB snapshot read-only.
 
 [Loopback gRPC](../../docs/development/product-interfaces.md#ax-db-a) exposes registered metrics over an authenticated loopback service.
 
-## Try the release candidate
+## Try the stable release
 
-Download the [starter ZIP](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip)
-and [checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4-starter.zip.sha256).
-[Verify and extract](https://github.com/defai-digital/ax-db/blob/v2.6.3/docs/development/akidb-a-charts.md#download-a-tested-starter)
+Download the [starter ZIP](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0-starter.zip)
+and [checksum](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0-starter.zip.sha256).
+[Verify and extract](https://github.com/defai-digital/ax-db/blob/v3.0.0/docs/development/ax-db-a-charts.md#download-a-tested-starter)
 the archive to a fresh directory. Use Node.js 26 or later and npm there.
 
 ```sh
@@ -352,19 +353,19 @@ it. It reads at most 1,000,000 rows and 256 MiB by default; set
 
 ## Installation
 
-Download the [Node.js tarball](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz)
-and [checksum](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.tgz.sha256).
-Verify the digest before installing. The [receipt](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.receipt.json)
-identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/ax-db/releases/download/v2.6.3/akidb-a-1.1.0-rc.4.development.cdx.json)
+Download the [Node.js tarball](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0.tgz)
+and [checksum](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0.tgz.sha256).
+Verify the digest before installing. The [receipt](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0.receipt.json)
+identifies the commit and installed contents. The [CycloneDX inventory](https://github.com/defai-digital/ax-db/releases/download/v3.0.0/ax-db-a-3.0.0.development.cdx.json)
 describes the development dependencies. The same tarball is in the starter.
 
 ```sh
-npm install --ignore-scripts /path/to/akidb-a-1.1.0-rc.4.tgz
+npm install --ignore-scripts /path/to/ax-db-a-3.0.0.tgz
 ```
 
 The SDK has no required npm runtime dependencies. For the local runner,
 also install `npm install --save-exact --include=optional @duckdb/node-api@2.0.0-r.1`.
-Run `npx --no-install akidb-a --version` and check for `1.1.0-rc.4`.
+Run `npx --no-install ax-db-a --version` and check for `3.0.0`.
 Use the CLI only with trusted operator files. When a command fails, the
 first line of standard error is one JSON object such as
 `{"error":"TIMEOUT"}` and the exit code is 1. Parse only that line. After an

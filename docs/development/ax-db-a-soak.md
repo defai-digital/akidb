@@ -277,7 +277,13 @@ The platform release job runs the following packaging check from
 npm run test:pack -- --release --output dist
 ```
 
-For a stable SDK version, the [packager](../../products/ax-db-a/scripts/verify-package.mjs)
+For the 3.0.0 version alignment, use a clean checkout with full Git history
+and Python 3.12 or later. The [release check](../../scripts/verify_release.py)
+revalidates the original 1.1.0 reports, compares the measured inputs and
+preserves their hashes. The package receipt names the measured version
+in `native_duration_basis`. Its `sdk_sha256` covers the installed 3.0.0 SDK.
+
+For other stable SDK versions, the [packager](../../products/ax-db-a/scripts/verify-package.mjs)
 requires three trusted, original JSON reports in
 `docs/quality/evidence/akidb-a/<sdk-version>/` at the release revision.
 Use the SDK version from `package.json`. Name the files `darwin-arm64.json`,
