@@ -406,6 +406,7 @@ impl HnswIndex {
                 AkiDbError::InvalidParameter(format!("HNSW search failed: {error}"))
             })?;
 
+            let mut scanned_count = search_count;
             // Tied vectors can leave part of the graph unreachable even when
             // the window requests every key. After replacement, all reachable
             // keys may be tombstoned. Only repair an incomplete full window,
@@ -422,6 +423,8 @@ impl HnswIndex {
                     matches = exact.map_err(|error| {
                         AkiDbError::InvalidParameter(format!("Exact search failed: {error}"))
                     })?;
+                    // The retry can reach the filter cap after a concurrent insert.
+                    scanned_count = current;
                 }
             }
 
@@ -483,7 +486,7 @@ impl HnswIndex {
             if results.len() >= params.top_k || search_count >= candidate_limit {
                 let candidate_limited = params.filter.is_some()
                     && results.len() < params.top_k
-                    && search_count >= params.filter_candidate_limit;
+                    && scanned_count >= params.filter_candidate_limit;
                 return Ok(SearchWindow {
                     results,
                     candidate_limited,
@@ -1098,6 +1101,7 @@ mod tests {
         assert_eq!(ranked[1].id.as_str(), "other");
         let filtered = allowed
             .clone()
+            .with_filter_candidate_limit(planned + 1)
             .with_filter(Arc::new(|id| id.as_str() == "replacement"));
         let window = index
             .search_candidate_window(
@@ -1111,6 +1115,7 @@ mod tests {
             .unwrap();
         assert_eq!(window.results.len(), 1);
         assert_eq!(window.results[0].id, replacement);
+        assert!(window.candidate_limited, "repair reached the filter cap");
         index.delete(other).unwrap();
 
         index.compact_tombstones().unwrap();
